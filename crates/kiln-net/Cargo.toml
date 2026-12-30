@@ -27,7 +27,7 @@ kiln-vhost.workspace = true
 kiln-virtio.workspace = true
 libc.workspace = true
 log.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["net"] }
 serde_json.workspace = true
 zerocopy.workspace = true
 

@@ -1,25 +1,30 @@
-//! Ethernet frames over a stream socket, each preceded by its length as a big-endian `u32`. This is
-//! the protocol of passt and of QEMU's `stream` network backend.
+//! Ethernet frames over a stream socket, each preceded by its length. The format of the length
+//! depends on the userspace network stack of the system: passt on Linux, and gvproxy on macOS. The
+//! module `prefix` has a variant for each.
 //!
 //! A stream does not preserve frame boundaries: a read can end within a frame, and a write can
 //! accept only part of one. Both partial frames are kept here and not in the task of a device
 //! session. A paused or saved VM starts a new session on the same socket, and a lost partial frame
 //! would corrupt everything after it.
 //!
-//! The length prefix takes the place of the last four bytes of the virtio header. Frames can
+//! The length prefix takes the place of the last bytes of the virtio header. Frames can
 //! therefore be handed over in both directions without moving them.
+
+#[cfg_attr(not(target_os = "linux"), path = "frame_stream/short_prefix.rs")]
+mod prefix;
 
 use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use kiln_memory::IoBuffers;
 use kiln_units::{ByteSize, MacAddress};
+use rustix::net::{RecvFlags, recv};
 
-/// The size of the length prefix.
-const PREFIX_SIZE: usize = 4;
+use prefix::{MAX_FRAME_SIZE, PREFIX_SIZE, size_from, to_prefix};
 
 /// The size of the virtio header.
 const HEADER_SIZE: usize = 12;
@@ -30,11 +35,14 @@ const HEADROOM: usize = HEADER_SIZE - PREFIX_SIZE;
 /// The size of an Ethernet header, and so of the smallest valid frame.
 const MIN_FRAME_SIZE: usize = 14;
 
-/// The size of the largest valid frame: a 64 KiB packet with an Ethernet header and a VLAN tag.
-const MAX_FRAME_SIZE: usize = 65_536 + 18;
-
 /// The size of the receive buffer. One read can return many small frames.
 const BUFFER_SIZE: usize = 128 << 10;
+
+/// The MAC address that asks whether the peer is ready. It is a locally administered one.
+const PROBE: [u8; 6] = [2, 0, 0, 0, 0, 1];
+
+/// The offset of an ARP packet in a frame that starts with a virtio header.
+const ARP_START: usize = HEADER_SIZE + 12;
 
 /// A connected stream socket that carries Ethernet frames.
 #[derive(Debug)]
@@ -106,21 +114,53 @@ impl FrameStream {
     ///
     /// Fails if the peer has closed the connection.
     pub fn announce(&self, guest: MacAddress, address: Ipv4Addr) -> io::Result<()> {
-        let (guest, address) = (guest.octets(), address.octets());
+        self.request_address(guest.octets(), address, address)
+    }
+
+    /// Waits until the peer answers an ARP request for this address of its own. The peer has then
+    /// finished its start. Must be called before the stream has a guest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the peer closes the connection, or if it sends nothing for the whole timeout.
+    pub fn wait_for_peer(&self, address: Ipv4Addr, timeout: Duration) -> io::Result<()> {
+        self.request_address(PROBE, Ipv4Addr::UNSPECIFIED, address)?;
+        self.socket.set_nonblocking(false)?;
+        self.socket.set_read_timeout(Some(timeout))?;
+        let mut access = self.access();
+        loop {
+            // The caller reports a peer that ends during its start. A guest has lost nothing yet.
+            let has_frame = access.state.buffered_frame_size()?.is_some();
+            if !has_frame && recv(&self.socket, &mut [0; 1], RecvFlags::PEEK)?.0 == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            if is_answer(access.next_frame()?, address) {
+                return self.socket.set_nonblocking(true);
+            }
+        }
+    }
+
+    /// Sends an ARP request for `target` from a station with these addresses.
+    fn request_address(
+        &self,
+        station: [u8; 6],
+        address: Ipv4Addr,
+        target: Ipv4Addr,
+    ) -> io::Result<()> {
         let frame = [
             &[0xff; 6][..],
-            &guest,
+            &station,
             // An ARP request for IPv4 over Ethernet.
             &[8, 6, 0, 1, 8, 0, 6, 4, 0, 1],
-            &guest,
-            &address,
+            &station,
+            &address.octets(),
             &[0; 6],
-            &address,
+            &target.octets(),
         ]
         .concat();
-        let size = u32::try_from(frame.len()).unwrap_or(u32::MAX);
+        let prefix = to_prefix(frame.len()).unwrap_or_default();
         let mut socket = &self.socket;
-        socket.write_all(&[&size.to_be_bytes()[..], &frame].concat())
+        socket.write_all(&[&prefix[..], &frame].concat())
     }
 
     /// Returns exclusive access to the stream.
@@ -207,13 +247,13 @@ impl StreamAccess<'_> {
         }
         let size = start.len().saturating_add(rest.size().as_usize());
         let size = size.saturating_sub(HEADER_SIZE);
-        let prefix = u32::try_from(size).ok();
+        let prefix = to_prefix(size);
         let prefix = prefix.filter(|_| (MIN_FRAME_SIZE..=MAX_FRAME_SIZE).contains(&size));
         let head = start.get_mut(HEADROOM..).unwrap_or_default();
         let (Some(prefix), Some(place)) = (prefix, head.first_chunk_mut::<PREFIX_SIZE>()) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
-        *place = prefix.to_be_bytes();
+        *place = prefix;
         let head = &*head;
 
         let sent = loop {
@@ -279,7 +319,7 @@ impl StreamState {
         let Some((prefix, rest)) = received.split_first_chunk() else {
             return Ok(None);
         };
-        let size = usize::try_from(u32::from_be_bytes(*prefix)).unwrap_or(usize::MAX);
+        let size = size_from(*prefix);
         if !(MIN_FRAME_SIZE..=MAX_FRAME_SIZE).contains(&size) {
             let problem = format!("it announced a frame of {size} bytes");
             return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
@@ -299,6 +339,16 @@ impl StreamState {
     }
 }
 
+/// Returns whether a frame, which starts with a virtio header, is an ARP response with this address
+/// of its sender.
+fn is_answer(frame: &[u8], address: Ipv4Addr) -> bool {
+    // The type of the frame, and an ARP response for IPv4 over Ethernet.
+    let start = [8, 6, 0, 1, 8, 0, 6, 4, 0, 2];
+    let packet = frame.get(ARP_START..).unwrap_or_default();
+    // The MAC address of the sender precedes its IPv4 address.
+    packet.starts_with(&start) && packet.get(16..20) == Some(&address.octets())
+}
+
 /// Returns whether an operation can succeed later.
 fn is_temporary(error: &io::Error) -> bool {
     matches!(
@@ -308,5 +358,4 @@ fn is_temporary(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests;

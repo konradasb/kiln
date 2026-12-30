@@ -5,6 +5,7 @@ use kiln_packet_filter::{HEAD_SIZE, QUESTION_SIZE};
 use kiln_units::GuestAddress;
 use proptest::collection::vec;
 use proptest::prelude::*;
+use rustix::net::sockopt::set_socket_send_buffer_size;
 
 use super::*;
 
@@ -14,6 +15,8 @@ const PAYLOAD: GuestAddress = GuestAddress::new(0x1_0000);
 /// Returns a stream and the socket of its peer.
 fn stream() -> (FrameStream, UnixStream) {
     let (near, far) = UnixStream::pair().unwrap();
+    // A test may write this much before the stream reads. The default of macOS is 8 KiB.
+    set_socket_send_buffer_size(&far, 64 << 10).unwrap();
     (FrameStream::new(near).unwrap(), far)
 }
 
@@ -24,8 +27,7 @@ fn frame(size: usize) -> Vec<u8> {
 
 /// Returns a frame as it is on the stream.
 fn encoded(frame: &[u8]) -> Vec<u8> {
-    let size = u32::try_from(frame.len()).unwrap();
-    [&size.to_be_bytes(), frame].concat()
+    [&to_prefix(frame.len()).unwrap(), frame].concat()
 }
 
 /// Returns guest memory that can hold the largest frame.
@@ -134,13 +136,42 @@ fn an_announcement_is_an_arp_request() {
     let (stream, mut far) = stream();
     let guest = MacAddress::new([2, 0, 0, 0, 0, 1]).unwrap();
     stream.announce(guest, Ipv4Addr::new(10, 0, 0, 2)).unwrap();
-    let mut received = [0; 46];
+    let mut received = [0; PREFIX_SIZE + 42];
     far.read_exact(&mut received).unwrap();
     let expected = [
-        0, 0, 0, 42, 255, 255, 255, 255, 255, 255, 2, 0, 0, 0, 0, 1, 8, 6, 0, 1, 8, 0, 6, 4, 0, 1,
-        2, 0, 0, 0, 0, 1, 10, 0, 0, 2, 0, 0, 0, 0, 0, 0, 10, 0, 0, 2,
+        255, 255, 255, 255, 255, 255, 2, 0, 0, 0, 0, 1, 8, 6, 0, 1, 8, 0, 6, 4, 0, 1, 2, 0, 0, 0,
+        0, 1, 10, 0, 0, 2, 0, 0, 0, 0, 0, 0, 10, 0, 0, 2,
     ];
-    assert_eq!(received, expected);
+    assert_eq!(received[..], encoded(&expected));
+}
+
+#[test]
+fn a_peer_is_ready_when_it_answers_for_its_own_address() {
+    let peer = Ipv4Addr::new(10, 0, 0, 1);
+    let answer = |sender: Ipv4Addr| {
+        let packet = [8, 6, 0, 1, 8, 0, 6, 4, 0, 2];
+        [&[7; 12][..], &packet, &[7; 6], &sender.octets(), &[0; 10]].concat()
+    };
+    let (stream, mut far) = stream();
+    far.write_all(&encoded(&answer(Ipv4Addr::new(10, 0, 0, 9))))
+        .unwrap();
+    let timeout = Duration::from_millis(20);
+    let error = stream.wait_for_peer(peer, timeout).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+
+    let (stream, mut far) = self::stream();
+    for frame in [frame(60), answer(peer), frame(70)] {
+        far.write_all(&encoded(&frame)).unwrap();
+    }
+    stream.wait_for_peer(peer, timeout).unwrap();
+    // The socket no longer blocks, and later frames remain.
+    assert_eq!(
+        stream.access().next_frame().unwrap()[HEADER_SIZE..],
+        frame(70)
+    );
+    assert_eq!(refusal(&stream), io::ErrorKind::WouldBlock);
+    drop(far);
+    assert!(stream.wait_for_peer(peer, timeout).is_err());
 }
 
 #[test]
@@ -171,16 +202,19 @@ fn a_frame_of_invalid_size_is_not_sent() {
     }
     // The connection still works.
     send(&stream, &memory, &frame(14)).unwrap();
-    let mut received = [0; 18];
+    let mut received = [0; PREFIX_SIZE + 14];
     far.read_exact(&mut received).unwrap();
     assert_eq!(received[..], encoded(&frame(14)));
 }
 
 #[test]
 fn an_invalid_length_closes_the_connection() {
-    for size in [0, 13, 65_555, u32::MAX] {
+    for prefix in [0, 13, MAX_FRAME_SIZE + 1]
+        .into_iter()
+        .filter_map(to_prefix)
+    {
         let (stream, mut far) = stream();
-        far.write_all(&size.to_be_bytes()).unwrap();
+        far.write_all(&prefix).unwrap();
         assert_eq!(refusal(&stream), io::ErrorKind::InvalidData);
         let error = send(&stream, &memory(), &frame(60)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotConnected);
@@ -210,7 +244,9 @@ fn a_connection_closes_when_the_peer_ends_during_a_transfer() {
     let (stream, far) = self::stream();
     send(&stream, &memory, &frame(60)).unwrap();
     drop(far);
-    assert_eq!(refusal(&stream), io::ErrorKind::ConnectionReset);
+    // Only Linux reports the loss of the unread data.
+    let ends = [io::ErrorKind::ConnectionReset, io::ErrorKind::UnexpectedEof];
+    assert!(ends.contains(&refusal(&stream)));
     assert_eq!(refusal(&stream), io::ErrorKind::NotConnected);
     // The peer ends while the device keeps the rest of a frame.
     let (stream, far) = self::stream();
