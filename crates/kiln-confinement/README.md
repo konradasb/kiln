@@ -183,7 +183,7 @@ This table describes the default filters of Firecracker 1.19.0 and Cloud Hypervi
 | | Kiln | Firecracker | Cloud Hypervisor |
 |---|---|---|---|
 | Filter for each kind of thread | yes | yes | yes |
-| System calls of a vCPU thread | 30 | 29 | 45 |
+| System calls of a vCPU thread | 31 | 29 | 45 |
 | vCPU thread may open files | no | `open` | `open`, `openat` |
 | System calls of the main or API thread | 51; 68 with hotplug; 89 if the VM can fork | 60 | 106 |
 | That thread may open files | no | yes | yes |
