@@ -96,6 +96,15 @@ test("a refusal can precede the request of a port", async (t) => {
   await assert.rejects(connectToPort(vsock, 80), /refused: too-many-connections/);
 });
 
+test("an abort needs no reason", { timeout: 10_000 }, async (t) => {
+  const socket = await serve(t, () => {});
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(null), 50);
+  await assert.rejects(connectToGuest(socket, 80, { signal: controller.signal }), (reason) => {
+    return reason === null;
+  });
+});
+
 describe("servers", () => {
   /** Connects to a server that a function simulates. */
   async function connectTo(

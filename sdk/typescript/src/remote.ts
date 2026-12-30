@@ -133,7 +133,8 @@ export function connectToHost(remote: RemoteHost, signal?: AbortSignal): Promise
       // Otherwise `NODE_TLS_REJECT_UNAUTHORIZED` in the environment determines this.
       rejectUnauthorized: true,
     });
-    const abort = () => socket.destroy(signal?.reason);
+    // The reason can be null, for which the socket would only close, without an error.
+    const abort = () => socket.destroy(signal?.reason || new Error("the operation was aborted"));
     const fail = (error: Error) => {
       signal?.removeEventListener("abort", abort);
       reject(

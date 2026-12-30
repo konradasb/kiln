@@ -330,7 +330,8 @@ export function onAbort(
   if (signal === undefined) {
     return () => {};
   }
-  const listener = () => action(signal.reason);
+  // The reason can be null, for which a stream would only close, without an error.
+  const listener = () => action(signal.reason || new Error("the operation was aborted"));
   if (signal.aborted) {
     listener();
     return () => {};

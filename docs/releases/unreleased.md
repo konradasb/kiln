@@ -705,3 +705,5 @@ the release page on GitHub shows this text.
   UTF-8. Previously, the guest agent refused the copy as an invalid message.
 - `create_networks` of the Python SDK no longer blocks if the `kiln` program writes more than 64 KiB
   of messages.
+- In the TypeScript SDK, `abort(null)` ends a connection attempt to a remote host and a request for
+  a port of a guest. Previously, both waited forever.

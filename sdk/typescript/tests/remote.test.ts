@@ -246,7 +246,7 @@ describe("Client.remote", () => {
     }
   });
 
-  test("a silent host does not exceed the time limit", async (t) => {
+  test("a silent host does not exceed the time limit", { timeout: 10_000 }, async (t) => {
     const connections: Socket[] = [];
     const server = createServer((connection) => connections.push(connection));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -262,6 +262,11 @@ describe("Client.remote", () => {
     const client = await Client.remote(`127.0.0.1:${address.port}`, credentials(), options);
     await assert.rejects(client.vms(), { name: "TimeoutError" });
     await assert.rejects(client.vms({ signal: AbortSignal.abort(new Error("enough")) }), /enough/);
+    // An abort needs no reason.
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(null), 5);
+    const isNull = (reason: unknown) => reason === null;
+    await assert.rejects(client.vms({ signal: controller.signal }), isNull);
   });
 
   test("open files are not sent to another host", async () => {
