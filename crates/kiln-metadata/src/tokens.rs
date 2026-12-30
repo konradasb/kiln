@@ -80,4 +80,16 @@ mod tests {
         assert!(tokens.accept(second.as_bytes(), now));
         assert_eq!(tokens.0.len(), MAX_TOKENS);
     }
+    #[test]
+    fn an_expired_token_does_not_displace_a_valid_one() {
+        let mut tokens = Tokens::default();
+        let now = Instant::now();
+        let valid = tokens.issue(Duration::from_secs(60), now).unwrap();
+        for _ in 1..MAX_TOKENS {
+            tokens.issue(Duration::from_secs(5), now).unwrap();
+        }
+        let later = now + Duration::from_secs(5);
+        tokens.issue(Duration::from_secs(5), later).unwrap();
+        assert!(tokens.accept(valid.as_bytes(), later));
+    }
 }

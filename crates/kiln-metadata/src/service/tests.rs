@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
-use crate::frame::tests::{guest_frame, read_answer};
+use crate::frame::tests::{guest_frame, guest_question, read_answer};
 
 /// A request for a token.
 const TOKEN_REQUEST: &[u8] =
@@ -262,6 +262,63 @@ fn a_first_segment_that_comes_twice_gets_the_same_answer() {
         answer
     };
     assert_eq!(answer(), answer());
+}
+
+#[test]
+fn a_late_duplicate_of_the_first_segment_does_not_reset_the_connection() {
+    let mut service = service();
+    let get = request(&mut service, "/hostname");
+    let mut client = Client::connect(&mut service, 1, 1460, 60_000);
+    let first = Segment {
+        sequence: client.start,
+        ..client.segment(flags::SYN, &[])
+    };
+    let (start, rest) = get.split_at(20);
+    client.send(&mut service, flags::ACK, start);
+    assert!(client.take(&service.next_frame().unwrap()));
+    service.receive(&guest_frame((1, 80), &first), Instant::now());
+    let frame = service.next_frame().unwrap();
+    let next = client.segment(flags::ACK, &[]).sequence;
+    assert_eq!(read_answer(&frame).1.acknowledgment, next);
+    client.send(&mut service, flags::ACK, rest);
+    assert!(client.read_all(&mut service).ends_with("\r\n\r\nweb"));
+}
+
+#[test]
+fn a_guest_without_a_segment_size_gets_segments_of_536_bytes() {
+    let mut service = service();
+    let get = request(&mut service, "/long");
+    let first = Segment {
+        sequence: 0,
+        acknowledgment: 0,
+        flags: flags::SYN,
+        window: 60_000,
+        max_segment_size: None,
+        payload: &[],
+    };
+    service.receive(&guest_frame((1, 80), &first), Instant::now());
+    service.next_frame().unwrap();
+    let get = Segment {
+        sequence: 1,
+        acknowledgment: 1,
+        flags: flags::ACK,
+        payload: &get,
+        ..first
+    };
+    service.receive(&guest_frame((1, 80), &get), Instant::now());
+    let frame = service.next_frame().unwrap();
+    assert_eq!(read_answer(&frame).1.payload.len(), 536);
+}
+
+#[test]
+fn a_question_for_the_address_is_answered() {
+    let mut service = service();
+    service.receive(&guest_question(), Instant::now());
+    assert!(service.is_busy());
+    let answer = service.next_frame().unwrap();
+    assert_eq!(answer[..6], guest_question()[6..12]);
+    assert_eq!(answer[28..32], crate::ADDRESS.octets());
+    assert!(!service.is_busy());
 }
 
 #[test]

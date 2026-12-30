@@ -76,19 +76,26 @@ fn frames_for_others_are_not_touched() {
     let mut frame = guest_frame((1234, 80), &first_segment());
     frame[33] = 253;
     assert!(!is_for_service(&frame));
+    assert_eq!(Incoming::parse(&frame), None);
     frame[33] = 254;
     frame[12] = 0x86;
     assert!(!is_for_service(&frame));
     assert!(!is_for_service(&frame[..13]));
 }
 
-#[test]
-fn a_guest_learns_the_address_of_the_card() {
+/// Returns an ARP request of the guest for the MAC address of the service.
+pub(crate) fn guest_question() -> Vec<u8> {
     let mut question = [&[0xff; 6][..], &CARD, &ARP, &[0, 1, 8, 0, 6, 4, 0, 1]].concat();
     question.extend(CARD);
     question.extend(GUEST.octets());
     question.extend([0; 6]);
     question.extend(ADDRESS.octets());
+    question
+}
+
+#[test]
+fn a_guest_learns_the_address_of_the_card() {
+    let mut question = guest_question();
     assert!(is_for_service(&question));
     let expected = Incoming::Question {
         card: CARD,
@@ -127,6 +134,8 @@ fn what_cannot_be_a_segment_is_dropped() {
 fn a_size_is_found_among_options() {
     let find = max_segment_size;
     assert_eq!(find(&[1, 3, 3, 7, 2, 4, 5, 0xb4]), Some(1460));
+    // The option before it has no value.
+    assert_eq!(find(&[4, 2, 2, 4, 5, 0xb4]), Some(1460));
     assert_eq!(find(&[0, 2, 4, 5, 0xb4]), None);
     // Options with a size of zero, or beyond the end of the header.
     for wrong in [
