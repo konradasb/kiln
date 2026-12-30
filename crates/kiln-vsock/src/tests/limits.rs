@@ -1,5 +1,6 @@
 //! Tests of the limits of the device, and of guests and host programs that end early.
 
+use kiln_confinement::ThreadKind;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 use super::guest::{EVENT_QUEUE, RECEIVE_QUEUE, ROOM_COUNT, TRANSMIT_QUEUE};
@@ -65,6 +66,27 @@ fn the_number_of_connections_is_limited() {
     guest.send(ports(5), Operation::Reset);
     guest.send(ports(MAX_CONNECTIONS), Operation::Request);
     guest.expect(Operation::Response);
+}
+
+#[test]
+fn reserved_file_descriptors_are_not_used() {
+    let directory = Directory::new();
+    let listener = UnixListener::bind(directory.path("host")).unwrap();
+    let worker = Worker::start_with_host_sockets(ThreadKind::Worker, "test").unwrap();
+    let settings = VsockSettings {
+        // All descriptors are reserved.
+        descriptors: GuestDescriptors::of_limit(Some(0)),
+        ..directory.settings()
+    };
+    let origin = SessionOrigin::NewDriver;
+    let mut guest = Guest::start_with(Arc::new(worker), origin, &directory, settings);
+    guest.send(PORTS, Operation::Request);
+    guest.expect(Operation::Reset);
+    // The device has closed its end.
+    let (mut stream, _) = listener.accept().unwrap();
+    assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+    let mut program = HostProgram::connect(&directory.path("guest"));
+    assert_eq!(program.line(), "refused too-many-connections\n");
 }
 
 #[test]

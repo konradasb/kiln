@@ -35,7 +35,7 @@ is therefore that of the VM. The [API](api.md) takes paths inside the jail.
 | Host name, System V IPC | Separate namespaces |
 | Other processes | Not visible in `/proc`, which is read-only |
 | CPU, memory, processes, I/O | The limits of `--cgroup` |
-| Open files | 2048, or `--open-files` |
+| Open files | 2048, or `--open-files`. 512 of them are not available for vsock connections and shared files of the guest, or half of a limit below 1024 |
 | Size of written files | `--file-size`, or no limit. A write beyond it fails, and the VM continues |
 | Core dumps | None, because they would contain guest memory |
 
@@ -175,3 +175,4 @@ Decision records:
 
 - [0032](decisions/0032-the-jailer.md): A self-jailing process
 - [0163](decisions/0163-proc-in-the-jail.md): `/proc` in the jail
+- [0263](decisions/0263-file-descriptors-for-guests.md): File descriptors for guests

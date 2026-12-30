@@ -20,9 +20,11 @@ use kiln_confinement::ThreadKind;
 use kiln_event_loop::Worker;
 use kiln_file_server::{Connection, SavedFiles};
 use kiln_units::ByteSize;
+use kiln_unix_socket::GuestDescriptors;
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, read_registers};
 
 use activity::ShareCounters;
+use open_files::OpenFiles;
 use task::ShareTask;
 
 pub use activity::ShareActivity;
@@ -46,6 +48,8 @@ pub struct SharedDirectory {
     connection: Arc<Connection>,
     /// The counters for the metrics.
     counters: Arc<ShareCounters>,
+    /// The file descriptors that open files of the guest can occupy.
+    descriptors: GuestDescriptors,
     /// The configuration space.
     registers: [u8; REGISTERS_SIZE],
 }
@@ -63,9 +67,15 @@ impl SharedDirectory {
     }
 
     /// Returns a device whose queues this worker of [`Self::start_worker`] serves. The guest mounts
-    /// the directory by its tag, which is truncated to 36 bytes, the size of its register.
+    /// the directory by its tag, which is truncated to 36 bytes, the size of its register. The open
+    /// files of the guest can occupy `descriptors` of this process.
     #[must_use]
-    pub fn new(worker: Arc<Worker>, tag: &str, connection: Connection) -> Self {
+    pub fn new(
+        worker: Arc<Worker>,
+        tag: &str,
+        connection: Connection,
+        descriptors: GuestDescriptors,
+    ) -> Self {
         let mut registers = [0; REGISTERS_SIZE];
         let (tag_register, request_queues) = registers.split_at_mut(TAG_SIZE);
         for (register, byte) in tag_register.iter_mut().zip(tag.bytes()) {
@@ -76,6 +86,7 @@ impl SharedDirectory {
             runner: SessionRunner::new(worker),
             connection: Arc::new(connection),
             counters: Arc::default(),
+            descriptors,
             registers,
         }
     }
@@ -127,8 +138,9 @@ impl Device for SharedDirectory {
     fn start(&self, session: Session) {
         let connection = Arc::clone(&self.connection);
         let counters = Arc::clone(&self.counters);
+        let files = OpenFiles::new(self.descriptors);
         self.runner.start(session, |session, sources| {
-            ShareTask::new(session, connection, counters, sources)
+            ShareTask::new(session, connection, files, counters, sources)
         });
     }
 }

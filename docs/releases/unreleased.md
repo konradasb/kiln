@@ -750,3 +750,6 @@ the release page on GitHub shows this text.
 - The OpenAPI document describes the header `traceparent`, which every request accepts.
 - Memory and disk servers that use `kiln-content-server` ignore files that a VM attaches to a message.
   Previously, the server opened them.
+- With a low limit of open files, such as `kiln jail --open-files 1024`, the process of a VM keeps
+  [512 descriptors](https://github.com/konradasb/kiln/blob/main/docs/jail.md#restrictions) for the
+  API, snapshots and forks. Previously, vsock connections could use all of them.

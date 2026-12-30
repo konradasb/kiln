@@ -146,20 +146,31 @@ impl Connections {
     }
 
     /// Adds a new connection from a host program.
-    pub(crate) fn add_host_program(&mut self, stream: UnixStream, sources: &Sources) {
+    pub(crate) fn add_host_program(
+        &mut self,
+        stream: UnixStream,
+        settings: &VsockSettings,
+        sources: &Sources,
+    ) {
         let stream = Arc::new(stream);
         let is_added = stream.set_nonblocking(true).is_ok()
-            && self.add(Arc::clone(&stream), Stage::Greeting, sources);
+            && self.add(Arc::clone(&stream), Stage::Greeting, settings, sources);
         if !is_added {
             greeting::refuse(&stream, Refusal::TooManyConnections);
         }
     }
 
     /// Adds a connection. Returns `false` if the limit is reached.
-    fn add(&mut self, stream: Arc<UnixStream>, stage: Stage, sources: &Sources) -> bool {
+    fn add(
+        &mut self,
+        stream: Arc<UnixStream>,
+        stage: Stage,
+        settings: &VsockSettings,
+        sources: &Sources,
+    ) -> bool {
         let free = self.entries.iter().position(Option::is_none);
         let index = free.unwrap_or(self.entries.len());
-        if index >= MAX_CONNECTIONS {
+        if index >= MAX_CONNECTIONS || !settings.descriptors.include(&*stream) {
             return false;
         }
         let source = match sources.add_duplex(Arc::clone(&stream), Self::token(index)) {
@@ -328,7 +339,8 @@ impl Connections {
             Ok(socket) => {
                 let stream = Arc::new(UnixStream::from(socket));
                 let connection = Connection::from_guest(Arc::clone(&stream), request);
-                let is_added = self.add(stream, Stage::Known(Box::new(connection)), sources);
+                let stage = Stage::Known(Box::new(connection));
+                let is_added = self.add(stream, stage, settings, sources);
                 self.counters.begun_by_guest.add(is_added.into());
                 is_added
             }

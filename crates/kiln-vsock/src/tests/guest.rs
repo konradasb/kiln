@@ -54,6 +54,7 @@ impl Directory {
         VsockSettings {
             guest_cid: GuestCid::new(CID).unwrap(),
             host_ports: BTreeMap::from([(MAPPED_PORT, self.path("host"))]),
+            descriptors: GuestDescriptors::of_limit(None),
         }
     }
 
@@ -154,7 +155,17 @@ impl Guest {
         origin: SessionOrigin,
         directory: &Directory,
     ) -> Self {
-        let vsock = Vsock::new(worker, directory.listen().unwrap(), directory.settings());
+        Self::start_with(worker, origin, directory, directory.settings())
+    }
+
+    /// Starts the device with these settings.
+    pub(super) fn start_with(
+        worker: Arc<Worker>,
+        origin: SessionOrigin,
+        directory: &Directory,
+        settings: VsockSettings,
+    ) -> Self {
+        let vsock = Vsock::new(worker, directory.listen().unwrap(), settings);
         let vsock = vsock.unwrap();
         let mut guest = Self {
             device: DeviceUnderTest::start_as(origin, vsock, 0),

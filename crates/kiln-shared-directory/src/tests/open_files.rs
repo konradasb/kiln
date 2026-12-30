@@ -1,7 +1,7 @@
 //! Tests of transfers that the device executes itself.
 
 use std::fs::File;
-use std::io::{Seek, SeekFrom};
+use std::io::{Seek, SeekFrom, pipe};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -60,7 +60,11 @@ struct Sharing {
 impl Sharing {
     /// Returns a guest without open files.
     fn new() -> Self {
-        let (guest, server) = shared_directory();
+        Self::with_device(shared_directory())
+    }
+
+    /// Returns a guest without open files, with this device and this file server.
+    fn with_device((guest, server): (DeviceUnderTest<SharedDirectory>, UnixStream)) -> Self {
         Self {
             guest,
             server,
@@ -221,6 +225,23 @@ fn the_least_recently_used_file_is_closed() {
 }
 
 #[test]
+fn a_file_with_a_reserved_descriptor_is_closed() {
+    let worker = Arc::new(SharedDirectory::start_worker("test").unwrap());
+    // All descriptors are reserved.
+    let descriptors = GuestDescriptors::of_limit(Some(0));
+    let mut sharing = Sharing::with_device(shared_directory_of(worker, descriptors));
+    let (reader, writer) = pipe().unwrap();
+    sharing.send(READ, 0, 4, &[]);
+    sharing.pass(&writer.into(), READS);
+    // The end of the pipe shows that the device has closed its copy.
+    let mut reader = File::from(OwnedFd::from(reader));
+    assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+    // The server continues to transfer the content.
+    sharing.send(READ, 0, 4, &[]);
+    sharing.expect_frame(KINDS[1]);
+}
+
+#[test]
 fn a_failed_transfer_returns_the_error_of_the_host() {
     let read_only = File::open("/proc/self/exe").unwrap();
     let mut sharing = Sharing::with_file(read_only, READS_AND_WRITES);
@@ -306,7 +327,8 @@ fn a_stop_publishes_held_requests() {
     const REQUESTS_BEFORE_HOLD: usize = 2048;
     let worker = Arc::new(Worker::stepped().unwrap());
     let run_until_idle = || while worker.step(Duration::ZERO) != Step::Idle {};
-    let (guest, server) = shared_directory_of(Arc::clone(&worker));
+    let (guest, server) =
+        shared_directory_of(Arc::clone(&worker), GuestDescriptors::of_limit(None));
     let mut sharing = Sharing {
         guest,
         server,

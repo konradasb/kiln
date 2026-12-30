@@ -38,7 +38,7 @@ use super::virtio_devices::generate_mac_addresses;
 use super::working_set::EarlyUse;
 use super::{MachineError, PausedMachine, host_support, shares};
 use crate::events::{EventSender, MachineEvents};
-use crate::open_files::make_room_for_open_files;
+use crate::open_files::prepare_open_files;
 
 /// The maximum number of virtio devices that a VM has only once: the vsock device, the entropy
 /// source, the balloon and the device for memory hotplug.
@@ -89,7 +89,7 @@ impl PlannedMachine {
         let mut groundwork = if let Some(groundwork) = groundwork {
             groundwork
         } else {
-            make_room_for_open_files();
+            prepare_open_files();
             Groundwork::at_once()?
         };
         let (sender, events) = groundwork.take_events()?;

@@ -28,7 +28,7 @@ use super::passed_files::PassedFiles;
 use super::workers::first_worker;
 use crate::console::ConsoleFiles;
 use crate::events::{EventSender, MachineEvents, machine_events};
-use crate::open_files::make_room_for_open_files;
+use crate::open_files::prepare_open_files;
 use crate::vcpus::PreparedVcpuThread;
 
 /// The inputs of a machine besides its spec.
@@ -126,7 +126,7 @@ impl Groundwork {
     /// Fails if the hypervisor is missing, inaccessible or too old, or if the host cannot create a
     /// thread. The first use of the VM reports other errors.
     pub fn ahead() -> Result<Self, MachineError> {
-        make_room_for_open_files();
+        prepare_open_files();
         let hypervisor = open_hypervisor()?;
         let creation = thread("vm").spawn({
             let hypervisor = Arc::clone(&hypervisor);

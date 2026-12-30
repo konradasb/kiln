@@ -105,6 +105,7 @@ impl ShareTask {
     pub(crate) fn new(
         session: Session,
         connection: Arc<Connection>,
+        files: OpenFiles,
         counters: Arc<ShareCounters>,
         sources: &Sources,
     ) -> io::Result<Self> {
@@ -117,7 +118,7 @@ impl ShareTask {
             connection: sources.add(SharedConnection(connection), SOCKET)?,
             awaits_room: false,
             exchange: Exchange::new(),
-            files: OpenFiles::default(),
+            files,
             polling: AdaptivePolling::new(Instant::now()),
             coalescing: Coalescing::default(),
             counters,

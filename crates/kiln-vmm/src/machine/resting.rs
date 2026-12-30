@@ -37,7 +37,7 @@ use super::{IoDevices, MachineError, Parts, PausedMachine, shares};
 use crate::PausedVcpus;
 use crate::VcpuActivity;
 use crate::events::EventSender;
-use crate::open_files::make_room_for_open_files;
+use crate::open_files::prepare_open_files;
 use crate::vcpus::RestoringVcpus;
 
 /// A machine without running vCPUs and without outstanding requests of its devices. Only such a
@@ -198,7 +198,7 @@ impl RestingMachine {
             time_to_deadline_ms: _,
         } = state;
         let snapshot = memory.snapshot;
-        make_room_for_open_files();
+        prepare_open_files();
         let (sender, events) = files.groundwork.take_events()?;
         let AccessibleMemory {
             memory,

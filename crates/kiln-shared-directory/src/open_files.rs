@@ -10,6 +10,7 @@ use std::os::fd::OwnedFd;
 use kiln_file_server::{Direction, FileGrant, FileReply, FileTransfer, FileUse};
 use kiln_memory::GuestMemory;
 use kiln_units::ByteSize;
+use kiln_unix_socket::GuestDescriptors;
 use kiln_virtio::{Chain, QueueError};
 
 use crate::exchange::io_buffers;
@@ -25,12 +26,14 @@ const MAX_FILES: usize = 64;
 const WRITE_PIECE: ByteSize = ByteSize::from_kib(64);
 
 /// The files that the guest used last.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct OpenFiles {
     /// The files, by the number of their handle in the file server.
     files: BTreeMap<u64, UsedFile>,
     /// The number of uses of all files.
     uses: u64,
+    /// The file descriptors that the files can occupy.
+    descriptors: GuestDescriptors,
 }
 
 /// A file, and the time of its last use.
@@ -63,8 +66,21 @@ pub(crate) enum Route {
 }
 
 impl OpenFiles {
-    /// Adds a file. If there are too many, the least recently used one is closed.
+    /// Returns an empty set, whose files can occupy these file descriptors.
+    pub(crate) fn new(descriptors: GuestDescriptors) -> Self {
+        Self {
+            files: BTreeMap::new(),
+            uses: 0,
+            descriptors,
+        }
+    }
+
+    /// Adds a file. If there are too many, the least recently used one is closed. A file with a
+    /// reserved descriptor is closed immediately, and the server continues to transfer its content.
     pub(crate) fn add(&mut self, handle: u64, file: GrantedFile) {
+        if !self.descriptors.include(&file.file) {
+            return;
+        }
         let last_use = self.next_use();
         self.files.insert(handle, UsedFile { file, last_use });
         if self.files.len() > MAX_FILES {

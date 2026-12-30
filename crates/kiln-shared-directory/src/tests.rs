@@ -19,13 +19,19 @@ const REQUESTS: usize = 1;
 
 /// Returns an active device, and the server's end of its connection.
 fn shared_directory() -> (DeviceUnderTest<SharedDirectory>, UnixStream) {
-    shared_directory_of(Arc::new(SharedDirectory::start_worker("test").unwrap()))
+    let worker = Arc::new(SharedDirectory::start_worker("test").unwrap());
+    shared_directory_of(worker, GuestDescriptors::of_limit(None))
 }
 
-/// Returns an active device of this worker, and the server's end of its connection.
-fn shared_directory_of(worker: Arc<Worker>) -> (DeviceUnderTest<SharedDirectory>, UnixStream) {
+/// Returns an active device of this worker, and the server's end of its connection. The open files
+/// of the guest can occupy `descriptors`.
+fn shared_directory_of(
+    worker: Arc<Worker>,
+    descriptors: GuestDescriptors,
+) -> (DeviceUnderTest<SharedDirectory>, UnixStream) {
     let (near, far) = UnixStream::pair().unwrap();
-    let device = SharedDirectory::new(worker, "code", Connection::new(near).unwrap());
+    let connection = Connection::new(near).unwrap();
+    let device = SharedDirectory::new(worker, "code", connection, descriptors);
     (DeviceUnderTest::start(device, 0), far)
 }
 

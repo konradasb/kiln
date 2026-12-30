@@ -11,7 +11,7 @@ use arbitrary::Unstructured;
 use kiln_event_loop::Worker;
 use kiln_file_server::Connection;
 use kiln_shared_directory::SharedDirectory;
-use kiln_unix_socket::send_with_files;
+use kiln_unix_socket::{GuestDescriptors, send_with_files};
 use rustix::fs::{MemfdFlags, memfd_create};
 use vmm_sys_util::signal::block_signal;
 
@@ -109,7 +109,8 @@ pub fn shared_directory(data: &[u8]) {
     socket.set_nonblocking(true).unwrap();
     let worker = Arc::new(Worker::stepped().unwrap());
     let connection = Connection::new(near).unwrap();
-    let device = SharedDirectory::new(Arc::clone(&worker), "fuzz", connection);
+    let descriptors = GuestDescriptors::of_limit(None);
+    let device = SharedDirectory::new(Arc::clone(&worker), "fuzz", connection, descriptors);
     let file = memfd_create("shared", MemfdFlags::CLOEXEC).unwrap();
     let mut file = File::from(file);
     file.write_all(&[7; FILE_SIZE]).unwrap();

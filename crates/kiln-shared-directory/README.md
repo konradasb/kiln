@@ -50,7 +50,8 @@ sequenceDiagram
   Otherwise, it would interrupt the server after each request.
 - **Reads and writes of a passed file skip the server.** Such a transfer blocks the worker, so each
   directory has a worker of its own. The device keeps up to 64 files. It closes a file when the
-  guest does, and closes the least recently used one at the limit.
+  guest does, and closes the least recently used one at the limit. If the process has few free file
+  descriptors, the server continues to transfer the content.
 - **Interrupts are saved at high queue depths.** The device polls the queue and holds completed
   requests for up to 100 µs, as a disk does, if this has proved useful. It completes transfers of
   64 KiB or more immediately.
@@ -107,3 +108,5 @@ cargo test -p kiln-shared-directory     # on Linux
 - [0148](../../docs/decisions/0148-direct-access-to-shared-files.md): open files for the device
 - [0258](../../docs/decisions/0258-metadata-requests-of-shared-directories.md): fewer system calls
   and wakeups for metadata requests
+- [0263](../../docs/decisions/0263-file-descriptors-for-guests.md): the file descriptors that a
+  guest can occupy

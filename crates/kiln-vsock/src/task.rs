@@ -225,7 +225,8 @@ impl VsockTask {
     fn accept_host_programs(&mut self) {
         if self.has_pending_programs {
             for stream in self.host_side.arrivals.take() {
-                self.connections.add_host_program(stream, &self.sources);
+                self.connections
+                    .add_host_program(stream, &self.host_side.settings, &self.sources);
             }
         }
         if self.next_attempt.is_some_and(|time| Instant::now() < time) {
@@ -238,7 +239,11 @@ impl VsockTask {
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     self.next_attempt = None;
-                    self.connections.add_host_program(stream, &self.sources);
+                    self.connections.add_host_program(
+                        stream,
+                        &self.host_side.settings,
+                        &self.sources,
+                    );
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {

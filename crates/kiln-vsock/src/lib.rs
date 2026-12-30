@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 use activity::VsockCounters;
 use arrivals::Arrivals;
 use kiln_event_loop::Worker;
-use kiln_unix_socket::SocketPath;
+use kiln_unix_socket::{GuestDescriptors, SocketPath};
 use kiln_virtio::{Device, DeviceKind, Session, SessionOrigin, SessionRunner, read_registers};
 use thiserror::Error;
 use zerocopy::IntoBytes;
@@ -85,6 +85,8 @@ pub struct VsockSettings {
     /// The Unix sockets of host programs to which the guest can connect, by host port. A socket
     /// does not have to exist before the guest connects.
     pub host_ports: BTreeMap<u32, PathBuf>,
+    /// The file descriptors that connections can occupy.
+    pub descriptors: GuestDescriptors,
 }
 
 /// The vsock device.

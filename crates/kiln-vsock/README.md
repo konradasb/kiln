@@ -112,7 +112,8 @@ buffer.
   connections are not affected.
 - **The guest ignores the credit:** Kiln resets this connection.
 - **The guest opens many connections:** the limit is 1024 connections, including those of host
-  programs. The buffers therefore occupy at most 64 MiB.
+  programs. The buffers therefore occupy at most 64 MiB. With a low limit of open files, Kiln
+  refuses connections earlier, so that 512 file descriptors remain for the rest of the process.
 - **The process has no free file descriptor for a host program:** the program waits. The device
   tries again after 100 ms.
 - **The guest sends many invalid packets, and does not read the replies:** Kiln queues up to 256
@@ -177,3 +178,5 @@ cargo xtask fuzz vsock
 - [0016](../../docs/decisions/0016-vsock-on-unix-sockets.md): the protocol for host programs, and
   Unix sockets
 - [0118](../../docs/decisions/0118-vsock-over-the-api.md): connections over the API
+- [0263](../../docs/decisions/0263-file-descriptors-for-guests.md): the file descriptors that a
+  guest can occupy

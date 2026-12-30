@@ -38,7 +38,7 @@ the line has a reason, and the connection is closed:
 |---|---|
 | `refused port-closed` | No program in the guest listens on the port |
 | `refused invalid-request` | The first line is not `connect` and a port |
-| `refused too-many-connections` | The device has 1024 connections already |
+| `refused too-many-connections` | The device has 1024 connections already, or the process of the VM has [few free file descriptors](jail.md#restrictions) |
 
 The SDKs do this in `connect_to_guest` (Rust, Python), `connectToGuest` (TypeScript) and `DialGuest`
 (Go).
@@ -86,3 +86,4 @@ Decision records:
 
 - [0016](decisions/0016-vsock-on-unix-sockets.md): Vsock over Unix sockets
 - [0118](decisions/0118-vsock-over-the-api.md): vsock connections over the API
+- [0263](decisions/0263-file-descriptors-for-guests.md): File descriptors for guests

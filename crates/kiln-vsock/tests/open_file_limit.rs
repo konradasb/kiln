@@ -10,6 +10,7 @@ use std::time::Duration;
 use std::{env, process};
 
 use kiln_event_loop::Worker;
+use kiln_unix_socket::GuestDescriptors;
 use kiln_virtio::DeviceUnderTest;
 use kiln_vsock::{GuestCid, Vsock, VsockSettings, VsockSocket};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket};
@@ -27,6 +28,7 @@ fn a_host_program_waits_until_a_file_is_available() {
     let settings = VsockSettings {
         guest_cid: GuestCid::new(3).unwrap(),
         host_ports: BTreeMap::new(),
+        descriptors: GuestDescriptors::of_limit(None),
     };
     let worker = Arc::new(Worker::start("test").unwrap());
     let device = Vsock::new(worker, VsockSocket::listen(&path).unwrap(), settings).unwrap();

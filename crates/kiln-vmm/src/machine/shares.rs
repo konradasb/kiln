@@ -19,6 +19,7 @@ use rustix::fs::{Mode, OFlags, open};
 
 use super::MachineError;
 use super::passed_files::{PassedFiles, Use};
+use crate::open_files::guest_descriptors;
 
 /// The maximum size of the saved nodes of all shared directories. The state of a VM is limited to
 /// 256 MiB, and the other half is for the open files and all other devices.
@@ -94,7 +95,8 @@ pub(super) fn device(
     server: Connection,
     worker: Arc<Worker>,
 ) -> SharedDirectory {
-    SharedDirectory::new(worker, share.tag.as_deref().unwrap_or_default(), server)
+    let tag = share.tag.as_deref().unwrap_or_default();
+    SharedDirectory::new(worker, tag, server, guest_descriptors())
 }
 
 /// Returns the state of each file server of a machine at rest.

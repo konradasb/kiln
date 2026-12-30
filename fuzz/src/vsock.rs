@@ -9,6 +9,7 @@ use std::sync::Arc;
 use arbitrary::{Arbitrary, Unstructured};
 use kiln_event_loop::Worker;
 use kiln_test_files::TestDirectory;
+use kiln_unix_socket::GuestDescriptors;
 use kiln_vsock::{GuestCid, Vsock, VsockSettings, VsockSocket};
 
 use crate::device_session::{self, HostSide, Request, any_request};
@@ -136,6 +137,7 @@ pub fn vsock(data: &[u8]) {
     let settings = VsockSettings {
         guest_cid: GuestCid::new(CID).unwrap(),
         host_ports: BTreeMap::from([(HOST_PORT, host)]),
+        descriptors: GuestDescriptors::of_limit(None),
     };
     let worker = Arc::new(Worker::stepped().unwrap());
     let device = Vsock::new(
