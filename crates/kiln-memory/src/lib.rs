@@ -6,9 +6,9 @@
 //! addresses that a [`HostRange`] or [`IoBuffers`] has validated.
 //!
 //! Only this crate accesses guest memory. All of its unsafe code is in private modules: `mapping`
-//! for mappings and their backing files, `host` for advice to the kernel, `device_memory` for registers of devices, `io_buffers`,
-//! `write_back` and `joint_sync` for system calls, and `fault_file`, `withheld_memory` and
-//! `present_pages` for page tables.
+//! for mappings and their backing files, `host` for advice to the kernel, `device_memory` for
+//! registers of devices, `io_buffers`, `write_back` and `joint_sync` for system calls, and
+//! `fault_file`, `withheld_memory` and `present_pages` for page tables.
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 

@@ -1,7 +1,7 @@
 //! The state of a `GICv3` with an ITS.
 //!
-//! The state consists of lists of registers, with their offsets in the specification of the GIC, and
-//! of tables in the guest memory. Each list has the order in which KVM must receive the values.
+//! The state consists of lists of registers, with their offsets in the specification of the GIC,
+//! and of tables in the guest memory. Each list has the order in which KVM must receive the values.
 
 use serde::{Deserialize, Serialize};
 

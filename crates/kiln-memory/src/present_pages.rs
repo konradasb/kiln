@@ -5,7 +5,8 @@
 //! page table of the process provides the same information in 20 µs.
 //!
 //! This is only valid for memory that is private to this process. A page of shared memory can have
-//! content that this process has not accessed yet. The file with the page table exists only on Linux.
+//! content that this process has not accessed yet. The file with the page table exists only on
+//! Linux.
 #![expect(unsafe_code, reason = "the kernel writes to a list that it is given")]
 
 use std::fs::File;
