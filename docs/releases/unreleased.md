@@ -711,3 +711,7 @@ the release page on GitHub shows this text.
 - `Client.migrate` of the TypeScript SDK reports a remote destination that disappears just after it
   has accepted the migration. Previously, this could end the program with an uncaught exception, or
   let the source wait for the destination.
+- On macOS, the Rust SDK and the commands always report why the server refused a large request.
+  Previously, the error could be a lost connection.
+- The Rust SDK and the commands always report why Kiln refused a connection to a port of a guest.
+  Previously, the error could be a broken pipe if Kiln refused it before it had read the request.

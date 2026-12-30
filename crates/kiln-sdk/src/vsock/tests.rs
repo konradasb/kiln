@@ -89,6 +89,24 @@ fn a_refusal_contains_the_reason() {
 }
 
 #[test]
+fn a_refusal_can_precede_the_request() {
+    let socket = unused_path("sdk-vsock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let vsock = GuestVsock::Socket(socket.clone());
+    let mut stream = vsock.open(deadline_after(LONG)).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    server.write_all(b"refused too-many-connections\n").unwrap();
+    drop(server);
+    match request_port(&mut stream, 1024) {
+        Err(VsockError::Refused { port: 1024, reason }) => {
+            assert_eq!(reason, Refusal::TooManyConnections);
+        }
+        other => unreachable!("{other:?}"),
+    }
+    fs::remove_file(socket).unwrap();
+}
+
+#[test]
 fn a_guest_without_a_driver_causes_a_timeout() {
     let timeout = Duration::from_millis(20);
     let error = connect([""], |socket| connect_to_guest(socket, 1024, timeout)).unwrap_err();

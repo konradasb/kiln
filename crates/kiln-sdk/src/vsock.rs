@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 
 use crate::endpoint::Connection;
-use crate::timed_stream::{Limits, TimedStream, deadline_after};
+use crate::timed_stream::{Limits, TimedStream, deadline_after, is_closed_by_peer};
 use crate::{Client, Error as RequestError};
 
 /// Maximum length of a reply in bytes.
@@ -142,18 +142,9 @@ impl GuestVsock {
     /// Attempts a single connection.
     fn connect_once(&self, port: u32, deadline: Option<Instant>) -> Result<UnixStream, VsockError> {
         let mut stream = self.open(deadline)?;
-        stream.send(format!("connect {port}\n").as_bytes(), &[])?;
-        let reply = read_line(&mut stream).map_err(RequestError::of_connection)?;
-        if reply == "connected" {
-            let stream = stream.into_unix_stream();
-            return stream.map_err(VsockError::Interrupted);
-        }
-        let reason = match reply.strip_prefix("refused ").unwrap_or(&reply) {
-            "port-closed" => Refusal::PortClosed,
-            "too-many-connections" => Refusal::TooManyConnections,
-            other => Refusal::Other(other.to_owned()),
-        };
-        Err(VsockError::Refused { port, reason })
+        request_port(&mut stream, port)?;
+        let stream = stream.into_unix_stream();
+        stream.map_err(VsockError::Interrupted)
     }
 
     /// Opens a connection for the request of a port.
@@ -184,6 +175,26 @@ impl From<RequestError> for VsockError {
             error => Self::NotRequested(Box::new(error)),
         }
     }
+}
+
+/// Requests a connection to a port, and returns once the guest has accepted it.
+fn request_port(stream: &mut Connection, port: u32) -> Result<(), VsockError> {
+    match stream.send(format!("connect {port}\n").as_bytes(), &[]) {
+        // Kiln can refuse the connection before it reads the request. The reply with the reason can
+        // still be read. Without a reply, the read fails.
+        Err(RequestError::Interrupted(error)) if is_closed_by_peer(&error) => {}
+        sent => sent?,
+    }
+    let reply = read_line(stream).map_err(RequestError::of_connection)?;
+    if reply == "connected" {
+        return Ok(());
+    }
+    let reason = match reply.strip_prefix("refused ").unwrap_or(&reply) {
+        "port-closed" => Refusal::PortClosed,
+        "too-many-connections" => Refusal::TooManyConnections,
+        other => Refusal::Other(other.to_owned()),
+    };
+    Err(VsockError::Refused { port, reason })
 }
 
 /// Reads one line and no further byte, because the following data comes from the guest.
