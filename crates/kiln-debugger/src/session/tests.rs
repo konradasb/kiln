@@ -326,11 +326,17 @@ fn a_step_on_arm_masks_interrupts() {
     assert_eq!(debugger.guest.value(0, "SPSR_EL1"), 0x5);
     assert_eq!(debugger.guest.value(0, "cpsr"), 0x3c5);
 
+    // The first instruction after the exception vectors is not in a handler.
+    let mut debugger = Debugger::new(SimulatedGuest::aarch64());
+    debugger.run("vCont;s:1");
+    assert_eq!(debugger.guest.value(0, "cpsr"), 0xc5);
+    debugger.guest.set(0, "pc", 0x4800);
+    debugger.trap(0, step);
+    assert_eq!(debugger.guest.value(0, "cpsr"), 0x5);
+
     // `mrs x0, DAIF` shows the mask to the guest.
-    debugger.guest.set(0, "pc", 0x8000);
-    debugger.guest.set(0, "cpsr", 0x5);
+    let mut debugger = Debugger::new(SimulatedGuest::aarch64());
     debugger.guest.write_u64(0x8000, 0xd53b_4220);
-    debugger.reply();
     debugger.run("vCont;s:1");
     assert_eq!(debugger.guest.value(0, "cpsr"), 0x5);
 }
@@ -445,6 +451,8 @@ fn a_lost_connection_returns_the_exceptions_of_an_unused_request() {
     let exceptions = debugger.session.detach(&mut debugger.guest, request);
     assert_eq!(exceptions, [(1, Exception::Debug(1 << 14))].into());
     assert_eq!(debugger.guest.bytes(0x9000), [0x55]);
+    // Commands that arrived before the end have no effect.
+    assert_eq!(debugger.request("c"), None);
 }
 
 #[test]
