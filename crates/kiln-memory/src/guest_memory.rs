@@ -5,6 +5,7 @@ mod attached_files;
 mod content;
 mod creation;
 mod file_sizes;
+mod frozen_copy;
 mod huge_pages;
 mod plugging;
 mod residency;

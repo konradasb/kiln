@@ -107,7 +107,14 @@ crate ([0250](../../docs/decisions/0250-write-log-of-vhost-user-back-ends.md)).
 **The memory as a file.** Snapshots, streams and restores use a single file format: all ranges
 consecutively, with holes for zeros. To find the pages that the guest has never used, Kiln asks the
 kernel for the page table of the process. This takes 20 µs for a guest with 512 MiB. Reading the
-memory would take 45 ms.
+memory would take 45 ms. On macOS, `mincore` also reports compressed and swapped pages, and
+`mach_vm_region` reports the parts that are mapped from files.
+
+**A frozen copy.** On macOS, `GuestMemory::frozen_copy` maps the memory a second time with
+copy-on-write (`mach_vm_remap`). The guest can continue at once, and a snapshot of the copy remains
+consistent. The call takes 7 to 20 µs for 64 MiB with few used pages, and about 0.5 µs more for each
+used page of 16 KiB (Apple M4). Linux has no such call within a process. Kiln forks the process or
+protects the pages there.
 
 **Attached files.** A guest can access a file as memory (virtio-pmem). `GuestMemory::attach_files`
 maps the files behind RAM and the hotplug range, each at the first free multiple of 1 GiB. An
@@ -161,6 +168,12 @@ guest hangs. The control thread therefore calls `check_file_sizes` every 5 s whi
 and stops the VM if a file is smaller than at the time of its mapping
 ([0219](../../docs/decisions/0219-size-checks-of-mapped-files.md)).
 
+**macOS behaves differently.** A private mapping keeps the old content of a file that is truncated
+or overwritten later, also for pages that nobody has read yet (observed on macOS 26.5). The signal
+handler remains for errors of the disk. Hypervisor.framework does not follow a mapping that is
+replaced: the guest would keep the old memory. `GuestMemory::clear` therefore writes zeros to the
+used pages of a lazily restored guest, instead of mapping new memory.
+
 **A host without memory** cannot be handled here. The kernel kills a process if no memory is left,
 as for any other VMM.
 
@@ -193,6 +206,7 @@ memory copy.
 | `guest_memory/plugging.rs`, `plugged_blocks.rs` | hotplug |
 | `guest_memory/attached_files.rs` | files that the guest accesses as memory |
 | `guest_memory/file_sizes.rs` | the detection of truncated files without an access |
+| `guest_memory/frozen_copy.rs` | the copy-on-write copy within the process, on macOS |
 | `guest_memory/huge_pages.rs`, `mapping/huge_pages.rs` | the repair of huge pages that a fork has split |
 | `guest_memory/residency.rs` | the amount of memory that the host has provided, and its allocation in advance |
 | `layout.rs` | the addresses of RAM on each architecture |
@@ -201,6 +215,7 @@ memory copy.
 | `mapping/instruction_cache.rs` | instruction caches of aarch64 after a write of a debugger |
 | `mapping.rs`, `mapping/` | `mmap`, file mappings and the signal handler |
 | `host.rs`, `host/linux.rs`, `host/macos.rs` | the operations that differ between the systems: advice on pages, memory files and page sizes |
+| `host/macos/address_space.rs` | the calls of the Mach kernel |
 | `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
 | `device_memory.rs` | the mapping of registers of a passed-through device |

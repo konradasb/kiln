@@ -9,12 +9,12 @@ use std::ops::Range;
 use kiln_units::ByteSize;
 
 use super::{Kind, Mapping, PAGE_SIZE, Pages};
-use crate::host::has_swap_space;
+use crate::host::{PAGED_OUT, file_ranges, hides_swapped_pages};
 
 /// The number of pages for one call. The kernel writes one byte for each.
 const PAGES_AT_ONCE: usize = 4096;
 
-/// The bit that is set for a resident page. The other bits are undefined.
+/// The bit that is set for a resident page. Linux does not define the other bits.
 const IS_RESIDENT: u8 = 1;
 
 impl Mapping {
@@ -27,7 +27,7 @@ impl Mapping {
         offset: usize,
         length: usize,
     ) -> Option<io::Result<ByteSize>> {
-        let resident = match self.resident_ranges(offset, length)? {
+        let resident = match self.pages_with(IS_RESIDENT, offset, length)? {
             Ok(resident) => resident,
             Err(error) => return Some(Err(error)),
         };
@@ -40,30 +40,57 @@ impl Mapping {
     /// Returns the addresses of all pages that may contain other data than zeros, in ascending
     /// order. Returns `None` if they are unknown.
     ///
-    /// `mincore` does not distinguish a page in swap space from a page that was never used. The
-    /// pages are therefore only known if the host has no swap space.
+    /// On Linux, `mincore` does not distinguish a page in swap space from a page that was never
+    /// used. The pages are therefore only known if the host has no swap space.
     pub(crate) fn used_addresses(&self) -> Option<Vec<Range<u64>>> {
-        let is_private = matches!(self.kind, Kind::Private(Pages::Transparent | Pages::Small));
-        if !is_private || self.is_watched() || has_swap_space() {
-            return None;
-        }
-        let used = self.resident_ranges(0, self.length)?.ok()?;
-        // The removal of swap space brings its pages back, so none was missing if there is no swap
-        // space now either.
-        if has_swap_space() {
-            return None;
-        }
+        let used = self.used_offsets()?.into_iter();
         let first = self.start.as_ptr().addr();
         let address = |offset| u64::try_from(first.checked_add(offset)?).ok();
-        let used = used.into_iter();
         used.map(|used| Some(address(used.start)?..address(used.end)?))
             .collect()
     }
 
-    /// Returns the offsets of the resident pages of a range, in ascending order. The range must
-    /// consist of whole pages. Returns `None` if the mapping does not contain the range.
-    fn resident_ranges(
+    /// Like [`Self::used_addresses`], with offsets into the mapping.
+    pub(super) fn used_offsets(&self) -> Option<Vec<Range<usize>>> {
+        let is_private = matches!(self.kind, Kind::Private(Pages::Transparent | Pages::Small));
+        if !is_private {
+            return None;
+        }
+        // An unread page of a file is not resident, but has content.
+        let of_files = if self.is_watched() {
+            self.offsets_of_files()?
+        } else {
+            Vec::new()
+        };
+        if hides_swapped_pages() {
+            return None;
+        }
+        let used = self.pages_with(IS_RESIDENT | PAGED_OUT, 0, self.length)?;
+        let used = used.ok()?;
+        // The removal of swap space brings its pages back, so none was missing if there is no swap
+        // space now either.
+        if hides_swapped_pages() {
+            return None;
+        }
+        Some(union(used, of_files))
+    }
+
+    /// Returns the parts of the mapping that contain pages of files, or `None` if they are unknown.
+    fn offsets_of_files(&self) -> Option<Vec<Range<usize>>> {
+        let first = self.start.as_ptr().addr();
+        let addresses = first..first.checked_add(self.mapped_length())?;
+        let ranges = file_ranges(&addresses)?.into_iter();
+        ranges
+            .map(|range| Some(range.start.checked_sub(first)?..range.end.checked_sub(first)?))
+            .collect()
+    }
+
+    /// Returns the offsets of the pages of a range for which `mincore` sets one of these bits, in
+    /// ascending order. The range must start at a page. Returns `None` if the mapping does not
+    /// contain the range.
+    fn pages_with(
         &self,
+        bits: u8,
         offset: usize,
         length: usize,
     ) -> Option<io::Result<Vec<Range<usize>>>> {
@@ -86,7 +113,7 @@ impl Mapping {
             }
             let addresses = (start..end).step_by(PAGE_SIZE);
             for (page, state) in addresses.zip(&pages) {
-                if state & IS_RESIDENT == 0 {
+                if state & bits == 0 {
                     continue;
                 }
                 let next = page.checked_add(PAGE_SIZE)?;
@@ -98,5 +125,35 @@ impl Mapping {
             start = start.checked_add(size)?;
         }
         Some(Ok(found))
+    }
+}
+
+/// Returns the union of two lists of ranges, both in ascending order without overlaps.
+fn union(first: Vec<Range<usize>>, second: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    if second.is_empty() {
+        return first;
+    }
+    let mut all = first;
+    all.extend(second);
+    all.sort_unstable_by_key(|range| range.start);
+    let mut joined: Vec<Range<usize>> = Vec::with_capacity(all.len());
+    for range in all {
+        match joined.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => joined.push(range),
+        }
+    }
+    joined
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_union_has_no_overlaps() {
+        let joined = union(vec![0..2, 4..5, 9..10], vec![1..4, 6..7, 9..12]);
+        assert_eq!(joined, [0..5, 6..7, 9..12]);
+        assert_eq!(union(vec![1..2, 2..3], Vec::new()), [1..2, 2..3]);
     }
 }

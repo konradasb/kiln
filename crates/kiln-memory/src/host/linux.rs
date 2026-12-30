@@ -3,6 +3,8 @@
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
+use std::ops::Range;
+use std::ptr::NonNull;
 
 use kiln_units::ByteSize;
 use rustix::fs::{FsWord, MemfdFlags, SealFlags, fcntl_add_seals, fstatfs, memfd_create};
@@ -86,7 +88,29 @@ pub(crate) fn is_remote(file: &File) -> io::Result<bool> {
     Ok(REMOTE.contains(&fstatfs(file)?.f_type))
 }
 
-/// Returns whether the host has swap space.
-pub(crate) fn has_swap_space() -> bool {
+/// The bit of a page in the result of `mincore` that has content outside the memory. Linux has no
+/// such bit.
+pub(crate) const PAGED_OUT: u8 = 0;
+
+/// Whether [`file_ranges`] knows the pages of files.
+pub(crate) const KNOWS_FILE_RANGES: bool = false;
+
+/// Whether the guest sees new memory that replaces a part of a mapping. KVM follows the mapping.
+pub(crate) const GUEST_SEES_REPLACED_MEMORY: bool = true;
+
+/// Returns whether `mincore` reports a page in swap space like an unused one, which is so if the
+/// host has swap space.
+pub(crate) fn hides_swapped_pages() -> bool {
     sysinfo().totalswap > 0
+}
+
+/// Returns `None`, because Linux has no copy-on-write copy within a process.
+#[expect(clippy::unnecessary_wraps, reason = "the call can fail on macOS")]
+pub(crate) fn frozen_copy(_start: NonNull<u8>, _length: usize) -> io::Result<Option<NonNull<u8>>> {
+    Ok(None)
+}
+
+/// Returns `None`, because the parts of files are unknown.
+pub(crate) fn file_ranges(_range: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    None
 }

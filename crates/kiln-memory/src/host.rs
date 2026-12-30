@@ -17,7 +17,8 @@ use macos as system;
 use std::ffi::c_void;
 
 pub(crate) use system::{
-    PAGE_SIZE, create_memory_file, flags_for_reserved_pages, has_swap_space, is_remote,
+    GUEST_SEES_REPLACED_MEMORY, KNOWS_FILE_RANGES, PAGE_SIZE, PAGED_OUT, create_memory_file,
+    file_ranges, flags_for_reserved_pages, frozen_copy, hides_swapped_pages, is_remote,
 };
 
 /// Advice to the kernel on a part of a mapping.

@@ -18,6 +18,7 @@ use rustix::io::Errno;
 
 use super::{GuestMemory, Region};
 use crate::address_range::address_range;
+use crate::host::KNOWS_FILE_RANGES;
 use crate::{DataSearch, MemoryError, RamRange};
 pub use page_runs::PageRun;
 
@@ -85,7 +86,7 @@ impl GuestMemory {
         }
         let table = self.shared.present.get();
         // Withheld content is not in the page table, and may be anything.
-        if self.is_withheld() {
+        if self.is_withheld() && !KNOWS_FILE_RANGES {
             return None;
         }
         let mut positions = Vec::new();

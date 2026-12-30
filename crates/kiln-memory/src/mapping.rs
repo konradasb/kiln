@@ -26,10 +26,11 @@ pub(crate) use allocation::Pages;
 use file_transfer::{read_file, write_file};
 use kiln_units::ByteSize;
 use lost_pages::Watch;
+use rustix::io::Errno;
 use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous, munmap};
 use shared_copy::{WORD, copy_in, copy_out, is_zero};
 
-use crate::host::{PAGE_SIZE, PageAdvice, advise};
+use crate::host::{GUEST_SEES_REPLACED_MEMORY, PAGE_SIZE, PageAdvice, advise, frozen_copy};
 use crate::present_pages::PresentPages;
 
 /// The alignment of huge pages, on x86-64 and on aarch64 with 4 KiB pages.
@@ -255,6 +256,29 @@ impl Mapping {
         Ok(mapping)
     }
 
+    /// Returns a mapping with the current content, in which later writes to this one do not appear.
+    /// Pages are copied at the first write to either of the two. Returns `None` if the host does
+    /// not support this. Fails for shared memory.
+    pub(crate) fn frozen_copy(&self) -> io::Result<Option<Self>> {
+        if !matches!(self.kind, Kind::Private(_)) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let Some(start) = frozen_copy(self.start, self.mapped_length())? else {
+            return Ok(None);
+        };
+        let copy = Self {
+            start,
+            length: self.length,
+            kind: self.kind,
+            watch: OnceLock::new(),
+        };
+        copy.keep_from_core_dumps()?;
+        if self.is_watched() {
+            copy.watch_for_losses()?;
+        }
+        Ok(Some(copy))
+    }
+
     /// Returns the size of the whole pages that contain the mapping. It exceeds the size of the
     /// mapping if the pages of the host are larger than those of the guest.
     fn mapped_length(&self) -> usize {
@@ -366,13 +390,20 @@ impl Mapping {
         }
         // Freed pages of a file mapping would have the content of the file again.
         if self.is_watched() {
-            return self.replace_with_new_memory();
+            return if GUEST_SEES_REPLACED_MEMORY {
+                self.replace_with_new_memory()
+            } else {
+                self.zero_used_pages()
+            };
         }
         let advice = self.kind.advice_to_clear();
         // SAFETY: the range is the mapping of this value, which remains mapped. The guest may also
         // change the content at any time, so no code relies on it.
-        unsafe { advise(self.start.as_ptr().cast(), self.mapped_length(), advice) }?;
-        Ok(())
+        match unsafe { advise(self.start.as_ptr().cast(), self.mapped_length(), advice) } {
+            // macOS cannot free the pages while a frozen copy shares them.
+            Err(Errno::NOTSUP) if !GUEST_SEES_REPLACED_MEMORY => self.zero_used_pages(),
+            cleared => Ok(cleared?),
+        }
     }
 
     /// Returns the whole pages within `length` bytes from `offset` to the host, on a best-effort

@@ -2,6 +2,8 @@
 //!
 //! macOS has no huge pages that a program can request. A request for them returns an error.
 
+mod address_space;
+
 use std::ffi::{c_int, c_void};
 use std::fs::File;
 use std::io;
@@ -17,6 +19,7 @@ use rustix::shm;
 use super::PageAdvice;
 use crate::ReservedPageSize;
 use crate::mapping::Pages;
+pub(crate) use address_space::{file_ranges, frozen_copy};
 
 /// The page size of the host, and therefore the granularity of mappings.
 pub(crate) const PAGE_SIZE: usize = 16384;
@@ -94,9 +97,21 @@ pub(crate) fn is_remote(file: &File) -> io::Result<bool> {
     Ok(fstatfs(file)?.f_flags & IS_LOCAL == 0)
 }
 
-/// Returns true, because macOS creates its swap space when it needs some.
-pub(crate) fn has_swap_space() -> bool {
-    true
+/// The bit of a page in the result of `mincore` that has content outside the memory: compressed, or
+/// in swap space.
+pub(crate) const PAGED_OUT: u8 = 0x20;
+
+/// Whether [`file_ranges`] knows the pages of files.
+pub(crate) const KNOWS_FILE_RANGES: bool = true;
+
+/// Whether the guest sees new memory that replaces a part of a mapping. Hypervisor.framework keeps
+/// the previous memory for the guest.
+pub(crate) const GUEST_SEES_REPLACED_MEMORY: bool = false;
+
+/// Returns whether `mincore` reports a page in swap space like an unused one. macOS has
+/// [`PAGED_OUT`] for such pages.
+pub(crate) fn hides_swapped_pages() -> bool {
+    false
 }
 
 #[cfg(test)]

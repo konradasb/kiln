@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io;
+use std::iter;
 use std::ptr::{self, NonNull};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -95,6 +96,24 @@ impl Mapping {
                 let zeros = ZEROS.get(..size).ok_or_else(beyond)?;
                 self.write(offset, zeros).ok_or_else(beyond)?;
                 offset = offset.saturating_add(size);
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes zeros to all pages with other content. The pages stay allocated.
+    pub(super) fn zero_used_pages(&self) -> io::Result<()> {
+        let beyond = || io::Error::from(io::ErrorKind::InvalidInput);
+        let used = self.used_offsets();
+        for range in used.unwrap_or_else(|| iter::once(0..self.length).collect()) {
+            let end = range.end.min(self.length);
+            for offset in range.step_by(PAGE_SIZE) {
+                let size = PAGE_SIZE.min(end.abs_diff(offset));
+                // A write to a page of a file would allocate memory for its copy.
+                if self.is_zero(offset, size) != Some(true) {
+                    let zeros = ZEROS.get(..size).ok_or_else(beyond)?;
+                    self.write(offset, zeros).ok_or_else(beyond)?;
+                }
             }
         }
         Ok(())

@@ -137,7 +137,7 @@ impl Mapping {
     }
 
     /// Starts to watch for unreadable files, unless the mapping is already watched.
-    fn watch_for_losses(&self) -> io::Result<()> {
+    pub(super) fn watch_for_losses(&self) -> io::Result<()> {
         if self.watch.get().is_none() {
             let start = self.start.as_ptr().addr();
             // The mapping exists, so its end does not overflow.
