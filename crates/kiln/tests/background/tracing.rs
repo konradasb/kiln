@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
@@ -206,10 +207,13 @@ fn a_missing_collector_does_not_delay_a_vm() {
     };
     with_endpoint(user.script_command(&["run", "--detach"], "web", COUNT, &[]));
     user.wait_for_output("web", "COUNT 3\r\n");
+    let started = Instant::now();
     for _ in 0..50 {
         with_endpoint(user.command(&["pause", "web"]));
         with_endpoint(user.command(&["resume", "web"]));
     }
+    // With one timeout per command, this would take 200 s.
+    assert!(started.elapsed() < Duration::from_secs(60));
     let count = || user.kiln(&["logs", "web"]).matches("COUNT").count();
     let before = count();
     wait("the guest continues", || count() > before + 2);

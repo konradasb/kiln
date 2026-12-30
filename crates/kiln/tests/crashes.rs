@@ -6,6 +6,7 @@
 
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
@@ -18,6 +19,23 @@ use rustix::process::{Pid, Signal, kill_process};
 /// The guest prints up to 75 kB, which takes 17 seconds with nested virtualization, and several
 /// times as long during other tests.
 const DEADLINE: Duration = Duration::from_secs(180);
+
+/// A private runtime directory. A killed process leaves its files there. It is removed on drop.
+struct RuntimeDirectory(PathBuf);
+
+impl RuntimeDirectory {
+    fn new() -> Self {
+        let path = env::temp_dir().join(format!("kiln-crashes-{}", process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for RuntimeDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 /// The arguments of `kiln run` for a Linux guest with this shell command.
 fn arguments(command: &str) -> Vec<String> {
@@ -57,11 +75,13 @@ fn end_of(process: &mut Child) -> ExitStatus {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_fatal_signal_ends_kiln_during_startup_and_later() {
+    let directory = RuntimeDirectory::new();
     let arguments = arguments("while true; do echo COUNT; done");
     let mut told = 0;
     for round in 0..40 {
         let mut kiln = Command::new(&arguments[0]);
         kiln.args(&arguments[1..]).stdin(Stdio::null());
+        kiln.env("XDG_RUNTIME_DIR", &directory.0);
         let mut kiln = kiln
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

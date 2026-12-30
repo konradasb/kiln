@@ -153,7 +153,7 @@ fn an_unprivileged_user_can_publish_a_port() {
     let forkable = ["--set=lifecycle.forkable=true"];
     user.run_script_with(&["run", "--detach", &network], "web", script, &forkable);
     // passt accepts connections while the guest is still booting, and these connections hang.
-    user.wait_for_output("web", "READY");
+    user.wait_for_output("web", "\nREADY");
     wait("the guest answers", || answers(port));
 
     // The published port remains with the parent, and a child has no published port.

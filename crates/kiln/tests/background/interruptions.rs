@@ -47,6 +47,25 @@ fn start_large_vm(user: &User) {
     user.wait_for_output("web", "COUNT 3\r\n");
 }
 
+/// Runs a command that writes a snapshot, and interrupts it when the file with the memory exists.
+/// Returns whether the interruption has removed the snapshot. The command may also finish before
+/// the signal arrives, and then the snapshot must be complete.
+fn leaves_nothing(user: &User, arguments: &[&str], snapshot: &str) -> bool {
+    let mut command = user.command(arguments);
+    let mut running = command.stdout(Stdio::null()).spawn().unwrap();
+    wait("the snapshot has begun", || {
+        fs::exists(format!("{snapshot}/memory")).unwrap()
+    });
+    send("-TERM", &running);
+    let status = running.wait().unwrap();
+    assert!(status.success() || status.signal() == Some(SIGTERM));
+    let is_gone = !fs::exists(snapshot).unwrap();
+    if !is_gone {
+        user.kiln(&["snapshot", "inspect", snapshot]);
+    }
+    is_gone
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn an_interrupted_snapshot_leaves_no_files() {
@@ -55,15 +74,8 @@ fn an_interrupted_snapshot_leaves_no_files() {
     start_large_vm(&user);
     let is_interrupted = (0..MAX_ATTEMPTS).any(|attempt| {
         let snapshot = storage.at(&format!("web-{attempt}"));
-        let mut creation = user.command(&["snapshot", "create", "web", &snapshot]);
-        let mut creation = creation.stdout(Stdio::null()).spawn().unwrap();
-        wait("the snapshot has begun", || {
-            fs::exists(format!("{snapshot}/memory")).unwrap()
-        });
-        send("-TERM", &creation);
-        let status = creation.wait().unwrap();
-        assert!(status.success() || status.signal() == Some(SIGTERM));
-        !fs::exists(&snapshot).unwrap()
+        let create = ["snapshot", "create", "web", &snapshot];
+        leaves_nothing(&user, &create, &snapshot)
     });
     assert!(is_interrupted);
     assert_eq!(user.inspect("web")["state"], "running");
@@ -80,19 +92,6 @@ fn an_interrupted_snapshot_leaves_no_files() {
     user.expect_no_vms();
 }
 
-/// Runs the command until the output exists, interrupts it, and returns whether the output is gone.
-/// The command may also finish before the signal arrives.
-fn leaves_nothing(mut command: Command, output: &str, first_file: &str) -> bool {
-    let mut running = command.stdout(Stdio::null()).spawn().unwrap();
-    wait("the merge has begun", || fs::exists(first_file).unwrap());
-    send("-TERM", &running);
-    let status = running.wait().unwrap();
-    assert!(status.success() || status.signal() == Some(SIGTERM));
-    let is_gone = !fs::exists(output).unwrap();
-    assert_eq!(is_gone, !status.success());
-    is_gone
-}
-
 #[test]
 #[ignore = "needs a lab host"]
 fn an_interrupted_merge_leaves_no_files() {
@@ -105,8 +104,8 @@ fn an_interrupted_merge_leaves_no_files() {
     let is_interrupted = (0..MAX_ATTEMPTS).any(|attempt| {
         let merged = storage.at(&format!("merged-{attempt}"));
         let arguments = ["snapshot", "merge", "--output", &merged];
-        let command = user.command(&[&arguments[..], &["--parent", &full, &changes]].concat());
-        leaves_nothing(command, &merged, &format!("{merged}/memory"))
+        let arguments = [&arguments[..], &["--parent", &full, &changes]].concat();
+        leaves_nothing(&user, &arguments, &merged)
     });
     assert!(is_interrupted);
     user.kiln(&["rm", "--force", "web"]);

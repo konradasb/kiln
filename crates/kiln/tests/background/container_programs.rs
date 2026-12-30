@@ -123,6 +123,7 @@ fn the_text_of_an_image_reaches_no_shell_and_no_kernel() {
     import(&user, &settings);
     expect(&user, &user.try_kiln(&["run", IMAGE]), 0, text);
     let outcome = user.try_kiln(&["run", "--entrypoint=cat", IMAGE, "/proc/cmdline"]);
+    assert_eq!(outcome.code, Some(0), "{outcome:?}");
     assert!(!outcome.output.contains("null"), "{outcome:?}");
     assert!(!outcome.output.contains("/bin/sh"), "{outcome:?}");
 }
@@ -227,7 +228,10 @@ fn orphans_are_reaped() {
     // The shell in the background exits first, so the init process receives its child.
     let script = "sh -c 'busybox sleep 0.1 &'; busybox sleep 0.5; \
         busybox ps -o stat,comm | busybox grep -c '^Z'; exit 0";
-    expect(&user, &run(&user, &[], script), 0, "0\n");
+    let outcome = run(&user, &[], script);
+    // Without the output of `ps`, the count would be zero too.
+    assert_eq!(outcome.error, "", "{outcome:?}");
+    expect(&user, &outcome, 0, "0\n");
 }
 
 /// Starts a script, and waits until it has printed `READY`.

@@ -81,7 +81,7 @@ fn the_kernel_serves_a_child_and_an_added_card() {
     let user = User::new();
     let how = [&VHOST[..], &["--set=lifecycle.hotplug=true"]].concat();
     user.run_script(&how, "web", GREET);
-    user.wait_for_output("web", "READY");
+    user.wait_for_output("web", "\nREADY");
     wait_for_greeting("10.200.0.2");
 
     assert_eq!(user.kiln(&["fork", "--net=net0=tap1", "web"]), "web-1\n");
@@ -116,7 +116,7 @@ fn a_vm_of_an_earlier_release_can_be_forked() {
         ip(&format!("address add {HOST} dev tap0"));
         let mut user = User::with_program(release.join("kiln"));
         user.run_script(&VHOST, "web", GREET);
-        user.wait_for_output("web", "READY");
+        user.wait_for_output("web", "\nREADY");
         wait_for_greeting("10.200.0.2");
         user.program = kiln_program();
         user.kiln(&["fork", "--net=net0=tap1", "web"]);

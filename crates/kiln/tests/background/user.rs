@@ -255,6 +255,24 @@ impl User {
         }
     }
 
+    /// Kills the processes that `kiln ps` does not show, such as a server without a VM, or a VM
+    /// without its runtime directory. Each of them has inherited the variable with the directory.
+    fn kill_remaining_processes(&self) {
+        let variable = format!("XDG_RUNTIME_DIR={}", self.directory.display());
+        let is_of_user = |process: &Path| {
+            let variables = fs::read(process.join("environ")).unwrap_or_default();
+            let mut variables = variables.split(|byte| *byte == 0);
+            variables.any(|other| other == variable.as_bytes())
+        };
+        for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let id = entry.file_name();
+            if is_of_user(&entry.path()) {
+                // The process may end by itself at this time.
+                let _ = Command::new("kill").arg("-9").arg(id).status();
+            }
+        }
+    }
+
     /// Checks that no VM of this user exists.
     pub(crate) fn expect_no_vms(&self) {
         assert_eq!(self.list(), []);
@@ -272,7 +290,7 @@ pub(crate) fn wait(what: &str, mut condition: impl FnMut() -> bool) {
     }
 }
 
-/// Removes the VMs if the test fails.
+/// Removes the VMs and the processes if the test fails.
 impl Drop for User {
     fn drop(&mut self) {
         let list = self.try_kiln(&["ps", "--output=json"]).output;
@@ -284,6 +302,7 @@ impl Drop for User {
             }
             self.try_kiln(&["rm", "--force", name]);
         }
+        self.kill_remaining_processes();
         let _ = fs::remove_dir_all(&self.directory);
     }
 }

@@ -6,6 +6,8 @@ use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{self, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
@@ -265,7 +267,8 @@ fn children_have_separate_networks() {
     let user = User::new();
     let how = ["run", "--detach", "--net=backend=automatic", FORKABLE];
     user.run_script(&how, "web", GREET);
-    user.wait_for_output("web", "READY");
+    // The kernel prints its command line, which contains the script.
+    user.wait_for_output("web", "\nREADY");
     user.kiln(&["fork", "-n2", "web"]);
     let mut addresses = Vec::new();
     for name in ["web", "web-1", "web-2"] {
@@ -288,30 +291,51 @@ fn children_have_separate_networks() {
     user.expect_no_vms();
 }
 
+/// A control group that is removed on drop, after the end of its processes.
+struct ControlGroup(PathBuf);
+
+impl ControlGroup {
+    fn new() -> Self {
+        let path = PathBuf::from(format!("/sys/fs/cgroup/kiln-forks-{}", process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for ControlGroup {
+    fn drop(&mut self) {
+        // The kernel removes a process from its group soon after its end.
+        let is_removed = (0..500).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            fs::remove_dir(&self.0).is_ok()
+        });
+        // After a failed test, a second panic would hide the first one.
+        assert!(is_removed || thread::panicking(), "the group is not empty");
+    }
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_paused_child_can_be_moved_to_another_control_group() {
+    // The user is dropped first, and with it the process in the group.
+    let group = ControlGroup::new();
     let user = User::new();
-    let group = PathBuf::from(format!("/sys/fs/cgroup/kiln-forks-{}", process::id()));
     user.run_script(&["run", "--detach", FORKABLE], "web", COUNT);
     user.wait_for_output("web", "COUNT 3\r\n");
     user.kiln(&["fork", "--paused", "web"]);
-    fs::create_dir(&group).unwrap();
     let id = user.inspect("web-1")["process"]["id"].to_string();
-    fs::write(group.join("cgroup.procs"), &id).unwrap();
+    fs::write(group.0.join("cgroup.procs"), &id).unwrap();
     let memory = || -> u64 {
-        let size = fs::read_to_string(group.join("memory.current")).unwrap();
+        let size = fs::read_to_string(group.0.join("memory.current")).unwrap();
         size.trim_end().parse().unwrap()
     };
     let before = memory();
     user.kiln(&["resume", "web-1"]);
     wait_until_it_counts(&user, "web-1");
     assert!(memory() > before);
-    let members = fs::read_to_string(group.join("cgroup.procs")).unwrap();
+    let members = fs::read_to_string(group.0.join("cgroup.procs")).unwrap();
     assert_eq!(members, format!("{id}\n"));
     user.kiln(&["rm", "--force", "web-1", "web"]);
-    // The kernel removes the process from the group soon after its end.
-    wait("an empty group", || fs::remove_dir(&group).is_ok());
 }
 
 #[test]
@@ -403,7 +427,9 @@ fn a_child_outlives_the_terminal_and_its_parent() {
     assert_eq!(spec["serial"]["keep"], "4MiB", "{spec}");
     kill(&json!(parent.id()));
     parent.wait().unwrap();
-    wait_until_it_counts(&user, "web-1");
+    let count = || user.kiln(&["logs", "web-1"]).matches("COUNT").count();
+    let before = count();
+    wait("the child still counts", || count() > before + 2);
     user.kiln(&["rm", "--force", "web-1", "web"]);
     user.expect_no_vms();
 }
