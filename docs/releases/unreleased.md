@@ -682,8 +682,8 @@ the release page on GitHub shows this text.
 - On macOS, the Rust SDK and the commands always report why the server refused a large request.
   Previously, the error could be a lost connection.
 - The SDKs for Go, Python and TypeScript report the error from Kiln if Kiln refuses a request before
-  it has read all of it, such as `KILN-E0704` for a request of more than 1 MiB. Previously, the error
-  was a lost connection in many of these cases.
+  it has read all of it, such as `KILN-E0704` for a request of more than 1 MiB. Previously, the
+  error was a lost connection in many of these cases.
 - The SDKs for Go and Python encode the IDs of devices and the tags of shares in the path of a
   request. Previously, a request for an ID with a character such as `/` or `?` had another path.
 - A fork with a new overlay for a disk that the VM does not have fails in the SDKs for Go, Python
