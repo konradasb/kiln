@@ -54,6 +54,18 @@ fn only_an_abandoned_socket_is_replaced() {
 }
 
 #[test]
+fn a_socket_that_is_closed_soon_is_replaced() {
+    let path = path("closing");
+    let previous = UnixListener::bind(&path).unwrap();
+    let end = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        drop(previous);
+    });
+    drop(listen(&path).unwrap());
+    end.join().unwrap();
+}
+
+#[test]
 fn a_socket_that_was_replaced_is_not_removed() {
     let path = path("replaced");
     let (_socket, owner) = listen(&path).unwrap();
@@ -86,7 +98,7 @@ fn an_abandoned_socket_has_one_successor() {
 }
 
 #[test]
-fn a_process_that_accepts_nothing_is_not_waited_for() {
+fn a_process_that_accepts_nothing_keeps_its_socket() {
     let path = path("silent");
     let (socket, _owner) = listen(&path).unwrap();
     rustix::net::listen(&socket, 0).unwrap();

@@ -61,7 +61,7 @@ flowchart LR
     C -- yes --> E{exists?}
     E -- no --> X2[NotFound]
     E -- yes --> A[TUNSETIFF]
-    A -- busy --> W{100 ms over?}
+    A -- busy --> W{500 ms over?}
     W -- no, after 1 ms --> E
     W -- yes --> X3[InUse]
     A -- attached --> H[header size, MTU, offloads] --> T[Tap]
@@ -73,10 +73,12 @@ kernel for it and reports the answer.
 
 ## How it fails
 
-- **A new process still holds the device** (KILN-E0405). A new process has copies of all open files
-  of its parent until it closes them or calls `exec`. If a VM process starts a program and closes
-  its tap device at the same moment, the copy keeps the device in use. `Tap::open` therefore waits
-  for up to 100 ms. If another VM uses the device, it fails after that time.
+- **The previous process still holds the device** (KILN-E0405). The kernel closes the files of a
+  killed process one after another, at the end of its exit. A new process also has copies of all
+  open files of its parent until it closes them or calls `exec`. If a VM process starts a program
+  and closes its tap device at the same moment, the copy keeps the device in use. `Tap::open`
+  therefore waits for up to 500 ms, as for disk images. If another VM uses the device, it fails
+  after that time.
 - **The device does not exist** (KILN-E0404). `Tap::open` checks first and refuses. A device that is
   removed between the check and `TUNSETIFF` is created again if the process has the privilege.
 - **Another process uses a device with several queues** (KILN-E0405). The kernel would divide the
@@ -103,7 +105,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | | Kiln | Firecracker | Cloud Hypervisor |
 |---|---|---|---|
 | Missing tap device | refused | created, if privileged | created |
-| Tap device in use | waits for up to 100 ms | fails | fails |
+| Tap device in use | waits for up to 500 ms | fails | fails |
 | Accepts an open tap device | yes | no | yes |
 | Several queues per device | yes | no | yes |
 | Sets addresses and the state of the interface | in `kiln-host-network`, for its own devices | no | yes |

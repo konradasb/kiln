@@ -466,7 +466,7 @@ If a device with that name does exist, it is in another namespace: start Kiln wi
 **A tap device is in use**
 
 Another process, most likely another VM, has the tap device open. Two guests cannot share one. Kiln
-waits for up to 100 ms for the other process to close it.
+waits for up to 500 ms for the other process to close it.
 
 Create a tap device for each VM. If the guests must be on the same network, connect the devices with
 a bridge.

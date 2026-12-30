@@ -43,7 +43,7 @@ boundaries of messages. Memory servers and disk servers use it. It requires Linu
 | Result | Action |
 |---|---|
 | connection refused | the process is gone, and the socket is replaced |
-| connected, or no response | a process uses the socket, and `listen` returns an error |
+| connected, or no response | a process uses the socket. `listen` tries again for up to 500 ms, because the kernel closes the files of a killed process with a delay, and then returns an error |
 | not a socket | the file is kept, and `listen` returns an error |
 
 macOS also refuses a connection if the accept queue of a running process is full. `listen` therefore

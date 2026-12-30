@@ -34,9 +34,11 @@ const ALL_OFFLOADS: c_uint =
 /// The MTU of Ethernet, in bytes.
 const ETHERNET_MTU: u16 = 1500;
 
-/// The time limit for a device in use to become free. In a test, new processes kept a device in use
-/// for up to 8 ms.
-const PATIENCE: Duration = Duration::from_millis(100);
+/// The time limit for a device in use to become free. It is the same as for disk images, because
+/// the kernel closes all files of a killed process one after another. The close of a tap device can
+/// also wait for the network configuration of the host and for RCU grace periods. In a test, new
+/// processes kept a device in use for up to 8 ms.
+const PATIENCE: Duration = Duration::from_millis(500);
 
 /// The time between two attempts to open a device in use.
 const INTERVAL: Duration = Duration::from_millis(1);
@@ -143,9 +145,11 @@ impl Tap {
     /// Opens a tap device in the network namespace of this thread, with this number of queues. More
     /// than one require a device with the flag `multi_queue`.
     ///
-    /// If the device is in use, this waits for up to 100 ms. A device stays in use after its VM has
-    /// closed it if the VM process was forking or starting a program at that moment: the new
-    /// process has a copy of the open file until it closes the copy or calls `exec`.
+    /// If the device is in use, this waits for up to 500 ms, for two reasons:
+    ///
+    /// - The kernel closes the files of a killed VM process only at the end of its exit.
+    /// - If a VM process forks or starts a program while it closes the device, the new process has
+    ///   a copy of the open file until it closes the copy or calls `exec`.
     ///
     /// # Errors
     ///

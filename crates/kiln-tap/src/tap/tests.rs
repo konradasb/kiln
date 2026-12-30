@@ -152,6 +152,27 @@ fn a_device_has_a_link_while_it_is_in_use() {
 }
 
 #[test]
+#[ignore = "needs root"]
+fn a_device_that_is_closed_soon_is_opened() {
+    let test = || {
+        // Only this namespace contains the device below.
+        let _other = tap_in_new_namespace("kiln-other", 1500);
+        let name = "kiln-closing";
+        let arguments = ["tuntap", "add", name, "mode", "tap", "vnet_hdr"];
+        let status = Command::new("ip").args(arguments).status();
+        assert!(status.unwrap().success());
+        let previous = Tap::open(name, 1).unwrap();
+        let end = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            drop(previous);
+        });
+        Tap::open(name, 1).unwrap();
+        end.join().unwrap();
+    };
+    thread::spawn(test).join().unwrap();
+}
+
+#[test]
 fn names_that_no_device_has_are_refused() {
     let too_long = "kiln-sixteen-byt";
     for name in ["", ".", "tap/0", "tap 0", "tap%d", too_long] {

@@ -21,7 +21,7 @@ The review found five bugs in Kiln. All of them are fixed:
 | CH 9007 | The balloon ignored all pages after the first 256 of a request. Windows sends longer requests. | `a_request_can_exceed_the_page_count_of_linux` |
 | CH 9011 | The ISR status register did not report configuration changes. | `the_isr_status_reports_configuration_changes_until_read` |
 | CH 8325, CH 8733, CH 9203 | Two processes that replaced the same abandoned socket could remove each other's new socket. | `a_socket_that_was_replaced_is_not_removed`, `an_abandoned_socket_has_one_successor` |
-| None | A process that listened on a socket but accepted no connections blocked the start of another. | `a_process_that_accepts_nothing_is_not_waited_for` |
+| None | A process that listened on a socket but accepted no connections blocked the start of another. | `a_process_that_accepts_nothing_keeps_its_socket` |
 | FC 5447, CH 7534 | A guest saw the AMX instructions without the register state that they need. | `amx_needs_the_state_of_its_registers` |
 
 Kiln is not affected by the slow registration of memory slots on Linux 6.18 and later (FC 6388).

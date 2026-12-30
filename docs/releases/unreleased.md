@@ -753,3 +753,6 @@ the release page on GitHub shows this text.
 - With a low limit of open files, such as `kiln jail --open-files 1024`, the process of a VM keeps
   [512 descriptors](https://github.com/konradasb/kiln/blob/main/docs/jail.md#restrictions) for the
   API, snapshots and forks. Previously, vsock connections could use all of them.
+- A VM starts directly after a kill of its previous process if the host has not closed its tap device
+  or its Unix sockets yet. Kiln waits for up to 500 ms, as for disks. Previously, it waited only
+  100 ms for a tap device, and not at all for a socket.

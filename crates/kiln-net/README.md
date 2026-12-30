@@ -195,7 +195,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | Mergeable receive buffers | yes | yes | no |
 | Reads a frame when the driver has supplied | one chain | chains for 64 KiB, if mergeable | one chain |
 | Missing tap device | refused | created, if privileged | created |
-| Tap device in use | waits for up to 100 ms | fails | fails |
+| Tap device in use | waits for up to 500 ms | fails | fails |
 | Accepts an open tap device | yes | no | yes |
 | Starts a userspace network stack | yes, passt | no | no |
 | vhost-net | yes, optional | no | no |

@@ -27,7 +27,8 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::{mem, process};
+use std::time::{Duration, Instant};
+use std::{mem, process, thread};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
@@ -47,6 +48,14 @@ pub use peer::{has_finished, has_hung_up, process_of_peer};
 /// Only the user of the Kiln process may connect. A client of the API can make Kiln open any file
 /// that this user can open, and a guest trusts connections from its host.
 const PERMISSIONS: rustix::fs::RawMode = 0o600;
+
+/// The maximum wait for a socket that another process uses. It is the same as for disk images and
+/// tap devices.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// The interval between two attempts. Each one is a connection that a running process has to
+/// accept.
+const INTERVAL: Duration = Duration::from_millis(20);
 
 /// The behaviour of an operation on a socket that cannot complete at once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,7 +115,7 @@ impl UnboundSocket {
     ///
     /// # Errors
     ///
-    /// Fails if another process is listening on the socket, or a system call fails.
+    /// Fails if another process keeps listening on the socket, or a system call fails.
     pub fn listen(self, path: &Path) -> Result<(UnixListener, SocketPath), ListenError> {
         let (socket, path) = self.listen_at(path)?;
         Ok((socket.into(), path))
@@ -146,9 +155,13 @@ impl UnboundSocket {
 /// When the path appears, the socket already accepts connections and has its final permissions. The
 /// abandoned socket of a killed process is replaced. Any other existing file is an error.
 ///
+/// If another process is listening on the socket, this waits for up to 500 ms. The kernel closes
+/// the files of a killed process one after another, so a new process can find the socket still
+/// open.
+///
 /// # Errors
 ///
-/// Fails if another process is listening on the socket, or a system call fails.
+/// Fails if another process keeps listening on the socket, or a system call fails.
 pub fn listen(path: &Path) -> Result<(UnixListener, SocketPath), ListenError> {
     let socket = UnboundSocket::new().map_err(|source| ListenError::Refused {
         path: path.to_owned(),
@@ -162,7 +175,7 @@ pub fn listen(path: &Path) -> Result<(UnixListener, SocketPath), ListenError> {
 ///
 /// # Errors
 ///
-/// Fails if another process is listening on the socket, or a system call fails. macOS does not
+/// Fails if another process keeps listening on the socket, or a system call fails. macOS does not
 /// support this type.
 pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenError> {
     let socket = UnboundSocket::with_type(SocketType::SEQPACKET);
@@ -251,16 +264,25 @@ impl Drop for SocketPath {
     }
 }
 
-/// Removes the socket of a killed process.
+/// Removes the socket of a killed process. Waits for a short time if a process still uses it.
 fn remove_abandoned(path: &Path) -> Result<(), ListenError> {
     let is_socket = fs::symlink_metadata(path).is_ok_and(|file| file.file_type().is_socket());
     if !is_socket {
         return Ok(());
     }
-    let removed = match is_abandoned(path) {
-        Ok(true) => remove_if_still_abandoned(path),
-        Ok(false) => Err(ErrorKind::AddrInUse.into()),
-        Err(error) => Err(error),
+    let started = Instant::now();
+    let removed = loop {
+        let removed = match is_abandoned(path) {
+            Ok(true) => remove_if_still_abandoned(path),
+            Ok(false) => Err(ErrorKind::AddrInUse.into()),
+            Err(error) => Err(error),
+        };
+        match removed {
+            Err(error) if error.kind() == ErrorKind::AddrInUse && started.elapsed() < PATIENCE => {
+                thread::sleep(INTERVAL);
+            }
+            removed => break removed,
+        }
     };
     removed.map_err(|source| match source.kind() {
         ErrorKind::AddrInUse => ListenError::InUse {
