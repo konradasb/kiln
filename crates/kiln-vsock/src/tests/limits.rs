@@ -131,6 +131,20 @@ fn a_host_program_can_end_at_any_time() {
 }
 
 #[test]
+fn programs_that_end_within_the_request_line_keep_no_place() {
+    allow_many_files();
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    for _ in 0..=MAX_CONNECTIONS {
+        let mut program = HostProgram::connect(&directory.path("guest"));
+        program.send(b"connect 10");
+    }
+    let mut program = directory.connect(PORT);
+    guest.accept();
+    assert_eq!(program.line(), "connected\n");
+}
+
+#[test]
 fn a_passed_program_that_has_ended_is_not_served() {
     let directory = Directory::new();
     let mut guest = Guest::start(&directory);

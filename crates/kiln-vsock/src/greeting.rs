@@ -5,6 +5,8 @@ use std::os::unix::net::UnixStream;
 
 use rustix::net::{RecvFlags, recv};
 
+use crate::peer;
+
 /// The length of the longest valid line: `connect 4294967295` with its line ending.
 const MAX_LINE_SIZE: usize = 19;
 
@@ -28,13 +30,15 @@ pub(crate) enum Greeting {
     Port(u32),
     /// The line is invalid.
     Invalid,
-    /// The program has closed the connection.
+    /// The program sends no more data, and the line is not complete.
     Gone,
 }
 
 impl Greeting {
     /// Reads the line if it is complete. Data after the line remains in the socket.
     pub(crate) fn read(mut stream: &UnixStream) -> Self {
+        // The program can finish at any time, so this check precedes the look at its data.
+        let has_finished = peer::has_finished(stream);
         let mut bytes = [0; MAX_LINE_SIZE];
         let size = match recv(stream, &mut bytes, RecvFlags::PEEK) {
             Ok((_, 0)) => return Self::Gone,
@@ -46,6 +50,9 @@ impl Greeting {
         };
         let seen = bytes.get(..size).unwrap_or_default();
         let greeting = Self::parse(seen);
+        if greeting == Self::Incomplete && has_finished {
+            return Self::Gone;
+        }
         if matches!(greeting, Self::Port(_)) {
             // The remaining data is for the guest.
             let line_size = seen.iter().take_while(|byte| **byte != b'\n').count();
@@ -95,6 +102,8 @@ pub(crate) fn refuse(mut stream: &UnixStream, refusal: Refusal) {
 
 #[cfg(test)]
 mod tests {
+    use std::net::Shutdown;
+
     use super::*;
 
     #[test]
@@ -131,5 +140,22 @@ mod tests {
         assert_eq!(&rest, b"first");
         drop(far);
         assert_eq!(Greeting::read(&near), Greeting::Gone);
+    }
+
+    #[test]
+    fn a_program_that_ends_within_the_line_is_gone() {
+        for shutdown in [Shutdown::Write, Shutdown::Both] {
+            let (near, mut far) = UnixStream::pair().unwrap();
+            near.set_nonblocking(true).unwrap();
+            far.write_all(b"connect 10").unwrap();
+            assert_eq!(Greeting::read(&near), Greeting::Incomplete);
+            far.shutdown(shutdown).unwrap();
+            assert_eq!(Greeting::read(&near), Greeting::Gone);
+        }
+        // The line can be complete although the program has finished.
+        let (near, mut far) = UnixStream::pair().unwrap();
+        far.write_all(b"connect 5\n").unwrap();
+        drop(far);
+        assert_eq!(Greeting::read(&near), Greeting::Port(5));
     }
 }

@@ -21,6 +21,7 @@ mod connections;
 mod exit_report;
 mod greeting;
 mod packet;
+mod peer;
 mod socket;
 mod task;
 

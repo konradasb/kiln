@@ -151,6 +151,7 @@ The protocol of Kiln is intentionally not compatible with the other two; see dec
 | `connections.rs` | the set of connections, their ports and their turns |
 | `connection.rs` | one connection: states, credit and buffer |
 | `packet.rs` | the packet format |
+| `peer.rs` | whether the host program has finished |
 | `activity.rs` | the counters for the metrics |
 | `exit_report.rs` | the exit code that a guest reports |
 

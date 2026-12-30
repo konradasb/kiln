@@ -362,3 +362,6 @@ the release page on GitHub shows this text.
   sent the input.
 - If a guest has no `/dev/pts`, `kiln exec --terminal=always` names it as the cause. Previously, the
   error looked as if the guest lacked the program.
+- A program on the host that connects to the vsock socket of a VM and ends within its request line
+  no longer keeps its place until the driver of the guest is reset. Previously, 1,024 such programs
+  prevented all further connections.

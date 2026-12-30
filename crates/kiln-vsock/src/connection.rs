@@ -14,10 +14,10 @@ use std::sync::Arc;
 use kiln_memory::{GuestMemory, IoBuffers};
 use kiln_units::ByteSize;
 use kiln_virtio::{Buffers, QueueError};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::greeting::{self, Refusal};
 use crate::packet::{Credit, Header, NO_MORE_RECEIVED, NO_MORE_SENT, Operation, Ports};
+use crate::peer;
 
 /// The size of the buffer for guest data, per connection.
 const BUFFER_SIZE: u32 = 64 * 1024;
@@ -314,7 +314,7 @@ impl Connection {
                 next => return Ok(next),
             }
         }
-        if self.host_shutdown == NO_MORE_SENT && is_hung_up(&self.stream) {
+        if self.host_shutdown == NO_MORE_SENT && peer::has_hung_up(&self.stream) {
             self.host_shutdown = NOTHING_MORE;
         }
         if self.host_shutdown != self.told_shutdown {
@@ -385,17 +385,6 @@ fn without_waiting(mut action: impl FnMut() -> io::Result<ByteSize>) -> io::Resu
             result => return result,
         }
     }
-}
-
-/// Returns whether the peer has closed both directions.
-fn is_hung_up(stream: &UnixStream) -> bool {
-    let mut files = [PollFd::new(stream, PollFlags::empty())];
-    let now = Timespec::default();
-    let count = poll(&mut files, Some(&now)).unwrap_or(0);
-    count > 0
-        && files
-            .iter()
-            .any(|file| file.revents().contains(PollFlags::HUP))
 }
 
 #[cfg(test)]
