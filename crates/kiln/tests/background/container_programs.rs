@@ -241,6 +241,23 @@ fn start(user: &User, flags: &[&str], script: &str) -> (Child, BufReader<ChildSt
     (kiln, output)
 }
 
+/// Each process of the script starts its successor and exits, so none lives long enough to be found
+/// in a list of processes and then killed.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_with_a_fork_bomb_powers_off() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let script = "chain() { chain & }; for i in 1 2 3 4 5 6 7 8; do \
+        chain </dev/null >/dev/null 2>&1; done; echo READY; exit 3";
+    let (mut kiln, _output) = start(&user, &[], script);
+    let started = Instant::now();
+    assert_eq!(kiln.wait().unwrap().code(), Some(3));
+    // The agent waits for the processes for five seconds at most.
+    assert!(started.elapsed() < Duration::from_secs(4));
+    user.expect_no_vms();
+}
+
 /// Sends a signal to a command.
 fn send(kiln: &Child, signal: Signal) {
     kill(Pid::from_raw(kiln.id().try_into().unwrap()), signal).unwrap();

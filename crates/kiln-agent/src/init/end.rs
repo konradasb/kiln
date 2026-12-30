@@ -9,7 +9,7 @@ use kiln_agent_protocol::FIRST_EXIT_PORT;
 use rustix::fs::sync;
 use rustix::io::Errno;
 use rustix::mount::{MountFlags, UnmountFlags, mount_remount, unmount};
-use rustix::process::{Pid, Signal, WaitOptions, getpid, kill_process, wait};
+use rustix::process::{Pid, Signal, WaitOptions, kill_process_group, wait};
 use rustix::system::{RebootCommand, reboot};
 use rustix::termios::tcdrain;
 use vsock::{VMADDR_CID_HOST, VsockAddr, VsockStream};
@@ -47,13 +47,12 @@ pub(super) fn power_off(exit_code: Option<u8>) -> ! {
 fn kill_all() {
     let started = Instant::now();
     while started.elapsed() < KILL_TIMEOUT {
-        for process in processes() {
-            // The process may have ended in the meantime. Threads of the kernel ignore the signal.
-            let _ = kill_process(process, Signal::KILL);
-        }
+        // For the init process, this is every process except itself. The kernel signals all of them
+        // at once, so none escapes by a fork. Its own threads ignore the signal.
+        let _ = kill_process_group(Pid::INIT, Signal::KILL);
         // A process whose parent has ended becomes a child of this process. Without children, no
         // other process is left.
-        loop {
+        while started.elapsed() < KILL_TIMEOUT {
             match wait(WaitOptions::NOHANG) {
                 Ok(Some(_)) | Err(Errno::INTR) => {}
                 Ok(None) => break,
@@ -62,15 +61,6 @@ fn kill_all() {
         }
         thread::sleep(INTERVAL);
     }
-}
-
-/// Returns the IDs of all other processes.
-fn processes() -> impl Iterator<Item = Pid> {
-    let entries = fs::read_dir("/proc").into_iter().flatten().flatten();
-    let numbers = entries.filter_map(|entry| entry.file_name().to_str()?.parse().ok());
-    numbers
-        .filter_map(Pid::from_raw)
-        .filter(|process| *process != getpid())
 }
 
 /// Unmounts all filesystems, so that the disks are consistent and need no recovery. The root

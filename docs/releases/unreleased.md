@@ -480,3 +480,5 @@ the release page on GitHub shows this text.
   such a stop. Previously, the reads of the guest waited forever.
 - A change of the number of vCPUs returns an error if it ends the VM. Previously, it succeeded, and
   only the state of the VM showed the failure.
+- A guest from a container image powers off at once, even if its processes continuously create new
+  ones. Previously, such processes could delay the end of the VM without a limit.
