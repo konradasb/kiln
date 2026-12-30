@@ -241,15 +241,15 @@ fn start(user: &User, flags: &[&str], script: &str) -> (Child, BufReader<ChildSt
     (kiln, output)
 }
 
-/// Each process of the script starts its successor and exits, so none lives long enough to be found
-/// in a list of processes and then killed.
+/// Each process of the script starts two others and exits, up to the limit of processes. Others
+/// replace those that are killed one after the other, so only a signal to all at once ends them.
 #[test]
 #[ignore = "needs a lab host"]
 fn a_guest_with_a_fork_bomb_powers_off() {
     let user = User::new();
     import(&user, &json!({}));
-    let script = "chain() { chain & }; for i in 1 2 3 4 5 6 7 8; do \
-        chain </dev/null >/dev/null 2>&1; done; echo READY; exit 3";
+    let script = "echo 500 >/proc/sys/kernel/threads-max || exit 1; sleep 1 & delay=$!; \
+        bomb() { bomb & bomb & }; bomb </dev/null >/dev/null 2>&1; wait $delay; echo READY; exit 3";
     let (mut kiln, _output) = start(&user, &[], script);
     let started = Instant::now();
     assert_eq!(kiln.wait().unwrap().code(), Some(3));
