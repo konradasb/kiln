@@ -149,10 +149,9 @@ impl PlannedMachine {
         Ok(())
     }
 
-    /// Returns whether [`Self::assemble`] can detect an error in the spec. Only the vCPUs, the
-    /// PCI devices of the host and the connections to vhost-user back ends show whether the host
-    /// supports some features, and many
-    /// devices may need more PCI slots than there are.
+    /// Returns whether [`Self::assemble`] can detect an error in the spec. Only the vCPUs, the PCI
+    /// devices of the host and the connections to vhost-user back ends show whether the host
+    /// supports some features, and many devices may need more PCI slots than there are.
     pub(crate) fn has_unchecked_features(spec: &VmSpec) -> bool {
         let listed = [
             spec.disks.len(),

@@ -5,6 +5,7 @@ use std::fs::File;
 use kiln_snapshot::{SnapshotId, WorkingSet};
 
 use super::{Phase, Vm};
+use crate::machine::NOT_RESTORED;
 use crate::snapshot::{RecordError, check_file};
 
 impl Vm {
@@ -28,7 +29,11 @@ impl Vm {
         }
         let is_over = matches!(self.phase, Phase::Stopped(..));
         let Some(parts) = self.parts().filter(|_| !is_over) else {
-            let reason = "the VM has stopped";
+            let reason = if is_over {
+                "the VM has stopped"
+            } else {
+                NOT_RESTORED
+            };
             return Err(RecordError::NotKnown { reason });
         };
         let working_set = parts.early_use().record(snapshot)?;

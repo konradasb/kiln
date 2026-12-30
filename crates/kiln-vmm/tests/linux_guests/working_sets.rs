@@ -10,6 +10,7 @@ use kiln_vmm::{Action, RecordError, Vm};
 
 use crate::incremental;
 use crate::lazy_restore::{SUM, vm_with_file};
+use crate::machine::spec_with_root;
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, restore, save_paused};
 use crate::vsock::ask;
@@ -42,7 +43,11 @@ fn a_guest_with_a_working_set_is_complete() {
     let path = working_set(&saved);
     let error = record(&vm, id, &path).unwrap_err();
     assert_eq!(error.code(), ErrorCode::WorkingSetUnknown, "{error}");
-    drop(vm);
+    // Neither was a VM without vCPUs.
+    let planned = Vm::plan(spec_with_root(), None).unwrap();
+    let error_of_planned = record(&planned, id, &path).unwrap_err();
+    assert_eq!(error_of_planned.to_string(), error.to_string());
+    drop((vm, planned));
     fs::remove_file(&path).unwrap();
 
     let mut vm = restore(&saved, MemoryLoad::Lazy);

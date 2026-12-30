@@ -83,6 +83,7 @@ pub use provisions::{Groundwork, Provisions, Urgency};
 pub(crate) use rate_limits::limit as limit_of_spec;
 pub use resting::RestingMachine;
 pub use restored_disks::RestoredDisks;
+pub(crate) use restored_memory::NOT_RESTORED;
 pub use restored_memory::RestoredMemory;
 pub(crate) use saving::{BackgroundSnapshot, SavingMachine};
 pub use state::MachineState;

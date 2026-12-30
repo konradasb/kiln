@@ -13,7 +13,7 @@ use super::memory_layout::MemoryLayout;
 use super::working_set::EarlyUse;
 
 /// The reason for an unknown working set of a guest that was not restored.
-pub(super) const NOT_RESTORED: &str = "the VM was not restored from a snapshot";
+pub(crate) const NOT_RESTORED: &str = "the VM was not restored from a snapshot";
 
 /// The memory of a restored guest.
 #[derive(Debug)]
