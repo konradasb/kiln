@@ -6,26 +6,25 @@ mod added_pmem;
 mod added_vhost_user;
 mod automatic_networks;
 mod passed_disks;
+mod setup;
+mod snapshots;
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+use std::os::unix::fs::{PermissionsExt, chown};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{fs, process, thread};
 
 use kiln_lab_files::{
-    LimitedReader, RunningProgram, host_device, kiln_program, lab_kernel, lab_root_disk,
-    run_program, wait_until,
+    LimitedReader, RunningProgram, host_device, kiln_program, lab_kernel, lab_root_disk, wait_until,
 };
 use kiln_test_files::{TestDirectory, unused_path};
 
-use kiln_sdk::spec::SpecOverrides;
-use kiln_sdk::{Client, CreateVm, SnapshotOptions};
+use kiln_sdk::Client;
 use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
 
@@ -392,72 +391,6 @@ fn a_jailed_vm_uses_a_pci_device_of_the_host() {
     drop(jailed);
 }
 
-/// The jailed process has no access to either path.
-#[test]
-#[ignore = "needs a lab host"]
-fn a_snapshot_of_a_jailed_vm_uses_files_of_the_client() {
-    let root = Root::new();
-    let snapshot = unused_path("jailed-snapshot");
-    let jailed = Jailed::start(&root, &mut root.jail());
-    // The guest must still run at the end of the snapshot, also on a slow host.
-    let body = request("busybox sleep 5").to_string();
-    let vm = ask(&root.api(), "POST", "/v1/vms", &body);
-    assert_eq!(vm["state"], "running", "{vm}");
-    let saved =
-        Client::new(root.api()).create_snapshot("web", &snapshot, &SnapshotOptions::default());
-    drop(jailed);
-    let other = Root::new();
-    if saved.is_ok() {
-        fs::rename(&snapshot, other.0.join("snapshot")).unwrap();
-    }
-    saved.unwrap();
-    restore_from_outside(&other.0.join("snapshot"));
-    let directory = other.0.join("snapshot");
-    for path in [
-        &directory,
-        &directory.join("state"),
-        &directory.join("memory"),
-    ] {
-        chown(path, Some(USER), Some(GROUP)).unwrap();
-    }
-    let _jailed = Jailed::start(&other, &mut other.jail());
-    let request = json!({ "snapshot": { "path": "/snapshot" }, "start": true });
-    let vm = ask(&other.api(), "POST", "/v1/vms", &request.to_string());
-    assert_eq!(vm["state"], "running", "{vm}");
-    // The process reads its own page table for this, from the process file system of the jail.
-    let client = Client::new(other.api());
-    client.record_working_set("web", &directory).unwrap();
-    assert!(directory.join("working-set").exists());
-    wait_until("the guest powers off", || {
-        ask(&other.api(), "GET", "/v1/vms/web", "")["state"] == "stopped"
-    });
-}
-
-/// Restores a snapshot in a jail that does not contain it. The jailed user may read its files, but
-/// cannot reach the directory by its path.
-fn restore_from_outside(snapshot: &Path) {
-    let private = TestDirectory::new("private");
-    fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();
-    let copy = private.join("snapshot");
-    fs::create_dir(&copy).unwrap();
-    fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).unwrap();
-    for name in ["state", "memory"] {
-        fs::copy(snapshot.join(name), copy.join(name)).unwrap();
-        fs::set_permissions(copy.join(name), fs::Permissions::from_mode(0o444)).unwrap();
-    }
-    let root = Root::new();
-    let _jailed = Jailed::start(&root, &mut root.jail());
-    let directory = File::open(&copy).unwrap();
-    let path = format!("/dev/fd/{}", directory.as_raw_fd());
-    let client = Client::new(root.api());
-    let vm = client.create(&CreateVm::from_snapshot(path, SpecOverrides::default()).started());
-    drop(private);
-    vm.unwrap();
-    wait_until("the guest powers off", || {
-        ask(&root.api(), "GET", "/v1/vms/web", "")["state"] == "stopped"
-    });
-}
-
 #[test]
 #[ignore = "needs a lab host"]
 fn a_jailed_vm_shares_a_directory_in_its_root() {
@@ -472,76 +405,4 @@ fn a_jailed_vm_shares_a_directory_in_its_root() {
     boot_until_power_off(&root, &request);
     let written = fs::read_to_string(shared.join("file")).unwrap();
     assert_eq!(written, "guest\n");
-}
-
-/// A compromised VM could leave links for the next process in the same directory.
-#[test]
-#[ignore = "needs a lab host"]
-fn links_in_the_root_directory_do_not_leave_the_jail() {
-    let root = Root::new();
-    let outside = unused_path("outside");
-    fs::create_dir(&outside).unwrap();
-    let outside = Emptied(outside);
-    let owner = fs::metadata(&outside.0).unwrap().uid();
-    symlink(&outside.0, root.0.join("run")).unwrap();
-    let Output { status, stderr, .. } = run_program(&mut root.jail()).unwrap();
-    let error = String::from_utf8(stderr).unwrap();
-    assert_eq!(status.code(), Some(3), "{error}");
-    // The link still exists, but its target does not exist in the jail.
-    assert!(error.contains("/run/api.sock"), "{error}");
-    assert_eq!(fs::read_dir(&outside.0).unwrap().count(), 0);
-    assert_eq!(fs::metadata(&outside.0).unwrap().uid(), owner);
-}
-
-#[test]
-#[ignore = "needs a lab host"]
-fn existing_files_in_the_root_directory_remain() {
-    let root = Root::new();
-    for directory in ["dev", "run"] {
-        fs::create_dir(root.0.join(directory)).unwrap();
-    }
-    chown(root.0.join("run"), Some(USER), Some(GROUP)).unwrap();
-    let not_kvm = root.0.join("dev/kvm");
-    fs::write(&not_kvm, "not KVM").unwrap();
-    // With write access, Kiln could open the file, and would report another error.
-    fs::set_permissions(not_kvm, fs::Permissions::from_mode(0o644)).unwrap();
-    let jailed = Jailed::start(&root, &mut root.jail());
-    assert_eq!(
-        fs::read_to_string(root.0.join("dev/kvm")).unwrap(),
-        "not KVM"
-    );
-    let problem = ask(&root.api(), "POST", "/v1/vms", &request("true").to_string());
-    assert_eq!(problem["code"], "KILN-E0101", "{problem}");
-    drop(jailed);
-}
-
-#[test]
-#[ignore = "needs a lab host"]
-fn a_failed_jail_setup_has_a_distinct_exit_code() {
-    let root = Root::new();
-    let refusal = |arguments: &[&str]| {
-        let output = run_program(root.jail().args(arguments)).unwrap();
-        assert_eq!(output.status.code(), Some(3), "{output:?}");
-        String::from_utf8(output.stderr).unwrap()
-    };
-    for (arguments, code) in [
-        (&["--network-namespace", "/nowhere"][..], "KILN-E0804"),
-        (&["--cgroup", "../web"], "KILN-E0803"),
-        (&["--open-files", "18446744073709551614"], "KILN-E0805"),
-    ] {
-        let error = refusal(arguments);
-        assert!(error.contains(code), "{error}");
-    }
-    let mut nowhere = Command::new(kiln_program());
-    nowhere.args(["jail", "--root", "/nowhere", "--user", "1000"]);
-    nowhere.stdin(Stdio::null());
-    let error = String::from_utf8(run_program(&mut nowhere).unwrap().stderr).unwrap();
-    assert!(error.contains("KILN-E0802"), "{error}");
-    let mut root_itself = Command::new(kiln_program());
-    root_itself.args(["jail", "--root", "/", "--user", "0"]);
-    root_itself.stdin(Stdio::null());
-    assert_eq!(
-        run_program(&mut root_itself).unwrap().status.code(),
-        Some(2)
-    );
 }

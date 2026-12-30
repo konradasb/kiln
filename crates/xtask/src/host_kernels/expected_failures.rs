@@ -218,7 +218,7 @@ const USED_PAGES: &[(&str, &[&str])] = &[
     ("go-sdk", &["TestAVMGoesOnFromSnapshots"]),
     (
         "jail",
-        &["a_snapshot_of_a_jailed_vm_uses_files_of_the_client"],
+        &["snapshots::a_snapshot_of_a_jailed_vm_uses_files_of_the_client"],
     ),
     (
         "kiln_bench",
