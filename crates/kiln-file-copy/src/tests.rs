@@ -126,7 +126,9 @@ fn nothing_goes_through_a_link_that_came_with_it() {
     destination.add(&entry(&[], EntryKind::Directory)).unwrap();
     destination.add(&entry(&["out"], link(&outside))).unwrap();
     let through = entry(&["out", "file"], EntryKind::File);
-    destination.add(&through).unwrap_err();
+    let error = destination.add(&through).unwrap_err();
+    let path = scratch.at("to/out").display().to_string();
+    assert!(error.to_string().contains(&path), "{error}");
     // A directory does not replace the link either.
     destination
         .add(&entry(&["out"], EntryKind::Directory))
