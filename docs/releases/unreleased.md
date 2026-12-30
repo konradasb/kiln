@@ -778,3 +778,5 @@ the release page on GitHub shows this text.
   Ctrl-C during this time.
 - `kiln fork` keeps the new overlays of the VM if its process ends during the fork. Previously, the
   command could remove an overlay that contained the latest writes of the guest.
+- `kiln rm` removes the directory of a VM even if an earlier command could not finish a file in it, for
+  example because the file system of `/run` was full.

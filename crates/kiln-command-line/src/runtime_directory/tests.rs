@@ -211,6 +211,18 @@ fn a_dropped_claim_removes_its_directory() {
 }
 
 #[test]
+fn unfinished_documents_are_removed_with_the_vm() {
+    let scratch = Scratch::new();
+    let claim = scratch.0.vm("web").claim().unwrap();
+    // A write has failed because the file system is full, or a signal has ended the command.
+    for name in ["vm.json.new", "store.new"] {
+        fs::write(scratch.0.path.join("web").join(name), "{").unwrap();
+    }
+    drop(claim);
+    assert_eq!(fs::read_dir(&scratch.0.path).unwrap().count(), 0);
+}
+
+#[test]
 fn an_abandoned_directory_is_removed() {
     let scratch = Scratch::new();
     let path = |name: &str| scratch.0.path.join(name);

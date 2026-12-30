@@ -46,9 +46,11 @@ const INTERVAL: Duration = Duration::from_millis(1);
 const MINIMUM_AGE: Duration = Duration::from_secs(10);
 
 /// The files in the directory. The lock is removed last.
-const FILES: [&str; 8] = [
+const FILES: [&str; 10] = [
     VM,
+    UNFINISHED_VM,
     STORE,
+    UNFINISHED_STORE,
     WAITING,
     API_SOCKET,
     VSOCK_SOCKET,
@@ -65,6 +67,9 @@ const UNFINISHED_VM: &str = "vm.json.new";
 
 /// The file with the path of the image store that the VM belongs to.
 const STORE: &str = "store";
+
+/// The new file with this path, before it replaces the previous one.
+const UNFINISHED_STORE: &str = "store.new";
 
 /// An empty file that exists while the process waits for a VM.
 const WAITING: &str = "waiting";
@@ -186,7 +191,7 @@ impl VmDirectory {
 
     /// Records the image store of the VM. The caller holds the lock.
     fn write_store(&self, store: &ImageStore) -> Result<(), Failure> {
-        let unfinished = self.path.join("store.new");
+        let unfinished = self.path.join(UNFINISHED_STORE);
         store_path::write(&self.path.join(STORE), &unfinished, store)
     }
 
