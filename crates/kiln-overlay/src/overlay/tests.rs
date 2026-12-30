@@ -145,6 +145,20 @@ fn a_map_that_was_not_written_is_written_later() {
     assert_eq!(overlay.run(COUNT - 1..COUNT).place, Place::Overlay);
 }
 
+#[test]
+fn a_whole_commit_replaces_an_active_one() {
+    let file = unlinked_file(b"");
+    let mut overlay = create(&file);
+    overlay.insert(0..1);
+    overlay.begin_commit().unwrap();
+    // The active commit does not include this sector.
+    overlay.insert(COUNT - 1..COUNT);
+    overlay.commit(&file).unwrap();
+    let overlay = open(&file).unwrap();
+    assert_eq!(overlay.run(0..1).place, Place::Overlay);
+    assert_eq!(overlay.run(COUNT - 1..COUNT).place, Place::Overlay);
+}
+
 /// Creates an overlay with these sectors on top of layers, and freezes it.
 fn frozen(file: &File, layers: Layers, sectors: Range<u64>) -> Layers {
     let mut overlay = Overlay::open(file, COUNT, layers, WhenNew::Create).unwrap();
