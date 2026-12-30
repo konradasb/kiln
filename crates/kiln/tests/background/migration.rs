@@ -4,10 +4,10 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::thread;
 
-use kiln_lab_files::{end_of, lab_kernel, run_program, wait_until};
+use kiln_lab_files::{RunningProgram, end_of, lab_kernel, run_program, wait_until};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, MigrationOptions, VmState};
 use kiln_tls::TestAuthority;
@@ -16,38 +16,28 @@ use serde_json::json;
 use crate::images::{IMAGE, import, vms_with_files};
 use crate::user::{AGENT, COUNT, User};
 
-/// A process that is killed on drop.
-pub(crate) struct Process(pub(crate) Child);
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 /// Starts a process without a VM. Returns its socket too.
-fn serve(user: &User, name: &str) -> (Process, PathBuf) {
+fn serve(user: &User, name: &str) -> (RunningProgram, PathBuf) {
     let socket = user.directory.join(name);
     let mut command = user.command(&["serve", "--socket"]);
-    let process = Process(command.arg(&socket).spawn().unwrap());
+    let process = RunningProgram::start(command.arg(&socket)).unwrap();
     wait_until("the socket", || socket.exists());
     (process, socket)
 }
 
 /// Exposes the process at this socket. Returns the URL too.
-fn expose(user: &User, authority: &TestAuthority, socket: &Path) -> (Process, String) {
+fn expose(user: &User, authority: &TestAuthority, socket: &Path) -> (RunningProgram, String) {
     let host = authority.write_host_credentials(&user.directory);
     let mut command = user.command(&["expose", "--listen", "127.0.0.1:0", "--socket"]);
     command.arg(socket);
     command.arg("--certificate").arg(host.certificate);
     command.arg("--key").arg(host.key);
     command.arg("--client-authority").arg(host.client_authority);
-    let mut process = Process(command.stdout(Stdio::piped()).spawn().unwrap());
+    let mut gateway = RunningProgram::start(command.stdout(Stdio::piped())).unwrap();
     let mut address = String::new();
-    let output = process.0.stdout.take().unwrap();
+    let output = gateway.stdout.take().unwrap();
     BufReader::new(output).read_line(&mut address).unwrap();
-    (process, format!("https://{}", address.trim()))
+    (gateway, format!("https://{}", address.trim()))
 }
 
 /// Starts a VM with the guest agent, and writes a file in its memory.
@@ -90,7 +80,7 @@ fn a_vm_moves_to_another_process() {
     let to = socket.to_str().unwrap();
     assert_eq!(user.kiln(&["migrate", &vsock, "web", to]), "web\n");
     check_arrival(&user, &socket);
-    assert!(end_of(&mut destination.0).unwrap().success());
+    assert!(end_of(&mut destination).unwrap().success());
 }
 
 #[test]

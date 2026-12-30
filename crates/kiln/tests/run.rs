@@ -13,7 +13,8 @@ use std::time::Duration;
 use std::{env, mem, process, thread};
 
 use kiln_lab_files::{
-    end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+    RunningProgram, end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program,
+    wait_until,
 };
 use rustix::fs::{Mode, OFlags};
 use rustix::io::ioctl_fionread;
@@ -224,7 +225,7 @@ fn invalid_options_are_reported_before_the_start() {
 
 /// A `kiln run` process with a terminal as standard input and output.
 struct Session {
-    kiln: Child,
+    kiln: RunningProgram,
     /// The controlling side of the terminal.
     person: File,
     /// The side for programs.
@@ -252,7 +253,7 @@ impl Session {
         let (person, programs) = open_terminal();
         let end = || Stdio::from(programs.try_clone().unwrap());
         command.stdin(end()).stdout(end()).stderr(end());
-        let kiln = command.spawn().unwrap();
+        let kiln = RunningProgram::start(&mut command).unwrap();
         let mut reader = person.try_clone().unwrap();
         let (sender, output) = channel();
         thread::spawn(move || {
@@ -318,14 +319,6 @@ impl Session {
         self.wait_for(notice);
         assert!(end_of(&mut self.kiln).unwrap().success());
         assert!(self.is_in_normal_mode());
-    }
-}
-
-/// Kills the process if the test fails.
-impl Drop for Session {
-    fn drop(&mut self) {
-        let _ = self.kiln.kill();
-        let _ = self.kiln.wait();
     }
 }
 

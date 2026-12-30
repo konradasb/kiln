@@ -10,10 +10,9 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-use kiln_lab_files::{end_of, run_program, wait_until};
+use kiln_lab_files::{RunningProgram, end_of, run_program, wait_until};
 use serde_json::json;
 
-use crate::migration::Process;
 use crate::snapshots::wait_until_it_counts;
 use crate::user::{COUNT, Storage, User};
 
@@ -229,15 +228,15 @@ fn a_signal_ends_a_server_that_waits_for_a_stream() {
     let made = Command::new("mkfifo").arg(&stream).status().unwrap();
     assert!(made.success());
     let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
-    let mut server = Process(server.spawn().unwrap());
+    let mut server = RunningProgram::start(&mut server).unwrap();
     wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
     // This waits until the server has opened the stream, and then until it has read most of it.
     let mut input = File::options().write(true).open(&stream).unwrap();
     input.write_all(&half).unwrap();
-    send("-TERM", &server.0);
+    send("-TERM", &server);
     wait_until("the end of the server", || {
-        server.0.try_wait().unwrap().is_some()
+        server.try_wait().unwrap().is_some()
     });
     assert!(!socket.exists());
 }
@@ -250,17 +249,17 @@ fn a_signal_ends_a_server_that_waits_for_the_writer_of_a_stream() {
     let made = Command::new("mkfifo").arg(&stream).status().unwrap();
     assert!(made.success());
     let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
-    let mut server = Process(server.spawn().unwrap());
+    let mut server = RunningProgram::start(&mut server).unwrap();
     wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
-    let files = format!("/proc/{}/fd", server.0.id());
+    let files = format!("/proc/{}/fd", server.id());
     wait_until("the server has opened the stream", || {
         let mut files = fs::read_dir(&files).unwrap().map(Result::unwrap);
         files.any(|file| fs::read_link(file.path()).is_ok_and(|path| path == stream))
     });
-    send("-TERM", &server.0);
+    send("-TERM", &server);
     wait_until("the end of the server", || {
-        server.0.try_wait().unwrap().is_some()
+        server.try_wait().unwrap().is_some()
     });
     assert!(!socket.exists());
 }

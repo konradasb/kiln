@@ -6,15 +6,15 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{env, fs, io, process};
 
 use kiln_api::Feature;
 use kiln_lab_files::{
-    end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, output_of, run_program,
-    wait_until,
+    RunningProgram, end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, output_of,
+    run_program, wait_until,
 };
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
@@ -41,7 +41,7 @@ fn spec(script: &str) -> Value {
 
 /// A `kiln serve` process with an API client.
 struct Served {
-    kiln: Child,
+    kiln: RunningProgram,
     directory: PathBuf,
     client: BufReader<UnixStream>,
 }
@@ -59,7 +59,7 @@ impl Served {
         fs::create_dir(&directory).unwrap();
         let socket = directory.join("api");
         command.arg("serve").arg("--socket").arg(&socket);
-        let kiln = command.stdin(Stdio::null()).spawn().unwrap();
+        let kiln = RunningProgram::start(command.stdin(Stdio::null())).unwrap();
         // The server accepts connections as soon as the socket exists.
         wait_until("the socket", || socket.exists());
         let client = UnixStream::connect(&socket).unwrap();
@@ -139,12 +139,8 @@ impl Served {
     }
 }
 
-/// Kills the process if the test fails.
 impl Drop for Served {
     fn drop(&mut self) {
-        // The process has already exited, unless the test failed.
-        let _ = self.kiln.kill();
-        let _ = self.kiln.wait();
         let _ = fs::remove_dir_all(&self.directory);
     }
 }

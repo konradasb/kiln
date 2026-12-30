@@ -6,13 +6,15 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
+use kiln_lab_files::{
+    RunningProgram, end_of, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+};
 use kiln_sdk::{ByteSize, Client, ClientCredentials, SnapshotOptions, VmState};
 use kiln_tls::{TestAuthority, TestIdentity};
 use serde_json::{Value, json};
@@ -26,26 +28,10 @@ fn kiln() -> Command {
     command
 }
 
-/// A process that is killed on drop.
-struct Process(Child);
-
-impl Process {
-    fn wait(&mut self) -> ExitStatus {
-        end_of(&mut self.0).unwrap()
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 /// A `kiln serve` process with a `kiln expose` gateway.
 struct Exposed {
-    served: Process,
-    gateway: Process,
+    served: RunningProgram,
+    gateway: RunningProgram,
     address: SocketAddr,
     authority: TestAuthority,
     identity: TestIdentity,
@@ -59,8 +45,9 @@ impl Exposed {
         let directory = env::temp_dir().join(format!("kiln-expose-{}-{number}", process::id()));
         fs::create_dir(&directory).unwrap();
         let socket = directory.join("api");
-        let serve = kiln().arg("serve").arg("--socket").arg(&socket).spawn();
-        let served = Process(serve.unwrap());
+        let mut serve = kiln();
+        serve.arg("serve").arg("--socket").arg(&socket);
+        let served = RunningProgram::start(&mut serve).unwrap();
         wait_until("the socket", || socket.exists());
         let authority = TestAuthority::default();
         let (gateway, address) = expose(&authority, &directory, &socket);
@@ -135,7 +122,11 @@ impl Drop for Exposed {
 }
 
 /// Starts a gateway, and returns its listening address.
-fn expose(authority: &TestAuthority, directory: &Path, socket: &Path) -> (Process, SocketAddr) {
+fn expose(
+    authority: &TestAuthority,
+    directory: &Path,
+    socket: &Path,
+) -> (RunningProgram, SocketAddr) {
     let credentials = authority.write_host_credentials(directory);
     let mut command = kiln();
     command.args(["expose", "--listen", "127.0.0.1:0", "--socket"]);
@@ -145,12 +136,12 @@ fn expose(authority: &TestAuthority, directory: &Path, socket: &Path) -> (Proces
     command
         .arg("--client-authority")
         .arg(credentials.client_authority);
-    let mut process = Process(command.stdout(Stdio::piped()).spawn().unwrap());
+    let mut gateway = RunningProgram::start(command.stdout(Stdio::piped())).unwrap();
     let mut address = String::new();
-    let output = process.0.stdout.take().unwrap();
+    let output = gateway.stdout.take().unwrap();
     BufReader::new(output).read_line(&mut address).unwrap();
     let address = address.trim().parse().unwrap();
-    (process, address)
+    (gateway, address)
 }
 
 #[test]
@@ -171,8 +162,8 @@ fn a_client_with_a_certificate_can_use_the_complete_api() {
     });
     assert!(events.contains(r#""type":"stopped""#), "{events}");
     // The gateway exits, because the API socket no longer exists.
-    assert!(exposed.served.wait().success());
-    assert!(exposed.gateway.wait().success());
+    assert!(end_of(&mut exposed.served).unwrap().success());
+    assert!(end_of(&mut exposed.gateway).unwrap().success());
 }
 
 #[test]
@@ -277,8 +268,8 @@ fn the_sdk_controls_a_remote_vm() {
     client.delete("web").unwrap();
     let mut rest = Vec::new();
     console.read_to_end(&mut rest).unwrap();
-    assert!(exposed.served.wait().success());
-    assert!(exposed.gateway.wait().success());
+    assert!(end_of(&mut exposed.served).unwrap().success());
+    assert!(end_of(&mut exposed.gateway).unwrap().success());
 }
 
 /// A user of the command line on another host.
@@ -374,8 +365,8 @@ fn commands_accept_the_url_of_a_remote_vm() {
     let events = user.output(&["events", "--output", "json", "URL"]);
     assert!(events.contains(r#""reason":"killed""#), "{events}");
     user.output(&["rm", "URL"]);
-    assert!(exposed.served.wait().success());
-    assert!(exposed.gateway.wait().success());
+    assert!(end_of(&mut exposed.served).unwrap().success());
+    assert!(end_of(&mut exposed.gateway).unwrap().success());
     let (code, message) = user.failure(&["inspect", "URL"]);
     assert!(code == 1 && message.contains("KILN-E1003"), "{message}");
 }
@@ -449,7 +440,7 @@ fn a_client_without_a_certificate_is_refused() {
     // The gateway continues to run, and exits only after a signal.
     let version = exposed.send("GET", "/v1/version", "");
     assert!(version.starts_with("HTTP/1.1 200 "), "{version}");
-    let gateway = exposed.gateway.0.id().to_string();
+    let gateway = exposed.gateway.id().to_string();
     assert!(
         Command::new("kill")
             .arg(gateway)
@@ -457,6 +448,6 @@ fn a_client_without_a_certificate_is_refused() {
             .unwrap()
             .success()
     );
-    assert!(exposed.gateway.wait().success());
-    assert!(exposed.served.0.try_wait().unwrap().is_none());
+    assert!(end_of(&mut exposed.gateway).unwrap().success());
+    assert!(exposed.served.try_wait().unwrap().is_none());
 }

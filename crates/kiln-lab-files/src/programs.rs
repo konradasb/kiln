@@ -2,6 +2,7 @@
 //! hanging. A test that hangs also prevents the other tests of its binary.
 
 use std::io::{self, ErrorKind, Read};
+use std::ops::{Deref, DerefMut};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -14,6 +15,43 @@ const LIMIT: Duration = Duration::from_secs(180);
 
 /// The time between two checks whether a program has exited.
 const INTERVAL: Duration = Duration::from_millis(5);
+
+/// A program that is killed on drop, so that it does not outlive a failed test.
+#[derive(Debug)]
+pub struct RunningProgram(Child);
+
+impl RunningProgram {
+    /// Starts a program.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the program cannot be started.
+    pub fn start(command: &mut Command) -> io::Result<Self> {
+        command.spawn().map(Self)
+    }
+}
+
+impl Deref for RunningProgram {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl DerefMut for RunningProgram {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for RunningProgram {
+    fn drop(&mut self) {
+        // The program has already exited, unless the test failed.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
 
 /// Runs a program, and returns its output. The caller selects the standard input.
 ///
@@ -129,6 +167,17 @@ mod tests {
         assert!(!endless.try_wait().unwrap().unwrap().success());
         let error = output_before(shell("exec sleep 1000"), soon()).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn a_program_ends_with_its_test() {
+        let (mut reader, writer) = io::pipe().unwrap();
+        let mut command = Command::new("sleep");
+        let program = RunningProgram::start(command.arg("1000").stdout(writer)).unwrap();
+        // The program has the last copy of the writing end.
+        drop(command);
+        drop(program);
+        assert_eq!(reader.read(&mut [0]).unwrap(), 0);
     }
 
     #[test]

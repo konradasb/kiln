@@ -6,13 +6,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{kiln_program, run_program, wait_until};
+use kiln_lab_files::{RunningProgram, kiln_program, run_program, wait_until};
 use serde_json::Value;
 
 /// The time limit for a response or an export.
@@ -68,7 +68,7 @@ fn tcp_collector() -> (String, Receiver<Export>) {
 
 /// A `kiln serve` process in a directory of its own.
 struct Served {
-    kiln: Child,
+    kiln: RunningProgram,
     directory: PathBuf,
 }
 
@@ -81,7 +81,7 @@ impl Served {
         command.envs(variables.iter().copied());
         command.stdin(Stdio::null()).stderr(Stdio::piped());
         let served = Self {
-            kiln: command.spawn().unwrap(),
+            kiln: RunningProgram::start(&mut command).unwrap(),
             directory,
         };
         wait_until("the socket exists", || {
@@ -120,9 +120,6 @@ impl Served {
 
 impl Drop for Served {
     fn drop(&mut self) {
-        // The process has already exited, unless the test failed.
-        let _ = self.kiln.kill();
-        let _ = self.kiln.wait();
         let _ = fs::remove_dir_all(&self.directory);
     }
 }

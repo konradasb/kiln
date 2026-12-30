@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 pub use conditions::{is_met_within, wait_until};
-pub use programs::{end_of, output_of, run_program};
+pub use programs::{RunningProgram, end_of, output_of, run_program};
 
 /// Returns the directory of all files for the tests.
 ///

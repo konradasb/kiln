@@ -2,10 +2,10 @@
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
-use std::process::{Child, ChildStderr, Stdio};
+use std::process::{ChildStderr, Stdio};
 use std::thread;
 
-use kiln_lab_files::wait_until;
+use kiln_lab_files::{RunningProgram, wait_until};
 
 use crate::user::User;
 
@@ -31,7 +31,7 @@ fn user_with_servers() -> User {
 
 /// A running `kiln forward`.
 struct Forwarding {
-    process: Child,
+    process: RunningProgram,
     addresses: Vec<SocketAddr>,
 }
 
@@ -43,7 +43,7 @@ impl Forwarding {
         arguments.extend(ports.iter().map(String::as_str));
         let mut command = user.command(&arguments);
         let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut process = command.spawn().unwrap();
+        let mut process = RunningProgram::start(command).unwrap();
         let lines = BufReader::new(process.stdout.take().unwrap()).lines();
         let addresses = lines.take(ports.len()).map(|line| {
             let line = line.unwrap();
@@ -60,13 +60,6 @@ impl Forwarding {
 
     fn errors(&mut self) -> BufReader<ChildStderr> {
         BufReader::new(self.process.stderr.take().unwrap())
-    }
-}
-
-impl Drop for Forwarding {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
     }
 }
 

@@ -12,13 +12,13 @@ use std::ffi::{OsString, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Output, Stdio};
+use std::process::{ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, ptr, thread};
 
-use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, run_program, wait_until};
+use kiln_lab_files::{RunningProgram, end_of, lab_kernel, lab_root_disk, run_program, wait_until};
 use kiln_test_files::TestDirectory;
 use serde_json::Value;
 
@@ -92,7 +92,7 @@ impl Drop for Host {
 
 /// A VM in the foreground, whose console is a pair of pipes.
 struct Foreground {
-    process: Child,
+    process: RunningProgram,
     input: ChildStdin,
     lines: Receiver<String>,
 }
@@ -100,7 +100,7 @@ struct Foreground {
 impl Foreground {
     fn start(mut command: Command) -> Self {
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
+        let mut process = RunningProgram::start(command.stderr(Stdio::piped())).unwrap();
         let output = BufReader::new(process.stdout.take().unwrap());
         let (sender, lines) = channel();
         thread::spawn(move || {
@@ -140,13 +140,6 @@ impl Foreground {
         let mut error = self.process.stderr.take().unwrap();
         error.read_to_string(&mut messages).unwrap();
         (status.code(), messages)
-    }
-}
-
-impl Drop for Foreground {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
     }
 }
 

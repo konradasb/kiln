@@ -14,13 +14,13 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{env, fs, process, thread};
 
 use kiln_lab_files::{
-    host_device, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+    RunningProgram, host_device, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
 };
 
 use kiln_sdk::spec::SpecOverrides;
@@ -88,13 +88,13 @@ impl Drop for Emptied {
     }
 }
 
-/// A jailed process. It is killed on drop.
-struct Jailed(Child);
+/// A jailed process.
+struct Jailed(RunningProgram);
 
 impl Jailed {
     /// Starts the process, and waits for its API socket.
     fn start(root: &Root, command: &mut Command) -> Self {
-        let mut jailed = Self(command.spawn().unwrap());
+        let mut jailed = Self(RunningProgram::start(command).unwrap());
         wait_until("it serves", || {
             assert_eq!(jailed.0.try_wait().unwrap(), None);
             root.api().exists()
@@ -131,13 +131,6 @@ impl Jailed {
             error.read_to_string(&mut said).unwrap();
         }
         said
-    }
-}
-
-impl Drop for Jailed {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        self.0.wait().unwrap();
     }
 }
 
