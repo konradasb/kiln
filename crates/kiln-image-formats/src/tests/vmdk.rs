@@ -220,6 +220,10 @@ fn invalid_vmdk_extents_are_refused() {
         let error = error(&file);
         assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
     }
+    // The largest grain has 4096 sectors.
+    let file = extent(&whole("monolithicSparse"), &[]);
+    file.write_all_at(&4096_u32.to_le_bytes(), 20).unwrap();
+    read_map(ImageFormat::Vmdk, &file, &[]).unwrap();
     // The positions of the descriptor, of the directory, of a table and of a grain.
     let content = pattern(1, GRAIN);
     let new = || extent(&whole("monolithicSparse"), &[(0, Some(&content))]);

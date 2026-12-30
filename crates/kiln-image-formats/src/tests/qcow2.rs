@@ -214,6 +214,11 @@ fn clusters_can_be_in_another_file() {
     assert_eq!(outline.references, ["disk.data"]);
     assert_eq!(outline.size, ByteSize::from_kib(192));
     assert_eq!(outline.cluster_size, Some(ByteSize::from_kib(64)));
+    // A compressed cluster cannot be there.
+    let entry = (1_u64 << 62).to_be_bytes();
+    image.write_all_at(&entry, 1 << 16).unwrap();
+    let error = read_map(ImageFormat::Qcow2, &image, &[("disk.data", &data)]).unwrap_err();
+    assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
 }
 
 #[test]
@@ -345,6 +350,14 @@ fn invalid_headers_are_refused() {
     // The name of the backing file.
     invalid(8, &[0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0xff]);
     invalid(8, &[0xff; 12]);
+    let with_name = |length| {
+        let file = image(on_backing(1, &"a".repeat(length), "raw"), &[]);
+        read_map(ImageFormat::Qcow2, &file, &[]).unwrap_err()
+    };
+    let error = with_name(1023);
+    assert!(matches!(error, FormatError::NotNamed { .. }), "{error}");
+    let error = with_name(1024);
+    assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
     // The feature of a data file without its name.
     invalid(72, &4_u64.to_be_bytes());
     // Subclusters that are smaller than a sector.
@@ -388,6 +401,13 @@ fn invalid_tables_are_refused() {
         ..disk(1)
     };
     let error = error_with(old, level_2, &1_u64.to_be_bytes());
+    assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+    // A compressed cluster has no subclusters.
+    let divided = Qcow2Settings {
+        has_subclusters: true,
+        ..disk(1)
+    };
+    let error = error_with(divided, level_2, &(1_u64 << 62).to_be_bytes());
     assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
 }
 

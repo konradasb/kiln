@@ -90,10 +90,11 @@ fn a_vhdx_disk_can_exceed_4_gib() {
         };
         let content = pattern(1, 512);
         let present = VhdxContent::Present(&content);
-        let indexes = [per_chunk - 1, per_chunk, 2 * per_chunk];
+        let last = settings.size / u64::from(block_size) - 1;
+        let indexes = [per_chunk - 1, per_chunk, last];
         let blocks = indexes.map(|index| (index, present));
         let file = image(settings, &blocks);
-        // The last block has only its first sector.
+        // The last block in the file has only its first sector.
         file.set_len(file.metadata().unwrap().len() + u64::from(block_size))
             .unwrap();
         let map = read_map(ImageFormat::Vhdx, &file, &[]).unwrap();
@@ -158,6 +159,9 @@ fn unsupported_vhdx_images_are_named() {
     modify_regions(&file, 8, &[3]);
     modify_regions(&file, 16 + 2 * 32, &[7; 32]);
     assert!(error(&file).to_string().contains("unknown region"));
+    // The region is not necessary without the flag.
+    modify_regions(&file, 16 + 2 * 32 + 28, &[0; 4]);
+    read_map(ImageFormat::Vhdx, &file, &[]).unwrap();
     let file = image(disk(1), &[]);
     let count_position = (2 << 20) + 10;
     file.write_all_at(&[4], count_position).unwrap();
@@ -234,6 +238,11 @@ fn invalid_vhdx_metadata_is_refused() {
         file.write_all_at(bytes, metadata + offset).unwrap();
         check_invalid(&file);
     }
+    // The largest table, whose other entries describe unknown items.
+    let file = image(disk(1), &[]);
+    let count = 2047_u16.to_le_bytes();
+    file.write_all_at(&count, metadata + 10).unwrap();
+    read_map(ImageFormat::Vhdx, &file, &[]).unwrap();
 }
 
 #[test]
