@@ -349,6 +349,31 @@ fn a_failure_to_send_is_only_explained_by_a_closed_connection() {
     }
 }
 
+/// A connection whose time limit is exceeded once it has accepted this number of bytes.
+struct SlowConnection(usize);
+
+impl Write for SlowConnection {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.checked_sub(data.len()).ok_or(ErrorKind::TimedOut)?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_source_does_not_wait_for_the_reply_to_a_lost_request() {
+    let mut offered = Vec::new();
+    let replies = &b"{\"accepted\":{}}\n{\"synced\":{}}\n"[..];
+    drop(DepartingVm::offer(replies, &mut offered, &offer(b"{}")).unwrap());
+    let connection = SlowConnection(offered.len());
+    let mut vm = DepartingVm::offer(replies, connection, &offer(b"{}")).unwrap();
+    let error = vm.sync_sectors().unwrap_err();
+    assert!(matches!(error, MigrationError::Connection(_)), "{error}");
+}
+
 #[test]
 fn a_vm_can_return_to_its_source_after_the_release() {
     let (outcome, ()) = migrate(hand_over, |mut vm, _| {
@@ -465,6 +490,32 @@ fn messages_out_of_order_are_refused() {
     ] {
         let error = receive(format!("{start}{rest}").as_bytes()).unwrap_err();
         assert!(error.to_string().contains(problem), "{rest}: {error}");
+    }
+}
+
+#[test]
+fn data_outside_the_rest_of_a_disk_is_refused() {
+    let start = "{\"kiln_migration\":1}\n{\"outline\":{\"bytes\":0}}\n{\"state\":{\"bytes\":0}}\n";
+    let data = |position: u64, bytes: u64| {
+        let content = "x".repeat(usize::try_from(bytes.min(10)).unwrap());
+        format!("{{\"data\":{{\"position\":{position},\"bytes\":{bytes}}}}}\n{content}")
+    };
+    let receive = |blocks: &[String]| {
+        let disk = "{\"disk\":{\"id\":\"root\",\"bytes\":10}}\n";
+        receive(format!("{start}{disk}{}{{\"end\":{{}}}}\n", blocks.concat()).as_bytes())
+    };
+    let contents = receive(&[data(0, 4), data(6, 4)]).unwrap();
+    assert_eq!(contents.disks["root"], b"xxxx\0\0xxxx");
+    // Beyond the end, and before the end of the previous block.
+    for blocks in [
+        &[data(0, 11)][..],
+        &[data(10, 1)],
+        &[data(1, u64::MAX)],
+        &[data(0, 4), data(3, 1)],
+        &[data(5, 5), data(0, 5)],
+    ] {
+        let error = receive(blocks).unwrap_err();
+        assert!(error.to_string().contains("out of place"), "{error}");
     }
 }
 
