@@ -130,7 +130,7 @@ impl Members {
             match entry.kind {
                 // No tool stores a part of an image as a sparse file, and its content would not be
                 // contiguous.
-                EntryKind::File(map) if map.segments().len() <= 1 => {
+                EntryKind::File(map) if map.is_whole() => {
                     let start = reader.source();
                     let end = start.position.saturating_add(map.size());
                     let part = FilePart {

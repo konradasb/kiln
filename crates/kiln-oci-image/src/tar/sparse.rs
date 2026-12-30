@@ -70,6 +70,12 @@ impl SparseMap {
     pub(crate) fn size(&self) -> u64 {
         self.size
     }
+
+    /// Returns whether the archive contains the whole file without a hole.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.segments.len() <= 1
+            && self.segments.first().map_or(0, |segment| segment.length) == self.size
+    }
 }
 
 /// The properties of a sparse file in pax records.

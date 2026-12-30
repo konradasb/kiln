@@ -396,6 +396,27 @@ fn a_long_path_in_an_archive_is_ignored() {
     assert_eq!(file_content(&image, &archive).unwrap(), "content");
 }
 
+/// Otherwise, the holes would have the content of the next files in the archive.
+#[test]
+fn a_sparse_file_in_an_archive_is_ignored() {
+    let directory = Directory::new();
+    let manifest = r#"[{"Config":"configuration","Layers":[]}]"#;
+    let configuration: &[u8] = br#"{"rootfs":{"diff_ids":[]}}"#;
+    let size = u64::try_from(configuration.len()).unwrap();
+    for (size, is_found) in [(size, true), (size + 1, false)] {
+        let mut writer = ArchiveWriter::default();
+        let (header, _) = file("configuration", "");
+        writer.add_sparse(&header, size, &[(0, configuration)]);
+        writer.add(&file("manifest.json", "").0, manifest.as_bytes());
+        let archive = directory.archive(&writer.finish()).unwrap();
+        let result = archive.image(&Selection::default());
+        assert_eq!(result.is_ok(), is_found);
+        if let Err(error) = result {
+            assert!(matches!(error, ImageError::Missing(_)), "{error}");
+        }
+    }
+}
+
 #[test]
 fn other_files_are_not_archives_of_images() {
     let directory = Directory::new();
