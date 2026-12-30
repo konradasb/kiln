@@ -478,3 +478,5 @@ the release page on GitHub shows this text.
   other forks on the first host. Previously, another VM could open such an image for writes.
 - With `on_timeout = "stop"`, a stalled disk server also stops a VM that was started again after
   such a stop. Previously, the reads of the guest waited forever.
+- A change of the number of vCPUs returns an error if it ends the VM. Previously, it succeeded, and
+  only the state of the VM showed the failure.

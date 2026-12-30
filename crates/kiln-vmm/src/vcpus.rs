@@ -420,6 +420,12 @@ impl RunningVcpus {
         self.threads.iter().map(VcpuThread::activity).collect()
     }
 
+    /// Ends all threads, which then no longer respond.
+    #[cfg(test)]
+    pub(crate) fn end_threads(&mut self) {
+        self.threads.iter_mut().for_each(VcpuThread::end);
+    }
+
     /// Resumes the vCPUs with a usable index, and pauses the others.
     ///
     /// # Errors

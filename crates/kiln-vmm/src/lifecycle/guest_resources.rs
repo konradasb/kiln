@@ -93,7 +93,8 @@ impl Vm {
     ///
     /// # Errors
     ///
-    /// Fails without any change if one of the sizes is invalid.
+    /// Fails without any change if one of the sizes is invalid. If the machine itself fails, the VM
+    /// has stopped.
     pub fn resize(&mut self, sizes: NewSizes) -> Result<(), GuestResourceError> {
         let mut spec = self.spec.clone();
         let devices = self.memory_devices();
@@ -121,7 +122,7 @@ impl Vm {
         self.set_spec(spec);
         if let Some(count) = sizes.vcpus {
             self.is_changing_vcpus = true;
-            self.request_vcpus(count);
+            self.request_vcpus(count)?;
         }
         Ok(())
     }
@@ -142,14 +143,16 @@ impl Vm {
     }
 
     /// Requests the guest to use this number of vCPUs. Ends the VM if this fails.
-    fn request_vcpus(&mut self, count: u32) {
+    fn request_vcpus(&mut self, count: u32) -> Result<(), GuestResourceError> {
         if let Phase::Running(machine) = &mut self.phase {
             if let Err(error) = machine.request_vcpus(count) {
                 self.end(StopReason::Failed, Some(error));
+                return Err(GuestResourceError::MachineGone);
             }
         } else if let Some(parts) = self.parts() {
             parts.request_vcpus(count);
         }
+        Ok(())
     }
 
     /// Runs the vCPUs that the guest may use, and stops the others. Ends the VM if this fails.
@@ -205,3 +208,6 @@ impl Vm {
         self.parts().map(Parts::memory_devices)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -82,4 +82,10 @@ impl RunningMachine {
         // event of the release causes another update.
         Ok(self.vcpus.withhold_except(self.parts.vcpus_of_guest())?)
     }
+
+    /// Ends the threads of all vCPUs, as after a failure of the host.
+    #[cfg(test)]
+    pub(crate) fn end_vcpu_threads(&mut self) {
+        self.vcpus.end_threads();
+    }
 }

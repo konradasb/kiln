@@ -413,6 +413,13 @@ impl VcpuThread {
         })
     }
 
+    /// Ends the thread. All later requests fail.
+    #[cfg(test)]
+    pub(super) fn end(&mut self) {
+        self.requests = None;
+        self.interrupt().unwrap();
+    }
+
     /// Sends a request to the thread.
     fn ask(&self, request: Request) -> Result<(), VcpuThreadError> {
         self.requests
