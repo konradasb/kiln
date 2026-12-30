@@ -475,6 +475,23 @@ fn invalid_packets_are_ignored_or_reported() {
 }
 
 #[test]
+fn the_activity_after_a_violation_and_a_pause_is_counted() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    guest.queue_raw(&[0; 43], &[]);
+    guest.device.wait_until_broken();
+    let queues = guest.device.stop();
+    guest.device.resume(queues);
+    let ports = Ports {
+        host: FIRST_EXIT_PORT + 3,
+        guest: PORT,
+    };
+    guest.send(ports, Operation::Request);
+    guest.expect(Operation::Reset);
+    assert_eq!(guest.reported_exit_code(), Some(3));
+}
+
+#[test]
 fn a_socket_belongs_to_one_device() {
     let directory = Directory::new();
     let worker = Arc::new(Worker::start("test").unwrap());

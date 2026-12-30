@@ -322,7 +322,8 @@ impl Task for VsockTask {
             Err(error) => {
                 log::warn!("the vsock driver of the guest violated the protocol: {error}");
                 self.is_broken = true;
-                self.connections = Connections::default();
+                let counters = Arc::clone(&self.host_side.counters);
+                self.connections = Connections::new(counters);
                 self.signal.report_broken();
                 Progress::Waiting
             }
