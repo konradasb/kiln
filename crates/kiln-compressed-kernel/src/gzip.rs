@@ -8,7 +8,7 @@ use miniz_oxide::inflate::core::{DecompressorOxide, decompress};
 
 use crate::DecodeError;
 use crate::error::Corrupt;
-use crate::output::{Extent, Output};
+use crate::output::{Extent, Output, expect_no_other_file};
 
 /// The size of the output buffer, which is also the history. It must be a power of two, and at
 /// least 32 KiB, the maximum distance of a reference.
@@ -29,7 +29,7 @@ const HAS_NAME: u8 = 1 << 3;
 /// The flag for a comment.
 const HAS_COMMENT: u8 = 1 << 4;
 
-/// Decodes a file. Data after its end is ignored.
+/// Decodes a file. Other data than a second file is ignored after its end.
 pub(crate) fn decode(
     source: &mut impl BufRead,
     output: &mut Output<'_>,
@@ -71,13 +71,14 @@ pub(crate) fn decode(
     }
     let mut expected = [0; 4];
     source.read_exact(&mut expected)?;
-    if u32::from_le_bytes(expected) == checksum.finalize() {
-        Ok(())
-    } else {
-        Err(DecodeError::Invalid {
+    if u32::from_le_bytes(expected) != checksum.finalize() {
+        return Err(DecodeError::Invalid {
             problem: "the checksum of its compressed data is wrong",
-        })
+        });
     }
+    // The size of the output, which the checksum makes redundant.
+    skip(source, 4)?;
+    expect_no_other_file(source, &MAGIC)
 }
 
 /// Skips the header of a file.

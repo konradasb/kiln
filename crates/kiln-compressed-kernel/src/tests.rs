@@ -248,6 +248,20 @@ fn compressed_data_without_output_is_limited() {
 }
 
 #[test]
+fn several_compressed_files_in_a_row_are_refused() {
+    // The programs `gzip` and `zstd` would concatenate the contents.
+    for data in [gzip(&image()), zstandard(&image())] {
+        let twice = [&data[..], &data[..]].concat();
+        assert!(error(&twice).contains("several compressed files"));
+        // Linux appends the size of the kernel to a frame.
+        for rest in [&data[..1], &[0, 0, 5, 0], &[0; 100]] {
+            let padded = [&data[..], rest].concat();
+            assert!(decode(&padded, NO_LIMIT).unwrap().unwrap() == image());
+        }
+    }
+}
+
+#[test]
 fn optional_fields_of_gzip_are_skipped() {
     let content = gzip(&image());
     let mut file = content[..10].to_vec();

@@ -25,7 +25,7 @@ use kiln_units::ByteSize;
 
 use crate::DecodeError;
 use crate::error::Corrupt;
-use crate::output::{Extent, Output};
+use crate::output::{Extent, Output, expect_no_other_file};
 use block::{BLOCK_LIMIT, BlockDecoder};
 use checksum::Checksum;
 
@@ -41,7 +41,8 @@ struct FrameHeader {
     has_checksum: bool,
 }
 
-/// Decodes a frame. Data after its end is ignored.
+/// Decodes a frame. Other data than a second frame is ignored after its end, because Linux appends
+/// the size of the kernel.
 pub(crate) fn decode(
     source: &mut impl Read,
     output: &mut Output<'_>,
@@ -80,7 +81,7 @@ pub(crate) fn decode(
     if content_size.is_some_and(|size| size != output.size()) {
         return Err(Corrupt.into());
     }
-    Ok(())
+    expect_no_other_file(source, &MAGIC)
 }
 
 /// Reads the header of a frame.

@@ -4,7 +4,7 @@
 //! compressed with `zstd -22` can have 128 MiB. The decoders therefore read it from the
 //! destination, instead of a copy in this process.
 
-use std::io;
+use std::io::{self, Read};
 
 use kiln_units::ByteSize;
 
@@ -91,6 +91,24 @@ impl<'destination> Output<'destination> {
             .read(start, bytes)
             .map_err(|source| DecodeError::Store { source })
     }
+}
+
+/// Checks that no other compressed file follows the decoded one. Both formats permit this, and the
+/// content would be the concatenation of all files. Without the check, the kernel would lack all
+/// but its first part. `magic` is the start of a file.
+pub(crate) fn expect_no_other_file(
+    source: &mut impl Read,
+    magic: &[u8],
+) -> Result<(), DecodeError> {
+    let mut start = Vec::with_capacity(magic.len());
+    let limit = ByteSize::from_usize(magic.len()).as_u64();
+    source.take(limit).read_to_end(&mut start)?;
+    if start == magic {
+        return Err(DecodeError::Invalid {
+            problem: "it consists of several compressed files, which is not supported",
+        });
+    }
+    Ok(())
 }
 
 /// A vector contains the whole output, and grows with each part.

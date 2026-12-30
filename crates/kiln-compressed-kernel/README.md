@@ -105,6 +105,8 @@ The guest starts only after the decompression. Decompress a kernel once with
 - **The compression is not supported,** for example `xz` or `lzma`. The error names the format.
   Linux 6.13 and later offers only gzip and Zstandard for EFI zboot.
 - **The data is damaged.** Both formats contain a checksum of the output. The guest does not start.
+- **The file consists of several compressed files.** Programs such as `bgzip` split their input, and
+  concatenate the compressed parts. No distribution does this, so the decoder accepts only one part.
 - **The kernel is larger than its header says.** The decoder stops at the limit.
 
 ## Compared with Firecracker and Cloud Hypervisor
