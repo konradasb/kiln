@@ -613,3 +613,5 @@ the release page on GitHub shows this text.
 - If `kiln snapshot create` cannot read the initramfs of a VM from a container image, it fails before
   it creates the snapshot. Previously, the command removed the snapshot afterwards, although the VM
   accepted only this snapshot as the parent of the next one.
+- If the guest cannot run after `kiln snapshot restore`, the command removes the new VM. Previously,
+  the VM remained and kept its name in use.

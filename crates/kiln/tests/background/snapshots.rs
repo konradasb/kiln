@@ -272,6 +272,29 @@ fn several_vms_can_be_restored_from_one_snapshot() {
     user.expect_no_vms();
 }
 
+/// Otherwise, a paused VM would remain, although the command has failed.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_restored_vm_that_cannot_run_is_removed() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    user.wait_for_output("web", "COUNT 20\r\n");
+    let snapshot = user.directory.join("snapshot");
+    let snapshot = snapshot.to_str().unwrap();
+    user.kiln(&["snapshot", "create", "web", snapshot]);
+    // The deadline counts from the start of the restore, which takes longer.
+    let late = r#"--set=lifecycle.deadline={"after_ms":1,"action":"pause"}"#;
+    let restore = ["snapshot", "restore", "--name=late", late, snapshot];
+    user.expect_failure(&restore, 5, "KILN-E0316");
+    assert_eq!(user.list(), [("web".to_owned(), "running".to_owned())]);
+    // The name is free, and a paused VM remains if the user requests it.
+    let paused = [&restore[..2], &["--paused"], &restore[2..]].concat();
+    user.kiln(&paused);
+    assert_eq!(user.inspect("late")["state"], "paused");
+    user.kiln(&["rm", "--force", "web", "late"]);
+    user.expect_no_vms();
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_chain_of_incremental_snapshots_can_be_restored() {
