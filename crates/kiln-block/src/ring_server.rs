@@ -294,12 +294,11 @@ impl Server {
     fn serve_once(&mut self) -> io::Result<()> {
         let calls = self.receive_messages(None)?;
         // No thread has the filter any more, which the kernel would report without end.
-        if calls.contains(PollFlags::HUP) {
+        if calls.intersects(PollFlags::HUP | PollFlags::ERR) {
             self.listener = None;
         }
         if calls.contains(PollFlags::IN)
-            && let Some(listener) = &self.listener
-            && let Some(call) = listener.receive()?
+            && let Some(call) = self.receive_call()
         {
             let request = self.request_of(call.first_argument())?;
             // A message does not replace the listener.
@@ -314,6 +313,18 @@ impl Server {
             }
         }
         Ok(())
+    }
+
+    /// Receives a system call, and closes a listener that fails. On a host without `io_uring`, no VM
+    /// has sent one, so the server accepts any file as a listener. The other VMs still need the
+    /// server for connections.
+    fn receive_call(&mut self) -> Option<TrappedCall> {
+        let received = self.listener.as_ref()?.receive();
+        received.unwrap_or_else(|error| {
+            log::warn!("the ring server cannot receive system calls: {error}");
+            self.listener = None;
+            None
+        })
     }
 
     /// Returns the request with this token.

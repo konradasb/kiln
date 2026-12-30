@@ -123,6 +123,19 @@ fn a_vm_cannot_affect_the_requests_of_others() {
 }
 
 #[test]
+fn a_file_that_is_no_listener_does_not_end_the_server() {
+    let (mut server, client) = server();
+    let other = connect(&client);
+    // This file is always readable, like a listener with a call.
+    send_file(&client, Message::Listener, File::open("/dev/null").unwrap());
+    receive_all(&mut server);
+    assert!(server.listener.is_some());
+    server.serve_once().unwrap();
+    assert!(server.listener.is_none());
+    assert!(is_served(&mut server, &other, 1));
+}
+
+#[test]
 fn the_server_does_not_wait_for_a_message_that_has_disappeared() {
     let (mut server, client) = server();
     // The VM has received its message itself, after the server has noticed the message.
