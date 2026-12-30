@@ -711,8 +711,6 @@ the release page on GitHub shows this text.
 - `Client.migrate` of the TypeScript SDK reports a remote destination that disappears just after it
   has accepted the migration. Previously, this could end the program with an uncaught exception, or
   let the source wait for the destination.
-- On macOS, the Rust SDK and the commands always report why the server refused a large request.
-  Previously, the error could be a lost connection.
 - The Rust SDK and the commands always report why Kiln refused a connection to a port of a guest.
   Previously, the error could be a broken pipe if Kiln refused it before it had read the request.
 - The TypeScript SDK and `kiln relay` accept the name of a tap device that contains `,queues=`.
@@ -726,7 +724,7 @@ the release page on GitHub shows this text.
 - Each disk server and memory server of the Go SDK logs the panics of its own functions. Previously,
   with several servers in a process, the panics of one could be missing from its log and counted in
   that of another.
-- `Agent.copyIn` of the TypeScript SDK names the file if its name is not valid UTF-8. Previously, the
-  error was a missing file.
+- `Agent.copyIn` of the TypeScript SDK names the file if its name is not valid UTF-8. Previously,
+  the error was a missing file.
 - The TypeScript SDK stops its relay process if the description of new networks is invalid, and
   raises an `InvalidResponseError`. Previously, the process kept running.
