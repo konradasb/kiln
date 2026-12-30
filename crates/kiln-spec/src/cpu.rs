@@ -203,8 +203,11 @@ fn error_of_profile(profile: &CpuProfile, error: ProfileError) -> SpecError {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::CpuSpec;
     use crate::VmSpec;
+    use crate::tests::vm;
 
     /// Returns the validation error of a spec with these `cpu` fields.
     fn problem_of(cpu: &str) -> Option<String> {
@@ -264,6 +267,16 @@ mod tests {
         ] {
             let problem = problem_of(cpu).unwrap();
             assert!(problem.starts_with(expected), "{problem}");
+        }
+    }
+
+    #[test]
+    fn the_memory_and_8_gib_fit_into_the_address_space() {
+        for (maximum, is_valid) in [("56GiB", true), ("57GiB", false)] {
+            let memory = json!({ "size": "1GiB", "max": maximum });
+            let cpu = json!({ "profile": { "address_bits": 36 } });
+            let spec = vm(&json!({ "memory": memory, "cpu": cpu }));
+            assert_eq!(spec.is_ok(), is_valid, "{maximum}");
         }
     }
 

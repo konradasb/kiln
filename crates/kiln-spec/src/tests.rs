@@ -221,8 +221,9 @@ fn invalid_metadata_is_refused() {
         ))
     };
     assert_eq!(check("").unwrap().metadata, Some(Metadata::new()));
-    check(&format!("a = '{}'", "x".repeat(65_000))).unwrap();
-    let error = check(&format!("a = '{}'", "x".repeat(65_536))).unwrap_err();
+    // The braces, the name, the punctuation and the quotation marks have 9 bytes.
+    check(&format!("a = '{}'", "x".repeat(65_536 - 9))).unwrap();
+    let error = check(&format!("a = '{}'", "x".repeat(65_536 - 8))).unwrap_err();
     assert_eq!(error.pointer(), "/metadata");
     let error = check("a = [{ b = 2026-12-23 }]").unwrap_err();
     assert_eq!(error.pointer(), "/metadata/a");
@@ -407,9 +408,11 @@ fn invalid_combinations_are_refused() {
         ("balloon.size = '512MiB'", "/balloon/size"),
         ("balloon.size = '5000B'", "/balloon/size"),
         ("io.workers = 0", "/io/workers"),
+        ("io.workers = 65", "/io/workers"),
         ("boot.arguments = \"a\\u0000\"", "/boot/arguments"),
         ("vsock.cid = 3", "/vsock/socket"),
         ("vsock = { cid = 2, socket = 'a' }", "/vsock/cid"),
+        ("vsock = { cid = 4294967295, socket = 'a' }", "/vsock/cid"),
         ("serial.output = 'file'", "/serial/path"),
         ("serial.path = 'console'", "/serial/path"),
         ("serial.output = 'fifo'", "/serial/path"),
@@ -482,6 +485,25 @@ fn invalid_combinations_are_refused() {
         let error = check(&format!("{toml}\nboot.kernel = 'vmlinux'")).unwrap_err();
         assert_eq!(error.pointer(), pointer, "{error}");
     }
+}
+
+#[test]
+fn values_at_the_limits_are_accepted() {
+    for toml in [
+        "cpu.count = 255",
+        "io.workers = 64",
+        "vsock = { cid = 3, socket = 'a' }",
+        "vsock = { cid = 4294967294, socket = 'a' }",
+        "serial = { output = 'file', path = 'a', keep = '64KiB' }",
+        "disks = [{ path = 'a', queues = 64 }]",
+        "networks = [{ tap = 'a', queues = 64 }]",
+    ] {
+        let checked = check(&format!("{toml}\nboot.kernel = 'vmlinux'"));
+        assert!(checked.is_ok(), "{toml}: {checked:?}");
+    }
+    let longest = "a".repeat(63);
+    check_name(&longest).unwrap();
+    check_name(&format!("{longest}a")).unwrap_err();
 }
 
 #[test]

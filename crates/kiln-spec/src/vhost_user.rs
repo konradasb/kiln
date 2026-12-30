@@ -297,6 +297,18 @@ mod tests {
     }
 
     #[test]
+    fn back_ends_need_shared_memory() {
+        let device = json!({ "type": "block", "socket": "/s" });
+        for (fields, is_shared) in [
+            (json!({}), false),
+            (json!({ "memory": { "shared": true } }), true),
+            (json!({ "vhost_user": [device] }), true),
+        ] {
+            assert_eq!(vm(&fields).unwrap().has_shared_memory(), is_shared);
+        }
+    }
+
+    #[test]
     fn a_vm_with_back_ends_cannot_be_forked() {
         let devices = json!([{ "type": "block", "socket": "/s" }]);
         for (other, is_valid) in [
