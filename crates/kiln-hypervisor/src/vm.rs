@@ -1,18 +1,21 @@
 //! The trait for a virtual machine.
 
-use std::os::fd::BorrowedFd;
+use std::sync::Arc;
 
-use kiln_memory::{AttachedFile, GuestMemory, WrittenRange};
+use kiln_memory::{AttachedFile, GuestMemory};
 
 use crate::{
-    DeviceMemoryController, DoorbellController, HypervisorError, InterruptController,
-    PluggableMemoryController, ReadOnlyMemoryController, Vcpu, VmArchitecture,
+    DeviceMemoryController, DoorbellController, HostDeviceController, HypervisorError,
+    InterruptController, PluggableMemoryController, ReadOnlyMemoryController, Vcpu, VmArchitecture,
+    WrittenPageRecorder,
 };
 
 /// A virtual machine, which consists of memory, vCPUs and interrupts.
+///
+/// Every hypervisor offers the supertraits. The methods that return an `Option` give access to the
+/// parts that some hypervisors lack.
 pub trait Vm:
     DeviceMemoryController
-    + DoorbellController
     + InterruptController
     + PluggableMemoryController
     + ReadOnlyMemoryController
@@ -29,10 +32,10 @@ pub trait Vm:
     fn add_memory(&self, memory: &GuestMemory) -> Result<(), HypervisorError>;
 
     /// Adds files that are attached to guest memory. The VM keeps them mapped until
-    /// [`Self::remove_attached_file`] or its end. [`Self::take_written_pages`] does not report
-    /// writes to them. A write to a read-only file is forwarded to a device. On aarch64, this is
-    /// limited to instructions that store one general-purpose register. All others cause an
-    /// external abort in the guest.
+    /// [`Self::remove_attached_file`] or its end. [`WrittenPageRecorder`] does not report writes to
+    /// them. A write to a read-only file is forwarded to a device. On aarch64, this is limited to
+    /// instructions that store one general-purpose register. All others cause an external abort in
+    /// the guest.
     ///
     /// The files of a new VM should be added before the first vCPU is created, because later
     /// additions wait for a grace period of the kernel.
@@ -52,48 +55,16 @@ pub trait Vm:
     /// can then still access the file, which stays mapped.
     fn remove_attached_file(&self, file: &AttachedFile) -> Result<(), HypervisorError>;
 
-    /// Starts recording the pages of RAM that the guest writes.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the hypervisor rejects the request.
-    fn track_written_pages(&self) -> Result<(), HypervisorError>;
+    /// Returns the conversion of guest writes into events, if the hypervisor offers it. Without it,
+    /// each such write stops the vCPU, and reaches the device through
+    /// [`DeviceAccess`](crate::DeviceAccess).
+    fn doorbells(self: Arc<Self>) -> Option<Arc<dyn DoorbellController>>;
 
-    /// Stops the recording, and discards the recorded pages.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the hypervisor rejects the request.
-    fn stop_tracking_written_pages(&self) -> Result<(), HypervisorError>;
+    /// Returns the record of the pages that the guest writes, if the hypervisor offers one.
+    fn written_page_recorder(&self) -> Option<&dyn WrittenPageRecorder>;
 
-    /// Returns the pages that the guest has written since the previous call, and clears the record.
-    /// The result can include pages that the guest has only read, because KVM records a page when
-    /// it becomes writable for the guest.
-    ///
-    /// The result does not include writes by Kiln, which [`GuestMemory::take_written_pages`]
-    /// returns.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the recording is not active.
-    fn take_written_pages(&self) -> Result<Vec<WrittenRange>, HypervisorError>;
-
-    /// Tells the hypervisor that the VM uses a device of the host, by the VFIO file of its group or
-    /// of the device itself. The hypervisor then respects the caching attributes of the guest if
-    /// the device can bypass the caches of the processors.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the host kernel does not support VFIO in KVM, or if the file is not one of VFIO.
-    fn use_host_device(&self, file: BorrowedFd<'_>) -> Result<(), HypervisorError>;
-
-    /// Ends the use of a device after [`use_host_device`](Self::use_host_device), and closes its
-    /// file.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not use the device.
-    fn release_host_device(&self, file: BorrowedFd<'_>) -> Result<(), HypervisorError>;
+    /// Returns the use of host devices by the VM, if the hypervisor offers it.
+    fn host_device_controller(&self) -> Option<&dyn HostDeviceController>;
 
     /// Creates the vCPU with this index. On x86-64, the index is also the APIC ID.
     ///

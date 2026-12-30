@@ -181,7 +181,7 @@ impl Guest {
         let doorbells = Arc::new(RecordingDoorbells::default());
         let host = TransportHost {
             memory: GuestMemory::new(&[ram], Backing::Memfd).unwrap(),
-            doorbells: Arc::<RecordingDoorbells>::clone(&doorbells),
+            doorbells: Some(doorbells.clone()),
             interrupts: InterruptRouter::new(Arc::<RecordingController>::clone(&controller)),
             bar_width: BarWidth::Bits64,
         };
@@ -192,7 +192,7 @@ impl Guest {
     pub(super) fn neighbour(&self) -> Self {
         let host = TransportHost {
             memory: self.host.memory.clone(),
-            doorbells: Arc::<RecordingDoorbells>::clone(&self.doorbells),
+            doorbells: self.host.doorbells.clone(),
             interrupts: Arc::clone(&self.host.interrupts),
             bar_width: self.host.bar_width,
         };
@@ -221,7 +221,7 @@ impl Guest {
     /// Replaces the device by a new one in this state, as in a new VM without doorbells.
     pub(super) fn restore(&mut self, state: &PciTransportState) {
         self.doorbells = Arc::default();
-        self.host.doorbells = Arc::<RecordingDoorbells>::clone(&self.doorbells);
+        self.host.doorbells = Some(self.doorbells.clone());
         self.device = Arc::new(TestDevice::default());
         let device: Arc<dyn Device> = self.device.clone();
         let paused = PausedTransport::new(&self.host, device, slot(), state).unwrap();

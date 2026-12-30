@@ -1,6 +1,6 @@
 //! A minimal guest, and the pieces of code that the tests share.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use kiln_hypervisor::{
     DeviceAccess, GicAddresses, Hypervisor, Kvm, RegisterId, Vcpu, VcpuStart, VcpuStop, Vm,
@@ -94,7 +94,7 @@ impl Recorder {
 /// A VM with 1 MiB of RAM, and one vCPU at the start of the code.
 pub(crate) struct Guest {
     pub(crate) memory: GuestMemory,
-    pub(crate) vm: Box<dyn Vm>,
+    pub(crate) vm: Arc<dyn Vm>,
     pub(crate) vcpu: Box<dyn Vcpu>,
 }
 
@@ -119,7 +119,7 @@ impl Guest {
 
     /// Creates a guest with memory that already has contents, but without an interrupt controller.
     pub(crate) fn with_memory(memory: GuestMemory, code: &[&[u32]]) -> Self {
-        let vm = Kvm::open().unwrap().create_vm().unwrap();
+        let vm: Arc<dyn Vm> = Kvm::open().unwrap().create_vm().unwrap().into();
         vm.add_memory(&memory).unwrap();
         let vcpu = vm.create_vcpu(0).unwrap();
         vcpu.initialise(VcpuStart::Running).unwrap();

@@ -194,6 +194,12 @@ impl InterruptController for RefusingController {
 
     fn raise_pin(&self, _pin: u32) {}
 
+    fn lines(&self) -> Option<&dyn InterruptLineController> {
+        Some(self)
+    }
+}
+
+impl InterruptLineController for RefusingController {
     fn connect_interrupt(&self, _gsi: Gsi, _event: &EventFd) -> Result<(), HypervisorError> {
         Ok(())
     }
@@ -224,4 +230,40 @@ fn a_refused_route_is_set_again() {
     let current = controller.routes.lock().unwrap();
     let messages: Vec<_> = current.iter().map(|route| route.message).collect();
     assert_eq!(messages, [message(1)]);
+}
+
+/// A controller that cannot convert events into interrupts.
+#[derive(Debug, Default)]
+struct WithoutLines(RecordingController);
+
+impl InterruptController for WithoutLines {
+    fn raise_interrupt(&self, message: InterruptMessage) {
+        self.0.raise_interrupt(message);
+    }
+
+    fn raise_pin(&self, pin: u32) {
+        self.0.raise_pin(pin);
+    }
+
+    fn lines(&self) -> Option<&dyn InterruptLineController> {
+        None
+    }
+}
+
+#[test]
+fn a_hypervisor_without_lines_raises_messages_and_refuses_events() {
+    let controller = Arc::new(WithoutLines::default());
+    let router = InterruptRouter::new(Arc::<WithoutLines>::clone(&controller));
+    router.postpone_connections();
+    let interrupt = Interrupt::new(&router);
+    interrupt.connect(message(1)).unwrap();
+    router.connect_postponed().unwrap();
+    interrupt.signal().raise();
+    assert_eq!(controller.0.take_interrupts(), [message(1)]);
+
+    let line = router.take_line().unwrap();
+    router.route([(line, message(2))]).unwrap();
+    let event = EventFd::new(0).unwrap();
+    let error = router.connect(line, &event).unwrap_err();
+    assert!(error.to_string().contains("interrupts from events"));
 }

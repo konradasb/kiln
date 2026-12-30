@@ -41,7 +41,10 @@ impl DeviceAccess for NoDevices {
 fn create_vcpu(kvm: &Kvm, memory: &GuestMemory) -> Box<dyn Vcpu> {
     let vm = kvm.create_vm().unwrap();
     vm.add_memory(memory).unwrap();
-    vm.track_written_pages().unwrap();
+    vm.written_page_recorder()
+        .unwrap()
+        .track_written_pages()
+        .unwrap();
     let vcpu = vm.create_vcpu(0).unwrap();
     vcpu.initialise(VcpuStart::Running).unwrap();
     vm.start_interrupt_controller(&GIC).unwrap();
@@ -53,10 +56,20 @@ fn create_vcpu(kvm: &Kvm, memory: &GuestMemory) -> Box<dyn Vcpu> {
     vcpu.set_state(&state).unwrap();
     vcpu.set_clock(&clock, &now).unwrap();
     // A snapshot saves the interrupt controller, a restore sets it, and a reboot resets it.
-    let interrupts = vm.save_interrupt_controller().unwrap();
-    vm.restore_interrupt_controller(&interrupts).unwrap();
+    let interrupts = vm
+        .savable_interrupt_controller()
+        .unwrap()
+        .save_interrupt_controller()
+        .unwrap();
+    vm.savable_interrupt_controller()
+        .unwrap()
+        .restore_interrupt_controller(&interrupts)
+        .unwrap();
     vm.reset_interrupt_controller().unwrap();
-    vm.take_written_pages().unwrap();
+    vm.written_page_recorder()
+        .unwrap()
+        .take_written_pages()
+        .unwrap();
     vcpu
 }
 

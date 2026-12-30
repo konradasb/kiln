@@ -26,7 +26,7 @@ use super::{Kvm, refused};
 use crate::aarch64::host_counter;
 use crate::{
     ClockReading, GicAddresses, HostFeatures, HypervisorError, INTERRUPT_PINS,
-    InterruptControllerState, VmArchitecture, WritableFeatures,
+    InterruptControllerState, SavableInterruptController, VmArchitecture, WritableFeatures,
 };
 pub(super) use debugging::{set_debugging, trap};
 use interrupt_controller::Gic;
@@ -127,6 +127,19 @@ impl HostFeatures for Kvm {
     }
 }
 
+impl SavableInterruptController for KvmVm {
+    fn save_interrupt_controller(&self) -> Result<InterruptControllerState, HypervisorError> {
+        self.machine.details.gic.save()
+    }
+
+    fn restore_interrupt_controller(
+        &self,
+        state: &InterruptControllerState,
+    ) -> Result<(), HypervisorError> {
+        self.machine.details.gic.restore(state)
+    }
+}
+
 impl VmArchitecture for KvmVm {
     fn clock(&self) -> Result<ClockReading, HypervisorError> {
         // The time cannot be before the epoch on a host with a correct clock.
@@ -141,15 +154,8 @@ impl VmArchitecture for KvmVm {
         self.machine.details.gic.start(addresses)
     }
 
-    fn save_interrupt_controller(&self) -> Result<InterruptControllerState, HypervisorError> {
-        self.machine.details.gic.save()
-    }
-
-    fn restore_interrupt_controller(
-        &self,
-        state: &InterruptControllerState,
-    ) -> Result<(), HypervisorError> {
-        self.machine.details.gic.restore(state)
+    fn savable_interrupt_controller(&self) -> Option<&dyn SavableInterruptController> {
+        Some(self)
     }
 
     fn is_interrupt_enabled(&self, pin: u32) -> Result<bool, HypervisorError> {

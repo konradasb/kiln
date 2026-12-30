@@ -42,8 +42,9 @@ const FIRST_DEVICE: u16 = 0x1040;
 pub struct TransportHost {
     /// Guest memory.
     pub memory: GuestMemory,
-    /// Converts doorbell writes to events.
-    pub doorbells: Arc<dyn DoorbellController>,
+    /// Converts doorbell writes to events. Without it, each doorbell write stops the vCPU, and the
+    /// transport signals the event of the queue.
+    pub doorbells: Option<Arc<dyn DoorbellController>>,
     /// Routes the MSI-X interrupts.
     pub interrupts: Arc<InterruptRouter>,
     /// The size of the address in the BARs.
@@ -313,7 +314,7 @@ impl PausedTransport {
             capabilities,
             msix,
             front_end,
-            doorbells: Doorbells::new(Arc::clone(&host.doorbells)),
+            doorbells: Doorbells::new(host.doorbells.clone()),
         });
         Ok(Self(Arc::new(PciTransport { inner, signal })))
     }

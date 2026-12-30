@@ -20,6 +20,8 @@ pub use register_id::{FeatureRegister, RegisterId};
 pub use vcpu_affinity::vcpu_affinity;
 pub use writable_features::WritableFeatures;
 
+use std::fmt::Debug;
+
 use self::interrupt_controller_state::InterruptControllerState;
 use crate::HypervisorError;
 
@@ -32,6 +34,29 @@ pub const INTERRUPT_PINS: u32 = 32;
 pub trait HostFeatures {
     /// Returns the size of guest addresses in bits.
     fn guest_address_bits(&self) -> u32;
+}
+
+/// Saves and restores the interrupt controller. This is an optional part of a [`Vm`](crate::Vm).
+pub trait SavableInterruptController: Debug + Send + Sync {
+    /// Returns the state of the interrupt controller. The tables of the ITS and the pending
+    /// message-signalled interrupts are part of the state, and this method writes them to the guest
+    /// memory. No vCPU may run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a vCPU is running, or if the guest has specified invalid addresses for the tables.
+    fn save_interrupt_controller(&self) -> Result<InterruptControllerState, HypervisorError>;
+
+    /// Sets the state of a started interrupt controller. The guest memory must have its contents
+    /// from the time of the save. No vCPU may run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a vCPU is running, or if the state is invalid or incompatible with this host.
+    fn restore_interrupt_controller(
+        &self,
+        state: &InterruptControllerState,
+    ) -> Result<(), HypervisorError>;
 }
 
 /// The operations on a VM that exist only on aarch64: its clock, and its interrupt controller.
@@ -54,25 +79,9 @@ pub trait VmArchitecture {
     /// been started.
     fn start_interrupt_controller(&self, addresses: &GicAddresses) -> Result<(), HypervisorError>;
 
-    /// Returns the state of the interrupt controller. The tables of the ITS and the pending
-    /// message-signalled interrupts are part of the state, and this method writes them to the guest
-    /// memory. No vCPU may run.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a vCPU is running, or if the guest has specified invalid addresses for the tables.
-    fn save_interrupt_controller(&self) -> Result<InterruptControllerState, HypervisorError>;
-
-    /// Sets the state of a started interrupt controller. The guest memory must have its contents
-    /// from the time of the save. No vCPU may run.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a vCPU is running, or if the state is invalid or incompatible with this host.
-    fn restore_interrupt_controller(
-        &self,
-        state: &InterruptControllerState,
-    ) -> Result<(), HypervisorError>;
+    /// Returns the access to the state of the interrupt controller, if the hypervisor offers it.
+    /// Snapshots require it.
+    fn savable_interrupt_controller(&self) -> Option<&dyn SavableInterruptController>;
 
     /// Returns whether the guest has enabled the interrupt of a pin. No vCPU may run.
     ///

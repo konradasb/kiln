@@ -5,7 +5,8 @@ use std::mem;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use kiln_hypervisor::{
-    Gsi, HypervisorError, InterruptController, InterruptMessage, InterruptRoute,
+    Gsi, HypervisorError, InterruptController, InterruptLineController, InterruptMessage,
+    InterruptRoute,
 };
 use vmm_sys_util::eventfd::EventFd;
 
@@ -73,6 +74,12 @@ impl InterruptController for RecordingController {
         self.recorded().pins.push(pin);
     }
 
+    fn lines(&self) -> Option<&dyn InterruptLineController> {
+        Some(self)
+    }
+}
+
+impl InterruptLineController for RecordingController {
     fn connect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError> {
         let event = event
             .try_clone()

@@ -104,7 +104,7 @@ impl Board {
         let host_devices = HostDevices::new(DmaSpace::new(memory.clone()), large_bars);
         let host = TransportHost {
             memory,
-            doorbells: vm.clone(),
+            doorbells: vm.clone().doorbells(),
             interrupts: InterruptRouter::new(vm.clone()),
             bar_width: state.bar_width(),
         };

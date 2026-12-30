@@ -140,9 +140,22 @@ fn the_written_pages_are_recorded() {
         0xf910_0129, // str x9, [x9, 0x2000]
     ];
     let mut guest = Guest::new(&[write_pages, POWER_OFF]);
-    guest.vm.track_written_pages().unwrap();
+    guest
+        .vm
+        .written_page_recorder()
+        .unwrap()
+        .track_written_pages()
+        .unwrap();
     assert_eq!(guest.run(), []);
-    let written = || guest.vm.take_written_pages().unwrap()[0].pages[0];
+    let written = || {
+        guest
+            .vm
+            .written_page_recorder()
+            .unwrap()
+            .take_written_pages()
+            .unwrap()[0]
+            .pages[0]
+    };
     assert_eq!(written(), 1 << 3 | 1 << 5);
     assert_eq!(written(), 0);
 }
@@ -165,10 +178,11 @@ fn a_doorbell_signals_only_its_event() {
         (DEVICE, DoorbellValue::U16(1)),
         (DEVICE + 4, DoorbellValue::Any),
     ];
+    let controller = guest.vm.clone().doorbells().unwrap();
     for ((address, value), event) in doorbells.into_iter().zip(&events) {
         let address = DoorbellAddress::Memory(GuestAddress::new(address));
         let doorbell = Doorbell { address, value };
-        guest.vm.add_doorbell(doorbell, event).unwrap();
+        controller.add_doorbell(doorbell, event).unwrap();
     }
     assert_eq!(guest.run(), [Access::Write(DEVICE, vec![2, 0])]);
     assert_eq!(events.map(|event| event.read().unwrap()), [1, 2]);

@@ -71,10 +71,14 @@ flowchart TB
     subgraph traits["traits (independent of KVM)"]
         hypervisor["Hypervisor"] -->|creates| vm["Vm"]
         vm -->|creates| vcpu["Vcpu"]
-        vm --- doorbell["DoorbellController"]
         vm --- interrupt["InterruptController"]
         vm --- pluggable["PluggableMemoryController"]
         vm --- readonly["ReadOnlyMemoryController"]
+        vm -.-|optional| doorbell["DoorbellController"]
+        vm -.-|optional| pages["WrittenPageRecorder"]
+        vm -.-|optional| host["HostDeviceController"]
+        interrupt -.-|optional| lines["InterruptLineController"]
+        vm -.-|optional| saved["SavableInterruptController<br>(aarch64)"]
     end
     vcpu -->|"device accesses"| access["DeviceAccess<br>(implemented by the bus)"]
     traits -.->|implemented by| kvm["kvm.rs, kvm/"]
@@ -83,6 +87,11 @@ flowchart TB
 **Small traits for devices.** A network device needs only doorbells and interrupts, but no complete
 VM. `Vm` therefore consists of several traits. Device tests implement only the required trait, and
 run without KVM.
+
+**Optional parts.** Some hypervisors have no doorbells, no `irqfd`, or no record of written pages.
+A method of `Vm` returns each of these parts as an `Option`. If the part is missing, the VMM uses a
+slower path, as for doorbells, or reports an error that names the missing feature. No backend
+implements a method that only fails.
 
 **The run loop.** `Vcpu::run` enters the guest, and returns only if the vCPU is interrupted, or if
 the guest resets or powers off through PSCI. All device accesses are passed to `DeviceAccess`. A
@@ -215,6 +224,7 @@ The traits of Cloud Hypervisor cover more: three processor architectures, and co
 | `hypervisor.rs`, `vm.rs`, `vcpu.rs` | the main traits |
 | `doorbell_controller.rs`, `interrupt_controller.rs`, `signals.rs` | doorbells and interrupts |
 | `pluggable_memory_controller.rs`, `read_only_memory_controller.rs` | memory hotplug and read-only memory |
+| `written_page_recorder.rs`, `host_device_controller.rs` | optional parts: the record of written pages, and devices of the host |
 | `x86_64.rs`, `x86_64/` | the traits and types for x86-64: `cpuid`, registers, clocks and the state of a vCPU |
 | `aarch64.rs`, `aarch64/` | the traits and types for aarch64: registers, counters, and the states of a vCPU and of the GIC |
 | `kvm.rs` | opening KVM, and its required capabilities |

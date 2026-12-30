@@ -18,8 +18,9 @@ use super::vcpu::KvmVcpu;
 use super::{host_devices, refused};
 use crate::{
     DeviceMemoryController, Doorbell, DoorbellAddress, DoorbellController, DoorbellValue, Gsi,
-    HypervisorError, InterruptController, InterruptMessage, InterruptRoute,
-    PluggableMemoryController, ReadOnlyMemoryController, Vcpu, Vm,
+    HostDeviceController, HypervisorError, InterruptController, InterruptLineController,
+    InterruptMessage, InterruptRoute, PluggableMemoryController, ReadOnlyMemoryController, Vcpu,
+    Vm, WrittenPageRecorder,
 };
 
 /// A KVM VM.
@@ -95,6 +96,29 @@ impl Vm for KvmVm {
         self.machine.slots().remove(&self.machine.file, start)
     }
 
+    fn doorbells(self: Arc<Self>) -> Option<Arc<dyn DoorbellController>> {
+        Some(self)
+    }
+
+    fn written_page_recorder(&self) -> Option<&dyn WrittenPageRecorder> {
+        Some(self)
+    }
+
+    fn host_device_controller(&self) -> Option<&dyn HostDeviceController> {
+        Some(self)
+    }
+
+    fn create_vcpu(&self, index: u32) -> Result<Box<dyn Vcpu>, HypervisorError> {
+        let file = self
+            .machine
+            .file
+            .create_vcpu(index.into())
+            .map_err(refused("create a vCPU"))?;
+        Ok(Box::new(KvmVcpu::new(file, Arc::clone(&self.machine))?))
+    }
+}
+
+impl WrittenPageRecorder for KvmVm {
     fn track_written_pages(&self) -> Result<(), HypervisorError> {
         self.machine.slots().track_written_pages(&self.machine.file)
     }
@@ -107,22 +131,15 @@ impl Vm for KvmVm {
     fn take_written_pages(&self) -> Result<Vec<WrittenRange>, HypervisorError> {
         self.machine.slots().take_written_pages(&self.machine.file)
     }
+}
 
+impl HostDeviceController for KvmVm {
     fn use_host_device(&self, file: BorrowedFd<'_>) -> Result<(), HypervisorError> {
         host_devices::register(&self.machine.file, &self.machine.host_devices, file)
     }
 
     fn release_host_device(&self, file: BorrowedFd<'_>) -> Result<(), HypervisorError> {
         host_devices::forget(&self.machine.host_devices, file)
-    }
-
-    fn create_vcpu(&self, index: u32) -> Result<Box<dyn Vcpu>, HypervisorError> {
-        let file = self
-            .machine
-            .file
-            .create_vcpu(index.into())
-            .map_err(refused("create a vCPU"))?;
-        Ok(Box::new(KvmVcpu::new(file, Arc::clone(&self.machine))?))
     }
 }
 
@@ -209,6 +226,12 @@ impl InterruptController for KvmVm {
         super::architecture::raise_pin(&self.machine.file, pin);
     }
 
+    fn lines(&self) -> Option<&dyn InterruptLineController> {
+        Some(self)
+    }
+}
+
+impl InterruptLineController for KvmVm {
     fn connect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError> {
         self.machine
             .file

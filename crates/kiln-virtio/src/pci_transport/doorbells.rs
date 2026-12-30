@@ -13,8 +13,8 @@ use super::register_map::doorbell;
 /// The doorbells of a device that are registered with the hypervisor.
 #[derive(Debug)]
 pub(super) struct Doorbells {
-    /// The hypervisor interface for doorbells.
-    controller: Arc<dyn DoorbellController>,
+    /// The hypervisor interface for doorbells, if there is one.
+    controller: Option<Arc<dyn DoorbellController>>,
     /// Address of the BAR with the registered doorbells, if any.
     bar: Option<u64>,
     /// The registered doorbells and their events.
@@ -23,7 +23,7 @@ pub(super) struct Doorbells {
 
 impl Doorbells {
     /// Returns an empty set.
-    pub(super) fn new(controller: Arc<dyn DoorbellController>) -> Self {
+    pub(super) fn new(controller: Option<Arc<dyn DoorbellController>>) -> Self {
         Self {
             controller,
             bar: None,
@@ -45,7 +45,7 @@ impl Doorbells {
         }
         self.remove_all();
         self.bar = bar;
-        let Some(bar) = bar else {
+        let (Some(bar), Some(controller)) = (bar, &self.controller) else {
             return;
         };
         for (queue, event) in served {
@@ -57,7 +57,7 @@ impl Doorbells {
             // Without a registered doorbell, the write exits to the VMM and reaches `Inner::ring`,
             // which is slower. A guest can cause this by assigning the same address to two devices.
             match event.try_clone() {
-                Ok(event) => match self.controller.add_doorbell(doorbell, &event) {
+                Ok(event) => match controller.add_doorbell(doorbell, &event) {
                     Ok(()) => self.placed.push((doorbell, event)),
                     Err(error) => {
                         log::debug!("cannot register the doorbell of queue {queue}: {error}");
@@ -70,8 +70,11 @@ impl Doorbells {
 
     /// Removes all doorbells.
     fn remove_all(&mut self) {
+        let Some(controller) = &self.controller else {
+            return;
+        };
         for (doorbell, event) in self.placed.drain(..) {
-            if let Err(error) = self.controller.remove_doorbell(doorbell, &event) {
+            if let Err(error) = controller.remove_doorbell(doorbell, &event) {
                 log::error!("cannot remove a doorbell: {error}");
             }
         }

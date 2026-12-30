@@ -161,9 +161,14 @@ fn an_event_raises_a_shared_interrupt() {
         let event = EventFd::new(EFD_NONBLOCK).unwrap();
         // The routes of the pins do not depend on those of the messages.
         if pin == 5 {
-            guest.vm.set_interrupt_routes(&[]).unwrap();
+            guest.vm.lines().unwrap().set_interrupt_routes(&[]).unwrap();
         }
-        guest.vm.connect_interrupt(Gsi(pin), &event).unwrap();
+        guest
+            .vm
+            .lines()
+            .unwrap()
+            .connect_interrupt(Gsi(pin), &event)
+            .unwrap();
         assert_eq!(interrupt_id(guest, &event), id);
     }
 }
@@ -248,11 +253,26 @@ fn an_event_raises_the_message_signalled_interrupt_of_a_device() {
     translate_messages(&guest, DEVICE_ID);
     // The ITS ignores the message of an unknown device, although it has the same address and data.
     let routes = [route(0, DEVICE_ID + 8), route(1, DEVICE_ID)];
-    guest.vm.set_interrupt_routes(&routes).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .set_interrupt_routes(&routes)
+        .unwrap();
     let unknown = EventFd::new(EFD_NONBLOCK).unwrap();
-    guest.vm.connect_interrupt(routes[0].gsi, &unknown).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .connect_interrupt(routes[0].gsi, &unknown)
+        .unwrap();
     let event = EventFd::new(EFD_NONBLOCK).unwrap();
-    guest.vm.connect_interrupt(routes[1].gsi, &event).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .connect_interrupt(routes[1].gsi, &event)
+        .unwrap();
     unknown.write(1).unwrap();
     assert_eq!(interrupt_id(guest, &event), 8193);
 }
@@ -277,7 +297,14 @@ fn a_message_can_be_raised_without_an_event() {
 fn the_interrupt_controller_starts_once_after_the_last_vcpu() {
     let guest = Guest::without_interrupt_controller(&[POWER_OFF]);
     let event = EventFd::new(EFD_NONBLOCK).unwrap();
-    assert!(guest.vm.connect_interrupt(Gsi(0), &event).is_err());
+    assert!(
+        guest
+            .vm
+            .lines()
+            .unwrap()
+            .connect_interrupt(Gsi(0), &event)
+            .is_err()
+    );
     let misaligned = GicAddresses {
         distributor: GuestAddress::new(DISTRIBUTOR + 0x1000),
         ..ADDRESSES
@@ -288,7 +315,12 @@ fn the_interrupt_controller_starts_once_after_the_last_vcpu() {
     second.initialise(VcpuStart::PoweredOff).unwrap();
     guest.vm.start_interrupt_controller(&ADDRESSES).unwrap();
     assert!(guest.vm.start_interrupt_controller(&ADDRESSES).is_err());
-    guest.vm.connect_interrupt(Gsi(0), &event).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .connect_interrupt(Gsi(0), &event)
+        .unwrap();
     assert!(guest.vm.create_vcpu(2).is_err());
 }
 
@@ -301,9 +333,16 @@ fn stopped_guest() -> (Guest, InterruptControllerState) {
     translate_messages(&guest, DEVICE_ID);
     guest
         .vm
+        .lines()
+        .unwrap()
         .set_interrupt_routes(&[route(0, DEVICE_ID)])
         .unwrap();
-    let new = guest.vm.save_interrupt_controller().unwrap();
+    let new = guest
+        .vm
+        .savable_interrupt_controller()
+        .unwrap()
+        .save_interrupt_controller()
+        .unwrap();
     assert_eq!(guest.run(), []);
     (guest, new)
 }
@@ -317,19 +356,47 @@ fn a_pending_interrupt_is_part_of_the_state() {
     for (gsi, id) in [(PIN, 32 + u64::from(PIN)), (INTERRUPT_PINS, 8193)] {
         let (guest, _) = stopped_guest();
         let event = EventFd::new(EFD_NONBLOCK).unwrap();
-        guest.vm.connect_interrupt(Gsi(gsi), &event).unwrap();
+        guest
+            .vm
+            .lines()
+            .unwrap()
+            .connect_interrupt(Gsi(gsi), &event)
+            .unwrap();
         event.write(1).unwrap();
         // KVM can raise the interrupt in another thread. The disconnection waits for this thread.
-        guest.vm.disconnect_interrupt(Gsi(gsi), &event).unwrap();
-        let state = guest.vm.save_interrupt_controller().unwrap();
+        guest
+            .vm
+            .lines()
+            .unwrap()
+            .disconnect_interrupt(Gsi(gsi), &event)
+            .unwrap();
+        let state = guest
+            .vm
+            .savable_interrupt_controller()
+            .unwrap()
+            .save_interrupt_controller()
+            .unwrap();
         let json = serde_json::to_string(&state).unwrap();
         let state = serde_json::from_str(&json).unwrap();
 
         // The restored guest does not configure its interrupt controller.
         let restored = Guest::with_memory(guest.memory, &[WAIT_FOR_INTERRUPT]);
         restored.start_interrupt_controller();
-        restored.vm.restore_interrupt_controller(&state).unwrap();
-        assert_eq!(restored.vm.save_interrupt_controller().unwrap(), state);
+        restored
+            .vm
+            .savable_interrupt_controller()
+            .unwrap()
+            .restore_interrupt_controller(&state)
+            .unwrap();
+        assert_eq!(
+            restored
+                .vm
+                .savable_interrupt_controller()
+                .unwrap()
+                .save_interrupt_controller()
+                .unwrap(),
+            state
+        );
         assert_eq!(interrupt_id(restored, &event), id);
     }
 }
@@ -354,20 +421,40 @@ fn a_message_signalled_interrupt_can_end_after_a_restore() {
     let mut guest = waiting_guest(&writes);
     translate_messages(&guest, DEVICE_ID);
     let routes = [route(0, DEVICE_ID)];
-    guest.vm.set_interrupt_routes(&routes).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .set_interrupt_routes(&routes)
+        .unwrap();
     let event = EventFd::new(EFD_NONBLOCK).unwrap();
-    guest.vm.connect_interrupt(routes[0].gsi, &event).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .connect_interrupt(routes[0].gsi, &event)
+        .unwrap();
     // The guest acknowledges the interrupt, and stops before its end.
     let devices = Signal {
         accesses: Recorder::default(),
         raise: &|| event.write(1).unwrap(),
     };
     assert_eq!(guest.vcpu.run(&devices).unwrap(), VcpuStop::PowerOff);
-    let state = guest.vm.save_interrupt_controller().unwrap();
+    let state = guest
+        .vm
+        .savable_interrupt_controller()
+        .unwrap()
+        .save_interrupt_controller()
+        .unwrap();
 
     let mut restored = Guest::with_memory(guest.memory, &[END_INTERRUPT, POWER_OFF]);
     restored.start_interrupt_controller();
-    restored.vm.restore_interrupt_controller(&state).unwrap();
+    restored
+        .vm
+        .savable_interrupt_controller()
+        .unwrap()
+        .restore_interrupt_controller(&state)
+        .unwrap();
     assert_eq!(restored.run(), [write(DEVICE, IDLE)]);
 }
 
@@ -375,9 +462,22 @@ fn a_message_signalled_interrupt_can_end_after_a_restore() {
 #[ignore = "needs a lab host"]
 fn a_reset_restores_the_initial_state() {
     let (guest, new) = stopped_guest();
-    assert_ne!(guest.vm.save_interrupt_controller().unwrap(), new);
+    assert_ne!(
+        guest
+            .vm
+            .savable_interrupt_controller()
+            .unwrap()
+            .save_interrupt_controller()
+            .unwrap(),
+        new
+    );
     guest.vm.reset_interrupt_controller().unwrap();
-    let reset = guest.vm.save_interrupt_controller().unwrap();
+    let reset = guest
+        .vm
+        .savable_interrupt_controller()
+        .unwrap()
+        .save_interrupt_controller()
+        .unwrap();
     let [reset, new] = [reset, new].map(|state| serde_json::to_value(state).unwrap());
     assert_eq!(reset["distributor"], new["distributor"]);
     let vcpu = |state: &serde_json::Value| {
@@ -412,7 +512,12 @@ fn an_invalid_state_is_refused() {
         let mut invalid = json.clone();
         *invalid.pointer_mut(pointer).unwrap() = value;
         let invalid = serde_json::from_value(invalid).unwrap();
-        let error = guest.vm.restore_interrupt_controller(&invalid).unwrap_err();
+        let error = guest
+            .vm
+            .savable_interrupt_controller()
+            .unwrap()
+            .restore_interrupt_controller(&invalid)
+            .unwrap_err();
         println!("{error}");
     }
 }

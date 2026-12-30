@@ -4,8 +4,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
-use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -89,7 +89,7 @@ const MORE_RAM: PluggableRange = PluggableRange {
 /// A VM with 32 KiB of RAM, and one vCPU at the start of the code.
 struct Guest {
     memory: GuestMemory,
-    vm: Box<dyn Vm>,
+    vm: Arc<dyn Vm>,
     vcpu: Box<dyn Vcpu>,
 }
 
@@ -101,7 +101,7 @@ impl Guest {
         };
         let memory = GuestMemory::with_pluggable(&[ram], Some(MORE_RAM), Backing::Memfd).unwrap();
         memory.write_bytes(CODE, &code.concat()).unwrap();
-        let vm = Kvm::open().unwrap().create_vm().unwrap();
+        let vm: Arc<dyn Vm> = Kvm::open().unwrap().create_vm().unwrap().into();
         vm.add_memory(&memory).unwrap();
         let vcpu = vm.create_vcpu(0).unwrap();
         let mut system = vcpu.system_registers().unwrap();
@@ -196,9 +196,10 @@ fn a_doorbell_signals_only_its_event() {
         (DoorbellAddress::Port(0x80), DoorbellValue::Any),
     ]
     .map(|(address, value)| Doorbell { address, value });
+    let controller = guest.vm.clone().doorbells().unwrap();
     for (doorbell, event) in doorbells.into_iter().zip(&events) {
-        guest.vm.add_doorbell(doorbell, event).unwrap();
-        assert!(guest.vm.add_doorbell(doorbell, event).is_err());
+        controller.add_doorbell(doorbell, event).unwrap();
+        assert!(controller.add_doorbell(doorbell, event).is_err());
     }
 
     let not_rung = Access::MemoryWrite(DEVICE.into(), vec![2, 0]);
@@ -206,8 +207,8 @@ fn a_doorbell_signals_only_its_event() {
     let signalled = events.each_ref().map(|event| event.read().is_ok());
     assert_eq!(signalled, [true, false, true]);
     for (doorbell, event) in doorbells.into_iter().zip(&events) {
-        guest.vm.remove_doorbell(doorbell, event).unwrap();
-        assert!(guest.vm.remove_doorbell(doorbell, event).is_err());
+        controller.remove_doorbell(doorbell, event).unwrap();
+        assert!(controller.remove_doorbell(doorbell, event).is_err());
     }
 }
 
@@ -245,9 +246,16 @@ fn a_signalled_event_interrupts_the_guest() {
     let gsi = Gsi(30);
     guest
         .vm
+        .lines()
+        .unwrap()
         .set_interrupt_routes(&[InterruptRoute { gsi, message }])
         .unwrap();
-    guest.vm.connect_interrupt(gsi, &event).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .connect_interrupt(gsi, &event)
+        .unwrap();
 
     let accesses = std::thread::scope(|scope| {
         let vcpu = &mut guest.vcpu;
@@ -264,7 +272,12 @@ fn a_signalled_event_interrupts_the_guest() {
         running.join().unwrap()
     });
     assert!(matches!(accesses.as_slice(), [Access::PortWrite(0x42, _)]));
-    guest.vm.disconnect_interrupt(gsi, &event).unwrap();
+    guest
+        .vm
+        .lines()
+        .unwrap()
+        .disconnect_interrupt(gsi, &event)
+        .unwrap();
 }
 
 #[test]
@@ -276,17 +289,55 @@ fn written_pages_are_recorded() {
         END,
     ];
     let mut guest = Guest::new(code);
-    assert!(guest.vm.take_written_pages().is_err());
-    guest.vm.track_written_pages().unwrap();
+    assert!(
+        guest
+            .vm
+            .written_page_recorder()
+            .unwrap()
+            .take_written_pages()
+            .is_err()
+    );
+    guest
+        .vm
+        .written_page_recorder()
+        .unwrap()
+        .track_written_pages()
+        .unwrap();
     guest.run();
-    let written = guest.vm.take_written_pages().unwrap();
+    let written = guest
+        .vm
+        .written_page_recorder()
+        .unwrap()
+        .take_written_pages()
+        .unwrap();
     assert_eq!(written.len(), 1);
     // The guest only reads the pages with its code and the empty table (bits 1 and 2), so the
     // result may or may not contain them.
     assert_eq!(written[0].pages[0] & !0b110, 0b10_1000);
-    assert_eq!(guest.vm.take_written_pages().unwrap()[0].pages, [0]);
-    guest.vm.stop_tracking_written_pages().unwrap();
-    assert!(guest.vm.take_written_pages().is_err());
+    assert_eq!(
+        guest
+            .vm
+            .written_page_recorder()
+            .unwrap()
+            .take_written_pages()
+            .unwrap()[0]
+            .pages,
+        [0]
+    );
+    guest
+        .vm
+        .written_page_recorder()
+        .unwrap()
+        .stop_tracking_written_pages()
+        .unwrap();
+    assert!(
+        guest
+            .vm
+            .written_page_recorder()
+            .unwrap()
+            .take_written_pages()
+            .is_err()
+    );
 }
 
 #[test]
@@ -310,10 +361,24 @@ fn only_writes_to_read_only_memory_are_forwarded() {
     guest.vm.add_read_only_memory(&shown).unwrap();
     assert!(guest.vm.add_read_only_memory(&shown).is_err());
     // The recording of written pages covers only RAM.
-    guest.vm.track_written_pages().unwrap();
+    guest
+        .vm
+        .written_page_recorder()
+        .unwrap()
+        .track_written_pages()
+        .unwrap();
     let write = Access::MemoryWrite(0x8005, vec![1]);
     assert_eq!(guest.run(), std::slice::from_ref(&write));
-    assert_eq!(guest.vm.take_written_pages().unwrap().len(), 1);
+    assert_eq!(
+        guest
+            .vm
+            .written_page_recorder()
+            .unwrap()
+            .take_written_pages()
+            .unwrap()
+            .len(),
+        1
+    );
     let answer: u8 = guest.memory.read(GuestAddress::new(0x3000)).unwrap();
     assert_eq!(answer, 0x77);
     assert_eq!(shown.read::<[u8; 2]>(byte).unwrap(), [0x77, 0]);
@@ -336,7 +401,7 @@ fn memory_remains_mapped_until_the_last_vcpu_is_dropped() {
     guest.memory = GuestMemory::new(&[empty], Backing::Memfd).unwrap();
     let overlapping = guest.vm.add_memory(&guest.memory);
     assert!(matches!(overlapping, Err(HypervisorError::Refused { .. })));
-    guest.vm = Kvm::open().unwrap().create_vm().unwrap();
+    guest.vm = Kvm::open().unwrap().create_vm().unwrap().into();
     assert_eq!(guest.run().len(), 1);
 }
 
@@ -560,7 +625,10 @@ fn a_guest_can_access_only_plugged_blocks() {
     let (first, second) = (block(0x1_0000), block(0x1_1000));
     let vm = &guest.vm;
     assert!(vm.plug_memory(&guest.memory, first).is_err());
-    vm.track_written_pages().unwrap();
+    vm.written_page_recorder()
+        .unwrap()
+        .track_written_pages()
+        .unwrap();
     for block in [first, second] {
         guest.memory.plug(block).unwrap();
         vm.plug_memory(&guest.memory, block).unwrap();
@@ -573,7 +641,12 @@ fn a_guest_can_access_only_plugged_blocks() {
     let written = GuestAddress::new(0x1_0007);
     assert_eq!(guest.memory.read::<u8>(written).unwrap(), 9);
     // Writes are also recorded in memory that was plugged later.
-    let written = guest.vm.take_written_pages().unwrap();
+    let written = guest
+        .vm
+        .written_page_recorder()
+        .unwrap()
+        .take_written_pages()
+        .unwrap();
     let pages = written.iter().find(|written| written.range == first);
     assert_eq!(pages.unwrap().pages, [1]);
 }

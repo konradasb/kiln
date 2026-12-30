@@ -11,7 +11,7 @@ use kiln_devices::{
     ProcessorController, ProcessorControllerState, Serial, SerialPeer, SerialState, SlotController,
     SlotControllerState,
 };
-use kiln_hypervisor::{InterruptControllerState, Vm};
+use kiln_hypervisor::{HypervisorError, InterruptControllerState, SavableInterruptController, Vm};
 use kiln_interrupts::InterruptRouter;
 use kiln_passthrough::PinConnection;
 use kiln_pci::{BarWidth, PciBus, Slot};
@@ -273,7 +273,15 @@ impl PlatformDevices {
             has_panicked: self.panic_device.has_panicked(),
             large_bar_window: self.large_bar_window,
             virtio,
-            interrupt_controller: Some(self.vm.save_interrupt_controller()?),
+            interrupt_controller: Some(self.savable_interrupts()?.save_interrupt_controller()?),
+        })
+    }
+
+    /// Returns the access to the state of the interrupt controller.
+    fn savable_interrupts(&self) -> Result<&dyn SavableInterruptController, HypervisorError> {
+        let controller = self.vm.savable_interrupt_controller();
+        controller.ok_or(HypervisorError::MissingCapability {
+            capability: "snapshots of the interrupt controller",
         })
     }
 
@@ -291,12 +299,13 @@ impl PlatformDevices {
         let state = state.ok_or(MachineError::WrongState {
             problem: "the state of the interrupt controller is missing",
         })?;
+        let controller = self.savable_interrupts()?;
         // KVM reads the tables from the guest memory, and must wait if a pager has not provided it
         // yet. KVM fails if this thread has pending work in the meantime, such as the cleanup of
         // an io_uring that the thread created for an earlier VM. KVM cannot repeat the operation,
         // because it clears pending interrupts in the memory. A new thread has no such work.
         thread::scope(|scope| {
-            let restore = || self.vm.restore_interrupt_controller(state);
+            let restore = || controller.restore_interrupt_controller(state);
             let thread = kiln_thread::thread("interrupts").spawn_scoped(scope, restore);
             let thread = thread.map_err(MachineError::exhausted("to start a thread"))?;
             let restored = thread.join().unwrap_or_else(|panic| resume_unwind(panic));

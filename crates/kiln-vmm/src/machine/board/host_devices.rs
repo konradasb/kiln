@@ -7,6 +7,7 @@ use std::os::fd::AsFd;
 use std::sync::Arc;
 
 use kiln_bus::BusRange;
+use kiln_hypervisor::HypervisorError;
 use kiln_passthrough::{
     AttachedDevice, BarSpace, DmaMemoryController, DmaSpace, GuestSide, HostFunction,
     PassedThroughFunction, PassthroughError, PeerMemoryController,
@@ -106,18 +107,29 @@ impl Board {
     ) -> Result<SlotlessDevice, MachineError> {
         let address = files.address;
         let device = self.host_devices.memory.attach(files)?;
-        if let Err(error) = self.vm.use_host_device(device.as_fd()) {
+        if let Err(error) = self.use_with_hypervisor(&device) {
             self.host_devices.memory.detach(device);
             return Err(error.into());
         }
         Ok(SlotlessDevice { address, device })
     }
 
+    /// Tells the hypervisor that the VM uses a device.
+    fn use_with_hypervisor(&self, device: &AttachedDevice) -> Result<(), HypervisorError> {
+        let controller = self.vm.host_device_controller();
+        let controller = controller.ok_or(HypervisorError::MissingCapability {
+            capability: "devices of the host",
+        })?;
+        controller.use_host_device(device.as_fd())
+    }
+
     /// Returns a device to the host. The guest can run in the meantime. After the last device, the
     /// host can use the memory of the guest again.
     pub(in crate::machine) fn release_host_device(&self, device: SlotlessDevice) {
         let SlotlessDevice { address, device } = device;
-        if let Err(error) = self.vm.release_host_device(device.as_fd()) {
+        let controller = self.vm.host_device_controller();
+        let released = controller.map(|controller| controller.release_host_device(device.as_fd()));
+        if let Some(Err(error)) = released {
             log::warn!("the PCI device {address} remains in use until the VM ends: {error}");
         }
         self.host_devices.memory.detach(device);

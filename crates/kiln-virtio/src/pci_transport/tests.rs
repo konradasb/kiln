@@ -221,6 +221,16 @@ fn a_device_at_the_address_of_another_works_without_a_doorbell() {
 }
 
 #[test]
+fn a_hypervisor_without_doorbells_passes_the_writes_to_the_device() {
+    let mut guest = Guest::new();
+    guest.host.doorbells = None;
+    let guest = guest.neighbour();
+    let _driver = guest.start();
+    guest.write_u16(0x3000, 0);
+    assert!(guest.device.was_notified(0));
+}
+
+#[test]
 fn a_running_driver_cannot_change_its_queues() {
     let guest = Guest::new();
     guest.write_u16(QUEUE_SELECT, 0);

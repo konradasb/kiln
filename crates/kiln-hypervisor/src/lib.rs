@@ -14,6 +14,7 @@ mod debugging;
 mod device_memory_controller;
 mod doorbell_controller;
 mod error;
+mod host_device_controller;
 mod hypervisor;
 mod interrupt_controller;
 mod kvm;
@@ -23,14 +24,15 @@ mod signals;
 mod statistics;
 mod vcpu;
 mod vm;
+mod written_page_recorder;
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
 
 #[cfg(target_arch = "aarch64")]
 pub use aarch64::{
     ClockReading, FeatureRegister, FloatingPointRegister, GicAddresses, HostFeatures,
-    INTERRUPT_PINS, RegisterId, VcpuClock, VcpuRegisters, VcpuStart, VmArchitecture,
-    WritableFeatures, counter_frequency, interrupt_controller_state,
+    INTERRUPT_PINS, RegisterId, SavableInterruptController, VcpuClock, VcpuRegisters, VcpuStart,
+    VmArchitecture, WritableFeatures, counter_frequency, interrupt_controller_state,
     interrupt_controller_state::InterruptControllerState, vcpu_affinity, vcpu_state,
     vcpu_state::VcpuState,
 };
@@ -38,8 +40,9 @@ pub use debugging::Debugging;
 pub use device_memory_controller::DeviceMemoryController;
 pub use doorbell_controller::DoorbellController;
 pub use error::HypervisorError;
+pub use host_device_controller::HostDeviceController;
 pub use hypervisor::Hypervisor;
-pub use interrupt_controller::InterruptController;
+pub use interrupt_controller::{InterruptController, InterruptLineController};
 pub use kvm::Kvm;
 pub use pluggable_memory_controller::PluggableMemoryController;
 pub use read_only_memory_controller::ReadOnlyMemoryController;
@@ -49,6 +52,7 @@ pub use signals::{
 pub use statistics::{Statistic, StatisticValue, StatisticsSource};
 pub use vcpu::{DeviceAccess, Vcpu, VcpuAvailability, VcpuInterrupter, VcpuStop};
 pub use vm::Vm;
+pub use written_page_recorder::WrittenPageRecorder;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     ARCH_CAPABILITIES, ClockReading, CpuidLeaf, DescriptorTable, ExtendedRegisters,

@@ -13,11 +13,12 @@
 
 use std::time::Duration;
 
+use kiln_hypervisor::WrittenPageRecorder;
 use kiln_memory::{GuestMemory, RamRange};
 use kiln_snapshot::{PAGE_SIZE, PageSet};
 use kiln_units::ByteSize;
 
-use super::memory_changes::take_written_pages;
+use super::memory_changes::{take_written_pages, written_page_recorder};
 use super::{MachineError, Parts, RestingMachine, RunningMachine};
 
 /// Memory that a guest has reported as free. The guest may have used some of it again.
@@ -110,7 +111,7 @@ impl Parts {
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         memory.track_written_pages();
         let _ = memory.take_written_pages();
-        let tracked = vm.track_written_pages();
+        let tracked = written_page_recorder(vm).and_then(WrittenPageRecorder::track_written_pages);
         Ok(tracked.inspect_err(|_| self.end_write_log())?)
     }
 
@@ -129,7 +130,9 @@ impl Parts {
             return;
         }
         self.io_devices.end_write_logs();
-        if let Err(error) = self.board.vm.stop_tracking_written_pages() {
+        let recorder = self.board.vm.written_page_recorder();
+        let stopped = recorder.map(WrittenPageRecorder::stop_tracking_written_pages);
+        if let Some(Err(error)) = stopped {
             log::warn!("cannot stop the log of memory writes, which slows the guest down: {error}");
         }
     }

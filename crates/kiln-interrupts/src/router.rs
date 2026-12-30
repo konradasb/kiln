@@ -7,7 +7,8 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use kiln_hypervisor::{
-    Gsi, HypervisorError, INTERRUPT_PINS, InterruptController, InterruptMessage, InterruptRoute,
+    Gsi, HypervisorError, INTERRUPT_PINS, InterruptController, InterruptLineController,
+    InterruptMessage, InterruptRoute,
 };
 use thiserror::Error;
 use vmm_sys_util::eventfd::EventFd;
@@ -170,12 +171,9 @@ impl InterruptRouter {
         }
         // The lock is held during the call, so that a concurrent change cannot be overwritten with
         // older routes.
-        self.controller
-            .set_interrupt_routes(&lines.routes())
-            .inspect_err(|_| {
-                lines.messages.extend(previous);
-            })?;
-        Ok(())
+        self.set_routes(&lines).inspect_err(|_| {
+            lines.messages.extend(previous);
+        })
     }
 
     /// Sets the message of a level-triggered pin. No event uses this route. KVM reports the end of
@@ -199,7 +197,7 @@ impl InterruptRouter {
             postponed.events.insert(gsi, event);
             return Ok(());
         }
-        Ok(self.controller.connect_interrupt(gsi, event)?)
+        Ok(self.event_lines()?.connect_interrupt(gsi, event)?)
     }
 
     /// Disconnects an event from a line, or removes its postponed connection.
@@ -209,7 +207,7 @@ impl InterruptRouter {
         if postponed.is_some_and(|postponed| postponed.events.remove(&gsi).is_some()) {
             return Ok(());
         }
-        Ok(self.controller.disconnect_interrupt(gsi, event)?)
+        Ok(self.event_lines()?.disconnect_interrupt(gsi, event)?)
     }
 
     /// Postpones all interrupts, routes and connections until [`Self::connect_postponed`].
@@ -226,14 +224,13 @@ impl InterruptRouter {
     pub fn connect_postponed(&self) -> Result<(), InterruptError> {
         let mut lines = self.lines();
         let postponed = lines.postponed.take().unwrap_or_default();
-        let routes = lines.routes();
         // The routes include those of lines without a connected event. [`Self::route`] assumes from
         // now on that the hypervisor has the message of every line, and does not set it again.
-        if !routes.is_empty() {
-            self.controller.set_interrupt_routes(&routes)?;
+        if lines.messages.values().any(Option::is_some) {
+            self.set_routes(&lines)?;
         }
         for (gsi, event) in &postponed.events {
-            self.controller.connect_interrupt(*gsi, event)?;
+            self.event_lines()?.connect_interrupt(*gsi, event)?;
         }
         // A line locks the router while its own lock is held, so the router must not lock a line.
         drop(lines);
@@ -245,6 +242,23 @@ impl InterruptRouter {
             self.controller.raise_pin(pin);
         }
         Ok(())
+    }
+
+    /// Replaces the routes of the hypervisor. A hypervisor without interrupt lines needs no routes,
+    /// because an event cannot be connected then.
+    fn set_routes(&self, lines: &Lines) -> Result<(), InterruptError> {
+        if let Some(controller) = self.controller.lines() {
+            controller.set_interrupt_routes(&lines.routes())?;
+        }
+        Ok(())
+    }
+
+    /// Returns the interrupt lines of the hypervisor.
+    fn event_lines(&self) -> Result<&dyn InterruptLineController, InterruptError> {
+        let missing = HypervisorError::MissingCapability {
+            capability: "interrupts from events",
+        };
+        Ok(self.controller.lines().ok_or(missing)?)
     }
 
     /// Locks the lines. The lock cannot be poisoned, because no code panics while it holds the

@@ -162,12 +162,22 @@ fn a_guest_writes_to_a_file_through_memory() {
     let file = file(7);
     let memory = memory(&file, FileAccess::ReadWrite);
     let (vm, mut vcpu) = vm(&memory);
-    vm.track_written_pages().unwrap();
+    vm.written_page_recorder()
+        .unwrap()
+        .track_written_pages()
+        .unwrap();
     assert_eq!(run(&mut *vcpu), []);
     assert_eq!(memory.read::<u8>(RESULT).unwrap(), 7);
     assert_eq!(written(&file), 8);
     // Only the writes to RAM are recorded.
-    assert_eq!(vm.take_written_pages().unwrap().len(), 1);
+    assert_eq!(
+        vm.written_page_recorder()
+            .unwrap()
+            .take_written_pages()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

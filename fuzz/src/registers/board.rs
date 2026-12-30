@@ -126,7 +126,7 @@ impl Board {
         let doorbells = Arc::new(Doorbells::default());
         let host = TransportHost {
             memory,
-            doorbells: doorbells.clone(),
+            doorbells: Some(doorbells.clone()),
             interrupts: InterruptRouter::new(Arc::new(RecordingController::default())),
             bar_width: BarWidth::Bits64,
         };
