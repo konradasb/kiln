@@ -74,17 +74,17 @@ fn the_end_does_not_wait_longer_than_the_processes() {
     assert!(begin.elapsed() < LIMIT);
 }
 
-#[test]
-fn the_input_of_a_client_that_has_left_reaches_the_program() {
+/// Sends these texts as the input of the program of an image, disconnects, and checks that the
+/// script accepts the input.
+fn expect_the_input_of_a_client_that_has_left(texts: &[&[u8]], text: &str) {
     let role = Role::Main {
         stop_signal: Signal::TERM,
         input_devices: Vec::new(),
     };
-    let mut session = script("read one; read two; test $one$two = 12", role);
+    let mut session = script(text, role);
     let (host, guest) = UnixStream::pair().unwrap();
-    for text in ["1\n", "2\n"] {
-        let input = FromHost::Input(text.as_bytes().to_vec());
-        input.write(&mut &host).unwrap();
+    for text in texts {
+        FromHost::Input(text.to_vec()).write(&mut &host).unwrap();
     }
     drop(host);
     let guest = File::from(OwnedFd::from(guest));
@@ -100,4 +100,18 @@ fn the_input_of_a_client_that_has_left_reaches_the_program() {
     peers.host = None;
     let ending = session.exchange(peers).unwrap();
     assert_eq!(ending, Some(Ending::Exited(0)));
+}
+
+#[test]
+fn the_input_of_a_client_that_has_left_reaches_the_program() {
+    let script = "read one; read two; test $one$two = 12";
+    expect_the_input_of_a_client_that_has_left(&[b"1\n", b"2\n"], script);
+}
+
+#[test]
+fn a_slow_program_receives_all_input_of_a_client_that_has_left() {
+    // The pipe is full after the first message.
+    let part = vec![b'a'; 40_000];
+    let script = "sleep 0.5; test $(wc -c) = 120000";
+    expect_the_input_of_a_client_that_has_left(&[part.as_slice(); 3], script);
 }

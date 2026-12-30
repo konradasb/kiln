@@ -358,8 +358,8 @@ the release page on GitHub shows this text.
 - A client of `kiln attach` that stops within a message is disconnected after 5 s. Previously, the
   agent forwarded no output and did not notice the power button or the end of the program until
   then.
-- A program receives the input of a client of `kiln attach` that disconnects directly after it has
-  sent the input.
+- A program receives all input of a client of `kiln attach` that disconnects directly after it has
+  sent the input, even if the program reads slowly.
 - If a guest has no `/dev/pts`, `kiln exec --terminal=always` names it as the cause. Previously, the
   error looked as if the guest lacked the program.
 - A program on the host that connects to the vsock socket of a VM and ends within its request line

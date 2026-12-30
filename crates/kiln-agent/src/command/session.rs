@@ -1,7 +1,8 @@
 //! A running command, with the transfer of its input and output.
 //!
 //! A single thread waits for all events. While the command does not read its input, the agent reads
-//! no further messages from the host. It therefore never buffers more than one message.
+//! no further messages from the host. It therefore never buffers more than one message, except for
+//! the last messages of a client that has left.
 
 mod groups;
 
@@ -38,6 +39,9 @@ const SEARCH_INTERVAL: Duration = Duration::from_millis(50);
 /// The maximum number of output messages after a command has exited. Its background processes may
 /// otherwise write output indefinitely.
 const MAX_LAST_MESSAGES: usize = 32;
+
+/// The events of a connection that the host has closed.
+const GONE: PollFlags = PollFlags::RDHUP.union(PollFlags::HUP).union(PollFlags::ERR);
 
 /// The role of a command in the guest.
 #[derive(Debug)]
@@ -189,15 +193,30 @@ impl Session {
         resized.map_err(|error| ServiceError::refused("resize the terminal", &error))
     }
 
-    /// Discards the pending input, and closes the standard input of the command.
+    /// Closes the standard input of the command once the command has read the buffered input.
     pub(crate) fn end_input(&mut self) {
-        self.waiting.clear();
-        self.streams.input = None;
+        self.input = InputState::Ending;
+        self.feed();
     }
 
     /// Transfers input and output until the command exits. Returns `None` earlier if a client wants
     /// to attach to the command. After an error, the command continues.
     pub(crate) fn exchange(&mut self, peers: Peers<'_>) -> Result<Option<Ending>, ServiceError> {
+        let result = self.transfer(peers);
+        // The program of the image continues without its client, so it receives the input that the
+        // client has sent before it left. Any other command is terminated.
+        if result.is_err()
+            && matches!(self.role, Role::Main { .. })
+            && let Some(connection) = peers.host
+            && has_left(connection)
+        {
+            self.receive_rest(connection);
+        }
+        result
+    }
+
+    /// Transfers input and output for [`exchange`](Self::exchange).
+    fn transfer(&mut self, peers: Peers<'_>) -> Result<Option<Ending>, ServiceError> {
         loop {
             let events = self
                 .wait(peers)
@@ -269,14 +288,9 @@ impl Session {
             Ok(_) | Err(Errno::INTR) => {}
             Err(error) => return Err(error.into()),
         }
-        let gone = PollFlags::RDHUP | PollFlags::HUP | PollFlags::ERR;
-        // The program of the image continues without its client, so it receives the input that the
-        // client has sent before it left. Any other command is terminated.
-        let reads_rest = matches!(self.role, Role::Main { .. });
         let ready = events.into_iter().zip(files).filter_map(|(event, file)| {
             let what = file.revents();
-            let has_rest = reads_rest && what.contains(PollFlags::IN);
-            if event == Event::Message && what.intersects(gone) && !has_rest {
+            if event == Event::Message && what.intersects(GONE) {
                 Some(Event::HostGone)
             } else {
                 (!what.is_empty()).then_some(event)
@@ -285,18 +299,23 @@ impl Session {
         Ok(ready.collect())
     }
 
+    /// Processes the messages that a client has sent before it left. Their size is limited by the
+    /// receive buffer of the connection.
+    fn receive_rest(&mut self, connection: &File) {
+        while let Ok(Received::Message) = self.receive(connection) {}
+    }
+
     /// Processes the next message from the host.
     fn receive(&mut self, mut connection: &File) -> Result<Received, ServiceError> {
         match FromHost::read(&mut connection)? {
             Some(FromHost::Input(bytes)) if bytes.is_empty() => {
-                self.input = InputState::Ending;
                 if self.streams.terminal.is_some() {
-                    self.waiting = vec![END_OF_INPUT];
+                    self.waiting.push(END_OF_INPUT);
                 }
-                self.feed();
+                self.end_input();
             }
             Some(FromHost::Input(bytes)) => {
-                self.waiting = bytes;
+                self.waiting.extend(bytes);
                 self.feed();
             }
             Some(FromHost::Control(Control::Signal(number))) => self.signal(number)?,
@@ -465,6 +484,13 @@ fn forward(
             Ok(Forwarded::Nothing)
         }
     }
+}
+
+/// Returns whether the host has closed a connection. Unread messages may remain.
+fn has_left(connection: &File) -> bool {
+    let mut files = [PollFd::new(connection, PollFlags::RDHUP)];
+    let polled = poll(&mut files, Some(&Timespec::default()));
+    polled.is_ok() && files.iter().any(|file| file.revents().intersects(GONE))
 }
 
 /// Returns the error for a closed connection.
