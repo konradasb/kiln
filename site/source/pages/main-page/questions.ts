@@ -75,7 +75,10 @@ function questions(pause: (vmm: Vmm) => string): readonly Question[] {
       evidence: [
         ["docs/errors.md", "choose a bare-metal instance or one that allows nested virtualization"],
         ["docs/versions-and-support.md", "x86-64 with Intel and AMD processors, and aarch64."],
-        ["docs/versions-and-support.md", "`kiln doctor` lists what is missing on a host."],
+        [
+          "docs/operations.md",
+          "`kiln doctor` checks the host, and says how to fix what is missing.",
+        ],
         ["docs/guest-distributions.md", "on aarch64, in a Linux VM on an Apple M4"],
         ["docs/FEATURES.md", "| macOS on Apple Silicon as the host | no (#2845) | no | deferred |"],
       ],
