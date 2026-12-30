@@ -113,7 +113,10 @@ impl MemoryLayout {
 
     /// Returns the layout with plugged blocks.
     fn with(self, grown: &GrownMemory) -> Result<Self, MachineError> {
-        let plugged = self.pluggable.and_then(|pluggable| {
+        // A guest with other ranges would be refused too, but only after they are all plugged.
+        let are_separate = grown.blocks.is_sorted_by(|run, next| run.is_before(*next));
+        let pluggable = self.pluggable.filter(|_| are_separate);
+        let plugged = pluggable.and_then(|pluggable| {
             let ranges = grown.blocks.iter().map(|run| run.range_in(&pluggable));
             ranges.collect::<Option<_>>()
         });
@@ -259,6 +262,12 @@ impl GrownMemory {
 }
 
 impl BlockRun {
+    /// Returns whether there is a block between these blocks and later ones.
+    fn is_before(self, next: Self) -> bool {
+        let end = self.first.checked_add(self.count);
+        end.is_some_and(|end| end < next.first)
+    }
+
     /// Returns the position of the blocks, if the state is valid.
     fn range_in(self, pluggable: &PluggableRange) -> Option<RamRange> {
         let PluggableRange { range, block_size } = pluggable;
@@ -372,16 +381,21 @@ mod tests {
         assert!(layout(0, 256, 1024).is_err());
         assert!(layout(255, 256, 1024).is_err());
 
-        for (first, count) in [
-            (0, 0),
-            (1023, 2),
-            (1 << 50, 1),
-            (0, u64::MAX),
-            (u64::MAX, 1),
+        for blocks in [
+            &[(0, 0)][..],
+            &[(1023, 2)],
+            &[(1 << 50, 1)],
+            &[(0, u64::MAX)],
+            &[(u64::MAX, 1)],
+            // Kiln saves separate ranges in ascending order.
+            &[(1, 1), (1, 1)],
+            &[(1, 3), (2, 1)],
+            &[(1, 1), (2, 1)],
+            &[(5, 1), (1, 1)],
         ] {
             let layout = layout(256, 512, 1024).unwrap();
-            let refused = layout.with(&grown(&[(first, count)]));
-            assert!(refused.is_err(), "{first} {count}");
+            let refused = layout.with(&grown(blocks));
+            assert!(refused.is_err(), "{blocks:?}");
         }
         // The guest has no hotplug memory.
         let layout = layout(256, 256, 256).unwrap();
