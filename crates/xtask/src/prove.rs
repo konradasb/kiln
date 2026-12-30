@@ -54,16 +54,7 @@ pub(crate) fn run(options: &Options) -> Result<(), Box<dyn Error>> {
         command.args(["--harness", name]);
     }
     let output = run_and_copy_output(&mut command)?;
-    let vacuous = vacuous_proofs(&output);
-    if vacuous.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "proofs without a reachable cover property: {}",
-            vacuous.join(", ")
-        )
-        .into())
-    }
+    Ok(check_proofs(&output, &options.names)?)
 }
 
 /// Runs a command, prints its standard output, and returns it.
@@ -113,9 +104,39 @@ fn has_proofs(directory: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
-/// Returns the proofs that have no cover property, or one that is unreachable. The assumptions of
-/// such a proof can be contradictory, so its success means nothing. Kani itself reports success.
-fn vacuous_proofs(output: &str) -> Vec<&str> {
+/// Checks the proofs in the output of a successful run of Kani, which `names` selected. Kani also
+/// reports success in these cases:
+///
+/// - No proof ran, or none for one of several names.
+/// - A proof has no cover property, or one that is unreachable. The assumptions of such a proof can
+///   be contradictory, so its success means nothing.
+fn check_proofs(output: &str, names: &[String]) -> Result<(), String> {
+    let proofs = proofs_with_coverage(output);
+    if proofs.is_empty() {
+        return Err("no proof ran".to_owned());
+    }
+    let is_unknown = |name: &&String| {
+        !proofs
+            .iter()
+            .any(|(proof, _)| proof.contains(name.as_str()))
+    };
+    if let Some(name) = names.iter().find(is_unknown) {
+        return Err(format!("no proof has `{name}` in its name"));
+    }
+    let vacuous = proofs.iter().filter(|(_, is_covered)| !is_covered);
+    let vacuous: Vec<_> = vacuous.map(|(name, _)| *name).collect();
+    if vacuous.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "proofs without a reachable cover property: {}",
+        vacuous.join(", ")
+    ))
+}
+
+/// Returns the names of the proofs in the output of Kani, and whether each has cover properties
+/// that are all reachable.
+fn proofs_with_coverage(output: &str) -> Vec<(&str, bool)> {
     let mut proofs: Vec<(&str, bool)> = Vec::new();
     for line in output.lines() {
         if let Some(name) = line.strip_prefix(NEXT_PROOF) {
@@ -127,8 +148,7 @@ fn vacuous_proofs(output: &str) -> Vec<&str> {
             *is_covered = counts.is_some_and(|(reached, all)| reached == all && all != "0");
         }
     }
-    let vacuous = proofs.into_iter().filter(|(_, is_covered)| !is_covered);
-    vacuous.map(|(name, _)| name).collect()
+    proofs
 }
 
 #[cfg(test)]
@@ -151,13 +171,28 @@ Manual Harness Summary:
 Complete - 3 successfully verified harnesses, 0 failures, 3 total.
 ";
         assert_eq!(
-            vacuous_proofs(output),
-            [
-                "bus::proofs::partly_covered",
-                "bus::proofs::without_cover_properties"
-            ]
+            check_proofs(output, &[]).unwrap_err(),
+            "proofs without a reachable cover property: bus::proofs::partly_covered, \
+             bus::proofs::without_cover_properties"
         );
-        assert_eq!(vacuous_proofs(""), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_selection_without_proofs_fails() {
+        let output = "\
+Checking harness bus::proofs::covered...
+ ** 2 of 2 cover properties satisfied
+Complete - 1 successfully verified harnesses, 0 failures, 1 total.
+";
+        let check = |output, names: &[&str]| {
+            let names: Vec<_> = names.iter().map(ToString::to_string).collect();
+            check_proofs(output, &names)
+        };
+        assert_eq!(check(output, &[]), Ok(()));
+        assert_eq!(check(output, &["bus", "covered"]), Ok(()));
+        let error = check(output, &["bus", "queue"]).unwrap_err();
+        assert_eq!(error, "no proof has `queue` in its name");
+        assert_eq!(check("", &[]).unwrap_err(), "no proof ran");
     }
 
     #[test]
