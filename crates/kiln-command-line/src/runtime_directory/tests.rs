@@ -59,8 +59,11 @@ fn a_busy_process_does_not_block_the_commands() {
     rustix::net::listen(&listener, 0).unwrap();
     // This connection fills the accept queue.
     assert_eq!(vm.process().unwrap(), Some(rustix::process::getpid()));
-    let failure = vm.process().unwrap_err();
-    assert_eq!(failure.code, ErrorCode::ProcessNotAnswering);
+    // macOS does not support an empty accept queue.
+    if cfg!(target_os = "linux") {
+        let failure = vm.process().unwrap_err();
+        assert_eq!(failure.code, ErrorCode::ProcessNotAnswering);
+    }
 }
 
 #[test]

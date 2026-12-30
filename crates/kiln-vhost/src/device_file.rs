@@ -124,10 +124,10 @@ mod tests {
         assert!(!is_vhost_net(FileType::BlockDevice, device));
         // `/dev/vhost-vsock` accepts the same requests for an owner.
         assert!(!is_vhost_net(FileType::CharacterDevice, makedev(10, 241)));
-        for other in ["/dev/null", "/proc/self/exe"] {
-            let file = File::open(other).unwrap();
+        for other in ["/dev/null".into(), std::env::current_exe().unwrap()] {
+            let file = File::open(&other).unwrap();
             let error = VhostFile::from_passed(file.into()).unwrap_err();
-            assert!(matches!(error, VhostError::NotVhostNet), "{other}");
+            assert!(matches!(error, VhostError::NotVhostNet), "{other:?}");
         }
     }
 }
