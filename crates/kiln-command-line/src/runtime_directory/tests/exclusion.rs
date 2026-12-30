@@ -28,8 +28,19 @@ fn only_one_command_changes_a_vm() {
     assert!(other.unwrap().is_some());
 
     drop(first);
-    // A free lock is acquired even after a signal, so that a removal is complete.
-    assert!(directory.lock_changes(&|| false).unwrap().is_some());
+    // A free lock is acquired even after a signal, so that a removal is complete. A process that
+    // another test has just started keeps a copy of the first lock until its program runs.
+    let deadline = Instant::now() + LONG;
+    let lock = loop {
+        match directory.lock_changes(&|| false) {
+            Err(failure) if Instant::now() < deadline => {
+                assert_eq!(failure.detail, "the request was cancelled");
+                thread::sleep(Duration::from_millis(1));
+            }
+            outcome => break outcome.unwrap(),
+        }
+    };
+    assert!(lock.is_some());
 }
 
 #[test]

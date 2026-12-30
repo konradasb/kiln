@@ -6,7 +6,7 @@ mod restoration;
 use std::collections::BTreeMap;
 use std::os::unix::net::UnixListener;
 use std::process;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use kiln_api::{HostProcess, Vm, VmState};
 use kiln_spec::VmSpec;
