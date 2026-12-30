@@ -3648,7 +3648,7 @@
       },
       "UpdateVm": {
         "additionalProperties": false,
-        "description": "Changes to a running VM. The fields are those of the spec, which has the new values from then\non. Absent fields remain unchanged.",
+        "description": "Changes to a running VM. The fields are those of the spec, which has the new values from then\non, except the size of a disk. Absent fields remain unchanged.",
         "properties": {
           "balloon": {
             "anyOf": [
@@ -5416,7 +5416,7 @@
     },
     "/v1/vms/{vm}/migrations": {
       "post": {
-        "description": "Moves the VM to another Kiln process, usually on another host. The guest runs while its memory is copied, except for a short pause at the end, and then continues at the destination. The client makes the connection with the request `receiveVm` at the destination, and sends it with this request. Disks must be on storage that both hosts share, except those with a `temporary_overlay`, whose contents are copied. The response follows when the VM belongs to the destination. This VM is then `stopped` with the reason `migrated`. If the migration fails or the client disconnects early, the guest continues to run here.",
+        "description": "Moves the VM to another Kiln process, usually on another host. The guest runs while its memory is copied, except for a short pause at the end, and then continues at the destination. The client makes the connection with the request `receiveVm` at the destination, and sends it with this request. Disks must be on storage that both hosts share, except overlays that are copied: each `temporary_overlay`, and those of the disks in `copy_overlays`. The response follows when the VM belongs to the destination. This VM is then `stopped` with the reason `migrated`. If the migration fails or the client disconnects early, the guest continues to run here.",
         "operationId": "migrateVm",
         "parameters": [
           {

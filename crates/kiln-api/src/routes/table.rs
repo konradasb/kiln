@@ -72,11 +72,12 @@ pub(crate) const ROUTES: &[Route] = &[
                       runs while its memory is copied, except for a short pause at the end, and \
                       then continues at the destination. The client makes the connection with the \
                       request `receiveVm` at the destination, and sends it with this request. \
-                      Disks must be on storage that both hosts share, except those with a \
-                      `temporary_overlay`, whose contents are copied. The response follows when \
-                      the VM belongs to the destination. This VM is then `stopped` with the reason \
-                      `migrated`. If the migration fails or the client disconnects early, the \
-                      guest continues to run here.",
+                      Disks must be on storage that both hosts share, except overlays that are \
+                      copied: each `temporary_overlay`, and those of the disks in \
+                      `copy_overlays`. The response follows when the VM belongs to the \
+                      destination. This VM is then `stopped` with the reason `migrated`. If the \
+                      migration fails or the client disconnects early, the guest continues to run \
+                      here.",
         body: Some(schema_of::<MigrateVm>),
         answers: &[Answer::new(200, "The stopped VM", schema_of::<Vm>)],
     },

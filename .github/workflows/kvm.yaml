@@ -189,9 +189,10 @@ jobs:
         if: steps.processor.outputs.is_tested == 'true'
         with:
           name: kvm-tests
-      - name: Install passt
+      # The tests of disk formats read images from `qemu-img`.
+      - name: Install passt and qemu-img
         if: steps.processor.outputs.is_tested == 'true'
-        run: sudo apt-get install --quiet --yes passt
+        run: sudo apt-get install --quiet --yes passt qemu-utils
       - name: Run all tests
         if: steps.processor.outputs.is_tested == 'true'
         run: |

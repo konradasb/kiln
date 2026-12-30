@@ -3319,8 +3319,8 @@ UpdateVm(
 
 Changes to a running VM.
 
-The fields are those of the spec, which has the new values from then on. Absent fields remain
-unchanged.
+The fields are those of the spec, which has the new values from then on, except the size of a
+disk. Absent fields remain unchanged.
 
 | Attribute | Type or value | Description |
 |---|---|---|

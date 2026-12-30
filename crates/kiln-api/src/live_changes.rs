@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Changes to a running VM. The fields are those of the spec, which has the new values from then
-/// on. Absent fields remain unchanged.
+/// on, except the size of a disk. Absent fields remain unchanged.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UpdateVm {
