@@ -612,6 +612,26 @@ class ForkTest(FakeTest):
             open_vhost(kiln.NetworkSpec(id="net0", queues=100_000, vhost=True))
         self.assertEqual(opened.call_count, 0)
 
+    def test_a_fork_by_a_busy_parent_keeps_the_empty_overlays(self) -> None:
+        is_over = threading.Event()
+
+        def respond(_: Request) -> Answer:
+            # The parent responds neither to the fork nor to the question for its overlays.
+            if len(self.requests) > 1:
+                is_over.wait(10)
+                return b""
+            return 200, self.vm
+
+        client = kiln.Client(self.kiln(respond).socket or "", timeout=0.5)
+        child = kiln.Child(
+            "a", self.path("a.s"), disks={"disk1": kiln.Overlay(path=self.path("a.o"))}
+        )
+        with mock.patch("kiln._forking._PATIENCE", 0.1), self.assertRaises(TimeoutError):
+            client.fork("web", [child])
+        is_over.set()
+        # The parent may continue with the new overlay.
+        self.assertEqual(self.names(), ["web.o.1", "web.o.2"])
+
     def test_a_failed_fork_leaves_no_files(self) -> None:
         child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))
         with self.assertRaises(kiln.ProblemError):

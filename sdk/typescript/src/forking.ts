@@ -147,10 +147,12 @@ export class Forking {
     const { parent, vm } = this.#plan;
     const signal = AbortSignal.timeout(PATIENCE_MS);
     const now = await ignoreFailure(parent.vm(vm.name, { signal }));
-    const used = now === undefined ? undefined : overlaysOf(now);
+    // A VM that does not answer in time is still busy, possibly with the fork.
+    const own = signal.aborted ? overlayPaths(this.#request.disks) : [];
+    const used = now === undefined ? new Set(own) : overlaysOf(now);
     for (const path of this.#created) {
-      // If the VM does not answer, an overlay with content may be in use.
-      if (used === undefined ? !(await hasContent(path)) : !used.has(path)) {
+      // If the VM has ended, an overlay with content may have been in use.
+      if (!used.has(path) && (now !== undefined || !(await hasContent(path)))) {
         await rm(path, { force: true });
       }
     }

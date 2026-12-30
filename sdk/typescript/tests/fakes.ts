@@ -74,7 +74,7 @@ export async function serve(
 /** Returns a client for a fake process, and the requests that the process receives. */
 export async function fakeKiln(
   t: TestContext,
-  respond: (request: ReceivedRequest) => Answer,
+  respond: (request: ReceivedRequest) => Answer | Promise<Answer>,
 ): Promise<{ client: Client; requests: ReceivedRequest[] }> {
   const requests: ReceivedRequest[] = [];
   const socket = await serve(t, answering(respond, requests));
@@ -83,14 +83,14 @@ export async function fakeKiln(
 
 /** Returns the connection handler of a fake process, and adds its request to a list. */
 export function answering(
-  respond: (request: ReceivedRequest) => Answer,
+  respond: (request: ReceivedRequest) => Answer | Promise<Answer>,
   requests: ReceivedRequest[],
 ): (connection: Socket) => Promise<void> {
   return async (connection) => {
     const request = await readRequest(connection);
     if (request !== undefined) {
       requests.push(request);
-      connection.end(bytesOf(respond(request)));
+      connection.end(bytesOf(await respond(request)));
     }
   };
 }

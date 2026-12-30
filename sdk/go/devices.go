@@ -107,7 +107,7 @@ func (c *Client) AddDisk(ctx context.Context, name string, disk Disk) (*VM, erro
 	})
 	if err != nil {
 		if len(making.paths) > 0 {
-			err = errors.Join(err, making.removeUnused(ctx, c, name))
+			err = errors.Join(err, making.removeUnused(ctx, c, name, making.paths))
 		}
 		return nil, err
 	}

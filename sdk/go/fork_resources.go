@@ -63,23 +63,32 @@ func (r *resources) endChildren(ctx context.Context, children []Child) {
 	}
 }
 
+// cleanupPatience is the time limit of each request of a cleanup. Tests shorten
+// it.
+var cleanupPatience = 5 * time.Second
+
 // afterwards returns a context for the cleanup, which is valid even if the
 // original context has ended.
 func afterwards(ctx context.Context) (context.Context, context.CancelFunc) {
-	const patience = 5 * time.Second
-	return context.WithTimeout(context.WithoutCancel(ctx), patience)
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupPatience)
 }
 
-// removeUnused removes the files of a failed fork. The VM itself may
-// nevertheless write to its new overlays.
-func (r *resources) removeUnused(ctx context.Context, c *Client, name string) error {
+// removeUnused removes the files of a failed request. The VM itself may
+// nevertheless write to its new overlays, which are in ofVM.
+func (r *resources) removeUnused(ctx context.Context, c *Client, name string, ofVM []string) error {
 	ctx, cancel := afterwards(ctx)
 	defer cancel()
 	vm, err := c.VM(ctx, name)
 	used := make(map[string]bool)
-	if err == nil {
+	switch {
+	case err == nil:
 		for _, disk := range vm.Spec.Disks {
 			used[disk.Overlay] = true
+		}
+	case ctx.Err() != nil:
+		// The VM is still busy, possibly with the request.
+		for _, path := range ofVM {
+			used[path] = true
 		}
 	}
 	var unused []string

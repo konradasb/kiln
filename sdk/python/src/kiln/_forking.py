@@ -129,10 +129,15 @@ class Forking:
         used: set[str | None] = set()
         # If the overlay in use is unknown, the file may contain data and is kept.
         is_known = False
-        with contextlib.suppress(KilnError, TimeoutError):
+        try:
             vm = self._new_client(self._parent, _PATIENCE).vm(self._vm.name)
             used = {disk.overlay for disk in vm.spec.disks}
             is_known = True
+        except TimeoutError:
+            # The VM is still busy, possibly with the fork.
+            used = {disk.overlay for disk in self.request.disks.values()}
+        except KilnError:
+            pass
         _remove([p for p in self._made if p not in used and (is_known or not _has_content(p))])
 
     def _pass(self, file: int) -> models.PassedFile:

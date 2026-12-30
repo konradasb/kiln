@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 )
 
 // Child describes a VM that [Client.Fork] creates.
@@ -252,6 +253,7 @@ func (c *Client) Fork(
 	defer making.closeFiles()
 	body := createForks{Start: !chosen.paused}
 	body.Disks, err = making.overlays(vm.Spec.Disks, chosen.overlays)
+	ofParent := slices.Clone(making.paths)
 	for _, child := range children {
 		if err != nil {
 			break
@@ -275,7 +277,7 @@ func (c *Client) Fork(
 			// Without a valid response, the children may exist nevertheless.
 			making.endChildren(ctx, children)
 		}
-		return nil, errors.Join(err, making.removeUnused(ctx, c, name))
+		return nil, errors.Join(err, making.removeUnused(ctx, c, name, ofParent))
 	}
 	return finishFork(answer, children, body, &making), nil
 }

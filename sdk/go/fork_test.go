@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // forkable returns a fake Kiln process with a VM that has an overlay in a
@@ -144,6 +146,36 @@ func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
 	}
 	if names := directoryNames(t, directory); names != "web.o.1" {
 		t.Error(names)
+	}
+}
+
+func TestAForkByABusyParentKeepsTheEmptyOverlays(t *testing.T) {
+	defer func(patience time.Duration) { cleanupPatience = patience }(cleanupPatience)
+	cleanupPatience = 50 * time.Millisecond
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	disks := `[{"id":"disk0","path":"/root","overlay":"` + in("o") + `"}]`
+	ctx, cancel := context.WithCancel(t.Context())
+	isOver := make(chan struct{})
+	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") && ctx.Err() == nil {
+			return 200, vmDocument(disks)
+		}
+		// The parent responds neither to the fork nor to the question for its overlays.
+		cancel()
+		<-isOver
+		return 0, ""
+	})
+	defer close(isOver)
+	child := Child{
+		Name: "a", Socket: in("a.sock"), Disks: map[string]NewOverlay{"disk0": {Path: in("a.o")}},
+	}
+	if _, err := client.Fork(ctx, "web", []Child{child}); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+	// The parent may continue with this overlay.
+	if names := directoryNames(t, directory); names != "o.1" {
+		t.Errorf("got %s after %d requests", names, len(requests()))
 	}
 }
 

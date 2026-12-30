@@ -440,7 +440,8 @@ the release page on GitHub shows this text.
 - `kiln attach` and the Rust SDK stop waiting at the time limit even if the guest agent sends its
   answer byte by byte.
 - A fork whose parent does not respond in time keeps the new overlays of the parent, even those that
-  are still empty. Previously, the client removed an empty one that the parent could still use.
+  are still empty. Previously, the client removed an empty one that the parent could still use. The
+  same applies to `AddDisk` in the Go SDK.
 - A request that is too large fails with the error code `KILN-E0704` in the Rust SDK and in `kiln`.
   Previously, the error was often "Broken pipe".
 - The time limit and the cancellation of a client also apply while the accept queue of a VM process
