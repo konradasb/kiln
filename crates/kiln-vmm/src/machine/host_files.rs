@@ -303,7 +303,7 @@ impl HostFiles {
         let console = self.console.iter().flat_map(ConsoleFiles::files);
         console
             .chain(self.devices.files())
-            .chain([self.groundwork.as_fd()])
+            .chain(self.groundwork.hypervisor.file())
     }
 }
 

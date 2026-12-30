@@ -9,13 +9,12 @@
 //! request therefore also creates the VM first.
 
 use std::collections::BTreeMap;
-use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use kiln_event_loop::StartingWorker;
 use kiln_host_network::HostNetwork;
-use kiln_hypervisor::Kvm;
+use kiln_hypervisor::Hypervisor;
 use kiln_memory::GuestMemory;
 use kiln_thread::{IdleThread, thread};
 use kiln_vsock::UnboundSocket;
@@ -24,6 +23,7 @@ use super::MachineError;
 use super::architecture::{HostProcessor, ProcessorDescription, check_counter, check_described};
 use super::connected_console::console_worker;
 use super::empty_vm::EmptyVm;
+use super::host_hypervisor::open_hypervisor;
 use super::passed_files::PassedFiles;
 use super::workers::first_worker;
 use crate::console::ConsoleFiles;
@@ -57,8 +57,8 @@ impl From<Option<ConsoleFiles>> for Provisions {
 /// The resources of every machine, independently of its spec. Missing ones are created on demand.
 #[derive(Debug)]
 pub struct Groundwork {
-    /// KVM.
-    pub(super) kvm: Arc<Kvm>,
+    /// The hypervisor of the host.
+    pub(super) hypervisor: Arc<dyn Hypervisor>,
     /// An empty VM. Only the process that created it can use it.
     vm: Option<AdvanceVm>,
     /// The description of the host CPU.
@@ -123,19 +123,19 @@ impl Groundwork {
     ///
     /// # Errors
     ///
-    /// Fails if KVM is missing, inaccessible or too old, or if the host cannot create a thread. The
-    /// first use of the VM reports other errors.
+    /// Fails if the hypervisor is missing, inaccessible or too old, or if the host cannot create a
+    /// thread. The first use of the VM reports other errors.
     pub fn ahead() -> Result<Self, MachineError> {
         make_room_for_open_files();
-        let kvm = Arc::new(Kvm::open()?);
+        let hypervisor = open_hypervisor()?;
         let creation = thread("vm").spawn({
-            let kvm = Arc::clone(&kvm);
-            move || EmptyVm::new(&kvm)?.with_parts()
+            let hypervisor = Arc::clone(&hypervisor);
+            move || EmptyVm::new(&*hypervisor)?.with_parts()
         });
         let creation = creation.map_err(MachineError::exhausted("to start a thread"))?;
         Ok(Self {
             vm: Some(AdvanceVm::Underway(creation)),
-            ..Self::for_child(kvm)
+            ..Self::for_child(hypervisor)
         })
     }
 
@@ -156,7 +156,7 @@ impl Groundwork {
         let mut groundwork = groundwork.map_or_else(Self::ahead, Ok)?;
         groundwork.drop_boot_threads();
         let host_processor = groundwork.take_host_processor()?;
-        check_described(processor, &host_processor, &groundwork.kvm)?;
+        check_described(processor, &host_processor, &*groundwork.hypervisor)?;
         groundwork.host_processor = Some(host_processor);
         let mut vm = groundwork.take_vm()?;
         if let Some(counter_hz) = counter_hz {
@@ -205,7 +205,7 @@ impl Groundwork {
             vm.prepare_slots();
             self.vm = Some(AdvanceVm::Ready(vm));
         }
-        self.host_processor = Some(HostProcessor::read(&*self.kvm)?);
+        self.host_processor = Some(HostProcessor::read(&*self.hypervisor)?);
         Ok(())
     }
 
@@ -213,20 +213,20 @@ impl Groundwork {
     ///
     /// # Errors
     ///
-    /// Fails if KVM is missing, inaccessible or too old.
+    /// Fails if the hypervisor is missing, inaccessible or too old.
     pub(super) fn at_once() -> Result<Self, MachineError> {
-        let kvm = Kvm::open()?;
-        let vm = Some(AdvanceVm::Ready(EmptyVm::new(&kvm)?));
+        let hypervisor = open_hypervisor()?;
+        let vm = Some(AdvanceVm::Ready(EmptyVm::new(&*hypervisor)?));
         Ok(Self {
             vm,
-            ..Self::for_child(Arc::new(kvm))
+            ..Self::for_child(hypervisor)
         })
     }
 
-    /// Returns the resources for a future child process, which are limited to KVM.
-    pub(super) fn for_child(kvm: Arc<Kvm>) -> Self {
+    /// Returns the resources for a future child process, which are limited to the hypervisor.
+    pub(super) fn for_child(hypervisor: Arc<dyn Hypervisor>) -> Self {
         Self {
-            kvm,
+            hypervisor,
             vm: None,
             host_processor: None,
             loader_thread: None,
@@ -246,7 +246,7 @@ impl Groundwork {
     pub(super) fn take_vm(&mut self) -> Result<EmptyVm, MachineError> {
         match self.vm.take() {
             Some(vm) => vm.wait(),
-            None => EmptyVm::new(&self.kvm),
+            None => EmptyVm::new(&*self.hypervisor),
         }
     }
 
@@ -288,7 +288,7 @@ impl Groundwork {
     pub(super) fn take_host_processor(&mut self) -> Result<HostProcessor, MachineError> {
         match self.host_processor.take() {
             Some(processor) => Ok(processor),
-            None => Ok(HostProcessor::read(&*self.kvm)?),
+            None => Ok(HostProcessor::read(&*self.hypervisor)?),
         }
     }
 }
@@ -298,10 +298,4 @@ fn new_events() -> Result<(EventSender, MachineEvents), MachineError> {
     machine_events().map_err(MachineError::exhausted(
         "to create an event file descriptor",
     ))
-}
-
-impl AsFd for Groundwork {
-    fn as_fd(&self) -> BorrowedFd<'_> {
-        self.kvm.as_fd()
-    }
 }

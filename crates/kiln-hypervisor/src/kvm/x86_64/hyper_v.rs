@@ -9,7 +9,6 @@ use std::ops::RangeInclusive;
 use kvm_bindings::{KVM_CAP_HYPERV_ENFORCE_CPUID, KVM_CAP_HYPERV_SYNIC2, kvm_enable_cap};
 use kvm_ioctls::VcpuFd;
 
-use super::super::Kvm;
 use crate::HypervisorError;
 
 /// The registers of the synthetic interrupt controller and of the synthetic timers. KVM lists only
@@ -36,14 +35,11 @@ const REQUIRED_CAPABILITIES: [(u32, u64, &str); 2] = [
     ),
 ];
 
-impl Kvm {
-    /// Returns whether vCPUs can have the Hyper-V interface. This requires Linux 5.14, built with
-    /// the option `CONFIG_KVM_HYPERV`.
-    #[must_use]
-    pub fn offers_hyper_v(&self) -> bool {
-        let mut required = REQUIRED_CAPABILITIES.iter();
-        required.all(|(capability, ..)| self.device.check_extension_raw((*capability).into()) > 0)
-    }
+/// Returns whether vCPUs can have the Hyper-V interface. This requires Linux 5.14, built with the
+/// option `CONFIG_KVM_HYPERV`.
+pub(super) fn is_offered(kvm: &kvm_ioctls::Kvm) -> bool {
+    let mut required = REQUIRED_CAPABILITIES.iter();
+    required.all(|(capability, ..)| kvm.check_extension_raw((*capability).into()) > 0)
 }
 
 /// Enables the Hyper-V interface of a vCPU whose leaves declare it.

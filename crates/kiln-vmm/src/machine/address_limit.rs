@@ -5,7 +5,7 @@
 //! memory, including hotplug memory and the images of pmem devices, before the VM starts, and again
 //! when a pmem device is added.
 
-use kiln_hypervisor::Kvm;
+use kiln_hypervisor::Hypervisor;
 use kiln_memory::GuestMemory;
 use kiln_spec::VmSpec;
 
@@ -48,8 +48,8 @@ impl AddressLimit {
     }
 
     /// Returns the limit of a guest with these processors. A confined thread cannot query it.
-    pub(super) fn of_processors(processors: &GuestProcessors, kvm: &Kvm) -> Self {
-        let bits = processors.address_bits(kvm);
+    pub(super) fn of_processors(processors: &GuestProcessors, hypervisor: &dyn Hypervisor) -> Self {
+        let bits = processors.address_bits(hypervisor);
         Self { bits }
     }
 

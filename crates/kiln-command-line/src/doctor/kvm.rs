@@ -3,13 +3,13 @@
 use std::io;
 
 use kiln_error_codes::ErrorCode;
-use kiln_hypervisor::{HypervisorError, Kvm};
+use kiln_hypervisor::HypervisorError;
 
 use super::finding::Finding;
 
 /// Tests KVM.
 pub(super) fn check() -> Finding {
-    finding(Kvm::open().map(drop))
+    finding(kiln_vmm::open_hypervisor().map(drop))
 }
 
 /// Returns the finding for the outcome of the test.

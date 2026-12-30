@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use kiln_hypervisor::{Hypervisor, Kvm, Vcpu, Vm};
+use kiln_hypervisor::{Hypervisor, Vcpu, Vm};
 use kiln_identity::{Identity, IdentitySeed};
 use kiln_memory::GuestMemory;
 use kiln_pci::{PciBus, Slot};
@@ -57,8 +57,8 @@ impl EmptyVm {
     /// # Errors
     ///
     /// Fails if the host refuses an operation.
-    pub(super) fn new(kvm: &Kvm) -> Result<Self, MachineError> {
-        let vm: Arc<dyn Vm> = Arc::from(kvm.create_vm()?);
+    pub(super) fn new(hypervisor: &dyn Hypervisor) -> Result<Self, MachineError> {
+        let vm: Arc<dyn Vm> = Arc::from(hypervisor.create_vm()?);
         Ok(Self {
             pci: Arc::new(PciBus::new(Some(vm.clone()))),
             vm,

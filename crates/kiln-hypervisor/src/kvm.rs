@@ -16,7 +16,7 @@ mod vm;
 mod x86_64;
 
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::fd::{AsRawFd, BorrowedFd};
 
 use kiln_units::ByteSize;
 use kvm_ioctls::{Cap, VmFd};
@@ -83,17 +83,6 @@ impl Kvm {
     }
 }
 
-impl AsFd for Kvm {
-    #[expect(
-        unsafe_code,
-        reason = "`kvm-ioctls` provides only the raw file descriptor"
-    )]
-    fn as_fd(&self) -> BorrowedFd<'_> {
-        // SAFETY: the file descriptor remains open while `self.device` is borrowed.
-        unsafe { BorrowedFd::borrow_raw(self.device.as_raw_fd()) }
-    }
-}
-
 impl Hypervisor for Kvm {
     fn create_vm(&self) -> Result<Box<dyn Vm>, HypervisorError> {
         let machine = self.create_machine()?;
@@ -103,6 +92,15 @@ impl Hypervisor for Kvm {
 
     fn max_vcpus(&self) -> usize {
         self.device.get_max_vcpus()
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "`kvm-ioctls` provides only the raw file descriptor"
+    )]
+    fn file(&self) -> Option<BorrowedFd<'_>> {
+        // SAFETY: the file descriptor remains open while `self.device` is borrowed.
+        Some(unsafe { BorrowedFd::borrow_raw(self.device.as_raw_fd()) })
     }
 }
 

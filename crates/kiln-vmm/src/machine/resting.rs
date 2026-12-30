@@ -200,7 +200,7 @@ impl RestingMachine {
         } = AccessibleMemory::new(memory, &sender)?;
         let is_forked = start.is_none();
         let mut loader = Loader::start_idle(boot_files, memory.clone(), sender.clone(), start)?;
-        let kvm = Arc::clone(&files.groundwork.kvm);
+        let hypervisor = Arc::clone(&files.groundwork.hypervisor);
         let panic_target = files.panic_target.take().map(Arc::new);
         let mut empty = files.groundwork.take_vm()?;
         empty.add_memory(&memory)?;
@@ -238,7 +238,7 @@ impl RestingMachine {
             devices,
             parts: Parts {
                 spec,
-                address_limit: AddressLimit::of_processors(&processors, &kvm),
+                address_limit: AddressLimit::of_processors(&processors, &*hypervisor),
                 processors,
                 stopped_clocks: Some(stopped_clocks),
                 paused_at: None,
@@ -247,7 +247,7 @@ impl RestingMachine {
                 board: assembly.board,
                 io_devices: assembly.io_devices,
                 memory_devices: assembly.memory_devices,
-                kvm,
+                hypervisor,
                 loader,
                 workers: assembly.workers,
                 host_rules: assembly.host_rules,

@@ -201,7 +201,7 @@ impl PlannedMachine {
         memory.signal_losses_to(sender.signal());
         empty.vm.add_attached_files(&memory.attached_files())?;
         files.devices.disks.iter().for_each(warn_about_format);
-        let kvm = Arc::clone(&files.groundwork.kvm);
+        let hypervisor = Arc::clone(&files.groundwork.hypervisor);
         let panic_target = files.panic_target.take().map(Arc::new);
         let host = files.groundwork.take_host_processor()?;
         let vcpu_thread = files.groundwork.vcpu_thread.take();
@@ -232,7 +232,7 @@ impl PlannedMachine {
             .into_paused();
         let parts = Parts {
             spec,
-            address_limit: AddressLimit::of_processors(&processors, &kvm),
+            address_limit: AddressLimit::of_processors(&processors, &*hypervisor),
             processors,
             stopped_clocks: None,
             paused_at: None,
@@ -241,7 +241,7 @@ impl PlannedMachine {
             board: assembly.board,
             io_devices: assembly.io_devices,
             memory_devices: assembly.memory_devices,
-            kvm,
+            hypervisor,
             loader,
             workers: assembly.workers,
             host_rules: assembly.host_rules,

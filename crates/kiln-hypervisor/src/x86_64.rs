@@ -36,6 +36,9 @@ pub trait HostFeatures {
     /// Fails if the hypervisor rejects the request.
     fn supported_cpuid(&self) -> Result<Vec<CpuidLeaf>, HypervisorError>;
 
+    /// Returns whether vCPUs can have the Hyper-V interface.
+    fn offers_hyper_v(&self) -> bool;
+
     /// Returns the default value of the register `IA32_ARCH_CAPABILITIES` for vCPUs on this host,
     /// or 0 if the register does not exist.
     ///

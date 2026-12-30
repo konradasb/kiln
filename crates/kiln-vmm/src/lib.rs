@@ -43,7 +43,7 @@ pub use machine::{
     BackEndFiles, Child, ChildMain, ChildNetwork, ChildVsock, DiskFiles, Groundwork, MachineError,
     MachineState, MemoryLayout, OverlayFiles, PassedFiles, PausedMachine, PmemError, Provisions,
     RestingMachine, RestoredDisks, RestoredMemory, RunningMachine, Urgency, new_host_network,
-    platform,
+    open_hypervisor, platform,
 };
 use machine::{PlannedMachine, StoppedMachine};
 pub use migration::{ArrivedVm, ArrivingVm, MigrationTarget};

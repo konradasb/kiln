@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kiln_block::{ChangesSince, DiskWriter};
 use kiln_host_network::HostRules;
-use kiln_hypervisor::Kvm;
+use kiln_hypervisor::Hypervisor;
 use kiln_memory::MemoryState;
 use kiln_rate_limit::RateLimit;
 use kiln_spec::VmSpec;
@@ -56,7 +56,7 @@ pub(crate) struct Parts {
     /// The workers for new devices.
     pub(super) workers: Workers,
     /// The hypervisor, for forks of this machine.
-    pub(super) kvm: Arc<Kvm>,
+    pub(super) hypervisor: Arc<dyn Hypervisor>,
     /// The loader of the boot files. It is dropped after the devices, because it then closes
     /// `late_files`.
     pub(super) loader: Loader,

@@ -85,6 +85,10 @@ impl HostFeatures for Kvm {
         supported_cpuid(&self.device)
     }
 
+    fn offers_hyper_v(&self) -> bool {
+        hyper_v::is_offered(&self.device)
+    }
+
     fn arch_capabilities(&self) -> Result<u64, HypervisorError> {
         Ok(host_register(&self.device, ARCH_CAPABILITIES)?.unwrap_or(0))
     }

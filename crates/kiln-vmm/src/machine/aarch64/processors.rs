@@ -4,9 +4,7 @@
 //! profile. KVM is the source of their registers, which include the description of the processor.
 
 use kiln_cpu::{HostProcessor as LimitableProcessor, ProcessorDescription, ProcessorFeatures};
-use kiln_hypervisor::{
-    HostFeatures, Hypervisor, HypervisorError, Kvm, Vcpu, VcpuStart, VcpuState, counter_frequency,
-};
+use kiln_hypervisor::{Hypervisor, HypervisorError, Vcpu, VcpuStart, VcpuState, counter_frequency};
 use kiln_spec::CpuSpec;
 use serde::{Deserialize, Serialize};
 
@@ -130,8 +128,9 @@ impl GuestProcessors {
 
     /// Returns the size of the physical addresses of the guest in bits. KVM can offer fewer bits
     /// than the processor.
-    pub(in crate::machine) fn address_bits(&self, kvm: &Kvm) -> u32 {
-        kvm.guest_address_bits()
+    pub(in crate::machine) fn address_bits(&self, hypervisor: &dyn Hypervisor) -> u32 {
+        hypervisor
+            .guest_address_bits()
             .min(self.description.address_bits())
     }
 
@@ -190,9 +189,9 @@ pub(in crate::machine) fn check_saved(
 pub(in crate::machine) fn check_described(
     guest: &ProcessorDescription,
     _host: &HostProcessor,
-    kvm: &Kvm,
+    hypervisor: &dyn Hypervisor,
 ) -> Result<(), MachineError> {
-    let host = LimitableProcessor::read(kvm)?;
+    let host = LimitableProcessor::read(hypervisor)?;
     Ok(host.features().check(guest)?)
 }
 
@@ -214,12 +213,12 @@ pub(in crate::machine) fn check_counter(_vcpu: &dyn Vcpu, hz: u64) -> Result<(),
 pub(in crate::machine) fn check_host(
     saved: &[SavedVcpu],
     clocks: &SavedClocks,
-    kvm: &Kvm,
+    hypervisor: &dyn Hypervisor,
 ) -> Result<(), MachineError> {
     // All vCPUs have the same features.
     let first = saved.first().ok_or(NO_VCPU)?;
     let description = ProcessorDescription::of_saved_vcpu(&first.state);
-    check_described(&description, &HostProcessor {}, kvm)?;
+    check_described(&description, &HostProcessor {}, hypervisor)?;
     clocks.check(u32::try_from(saved.len()).unwrap_or(u32::MAX))
 }
 
@@ -232,7 +231,7 @@ pub(in crate::machine) fn guest_address_bits(
     spec: &CpuSpec,
     groundwork: &mut Groundwork,
 ) -> Result<u32, MachineError> {
-    let host = groundwork.kvm.guest_address_bits();
+    let host = groundwork.hypervisor.guest_address_bits();
     let profile = spec.profile.as_ref();
     let limit = profile.and_then(|profile| profile.address_bits);
     Ok(limit.map_or(host, |limit| limit.min(host)))

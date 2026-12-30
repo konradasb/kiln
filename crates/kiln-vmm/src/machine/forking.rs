@@ -311,7 +311,7 @@ impl RestingMachine {
             shared.map_err(|source| error_of_pmem(spec, source.into()))
         });
         Ok(HostFiles {
-            groundwork: Groundwork::for_child(Arc::clone(&self.parts.kvm)),
+            groundwork: Groundwork::for_child(Arc::clone(&self.parts.hypervisor)),
             console,
             panic_target: None,
             devices: DeviceFiles {

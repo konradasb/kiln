@@ -1,7 +1,7 @@
 //! The processors that the vCPUs of a machine present to the guest.
 
 use kiln_cpu::{CpuSettings, HostProcessor, OptionalFeatures, ProcessorDescription, Visibility};
-use kiln_hypervisor::{ARCH_CAPABILITIES, CpuidLeaf, Hypervisor, Kvm, Vcpu, VcpuState};
+use kiln_hypervisor::{ARCH_CAPABILITIES, CpuidLeaf, Hypervisor, Vcpu, VcpuState};
 use kiln_spec::CpuSpec;
 use serde::{Deserialize, Serialize};
 
@@ -121,7 +121,7 @@ impl GuestProcessors {
     }
 
     /// Returns the size of the physical addresses of the guest in bits.
-    pub(in crate::machine) fn address_bits(&self, _kvm: &Kvm) -> u32 {
+    pub(in crate::machine) fn address_bits(&self, _hypervisor: &dyn Hypervisor) -> u32 {
         self.description().address_bits()
     }
 
@@ -174,7 +174,7 @@ pub(in crate::machine) fn check_saved(
 pub(in crate::machine) fn check_described(
     guest: &ProcessorDescription,
     host: &HostProcessor,
-    _kvm: &Kvm,
+    _hypervisor: &dyn Hypervisor,
 ) -> Result<(), MachineError> {
     Ok(kiln_cpu::check(guest, host)?)
 }
@@ -199,15 +199,15 @@ pub(in crate::machine) fn check_counter(vcpu: &dyn Vcpu, hz: u64) -> Result<(), 
 pub(in crate::machine) fn check_host(
     saved: &[SavedVcpu],
     clocks: &SavedClocks,
-    kvm: &Kvm,
+    hypervisor: &dyn Hypervisor,
 ) -> Result<(), MachineError> {
-    let host = HostProcessor::read(kvm)?;
+    let host = HostProcessor::read(hypervisor)?;
     for vcpu in saved {
         kiln_cpu::check(&vcpu.processor(), &host)?;
     }
     clocks.check(u32::try_from(saved.len()).unwrap_or(u32::MAX))?;
     // KVM scales the counter per vCPU, so the check requires a temporary VM.
-    let vm = kvm.create_vm()?;
+    let vm = hypervisor.create_vm()?;
     Ok(vm.create_vcpu(0)?.set_tsc_khz(clocks.tsc_khz)?)
 }
 

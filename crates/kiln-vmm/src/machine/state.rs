@@ -2,7 +2,6 @@
 
 use kiln_core_file::Registers;
 use kiln_file_server::SavedFiles;
-use kiln_hypervisor::Kvm;
 use kiln_packet_filter::ResolvedAddress;
 use kiln_spec::VmSpec;
 use kiln_units::{GuestAddress, HexBytes};
@@ -11,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::MachineError;
 use super::architecture::{self, BoardState, SavedClocks, SavedVcpu};
+use super::host_hypervisor::open_hypervisor;
 use super::memory_layout::GrownMemory;
 
 /// The state of a machine at rest, without the guest memory.
@@ -60,9 +60,9 @@ impl MachineState {
     ///
     /// # Errors
     ///
-    /// Fails if the processor is not suitable, or if KVM is not available.
+    /// Fails if the processor is not suitable, or if the hypervisor is not available.
     pub fn check_processor(&self) -> Result<(), MachineError> {
-        architecture::check_host(&self.vcpus, &self.clocks, &Kvm::open()?)
+        architecture::check_host(&self.vcpus, &self.clocks, &*open_hypervisor()?)
     }
 
     /// Returns the registers of each vCPU for a crash dump.

@@ -190,8 +190,8 @@ fn read(file: &Path) -> Result<CpuProfile, Failure> {
 /// Returns the features that this host supports for guests.
 #[cfg(target_os = "linux")]
 fn host_processor() -> Result<kiln_cpu::HostProcessor, Failure> {
-    let processor =
-        kiln_hypervisor::Kvm::open().and_then(|kvm| kiln_cpu::HostProcessor::read(&kvm));
+    let processor = kiln_vmm::open_hypervisor()
+        .and_then(|hypervisor| kiln_cpu::HostProcessor::read(&*hypervisor));
     processor.map_err(|error| kiln_vmm::MachineError::from(error).into())
 }
 

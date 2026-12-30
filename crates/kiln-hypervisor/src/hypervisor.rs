@@ -1,6 +1,7 @@
 //! The trait for a hypervisor.
 
 use std::fmt::Debug;
+use std::os::fd::BorrowedFd;
 
 use crate::{HostFeatures, HypervisorError, Vm};
 
@@ -15,4 +16,8 @@ pub trait Hypervisor: HostFeatures + Debug + Send + Sync {
 
     /// Returns the maximum number of vCPUs per VM.
     fn max_vcpus(&self) -> usize;
+
+    /// Returns the file through which this process uses the hypervisor, or `None` if the hypervisor
+    /// has another interface. A process that closes its inherited files must keep this one.
+    fn file(&self) -> Option<BorrowedFd<'_>>;
 }
