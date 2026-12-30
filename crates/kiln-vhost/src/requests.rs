@@ -324,7 +324,7 @@ mod tests {
             let file = File::options()
                 .read(true)
                 .write(true)
-                .open(crate::VHOST_NET)?;
+                .open(crate::device_file::VHOST_NET)?;
             set_owner(&file)
         };
         let result = (0..100).try_for_each(|_| start());

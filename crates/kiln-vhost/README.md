@@ -101,7 +101,8 @@ the queues.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `VhostFile`: an open device file without an owner. `VhostNet`: starts and stops the service of a queue pair |
+| `lib.rs` | `VhostNet`: starts and stops the service of a queue pair |
+| `device_file.rs` | `VhostFile`: an open device file without an owner |
 | `driver.rs` | the requests for a queue pair, to the driver or to its simulation |
 | `requests.rs` | the ioctls and their structures |
 | `simulation.rs` | a driver for tests, whose start fails after the first queue |
