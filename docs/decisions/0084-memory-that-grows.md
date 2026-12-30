@@ -57,8 +57,8 @@ since 5.8.
   before. The state contains this list only for a VM with a `max`, so nothing changes for other VMs.
 - **A `memory-resized` event reports that the guest has reached the requested size.** `PATCH`
   returns immediately, because a guest may take a long time, or never reach that size. With both
-  other VMMs, a client has to poll. The event is sent at most once per request, so a guest cannot
-  generate a flood of them.
+  other VMMs, a client has to poll. The event is sent at most once per request and once per reboot,
+  after which the guest has to plug its memory again, so a guest cannot generate a flood of them.
 - **Linux is told to keep unmovable allocations out of hotplugged memory,** with a default kernel
   argument, `memory_hotplug.online_policy=auto-movable`. In a test, a guest grew from 256 MiB to
   1 GiB, wrote a 600 MiB file, deleted it, and was asked to shrink back. With the argument, it was
