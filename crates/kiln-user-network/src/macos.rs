@@ -12,6 +12,9 @@
 
 mod settings;
 
+#[cfg(test)]
+mod hostile_frames;
+
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::OwnedFd;

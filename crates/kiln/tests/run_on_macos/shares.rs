@@ -4,6 +4,7 @@ use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use kiln_lab_files::{run_program, wait_until};
 
@@ -227,6 +228,132 @@ fn a_running_vm_gets_and_loses_a_shared_directory() {
     wait_until("the guest unmounts the directory", || has_printed("\nLEFT"));
     host.output_of(&["device", "rm", "web", "share0", "--timeout=30"]);
     assert_eq!(names(&shared), ["leave", "round"]);
+    host.output_of(&["rm", "--force", "web"]);
+    wait_until("all processes exit", || processes(&host).is_empty());
+}
+
+/// Returns the resident memory of a process in kibibytes, or zero if it has ended.
+fn resident_memory_of(process: u32) -> u64 {
+    let mut ps = Command::new("ps");
+    let output = run_program(ps.args(["-o", "rss=", "-p", &process.to_string()]));
+    output
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .unwrap_or_default()
+}
+
+/// Returns the resident memory of the file servers, in kibibytes. It is the memory of every process
+/// of the test except the VM process, which holds the memory of the guest and is by far the
+/// largest. The starter and the file servers are small unless a file server grows without bound.
+fn file_server_memory(host: &Host) -> u64 {
+    let mut sizes: Vec<u64> = processes(host)
+        .iter()
+        .map(|&process| resident_memory_of(process))
+        .collect();
+    sizes.sort_unstable();
+    // Drop the VM process, the largest one.
+    sizes.pop();
+    sizes.iter().sum()
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn many_lookups_do_not_exhaust_the_file_server() {
+    const COUNT: usize = 200_000;
+    let host = Host::new();
+    let (shared, first) = shared_directory(&host);
+    // Create the files on the host, so that one command in the guest looks all of them up.
+    for index in 0..COUNT {
+        fs::write(shared.join(format!("f{index}")), []).unwrap();
+    }
+    let other = host.directory.join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("marker"), "the other share\n").unwrap();
+    let second = format!("--share={}", other.display());
+    let mut vm = Foreground::start(host.run(&[SHELL, &first, &second, "--cpus=2"]));
+    vm.wait_for("Run /bin/sh as init process");
+    vm.enter("busybox mount -t proc none /proc; busybox mount -t virtiofs share0 /mnt");
+    vm.enter("busybox mkdir /other; busybox mount -t virtiofs share1 /other; cd /mnt");
+    let before = file_server_memory(&host);
+
+    // One `ls -la` reads the directory and looks up every file, so the file server answers 200000
+    // lookups and reads the attributes of each.
+    // The output has a line for each file, one for `.` and `..`, and a `total` line.
+    vm.enter("echo files: $(busybox ls -la /mnt | busybox wc -l)");
+    vm.wait_for(&format!("files: {}", COUNT + 3));
+    let after = file_server_memory(&host);
+    eprintln!("file server memory: {before} KiB before, {after} KiB after");
+
+    // The other share still works, so the lookups exhausted no descriptors: the file server keeps
+    // no open descriptor per looked-up file, far below the 200000 of this test.
+    vm.enter("busybox cat /other/marker");
+    vm.wait_for("the other share");
+    power_off(&host, vm);
+    // The file server holds a small entry for each inode the guest still references, which the
+    // guest bounds with its own cache. The memory stays modest and never runs away, which a leak of
+    // a kibibyte for each lookup, or a descriptor for each file, would not.
+    assert!(after < 256 << 10, "the file server grew to {after} KiB");
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_symlink_race_does_not_escape_the_directory() {
+    let host = Host::new();
+    let secret = host.directory.join("secret");
+    fs::write(&secret, "a secret\n").unwrap();
+    fs::set_permissions(&secret, Permissions::from_mode(0o644)).unwrap();
+    let (_shared, argument) = shared_directory(&host);
+    let mut vm = start_shell(&host, &[&argument]);
+    vm.enter("echo target data > target");
+    // One process swaps a name between a file and a symlink out of the share, the other reads it.
+    let swap = "i=0; while [ $i -lt 8000 ]; do busybox rm -f x; busybox ln -s ../secret x \
+         2>/dev/null; busybox rm -f x; busybox ln target x 2>/dev/null; i=$((i + 1)); done; \
+         echo SWAPPED";
+    let read = "i=0; leak=0; while [ $i -lt 8000 ]; do busybox cat x 2>/dev/null | busybox grep -q \
+         'a secret' && leak=1; i=$((i + 1)); done; echo \"LEAK $leak\"";
+    vm.enter(&format!("({swap}) & ({read}) &"));
+    vm.wait_for("SWAPPED");
+    vm.wait_for("LEAK 0");
+    power_off(&host, vm);
+    // The host secret is neither read by the guest nor changed through the link.
+    assert_eq!(fs::read(&secret).unwrap(), b"a secret\n");
+    assert_eq!(
+        fs::metadata(&secret).unwrap().permissions().mode() & 0o7777,
+        0o644
+    );
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_request_flood_does_not_block_a_stop() {
+    const SCRIPT: &str = "busybox mount -t devtmpfs none /dev; \
+         busybox mount -t virtiofs share0 /mnt; echo READY; \
+         while :; do : < /mnt/file; done";
+    let host = Host::new();
+    let (shared, argument) = shared_directory(&host);
+    fs::write(shared.join("file"), "content\n").unwrap();
+    let script = format!("--extra-arguments=init=/bin/sh rw -- -c \"{SCRIPT}\"");
+    let arguments = ["--detach", "--name=web", &argument, &script];
+    let started = run_program(&mut host.run(&arguments)).unwrap();
+    assert!(started.status.success(), "{started:?}");
+    let has_printed = |text: &str| host.output_of(&["logs", "web"]).contains(text);
+    wait_until("the guest floods the file server", || {
+        has_printed("\nREADY")
+    });
+
+    // The stop must end within its timeout, although the guest never stops sending requests. The
+    // guest has no handler for the shutdown signal, so the stop waits the timeout and then forces
+    // the end; the flood must not delay even that.
+    let start = Instant::now();
+    host.output_of(&["stop", "--timeout=3", "web"]);
+    let elapsed = start.elapsed();
+    eprintln!("the stop took {} ms", elapsed.as_millis());
+    assert!(
+        elapsed < Duration::from_secs(13),
+        "the stop took {elapsed:?}"
+    );
+
     host.output_of(&["rm", "--force", "web"]);
     wait_until("all processes exit", || processes(&host).is_empty());
 }
