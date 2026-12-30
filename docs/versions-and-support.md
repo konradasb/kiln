@@ -85,7 +85,7 @@ A stable feature is removed only in a major version, and in these steps:
 
 - **Architectures:** x86-64 with Intel and AMD processors, and aarch64.
 - **Host kernel:** Linux 6.12 or later is recommended. [Older kernels](#host-kernels) from Linux 6.1
-  run VMs without some of the features. `kiln doctor` lists what is missing on a host.
+  run VMs without some of the features.
 - **Guest kernel:** tests run with Linux 6.18, and with the kernels of [common
   distributions](guest-distributions.md). Kiln has only virtio devices and other standard
   hardware, so guests need no patches.
@@ -113,5 +113,6 @@ kernel lacks these features:
 | [Extended attributes](shared-directories.md#extended-attributes) of a shared directory on `tmpfs` | Linux 6.6 |
 | Segmentation of UDP packets by the host | Linux 6.2 |
 
-Distributions backport features to older kernels. `kiln doctor` therefore tests the features of the
-host instead of its version.
+Distributions backport features to older kernels. `kiln doctor` therefore tests Landlock, memory
+servers and the record of working sets on the host, instead of comparing its version. It does not
+check the other features in this table.
