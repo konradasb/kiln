@@ -21,12 +21,12 @@ use kiln_oci_image::{
 };
 use kiln_registry::{ImageDocuments, LayerFile, Registry, RegistryError};
 use kiln_units::ByteSize;
-use rustix::fs::{MemfdFlags, fstatvfs, memfd_create};
+use rustix::fs::fstatvfs;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::StoreError;
-use crate::process::{Task, run_confined};
+use crate::process::{Task, file_in_memory, run_confined};
 use crate::source::{Imported, write_confined};
 use crate::store::{ImageStore, PartialLayer};
 
@@ -204,8 +204,7 @@ fn download<T: Serialize + DeserializeOwned>(
     is_wanted: &dyn Fn() -> bool,
 ) -> Result<T, StoreError> {
     // The result can contain a token, so it must not reach a disk.
-    let output = memfd_create("kiln-download", MemfdFlags::CLOEXEC);
-    let output = File::from(output.map_err(|error| StoreError::Process(error.into()))?);
+    let output = file_in_memory().map_err(StoreError::Process)?;
     let mut kept = kept.to_vec();
     kept.push(output.as_raw_fd());
     let write_result = || {

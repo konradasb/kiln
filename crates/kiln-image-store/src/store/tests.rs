@@ -40,10 +40,10 @@ impl TestStore {
         names.map(|name| name.familiar()).collect()
     }
 
-    /// Returns the names of all files except the lock.
+    /// Returns the names of all files except those for locks.
     fn files(&self) -> Vec<String> {
         let mut files = self.0.entries().unwrap();
-        files.retain(|name| name != "lock");
+        files.retain(|name| !name.starts_with("lock"));
         files.sort();
         files
     }

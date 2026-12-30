@@ -1,25 +1,22 @@
 //! Locks between the commands that use a store.
 //!
 //! All locks are ranges of one file, which stays in the directory. One range belongs to the store,
-//! and one to each possible image. The kernel releases a lock when its process ends.
+//! and one to each possible image. The kernel releases a lock when its process ends. macOS has no
+//! such locks of ranges, so all images together have a second file there.
+
+#[cfg_attr(not(target_os = "linux"), path = "locks/exclusive_byte/whole_file.rs")]
+mod exclusive_byte;
 
 use std::fs::{self, File};
-use std::io;
-use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
 use kiln_oci_image::Digest;
-use nix::errno::Errno;
-use nix::fcntl::{FcntlArg, fcntl};
-use nix::libc;
 
 use crate::error::StoreError;
-
-/// The file.
-const FILE: &str = "lock";
+use exclusive_byte::{file_of, try_lock};
 
 /// The byte that belongs to the store. The other bytes belong to images.
 const STORE: i64 = 0;
@@ -62,7 +59,7 @@ impl Lock {
         is_wanted: &dyn Fn() -> bool,
         on_wait: impl FnOnce(),
     ) -> Result<Self, StoreError> {
-        let path = directory.join(FILE);
+        let path = directory.join(file_of(position));
         let failed = StoreError::about(&path);
         let mut on_wait = Some(on_wait);
         loop {
@@ -83,24 +80,6 @@ impl Lock {
                 return Ok(Self { _file: file });
             }
         }
-    }
-}
-
-/// Locks one byte. Returns false if another process has the lock.
-fn try_lock(file: &File, position: i64) -> io::Result<bool> {
-    let constant = |value| i16::try_from(value).map_err(io::Error::other);
-    let range = libc::flock {
-        l_type: constant(libc::F_WRLCK)?,
-        l_whence: constant(libc::SEEK_SET)?,
-        l_start: position,
-        l_len: 1,
-        // Required for a lock that belongs to the open file, and not to the process.
-        l_pid: 0,
-    };
-    match fcntl(file.as_fd(), FcntlArg::F_OFD_SETLK(&range)) {
-        Ok(_) => Ok(true),
-        Err(Errno::EAGAIN | Errno::EACCES) => Ok(false),
-        Err(error) => Err(error.into()),
     }
 }
 

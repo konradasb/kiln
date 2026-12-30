@@ -2,7 +2,8 @@
 
 Store of converted container images, which confined processes download and create.
 
-**Used by** `kiln-command-line` · **Linux only** · **`unsafe`** in `process.rs`, for the fork
+**Used by** `kiln-command-line` · **Works on** Linux; on macOS, every conversion
+fails with an error · **`unsafe`** in `process.rs`, for the fork
 
 ## The problem
 
@@ -118,7 +119,7 @@ sequenceDiagram
 | `sha256-DIGEST-vN.ext4` | the disk of an image, read-only. `N` is the version of the format |
 | `sha256-DIGEST-vN.json` | the size of the disk, the time of the import, and the configuration of the image |
 | `names.json` | the names, and the digest of the image that each belongs to |
-| `lock` | an empty file for the locks |
+| `lock` | an empty file for the locks; on macOS, also `lock-of-images` |
 | `partial-*` | disks that are being written |
 | `layer-sha256-DIGEST` | layers that are being downloaded, or whose download was interrupted |
 
@@ -167,13 +168,13 @@ Neither has a store for images.
 | `store/partial_layer.rs` | the files of layers, and the limits for interrupted downloads |
 | `source.rs` | the import from an archive, a directory or a pipe |
 | `pull.rs` | the download from a registry |
-| `process.rs` | the fork, its limits, and its result |
+| `process.rs` | the fork, its limits, and its result. `process/absent.rs` replaces it on macOS |
 | `error.rs` | errors and their codes |
 
 ## Tests
 
 ```bash
-cargo test -p kiln-image-store    # on Linux
+cargo test -p kiln-image-store    # the conversions run only on Linux
 ```
 
 - `process/tests.rs` runs forbidden actions in a confined process, and work that exceeds a limit.

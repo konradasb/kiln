@@ -15,6 +15,7 @@ use kiln_confinement::{Confinement, FileAccess, ThreadKind};
 use kiln_units::ByteSize;
 use nix::sys::signal::{SigSet, SigmaskHow, Signal as NixSignal};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::Errno;
 use rustix::pipe::{PipeFlags, pipe_with};
 use rustix::process::{
@@ -90,6 +91,24 @@ impl Task {
         }
         Ok(confinement)
     }
+}
+
+/// Checks that this system can convert images.
+///
+/// # Errors
+///
+/// Never fails on Linux.
+pub fn require_support() -> Result<(), StoreError> {
+    Ok(())
+}
+
+/// Creates a file for the result of a process that must not reach a disk.
+///
+/// # Errors
+///
+/// Fails if the host cannot provide the file.
+pub(crate) fn file_in_memory() -> io::Result<File> {
+    Ok(memfd_create("kiln-download", MemfdFlags::CLOEXEC)?.into())
 }
 
 /// Runs `work` in a new process that can only use the open files `kept`. `is_wanted` is called

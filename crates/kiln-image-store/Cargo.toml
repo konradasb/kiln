@@ -8,24 +8,26 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
-kiln-confinement.workspace = true
+[dependencies]
 kiln-error-codes.workspace = true
-kiln-fork.workspace = true
 kiln-oci-image.workspace = true
 kiln-registry.workspace = true
 kiln-units.workspace = true
 log.workspace = true
-nix = { workspace = true, features = ["fs", "signal"] }
-rustix = { workspace = true, features = ["event", "fs", "pipe", "process", "stdio", "thread"] }
+nix = { workspace = true, features = ["fs"] }
+rustix = { workspace = true, features = ["fs", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-kiln-oci-image = { workspace = true, features = ["verification"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-confinement.workspace = true
+kiln-fork.workspace = true
+nix = { workspace = true, features = ["signal"] }
+rustix = { workspace = true, features = ["event", "pipe", "stdio", "thread"] }
 
 [dev-dependencies]
+kiln-oci-image = { workspace = true, features = ["verification"] }
 kiln-test-files.workspace = true
 
 [lints]
