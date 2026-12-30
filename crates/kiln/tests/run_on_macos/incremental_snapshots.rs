@@ -1,8 +1,9 @@
 //! Tests of the record of written pages: incremental snapshots, and the reclaim of free memory.
 
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 
-use kiln_lab_files::run_program;
+use kiln_lab_files::{run_program, wait_until};
 use kiln_units::ByteSize;
 
 use super::snapshots::{COMPARE, COUNT, FILL, assert_consecutive};
@@ -106,7 +107,24 @@ fn a_fork_does_not_lose_changes() {
     host.ask("one", COMPARE, "memory is 1ntact");
 }
 
-/// The memory that a guest frees is reclaimed at once, also while it writes to other memory.
+/// Returns a command for the shell that fills and frees 80 MiB of memory, and its last output.
+fn use_and_free(number: u32) -> (String, String) {
+    let command = format!(
+        "busybox dd if=/dev/urandom of=/mnt/freed bs=1M count=80; busybox rm /mnt/freed; \
+         echo freed $(({number}+0))"
+    );
+    (command, format!("freed {number}"))
+}
+
+/// Takes a snapshot, and returns the size of its memory without holes.
+fn saved_size(host: &Host, name: &str, snapshot: &str) -> ByteSize {
+    host.output_of(&["snapshot", "create", name, snapshot]);
+    let memory = host.directory.join(snapshot).join("memory");
+    ByteSize::from_bytes(fs::metadata(memory).unwrap().blocks() * 512)
+}
+
+/// The memory that a guest frees is reclaimed at once, also while it writes to other memory. It is
+/// reported only once, and is not in the next snapshot.
 #[test]
 #[ignore = "needs a Mac with the guest of the lab"]
 fn free_memory_is_reclaimed() {
@@ -118,20 +136,78 @@ fn free_memory_is_reclaimed() {
     shell.enter(FILL);
     host.wait_for("web", "filled: ");
     shell.enter(COUNT);
-    let freed = "busybox dd if=/dev/urandom of=/mnt/freed bs=1M count=80; busybox rm /mnt/freed; \
-                 echo freed $((1))";
-    shell.enter(freed);
-    host.wait_for("web", "freed 1");
-    let reclaim = || {
-        let printed = host.output_of(&["reclaim", "web"]);
-        printed.trim().parse::<ByteSize>().unwrap()
+    let reclaim_all = || {
+        // Linux reports some of the memory late.
+        let sizes = (0..6).map(|_| {
+            let printed = host.output_of(&["reclaim", "web"]);
+            printed.trim().parse::<ByteSize>().unwrap().as_u64()
+        });
+        ByteSize::from_bytes(sizes.sum())
     };
-    let first = reclaim();
-    assert!(first > ByteSize::from_mib(20), "{first}");
-    for _ in 0..5 {
-        reclaim();
-    }
+    let expected = ByteSize::from_mib(60)..ByteSize::from_mib(100);
+    let (command, output) = use_and_free(1);
+    host.ask("web", &command, &output);
+    let first = reclaim_all();
+    assert!(expected.contains(&first), "{first}");
+
+    // The snapshot makes a copy of the memory, which prevents the usual way to free it.
+    let (command, output) = use_and_free(2);
+    host.ask("web", &command, &output);
+    let before = saved_size(&host, "web", "before");
+    let second = reclaim_all();
+    assert!(expected.contains(&second), "{second}");
+    let after = saved_size(&host, "web", "after");
+    println!("reclaimed {first} and {second}, snapshots with {before} and {after}");
+    assert!(after < before.checked_sub(ByteSize::from_mib(40)).unwrap());
+
     shell.enter(COMPARE);
     host.wait_for("web", "memory is 1ntact");
     assert_consecutive(&host.counted("web"));
+}
+
+/// Linux reports free memory only after some seconds.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn the_balloon_returns_free_memory() {
+    let host = Host::new();
+    host.start_shell("web", &["--set=balloon.free_page_reporting=true"]);
+    host.wait_for("web", "Run /bin/sh as init process");
+    host.ask("web", FILL, "filled: ");
+    let (command, output) = use_and_free(1);
+    host.ask("web", &command, &output);
+    let before = saved_size(&host, "web", "0");
+    let goal = before.checked_sub(ByteSize::from_mib(40)).unwrap();
+    let mut number = 0;
+    wait_until("the guest has returned its free memory", || {
+        number += 1;
+        saved_size(&host, "web", &number.to_string()) < goal
+    });
+    host.ask("web", COMPARE, "memory is 1ntact");
+}
+
+/// macOS cannot free the pages of a snapshot that the guest has changed. They are at least empty in
+/// the next snapshot.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn free_memory_of_a_restored_guest_is_not_saved() {
+    let host = Host::new();
+    let balloon = "--set=balloon.free_page_reporting=false";
+    host.start_shell("web", &[balloon]);
+    host.wait_for("web", "Run /bin/sh as init process");
+    host.ask("web", FILL, "filled: ");
+    let (command, output) = use_and_free(1);
+    host.ask("web", &command, &output);
+    host.output_of(&["snapshot", "create", "web", "0"]);
+    host.output_of(&["rm", "--force", "web"]);
+    host.output_of(&["snapshot", "restore", "--name=one", "--load=lazy", "0"]);
+    let (command, output) = use_and_free(2);
+    host.ask("one", &command, &output);
+    let before = saved_size(&host, "one", "before");
+    let sizes: Vec<_> = (0..6)
+        .map(|_| host.output_of(&["reclaim", "one"]))
+        .collect();
+    let after = saved_size(&host, "one", "after");
+    println!("reclaimed {sizes:?}, snapshots with {before} and {after}");
+    assert!(after < before.checked_sub(ByteSize::from_mib(20)).unwrap());
+    host.ask("one", COMPARE, "memory is 1ntact");
 }

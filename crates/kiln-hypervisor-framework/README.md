@@ -90,7 +90,8 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
 - **Record of written pages.** The framework has none, so Kiln write-protects the memory with
   `hv_vm_protect`. The first write to a page causes an exit, which records the page and makes it
   writable again ([`write_log.rs`](src/write_log.rs)). When the record is read, only the pages in it
-  are protected again. Incremental snapshots and `kiln reclaim` use the record.
+  are protected again. Incremental snapshots, live migration and `kiln reclaim` use the
+  record.
 - **Features.** The processor has the generic model of Apple. The guest does not see SME.
 - **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
   A program with this crate therefore also starts on older versions of macOS.

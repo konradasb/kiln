@@ -209,8 +209,11 @@ with a jail: see [VMs on macOS](threat-model.md#vms-on-macos).
   meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because
   it only corrects the clock after a jump of the counter. To set the clock from the real-time clock
   of the VM, run `kiln exec one -- hwclock -s -u`.
-- **The host has pages of 16 KiB.** The balloon returns memory only if all four guest pages of a
-  host page are free.
+- **The host has pages of 16 KiB.** The balloon and [`kiln reclaim`](memory.md) return memory only
+  if all four guest pages of a host page are free. In a VM restored with `--load lazy`, they cannot
+  return the pages of the snapshot that the guest has changed, but the next snapshot omits them.
+- **Activity Monitor can show too little memory for a VM.** After the balloon or `kiln reclaim` has
+  returned memory, macOS does not count the part of it that the guest uses again.
 - **An overlay needs a file system with sparse files,** such as APFS. HFS+, which older external
   drives use, reserves the space for the whole disk.
 - **A blocking `read` of a Unix socket can miss the end of the data,** in about 1 of 1000 cases in

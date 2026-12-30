@@ -17,9 +17,9 @@ use macos as system;
 use std::ffi::c_void;
 
 pub(crate) use system::{
-    GUEST_SEES_REPLACED_MEMORY, HAS_FROZEN_COPIES, KNOWS_FILE_RANGES, MappableFile, PAGE_SIZE,
-    PAGED_OUT, READ_ONLY_FILE, create_memory_file, file_ranges, flags_for_reserved_pages,
-    frozen_copy, hides_swapped_pages, is_remote,
+    GUEST_SEES_REPLACED_MEMORY, HAS_FROZEN_COPIES, KEEPS_FREED_CONTENT, KNOWS_FILE_RANGES,
+    MappableFile, PAGE_SIZE, PAGED_OUT, READ_ONLY_FILE, create_memory_file, file_ranges,
+    flags_for_reserved_pages, frozen_copy, has_private_content, hides_swapped_pages, is_remote,
 };
 
 #[cfg(target_os = "macos")]

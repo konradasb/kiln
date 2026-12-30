@@ -102,6 +102,20 @@ the devices are in the log of Kiln, as on Linux.
 
 `kiln reclaim` uses the same record.
 
+**Return of free memory.** The usual advice `MADV_FREE` has three problems on macOS, all without an
+error:
+
+- It keeps the content until the host needs memory, so the next snapshot contains it.
+- It ignores pages that only the guest has used, because they are not in the page table of Kiln.
+- It ignores pages that a copy-on-write copy has shared, until they are written again.
+
+For the balloon and `kiln reclaim`, Kiln therefore zeroes the pages, maps them into its process
+(`MADV_WILLNEED`) and then frees them with `MADV_FREE_REUSABLE`. If macOS refuses to zero shared
+pages, Kiln writes the zeros. `mincore` shows which pages were freed, so `kiln reclaim` counts no
+page twice. For 600 MiB in a 1 GiB guest, the command took 123 ms, and the guest was paused for
+126 ms (Apple M4, load average 3, medians of 10 VMs). In one of these VMs, the physical footprint of
+the process went from 729 to 234 MB.
+
 The copy-on-write copy remains the way in which the guest continues while the files are written. A
 live copy as on Linux has no advantage for a file.
 

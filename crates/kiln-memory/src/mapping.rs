@@ -13,6 +13,7 @@ mod instruction_cache;
 mod lost_pages;
 #[cfg(kani)]
 mod proofs;
+mod reclaim;
 mod resident_pages;
 #[cfg(target_os = "macos")]
 mod sent_copy;
@@ -20,6 +21,7 @@ mod shared_copy;
 
 use std::fs::File;
 use std::io;
+use std::ops::Range;
 use std::ptr::{self, NonNull};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
@@ -103,6 +105,13 @@ impl Kind {
             Self::Shared(_) => PageAdvice::RemoveFromFile,
         }
     }
+}
+
+/// Returns the whole pages of the host in a range of offsets, or `None` if it contains none.
+pub(crate) fn whole_pages(offsets: Range<usize>) -> Option<Range<usize>> {
+    let start = offsets.start.checked_next_multiple_of(PAGE_SIZE)?;
+    let end = offsets.end.checked_sub(offsets.end % PAGE_SIZE)?;
+    (start < end).then_some(start..end)
 }
 
 // SAFETY: this value is the only owner of the mapping, so any thread may drop it, and the memory
@@ -406,34 +415,6 @@ impl Mapping {
             Err(Errno::NOTSUP) if !GUEST_SEES_REPLACED_MEMORY => self.zero_used_pages(),
             cleared => Ok(cleared?),
         }
-    }
-
-    /// Returns the whole pages within `length` bytes from `offset` to the host, on a best-effort
-    /// basis. Returns `None` if the range exceeds the mapping.
-    ///
-    /// The next access finds arbitrary content: zeros, or the content of the file that the pages
-    /// were mapped from.
-    pub(crate) fn forget(&self, offset: usize, length: usize) -> Option<()> {
-        self.pointer(offset, length)?;
-        let end = offset.checked_add(length)?;
-        let first = offset.checked_next_multiple_of(PAGE_SIZE)?;
-        let last = end.saturating_sub(end % PAGE_SIZE);
-        if first < last {
-            let start = self.pointer(first, last.abs_diff(first))?;
-            // SAFETY: `pointer` checked that the range is in the mapping, which remains mapped. The
-            // guest may also change the content at any time, so no code relies on it.
-            let forgotten = unsafe {
-                advise(
-                    start.as_ptr().cast(),
-                    last.abs_diff(first),
-                    self.kind.advice_to_forget(),
-                )
-            };
-            if let Err(error) = forgotten {
-                log::debug!("the host did not free returned guest memory: {error}");
-            }
-        }
-        Some(())
     }
 
     /// Calls `access` with the 16-bit number at `offset`, for an atomic access. Returns `None` if

@@ -45,7 +45,14 @@ pub(super) unsafe fn advise(
         successful(unsafe { libc::minherit(start, length, inheritance) })
     };
     match advice {
-        PageAdvice::Discard => of_pages(libc::MADV_FREE),
+        PageAdvice::Discard => {
+            // macOS frees only pages in the page table of this process. It ignores those that only
+            // the guest has used, without an error.
+            of_pages(libc::MADV_WILLNEED)?;
+            // Unlike `MADV_FREE`, this reduces the reported memory of the process at once. macOS
+            // refuses it for some shared pages.
+            of_pages(libc::MADV_FREE_REUSABLE).or_else(|_| of_pages(libc::MADV_FREE))
+        }
         PageAdvice::Clear => of_pages(libc::MADV_ZERO),
         PageAdvice::MapToRead => of_pages(libc::MADV_WILLNEED),
         PageAdvice::ExcludeFromForks => of_forks(libc::VM_INHERIT_NONE),
@@ -116,6 +123,19 @@ pub(crate) const GUEST_SEES_REPLACED_MEMORY: bool = false;
 
 /// Whether [`frozen_copy`] can return a copy.
 pub(crate) const HAS_FROZEN_COPIES: bool = true;
+
+/// Whether freed private pages keep their content until the host needs memory.
+pub(crate) const KEEPS_FREED_CONTENT: bool = true;
+
+/// Returns whether a page with this state from `mincore` has content that only this mapping needs.
+/// This excludes pages of a file without a change, and freed pages until the next write.
+pub(crate) const fn has_private_content(state: u8) -> bool {
+    /// The page is not in the page cache of a file.
+    const IS_ANONYMOUS: u8 = 0x80;
+    /// The page has been written, through this mapping or another one.
+    const IS_MODIFIED: u8 = 0x04 | 0x10;
+    state & IS_ANONYMOUS != 0 && state & (IS_MODIFIED | PAGED_OUT) != 0
+}
 
 /// Returns whether `mincore` reports a page in swap space like an unused one. macOS has
 /// [`PAGED_OUT`] for such pages.

@@ -46,8 +46,9 @@ impl HintedMemory {
         Self(pages)
     }
 
-    /// Discards the reported pages except for the `written` ones, and returns the size of their
-    /// resident part. The guest can have unplugged a part of the reported memory since then.
+    /// Discards the reported pages except for the `written` ones, and returns the size of the
+    /// memory that the host regains. The guest can have unplugged a part of the reported memory
+    /// since then.
     fn discard(self, memory: &GuestMemory, written: &PageSet) -> Result<ByteSize, MachineError> {
         let Self(mut free) = self;
         free.remove_all(written);
@@ -56,9 +57,8 @@ impl HintedMemory {
         for pages in free.ranges() {
             let bytes = pages.start.saturating_mul(PAGE_SIZE)..pages.end.saturating_mul(PAGE_SIZE);
             for part in memory.parts_of_whole_file(bytes) {
-                let resident = memory.resident_size(part)?;
-                memory.forget(part)?;
-                discarded = discarded.checked_add(resident).unwrap_or(discarded);
+                let regained = memory.reclaim(part)?;
+                discarded = discarded.checked_add(regained).unwrap_or(discarded);
             }
         }
         Ok(discarded)
@@ -109,8 +109,8 @@ impl RunningMachine {
 }
 
 impl RestingMachine {
-    /// Discards the reported memory without a write since then. Returns the size of its resident
-    /// part, which the host regains ([`GuestMemory::resident_size`]).
+    /// Discards the reported memory without a write since then. Returns the size of the memory that
+    /// the host regains ([`GuestMemory::reclaim`]).
     ///
     /// # Errors
     ///
@@ -194,6 +194,7 @@ impl Parts {
 #[cfg(test)]
 mod tests {
     use kiln_memory::{Backing, pluggable_range, x86_64_layout};
+    use kiln_units::GuestAddress;
 
     use super::*;
 
@@ -221,10 +222,33 @@ mod tests {
         let written = PageSet::new(memory.whole_file_size() / PAGE_SIZE);
         let discarded = hinted.discard(&memory, &written).unwrap();
         assert!(discarded >= ByteSize::from_bytes(2 * PAGE_SIZE));
-        // macOS frees the pages only when it needs memory.
-        #[cfg(target_os = "linux")]
         for number in [0, 2] {
             assert_eq!(memory.read::<u64>(block(number).start).unwrap(), 0);
         }
+    }
+
+    #[test]
+    fn a_part_of_a_host_page_is_not_discarded() {
+        let memory = GuestMemory::new(&x86_64_layout(ByteSize::from_mib(96)), Backing::Private);
+        let memory = memory.unwrap();
+        let start = GuestAddress::new(16 << 20);
+        let size = ByteSize::from_mib(68);
+        for offset in (0..size.as_u64()).step_by(4096) {
+            let address = start.checked_add(ByteSize::from_bytes(offset)).unwrap();
+            memory.write(address, &7_u64).unwrap();
+        }
+        let hint = RamRange { start, size };
+        // The guest has used the first page again, whose size is that of a page of the guest.
+        let mut written = PageSet::new(memory.whole_file_size() / PAGE_SIZE);
+        let first = memory.position_in_whole_file(start).unwrap() / PAGE_SIZE;
+        written.insert_range(first..first + 1);
+        let discard = || HintedMemory::new(&memory, vec![hint]).discard(&memory, &written);
+        let least = size.checked_sub(ByteSize::from_kib(16)).unwrap();
+        assert!(discard().unwrap() >= least);
+        assert_eq!(memory.read::<u64>(start).unwrap(), 7);
+        let discarded = start.checked_add(least).unwrap();
+        assert_eq!(memory.read::<u64>(discarded).unwrap(), 0);
+        // The host has nothing left to regain. The read may have allocated one page again.
+        assert!(discard().unwrap() <= ByteSize::from_kib(2048));
     }
 }

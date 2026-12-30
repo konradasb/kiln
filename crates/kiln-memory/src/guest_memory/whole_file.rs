@@ -22,6 +22,7 @@ use rustix::io::Errno;
 use super::{GuestMemory, Region};
 use crate::address_range::address_range;
 use crate::host::{KNOWS_FILE_RANGES, MappableFile, PAGE_SIZE};
+use crate::mapping::whole_pages;
 use crate::{DataSearch, MemoryError, RamRange};
 pub use page_runs::PageRun;
 
@@ -464,13 +465,6 @@ impl RegionPart<'_> {
         let offset = u64::try_from(offset).unwrap_or(u64::MAX);
         self.region_position.saturating_add(offset)
     }
-}
-
-/// Returns the whole pages of the host in a range of offsets, or `None` if it contains none.
-fn whole_pages(offsets: Range<usize>) -> Option<Range<usize>> {
-    let start = offsets.start.checked_next_multiple_of(PAGE_SIZE)?;
-    let end = offsets.end.checked_sub(offsets.end % PAGE_SIZE)?;
-    (start < end).then_some(start..end)
 }
 
 /// Returns the piece of a region that contains the byte at this offset, if there is one.

@@ -101,6 +101,15 @@ pub(crate) const KNOWS_FILE_RANGES: bool = false;
 /// Whether the guest sees new memory that replaces a part of a mapping. KVM follows the mapping.
 pub(crate) const GUEST_SEES_REPLACED_MEMORY: bool = true;
 
+/// Whether freed private pages keep their content until the host needs memory.
+pub(crate) const KEEPS_FREED_CONTENT: bool = false;
+
+/// Returns whether the host provides a page with this state from `mincore`. In a private mapping of
+/// a file, this includes pages that are only in the page cache.
+pub(crate) const fn has_private_content(state: u8) -> bool {
+    state & 1 != 0
+}
+
 /// Returns whether `mincore` reports a page in swap space like an unused one, which is so if the
 /// host has swap space.
 pub(crate) fn hides_swapped_pages() -> bool {

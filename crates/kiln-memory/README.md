@@ -134,10 +134,10 @@ Each user of the mapping therefore owns a reference to it (`AttachedFile`): the 
 files, the hypervisor, vhost-net and each buffer list. The last one unmaps the file.
 
 **Returned memory.** The guest returns pages that it does not use, for example through the balloon.
-Linux frees such pages at once, and the next access finds zeros. macOS (`MADV_FREE`) frees them only
-when the host needs memory. Until then, the guest can still read the data that it left in them. It
-never sees the data of another process, because macOS clears each page before it gives the page to a
-process. Pages that must contain zeros are cleared explicitly on both systems.
+Linux frees such pages at once, and the next access finds zeros. macOS frees them only when the host
+needs memory, and keeps their content until then. Kiln therefore zeroes them first, so that
+snapshots omit them ([decision 0267](../../docs/decisions/0267-snapshots-on-macos.md)). Pages that
+must contain zeros are cleared explicitly on both systems.
 
 **Hotplug.** The addresses for additional memory are reserved from the start, in blocks. An access
 to an unplugged block fails like any other address outside RAM.
@@ -230,6 +230,7 @@ memory copy.
 | `written_pages.rs` | the record of Kiln's writes |
 | `shared_write_log.rs` | the log for the writes of other processes, such as vhost-user back ends |
 | `page_use.rs`, `present_pages.rs` | queries of the page table |
+| `mapping/reclaim.rs` | the return of unused pages to the host |
 | `mapping/resident_pages.rs` | the resident and the used memory without the page table, for forked processes |
 | `fault_file.rs`, `withheld_memory.rs` | `userfaultfd` |
 | `write_back.rs` | the early write of a small file to the disk |

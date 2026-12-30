@@ -6,6 +6,7 @@
 use std::io;
 use std::ops::Range;
 
+#[cfg(test)]
 use kiln_units::ByteSize;
 
 use super::{Kind, Mapping, PAGE_SIZE, Pages};
@@ -22,12 +23,13 @@ impl Mapping {
     /// Returns `None` if the mapping does not contain the range.
     ///
     /// In a private mapping of a file, pages in the page cache of the host count as resident.
+    #[cfg(test)]
     pub(crate) fn resident_size(
         &self,
         offset: usize,
         length: usize,
     ) -> Option<io::Result<ByteSize>> {
-        let resident = match self.pages_with(IS_RESIDENT, offset, length)? {
+        let resident = match self.pages_with(|state| state & IS_RESIDENT != 0, offset, length)? {
             Ok(resident) => resident,
             Err(error) => return Some(Err(error)),
         };
@@ -65,7 +67,8 @@ impl Mapping {
         if hides_swapped_pages() {
             return None;
         }
-        let used = self.pages_with(IS_RESIDENT | PAGED_OUT, 0, self.length)?;
+        let is_used = |state| state & (IS_RESIDENT | PAGED_OUT) != 0;
+        let used = self.pages_with(is_used, 0, self.length)?;
         let used = used.ok()?;
         // The removal of swap space brings its pages back, so none was missing if there is no swap
         // space now either.
@@ -85,16 +88,20 @@ impl Mapping {
             .collect()
     }
 
-    /// Returns the offsets of the pages of a range for which `mincore` sets one of these bits, in
+    /// Returns the offsets of the pages of a range whose state from `mincore` is `wanted`, in
     /// ascending order. The range must start at a page. Returns `None` if the mapping does not
     /// contain the range.
-    fn pages_with(
+    pub(super) fn pages_with(
         &self,
-        bits: u8,
+        wanted: impl Fn(u8) -> bool,
         offset: usize,
         length: usize,
     ) -> Option<io::Result<Vec<Range<usize>>>> {
         self.pointer(offset, length)?;
+        // macOS would round the address down, and write one more byte than `pages` has.
+        if !offset.is_multiple_of(PAGE_SIZE) {
+            return Some(Err(io::ErrorKind::InvalidInput.into()));
+        }
         let end = offset.checked_add(length)?;
         let mut pages = [0_u8; PAGES_AT_ONCE];
         let mut found: Vec<Range<usize>> = Vec::new();
@@ -105,7 +112,8 @@ impl Mapping {
                 .min(PAGES_AT_ONCE.saturating_mul(PAGE_SIZE));
             let address = self.pointer(start, size)?;
             // SAFETY: the range is mapped, as `pointer` checked. The kernel writes one byte for
-            // each page of the range, of which there are at most as many as `pages` has bytes.
+            // each page of the range. It starts at a page, so there are at most as many as `pages`
+            // has bytes.
             let result =
                 unsafe { libc::mincore(address.as_ptr().cast(), size, pages.as_mut_ptr().cast()) };
             if result != 0 {
@@ -113,7 +121,7 @@ impl Mapping {
             }
             let addresses = (start..end).step_by(PAGE_SIZE);
             for (page, state) in addresses.zip(&pages) {
-                if state & bits == 0 {
+                if !wanted(*state) {
                     continue;
                 }
                 let next = page.checked_add(PAGE_SIZE)?;

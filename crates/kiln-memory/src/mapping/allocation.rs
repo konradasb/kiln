@@ -38,7 +38,7 @@ impl Pages {
 }
 
 /// The zeros for [`Mapping::zero_present_pages`].
-static ZEROS: [u8; 64 << 10] = [0; 64 << 10];
+pub(super) static ZEROS: [u8; 64 << 10] = [0; 64 << 10];
 
 impl Mapping {
     /// Maps `length` bytes of reserved huge pages, and reserves all of them. Without this, the
@@ -103,20 +103,11 @@ impl Mapping {
 
     /// Writes zeros to all pages with other content. The pages stay allocated.
     pub(super) fn zero_used_pages(&self) -> io::Result<()> {
-        let beyond = || io::Error::from(io::ErrorKind::InvalidInput);
         let used = self.used_offsets();
-        for range in used.unwrap_or_else(|| iter::once(0..self.length).collect()) {
-            let end = range.end.min(self.length);
-            for offset in range.step_by(PAGE_SIZE) {
-                let size = PAGE_SIZE.min(end.abs_diff(offset));
-                // A write to a page of a file would allocate memory for its copy.
-                if self.is_zero(offset, size) != Some(true) {
-                    let zeros = ZEROS.get(..size).ok_or_else(beyond)?;
-                    self.write(offset, zeros).ok_or_else(beyond)?;
-                }
-            }
-        }
-        Ok(())
+        let mut used = used
+            .unwrap_or_else(|| iter::once(0..self.length).collect())
+            .into_iter();
+        used.try_for_each(|range| self.write_zeros(range))
     }
 
     /// Replaces the whole mapping by new private memory, and thereby releases its files and pages.

@@ -59,6 +59,27 @@ impl GuestMemory {
         })
     }
 
+    /// Returns the whole pages of a range that the guest does not use to the host, like
+    /// [`Self::forget`], and returns the size of the memory that the host regains. The guest and
+    /// all devices must be at rest.
+    ///
+    /// A host that keeps the content of freed pages until it needs memory finds zeros in them, so
+    /// that [`Self::write_to_file`] omits them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the range is not in RAM, or the host refuses.
+    pub fn reclaim(&self, range: RamRange) -> Result<ByteSize, MemoryError> {
+        let size = self.access(range.start, range.size, |region, offset| {
+            region.mapping.reclaim(offset, range.size.as_usize())
+        })?;
+        size.map_err(|source| MemoryError::Host {
+            action: "reclaim",
+            size: range.size,
+            source,
+        })
+    }
+
     /// Returns the size of the pages of a range that the host has provided. The range must consist
     /// of whole pages.
     ///
@@ -68,7 +89,8 @@ impl GuestMemory {
     /// # Errors
     ///
     /// Fails if the range is not in RAM, or the host refuses.
-    pub fn resident_size(&self, range: RamRange) -> Result<ByteSize, MemoryError> {
+    #[cfg(test)]
+    pub(crate) fn resident_size(&self, range: RamRange) -> Result<ByteSize, MemoryError> {
         let size = self.access(range.start, range.size, |region, offset| {
             region.mapping.resident_size(offset, range.size.as_usize())
         })?;
@@ -102,3 +124,6 @@ fn shares_of(range: RamRange, share: ByteSize) -> impl Iterator<Item = RamRange>
         })
     })
 }
+
+#[cfg(test)]
+mod tests;
