@@ -16,7 +16,7 @@ use rustix::io::Errno;
 use rustix::ioctl::{Updater, ioctl, opcode};
 
 use crate::address_range::{AddressRange, address_range};
-use crate::fault_file::{Origin, VERSION, Watched, has_feature, open, register};
+use crate::fault_file::{Origin, VERSION, Watched, has_feature, is_permitted, open, register};
 use crate::written_pages::{BYTES_IN_PAGE, PAGE};
 use crate::{GuestMemory, MemoryError, RamRange};
 
@@ -84,6 +84,13 @@ impl WithheldMemory {
     #[must_use]
     pub fn is_supported() -> Option<bool> {
         has_feature(FEATURE_MOVE)
+    }
+
+    /// Returns whether the host permits this process to withhold memory. The kernel can still lack
+    /// the feature ([`Self::is_supported`]).
+    #[must_use]
+    pub fn is_permitted() -> bool {
+        is_permitted(Origin::Everyone)
     }
 
     /// Withholds ranges, which must consist of whole unused pages. Used pages are not withheld, and

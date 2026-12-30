@@ -39,6 +39,9 @@ sudo dmesg | grep -i kvm
 If the log says that virtualization is disabled, enable VT-x or AMD-V in the firmware settings. In a
 cloud, choose a bare-metal instance or one that allows nested virtualization.
 
+On aarch64, KVM is a part of the kernel, which must start in the exception level EL2. In a VM, this
+requires nested virtualization.
+
 ## KILN-E0103
 
 **KVM on this host lacks a feature that Kiln needs**
@@ -65,6 +68,8 @@ The host refused to give Kiln memory, a thread or a file. The error says which.
 - Files: raise the hard limit on open files, which `ulimit -Hn` shows. The process of a VM raises
   its soft limit to this value.
 - Threads: raise the task limit of the control group or of the user. `ulimit -u` shows the latter.
+- The processor: `Device or resource busy` at the creation of a VM means that another hypervisor,
+  such as VirtualBox, uses the virtualization of the processor. Stop it.
 
 ## KILN-E0105
 

@@ -12,6 +12,18 @@ use super::host_files::HostFiles;
 /// The directory of the kernel with one file for each known CPU vulnerability.
 const VULNERABILITIES: &str = "sys/devices/system/cpu/vulnerabilities";
 
+/// Returns whether the state of a vulnerability, such as `Mitigation: PTE Inversion; VMX:
+/// vulnerable`, lets guests attack the host or other guests.
+///
+/// Some states consist of several parts. The one about KVM is decisive for guests: `Mitigation:
+/// Vulnerable, KVM: Not affected`. SMT has a separate finding.
+fn is_open_to_guests(state: &str) -> bool {
+    state.replace("SMT vulnerable", "").split(';').any(|part| {
+        let about_guests = part.rsplit_once("KVM:").map_or(part, |(_, guests)| guests);
+        about_guests.to_ascii_lowercase().contains("vulnerable")
+    })
+}
+
 impl HostFiles {
     /// Runs all checks.
     pub(super) fn isolation(&self) -> [Finding; 3] {
@@ -27,9 +39,10 @@ impl HostFiles {
         /// The part of the host.
         const SUBJECT: &str = "processor";
         match self.unmitigated_vulnerabilities() {
-            Ok(names) if names.is_empty() => {
-                Finding::good(SUBJECT, "the kernel mitigates all known vulnerabilities")
-            }
+            Ok(names) if names.is_empty() => Finding::good(
+                SUBJECT,
+                "the kernel reports no vulnerability without a mitigation",
+            ),
             Ok(names) => Finding::limited(
                 SUBJECT,
                 format!("vulnerable to attacks by guests: {}", names.join(", ")),
@@ -38,7 +51,7 @@ impl HostFiles {
             Err(error) => Finding::limited(
                 SUBJECT,
                 format!("cannot read its vulnerabilities from /{VULNERABILITIES}: {error}"),
-                "use a newer kernel",
+                "run `kiln doctor` where /sys is readable, such as outside the container",
             ),
         }
     }
@@ -49,7 +62,7 @@ impl HostFiles {
         for entry in fs::read_dir(self.path(VULNERABILITIES))? {
             let name = entry?.file_name();
             let state = self.read(Path::new(VULNERABILITIES).join(&name))?;
-            if state.starts_with("Vulnerable") {
+            if is_open_to_guests(&state) {
                 names.push(name.to_string_lossy().into_owned());
             }
         }
@@ -59,11 +72,14 @@ impl HostFiles {
 
     /// Checks whether the threads of a core are shared, which enables side channels.
     fn core_sharing(&self) -> Finding {
-        let is_shared = self.read("sys/devices/system/cpu/smt/active");
-        let detail = if is_shared.is_ok_and(|value| value == "1") {
-            "on: do not run VMs of different tenants on one core"
-        } else {
-            "off, so two VMs never share a core at the same time"
+        /// The file with the state.
+        const STATE: &str = "sys/devices/system/cpu/smt/active";
+        let detail = match self.read(STATE) {
+            Ok(state) if state == "1" => {
+                "on: do not run VMs of different tenants on one core".to_owned()
+            }
+            Ok(_) => "off, so two VMs never share a core at the same time".to_owned(),
+            Err(error) => format!("unknown: cannot read /{STATE}: {error}"),
         };
         Finding::good("SMT", detail)
     }

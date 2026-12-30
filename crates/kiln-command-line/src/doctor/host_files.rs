@@ -4,6 +4,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rustix::io::Errno;
+
 use super::finding::Finding;
 
 /// The file system of a host.
@@ -42,6 +44,12 @@ const DEVICE_NODES: &[DeviceNode] = &[
     },
 ];
 
+/// Returns whether the device rules of a container refused to open a device, for which the kernel
+/// uses `EPERM`. The permissions of the file cause `EACCES`.
+pub(super) fn is_refused_to_container(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(Errno::PERM.raw_os_error())
+}
+
 impl HostFiles {
     /// Returns the files of the current host.
     pub(super) fn of_this_host() -> Self {
@@ -59,7 +67,6 @@ impl HostFiles {
         let mut findings = vec![self.kernel()];
         findings.extend(DEVICE_NODES.iter().map(|node| self.device_node(node)));
         findings.push(self.forwarding());
-        findings.push(self.userfaultfd());
         findings.push(self.huge_pages());
         findings.push(self.control_groups());
         findings.extend(self.isolation());
@@ -106,12 +113,16 @@ impl HostFiles {
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Finding::limited(
                 subject,
                 format!("this user may not open /{path}, for {purpose}"),
-                format!("sudo setfacl -m u:$USER:rw /{path}, until the next boot"),
+                if is_refused_to_container(&error) {
+                    format!("add the device to the container, such as with --device /{path}")
+                } else {
+                    format!("sudo setfacl -m u:$USER:rw /{path}, until the next boot")
+                },
             ),
             Err(error) => Finding::limited(
                 subject,
                 format!("no {purpose}: /{path}: {error}"),
-                format!("sudo modprobe {module}"),
+                format!("sudo modprobe {module}, or add /{path} to the container"),
             ),
         }
     }
@@ -121,7 +132,7 @@ impl HostFiles {
         /// The part of the host.
         const SUBJECT: &str = "forwarding";
         match self.read("proc/sys/net/ipv4/ip_forward") {
-            Ok(value) if value == "1" => {
+            Ok(value) if value != "0" => {
                 Finding::good(SUBJECT, "on, so guests with `--net` reach other hosts")
             }
             _ => Finding::limited(
@@ -129,30 +140,6 @@ impl HostFiles {
                 "off, so guests with `--net` reach only this host",
                 "sudo sysctl net.ipv4.ip_forward=1",
             ),
-        }
-    }
-
-    /// Checks whether a process can handle the page faults of a guest. This requires the device
-    /// node, or a setting for all users.
-    fn userfaultfd(&self) -> Finding {
-        /// The part of the host.
-        const SUBJECT: &str = "userfaultfd";
-        let setting = self.read("proc/sys/vm/unprivileged_userfaultfd");
-        let fix = match self.open("dev/userfaultfd") {
-            _ if setting.is_ok_and(|value| value == "1") => None,
-            Ok(_) => None,
-            // Kernels before Linux 6.1 have only the setting.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                Some("sudo sysctl vm.unprivileged_userfaultfd=1")
-            }
-            Err(_) => Some("sudo setfacl -m u:$USER:rw /dev/userfaultfd, until the next boot"),
-        };
-        match fix {
-            None => Finding::good(SUBJECT, "snapshots can be restored on demand"),
-            Some(fix) => {
-                let detail = "this user cannot restore snapshots on demand";
-                Finding::limited(SUBJECT, detail, fix)
-            }
         }
     }
 

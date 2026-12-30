@@ -17,7 +17,7 @@ programs.
 | `/dev/net/tun` | tap devices and networks created by Kiln |
 | `/dev/vhost-net` | network cards with [`vhost = true`](networks.md#vhost-net) |
 | `passt` from May 2026 or later | [networks without privileges](networks.md#userspace-networking). Older versions work, but uploads are slow |
-| `userfaultfd` | restores that load memory on demand |
+| `userfaultfd` | restores that load fragmented snapshots, or memory from a memory server, on demand |
 | Control groups version 2 | `kiln jail --cgroup` |
 | The files `vmlinux` and `kiln-agent` of the release | [VMs from container images](oci-images.md#kernel). The packages contain both |
 

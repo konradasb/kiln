@@ -7,6 +7,7 @@ use kiln_confinement::PathRulesSupport;
 use kiln_hypervisor::HypervisorError;
 use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
+use rustix::io::Errno;
 
 use super::*;
 
@@ -49,7 +50,6 @@ fn a_complete_host_needs_no_fixes() {
             ("proc/sys/kernel/osrelease", "6.12.1\n"),
             ("dev/net/tun", ""),
             ("dev/vhost-net", ""),
-            ("dev/userfaultfd", ""),
             ("proc/sys/net/ipv4/ip_forward", "1\n"),
             ("proc/sys/vm/nr_hugepages", "8\n"),
             (
@@ -89,13 +89,10 @@ fn a_complete_host_needs_no_fixes() {
 fn every_missing_feature_has_a_fix() {
     let directory = Directory::new(
         "bare",
-        &[
-            ("proc/sys/vm/unprivileged_userfaultfd", "0\n"),
-            (
-                "sys/kernel/mm/transparent_hugepage/enabled",
-                "always madvise [never]\n",
-            ),
-        ],
+        &[(
+            "sys/kernel/mm/transparent_hugepage/enabled",
+            "always madvise [never]\n",
+        )],
     );
     for (subject, verdict) in verdicts(&directory.0) {
         let expected = if ["kernel", "SMT", "KSM"].contains(&subject) {
@@ -134,6 +131,66 @@ fn side_channels_between_vms_are_reported() {
 }
 
 #[test]
+fn only_the_parts_of_a_state_about_guests_count() {
+    // The states are those of Linux.
+    for (state, expected) in [
+        ("Not affected", false),
+        ("Mitigation: Clear CPU buffers; SMT vulnerable", false),
+        (
+            "Mitigation: PTE Inversion; VMX: cache flushes, SMT vulnerable",
+            false,
+        ),
+        ("Mitigation: PTE Inversion; VMX: vulnerable", true),
+        ("KVM: Mitigation: Split huge pages", false),
+        ("KVM: Vulnerable", true),
+        ("Mitigation: Vulnerable, KVM: Not affected", false),
+        (
+            "Mitigation: Enhanced / Automatic IBRS; IBPB: conditional; BHI: Vulnerable, KVM: SW loop",
+            false,
+        ),
+        (
+            "Mitigation: Enhanced / Automatic IBRS; IBPB: conditional; BHI: Vulnerable",
+            true,
+        ),
+        ("Vulnerable: Safe RET, no microcode", true),
+    ] {
+        let directory = Directory::new(
+            "states",
+            &[("sys/devices/system/cpu/vulnerabilities/one", state)],
+        );
+        let [processor, smt, _] = HostFiles::in_directory(&directory.0).isolation();
+        assert_eq!(processor.verdict == Verdict::Limited, expected, "{state}");
+        assert!(smt.detail.starts_with("unknown: "), "{smt:?}");
+    }
+}
+
+#[test]
+fn a_container_without_a_device_has_another_fix() {
+    for (error, expected) in [(Errno::PERM, "container"), (Errno::ACCESS, "usermod")] {
+        let refused = HypervisorError::Open {
+            interface: "/dev/kvm",
+            source: error.into(),
+        };
+        let finding = kvm::finding(Err(refused));
+        assert_eq!(finding.code, Some(ErrorCode::KvmNotAllowed));
+        assert!(finding.fix.unwrap().contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn a_host_without_access_to_page_faults_can_run_vms() {
+    for (is_permitted, has_device, verdict) in [
+        (true, false, Verdict::Good),
+        (false, true, Verdict::Limited),
+        (false, false, Verdict::Limited),
+    ] {
+        let finding = guest_memory::access_finding(is_permitted, has_device);
+        assert_eq!(finding.verdict, verdict, "{}", finding.detail);
+        assert!(failure(&[finding]).is_none());
+    }
+}
+
+#[test]
 fn every_kvm_failure_has_a_separate_code() {
     let open = |kind: io::ErrorKind| HypervisorError::Open {
         interface: "/dev/kvm",
@@ -150,6 +207,13 @@ fn every_kvm_failure_has_a_separate_code() {
                 capability: "KVM_CAP_IRQFD",
             },
             ErrorCode::KvmTooOld,
+        ),
+        (
+            HypervisorError::Refused {
+                action: "create a VM",
+                source: io::ErrorKind::ResourceBusy.into(),
+            },
+            ErrorCode::HostExhausted,
         ),
         (
             HypervisorError::PageSize {

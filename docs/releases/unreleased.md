@@ -623,3 +623,7 @@ the release page on GitHub shows this text.
 - If a VM cannot continue on the source after `KILN-E0522`, because another VM uses one of its
   disks, Kiln leaves its other disks unlocked as well. Previously, some of them stayed locked, and
   the VM could not start again on the destination.
+- `kiln doctor` reports a host on which KVM cannot create a VM, such as an aarch64 processor without
+  a GICv3. It also reports the vulnerabilities whose state in the kernel is `KVM: Vulnerable` or
+  `VMX: vulnerable`. It tests `userfaultfd` instead of reading its settings, and names the fixes for
+  a container.

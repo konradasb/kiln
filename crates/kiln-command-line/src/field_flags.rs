@@ -98,6 +98,7 @@ pub(crate) fn child<'parent>(parent: &'parent mut Value, name: &str) -> &'parent
     }
     &mut parent[name]
 }
+
 /// Converts the text values of `lists`, the fields with a list as their value, to lists.
 ///
 /// Commas separate the fields of a flag, so `+` separates the entries of a list. An empty list

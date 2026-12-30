@@ -118,6 +118,11 @@ pub(crate) fn has_feature(feature: u64) -> Option<bool> {
     }
 }
 
+/// Returns whether the host permits this process to open a file for accesses of this origin.
+pub(crate) fn is_permitted(origin: Origin) -> bool {
+    open_file(origin).is_ok()
+}
+
 /// Registers a range of guest memory with a file, until the file is closed.
 pub(crate) fn register(file: &OwnedFd, range: AddressRange, watched: Watched) -> Result<(), Errno> {
     let mut registration = Registration {
