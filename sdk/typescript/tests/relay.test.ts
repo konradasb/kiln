@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { NewNetwork } from "../src/documents.js";
-import { Client } from "../src/index.js";
+import { Client, InvalidResponseError } from "../src/index.js";
 import { descriptorCount, openRelay } from "../src/relay.js";
 import { newDirectory } from "./fakes.js";
 
@@ -75,6 +75,16 @@ test("a network that cannot be created is an error", async () => {
   setTimeout(() => controller.abort(reason), 20);
   const endless = ["/bin/sh", "-c", "exec sleep 60"];
   await assert.rejects(openRelay("/unused", endless, files, controller.signal), reason);
+});
+
+test("a relay with an invalid description of its networks is stopped", async (t) => {
+  const processFile = join(await newDirectory(t), "process");
+  const files = [{ network: { backend: "automatic" }, onCreated: () => {} }] as const;
+  for (const line of ["no JSON", "{}", "[]", "[null]"]) {
+    const program = ["/bin/sh", "-c", `echo $$ >'${processFile}'; echo '${line}'; exec sleep 30`];
+    await assert.rejects(openRelay("/unused", program, files), InvalidResponseError, line);
+    assert.equal(isAlive(Number(await readFile(processFile, "utf8"))), false);
+  }
 });
 
 test("a relay ends with a response that never ends", async (t) => {

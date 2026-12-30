@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import type { Socket } from "node:net";
 import { Duplex, type Readable, Writable } from "node:stream";
 
-import { onAbort } from "./connection.js";
+import { messageOf, onAbort } from "./connection.js";
 import {
   type DiskSpec,
   ErrorCode,
@@ -18,7 +18,13 @@ import {
   type NewNetwork,
   type VhostUserSpec,
 } from "./documents.js";
-import { BackEndError, DiskServerError, KilnError, NotConnectedError } from "./errors.js";
+import {
+  BackEndError,
+  DiskServerError,
+  InvalidResponseError,
+  KilnError,
+  NotConnectedError,
+} from "./errors.js";
 
 /** The number of files that fit into one request. */
 export const MAX_PASSED_FILES = 253;
@@ -173,9 +179,14 @@ export async function openRelay(
       signal?.throwIfAborted();
       throw failure ?? new KilnError("the networks were not created");
     }
-    const networks: NewNetwork[] = JSON.parse(line);
-    for (const [index, { onCreated }] of cards.entries()) {
-      onCreated(networks[index] as NewNetwork);
+    try {
+      const networks = parseNetworks(line, cards.length);
+      for (const [index, { onCreated }] of cards.entries()) {
+        onCreated(networks[index] as NewNetwork);
+      }
+    } catch (error) {
+      await end();
+      throw error;
     }
   }
   const stream = Duplex.from({
@@ -187,6 +198,26 @@ export async function openRelay(
   // The relay would otherwise run until the VM closes the connection.
   stream.once("close", kill);
   return { stream, end };
+}
+
+/** Parses the description of this number of networks. */
+function parseNetworks(line: string, count: number): NewNetwork[] {
+  let networks: unknown;
+  try {
+    networks = JSON.parse(line);
+  } catch (error) {
+    throw new InvalidResponseError(`the networks are not JSON: ${messageOf(error)}`, {
+      cause: error,
+    });
+  }
+  const isValid =
+    Array.isArray(networks) &&
+    networks.length === count &&
+    networks.every((network) => network !== null);
+  if (!isValid) {
+    throw new InvalidResponseError(`the relay did not describe ${count} networks`);
+  }
+  return networks as NewNetwork[];
 }
 
 /** Reads the first line of a stream. Returns nothing if the stream ends before that. */

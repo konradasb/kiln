@@ -728,3 +728,5 @@ the release page on GitHub shows this text.
   that of another.
 - `Agent.copyIn` of the TypeScript SDK names the file if its name is not valid UTF-8. Previously, the
   error was a missing file.
+- The TypeScript SDK stops its relay process if the description of new networks is invalid, and
+  raises an `InvalidResponseError`. Previously, the process kept running.
