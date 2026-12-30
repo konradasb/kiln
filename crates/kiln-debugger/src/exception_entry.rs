@@ -24,9 +24,10 @@ const IS_32_BIT: u64 = 1 << 4;
 /// interrupts.
 const ALL_MASKS: u64 = 0xf << 6;
 
-/// The bits of the processor state that an exception keeps: the conditions, TCO, DIT and PAN.
-/// All others are cleared, or have a new value.
-const KEPT: u64 = 0xf000_0000 | 1 << 25 | 1 << 24 | PRIVILEGED_ACCESS_NEVER;
+/// The bits of the processor state that an exception keeps: the conditions, DIT and PAN. All others
+/// are cleared, or have a new value. TCO would become 1, but only with memory tagging, which guests
+/// do not have.
+const KEPT: u64 = 0xf000_0000 | 1 << 24 | PRIVILEGED_ACCESS_NEVER;
 
 /// The bit of the processor state that prevents accesses to user memory.
 const PRIVILEGED_ACCESS_NEVER: u64 = 1 << 22;
@@ -133,6 +134,9 @@ mod tests {
         assert_eq!(state(KEEPS_PRIVILEGED_ACCESS), 0x3c5);
         assert_eq!(state(0), 0x40_03c5);
         assert_eq!(state(DEFAULT_STORE_BYPASS), 0x40_13c5);
+        // The guest has set DIT and SSBS.
+        let own = entered(0x100_1005, 0xf200_0000);
+        assert_eq!(own.value("cpsr"), 0x100_03c5);
     }
 
     #[test]
