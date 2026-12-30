@@ -12,7 +12,7 @@ use kiln_hypervisor::{
     SavableInterruptController, Vcpu, Vm, VmArchitecture, WritableFeatures, WrittenPageRecorder,
     host_counter,
 };
-use kiln_memory::{AttachedFile, DeviceMemory, GuestMemory, RamRange};
+use kiln_memory::{AttachedFile, DeviceMemory, GuestMemory, RamRange, WrittenRange};
 use kiln_units::{GuestAddress, HexBytes};
 
 use crate::framework::{GuestAccess, VirtualMachine, refused};
@@ -61,6 +61,16 @@ impl Machine {
     fn mappings_mut(&self) -> RwLockWriteGuard<'_, GuestMappings> {
         let mappings = self.mappings.write();
         mappings.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records a write of the guest, if this requires a change of its access to the page. Returns
+    /// whether the access has changed.
+    pub(crate) fn record_write(&self, address: GuestAddress) -> Result<bool, HypervisorError> {
+        // Most failed writes are accesses to devices, which run at the same time.
+        if !self.mappings().needs_record(address) {
+            return Ok(false);
+        }
+        self.mappings_mut().record_write(&self.vm, address)
     }
 
     /// Adds all usable ranges of `memory` to the guest.
@@ -122,7 +132,7 @@ impl Vm for FrameworkVm {
     }
 
     fn written_page_recorder(&self) -> Option<&dyn WrittenPageRecorder> {
-        None
+        Some(self)
     }
 
     fn prepare_memory_copy(&self) -> Result<(), HypervisorError> {
@@ -136,6 +146,23 @@ impl Vm for FrameworkVm {
     fn create_vcpu(&self, index: u32) -> Result<Box<dyn Vcpu>, HypervisorError> {
         let vcpu = FrameworkVcpu::new(index, Arc::clone(&self.machine))?;
         Ok(Box::new(vcpu))
+    }
+}
+
+impl WrittenPageRecorder for FrameworkVm {
+    fn track_written_pages(&self) -> Result<(), HypervisorError> {
+        let mut mappings = self.machine.mappings_mut();
+        mappings.track_written_pages(&self.machine.vm)
+    }
+
+    fn stop_tracking_written_pages(&self) -> Result<(), HypervisorError> {
+        let mut mappings = self.machine.mappings_mut();
+        mappings.stop_tracking_written_pages(&self.machine.vm)
+    }
+
+    fn take_written_pages(&self) -> Result<Vec<WrittenRange>, HypervisorError> {
+        let mut mappings = self.machine.mappings_mut();
+        mappings.take_written_pages(&self.machine.vm)
     }
 }
 

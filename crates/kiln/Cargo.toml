@@ -41,6 +41,7 @@ kiln-sdk = { workspace = true, features = ["tls"] }
 kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-tls-gateway = { workspace = true, features = ["test-router"] }
+kiln-units.workspace = true
 nix = { workspace = true, features = ["signal"] }
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true

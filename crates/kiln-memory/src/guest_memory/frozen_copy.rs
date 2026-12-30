@@ -10,9 +10,13 @@ use super::content::Content;
 use super::file_sizes::FileSizes;
 use super::{GuestMemory, Region, Shared};
 use crate::MemoryError;
+use crate::host::HAS_FROZEN_COPIES;
 use crate::plugged_blocks::PluggedBlocks;
 
 impl GuestMemory {
+    /// Whether the host supports [`Self::frozen_copy`].
+    pub const HAS_FROZEN_COPIES: bool = HAS_FROZEN_COPIES;
+
     /// Returns memory with the current content, in which later writes to this memory do not appear.
     /// The guest must not run during the call. Each page is copied when either memory first
     /// changes it. The copy has no attached files.

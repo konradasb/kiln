@@ -218,12 +218,11 @@ fn the_version_lists_the_kinds_of_snapshots() {
         "snapshot.disks",
         "snapshot.stream",
         "snapshot.panic",
+        "snapshot.incremental",
     ] {
         assert!(features.contains(&feature.into()), "{feature}");
     }
-    for feature in ["snapshot.incremental", "snapshot.memory-server"] {
-        assert!(!features.contains(&feature.into()), "{feature}");
-    }
+    assert!(!features.contains(&"snapshot.memory-server".into()));
 }
 
 #[test]

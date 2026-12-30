@@ -22,5 +22,6 @@ mod vcpu;
 mod vcpu_state;
 mod vcpu_states;
 mod vm;
+mod write_log;
 
 pub use hypervisor::HypervisorFramework;

@@ -64,9 +64,9 @@ the VM process receives descriptors. The profile permits reads, writes, truncati
 synchronizations of open files, but it denies `fstat` for a file that is open only for writing. Kiln
 then derives the type and the size from seeks.
 
-**Not supported.** Incremental snapshots and live migration need the record of written pages. Memory
-servers need `userfaultfd`. The working set of a VM cannot be recorded, because macOS does not
-report the pages that a guest has read. All of these fail with an error that names Linux.
+**Not supported.** Memory servers need `userfaultfd`. The working set of a VM cannot be recorded,
+because macOS does not report the pages that a guest has read. Live migration is not implemented.
+All of these fail with an error that names Linux.
 
 **Measurements.** Apple M4 with 16 GiB, macOS 26.5.1, internal SSD, guest with 1 vCPU, 25 runs each,
 while other programs used the Mac (load average 4 to 5). The time is that of the whole command. The
@@ -82,6 +82,59 @@ pause is the longest gap in the output of a guest that prints a line each 0.7 ms
 
 The time of a creation depends on the speed of the SSD at that moment. The time of a lazy restore
 grows with the file, because `mmap` with `MAP_PRIVATE` took 8 to 22 ms for the file of 2 GiB.
+
+## Incremental snapshots
+
+An incremental snapshot needs the pages that the guest has written since the previous one. The
+framework does not record them, but `hv_vm_protect` can take the write access from the guest.
+
+**Choice.** While `memory.track_changes` is set, the memory of the guest is read-only at first. The
+first write to a page causes an exit. Kiln then records the page and makes it writable, and the
+guest repeats the write. When a snapshot has read the record, the guest loses the access again. The
+unit is 4 KiB, which is the size of the guest pages that Kiln requests from macOS 26. The writes of
+the devices are in the log of Kiln, as on Linux.
+
+| Alternative | Result |
+|---|---|
+| Record blocks of 16 KiB or more | fewer exits, but larger snapshots after scattered writes |
+| Let the processor mark the written pages | the framework does not give access to these marks |
+| Compare the memory with the previous snapshot | reads all of the memory for each snapshot |
+
+`kiln reclaim` uses the same record.
+
+The copy-on-write copy remains the way in which the guest continues while the files are written. A
+live copy as on Linux has no advantage for a file.
+
+**Restore of a chain.** `--load lazy` maps each part of the memory from the snapshot that contains
+it. Three properties of macOS matter here:
+
+- **Host pages have 16 KiB,** and a mapping consists of whole pages. A host page whose content is in
+  several snapshots is therefore read during the restore.
+- **A private mapping of a file takes 0.1 to 0.6 ms,** and longer for a larger file. A copy-on-write
+  copy of a part of such a mapping takes about 1 µs. Kiln maps each file once, and copies the parts.
+  With 1,024 parts of files of 1 GiB, this took 7 ms instead of 713 ms.
+- **A read of a file into its own private mapping can block forever.** Kiln reads all data before the
+  first mapping, and guest memory refuses such a read afterwards.
+
+Linux maps up to 1,024 parts, and otherwise loads the memory with `userfaultfd`. macOS has no such
+alternative, so the limit is 16,384 parts there. Beyond it, the restore reads all of the memory.
+
+**Measurements.** Apple M4 with 16 GiB, macOS 26.5.1, internal SSD, guest with 1 vCPU and
+`memory.track_changes`, load average 3 to 4. The guest prints a line each 0.3 ms or more, and the
+pause is the longest gap in this output. All values are medians of 10 VMs.
+
+| | 512 MiB, 32 MiB filled | 2 GiB, 1.5 GiB filled |
+|---|---:|---:|
+| Full snapshot: command | 111 ms | 844 ms |
+| Full snapshot: pause | 20 ms | 60 ms |
+| Incremental, 10 MiB written: command | 64 ms | 76 ms |
+| Incremental, 10 MiB written: pause | 11 ms | 19 ms |
+| Lazy restore of the full snapshot | 21 ms | 25 ms |
+| Lazy restore of a chain of three | 21 ms | 23 ms |
+
+A guest wrote 128 MiB to a file in its memory in 144 ms directly after a snapshot, and in 86 ms
+without the record. The difference is 1.8 µs for each page. Later writes to the same pages took 14
+to 15 ms in both cases.
 
 ## Forks
 

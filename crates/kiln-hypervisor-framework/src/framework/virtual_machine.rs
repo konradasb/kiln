@@ -116,6 +116,22 @@ impl VirtualMachine {
         check("remove memory", result)
     }
 
+    /// Changes the access of the guest to a range that is mapped. No vCPU has the previous access
+    /// afterwards.
+    pub(crate) fn protect(
+        &self,
+        guest: GuestAddress,
+        size: ByteSize,
+        access: GuestAccess,
+    ) -> Result<(), HypervisorError> {
+        // SAFETY: the function affects only the address space of the guest, whose memory Kiln never
+        // accesses through references.
+        let result = unsafe {
+            (self.functions.hv_vm_protect)(guest.as_u64(), size.as_usize(), access.flags())
+        };
+        check("change the access to memory", result)
+    }
+
     /// Creates the interrupt controller. `messages` are the first interrupt for messages, and their
     /// number.
     ///

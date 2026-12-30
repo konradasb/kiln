@@ -87,13 +87,19 @@ impl FrameworkVcpu {
                 immediate,
             } => return self.call_firmware(instruction, immediate),
             Cause::SystemRegister(access) => self.access_system_register(access)?,
-            Cause::InstructionAbort => {
-                if !self.has_missed_memory(address, false)? {
+            Cause::InstructionAbort { is_page_table_walk } => {
+                let is_repeated = is_page_table_walk && self.record_write(address)?;
+                if !is_repeated && !self.has_missed_memory(address, false)? {
                     self.cause_exception(Exception::InstructionAbort(virtual_address))?;
                 }
             }
-            Cause::DataAbort(DataAbort { is_write, access }) => {
-                if !self.has_missed_memory(address, is_write)? {
+            Cause::DataAbort(DataAbort {
+                is_write,
+                is_page_table_walk,
+                access,
+            }) => {
+                let is_repeated = (is_write || is_page_table_walk) && self.record_write(address)?;
+                if !is_repeated && !self.has_missed_memory(address, is_write)? {
                     let address = GuestAddress::new(address);
                     self.access_device(access, address, virtual_address, devices)?;
                 }
@@ -101,6 +107,16 @@ impl FrameworkVcpu {
             Cause::Other => self.cause_exception(Exception::UndefinedInstruction)?,
         }
         Ok(Next::Continue)
+    }
+
+    /// Records a write to a page that the guest cannot write because its writes are recorded.
+    /// Returns whether it can write the page now, and must therefore repeat the access.
+    ///
+    /// The processor also writes to the page tables of the guest, to mark an entry as used or
+    /// changed. The syndrome of an instruction does not say so. As in KVM, each failed access to a
+    /// page table therefore counts as a write. Apple M4 does not offer this feature to guests.
+    fn record_write(&self, address: u64) -> Result<bool, HypervisorError> {
+        self.machine.record_write(GuestAddress::new(address))
     }
 
     /// Returns whether the guest has memory at an address that permits the access, and must

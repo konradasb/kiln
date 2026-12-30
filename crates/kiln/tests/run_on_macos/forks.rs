@@ -42,7 +42,7 @@ impl Host {
 
     /// Enters a command in the shell of a guest, and waits until its console has this text. The
     /// text must differ from that of the command, which the console shows too.
-    fn ask(&self, name: &str, command: &str, answer: &str) {
+    pub(super) fn ask(&self, name: &str, command: &str, answer: &str) {
         let mut shell = self.console(name);
         shell.enter(command);
         self.wait_for(name, answer);

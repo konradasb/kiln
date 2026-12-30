@@ -112,6 +112,9 @@ pub(crate) const KNOWS_FILE_RANGES: bool = true;
 /// the previous memory for the guest.
 pub(crate) const GUEST_SEES_REPLACED_MEMORY: bool = false;
 
+/// Whether [`frozen_copy`] can return a copy.
+pub(crate) const HAS_FROZEN_COPIES: bool = true;
+
 /// Returns whether `mincore` reports a page in swap space like an unused one. macOS has
 /// [`PAGED_OUT`] for such pages.
 pub(crate) fn hides_swapped_pages() -> bool {

@@ -12,6 +12,7 @@
 
 mod forks;
 mod images;
+mod incremental_snapshots;
 mod networks;
 mod shares;
 mod snapshots;

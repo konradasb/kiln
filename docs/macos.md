@@ -150,7 +150,11 @@ and files as on Linux. The differences are:
   one that used 1.6 GiB (Apple M4, medians of 20 VMs).
 - **A restore takes 14 ms** for a guest with 512 MiB, or 19 ms with `--load eager`, until the
   command ends (Apple M4, medians of 25 restores).
-- **Not available:** incremental snapshots, memory servers, disk servers, and recorded [working
+- **[Incremental snapshots](snapshots.md#incremental-snapshots)** need `memory.track_changes = true`,
+  as on Linux. After a change of 10 MiB in a guest that used 1.6 GiB, the command took 76 ms instead
+  of 844 ms for a full snapshot, and the pause was 19 ms instead of 60 ms (Apple M4, medians of 10
+  VMs). The first write of the guest to a page after a snapshot takes about 2 µs longer.
+- **Not available:** memory servers, disk servers, and recorded [working
   sets](snapshots.md#working-sets).
 
 A restored VM with `--net backend=user` gets a new gvproxy, and the guest keeps its addresses. While

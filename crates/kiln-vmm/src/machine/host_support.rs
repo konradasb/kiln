@@ -28,8 +28,6 @@ pub enum HostFeature {
     DirectIo,
     /// Huge pages that the administrator has reserved.
     ReservedHugePages,
-    /// The record of the memory that a guest has changed.
-    ChangedMemory,
     /// Migrations of a running VM to another host.
     Migrations,
     /// Restores whose memory arrives from a server.
@@ -62,7 +60,6 @@ impl Display for HostFeature {
             Self::DiskServers => "disk servers",
             Self::DirectIo => "disks with direct I/O",
             Self::ReservedHugePages => "reserved huge pages",
-            Self::ChangedMemory => "incremental snapshots",
             Self::Migrations => "migrations",
             Self::MemoryServers => "memory servers",
         })
@@ -99,7 +96,6 @@ fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
             spec.disks.iter().any(|disk| disk.direct_io),
         ),
         (HostFeature::ReservedHugePages, reserves),
-        (HostFeature::ChangedMemory, spec.memory.track_changes),
     ]
     .into_iter()
     .filter_map(|(feature, is_used)| is_used.then_some(feature))
@@ -125,13 +121,11 @@ mod tests {
         spec.disks[0].direct_io = true;
         spec.memory.huge_pages = HugePages::Reserved2Mib;
         spec.lifecycle.forkable = true;
-        spec.memory.track_changes = true;
         let expected = [
             HostFeature::HostNetworks,
             HostFeature::NetworkSockets,
             HostFeature::DirectIo,
             HostFeature::ReservedHugePages,
-            HostFeature::ChangedMemory,
         ];
         assert!(used_features(&spec).eq(expected));
     }

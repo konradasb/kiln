@@ -1,7 +1,8 @@
 //! The changes of the guest memory since a snapshot.
 //!
-//! KVM and Kiln each log their writes, and clear the log when it is read. A snapshot may fail or be
-//! cancelled after that. This module therefore keeps the changes until a snapshot contains them.
+//! The hypervisor and Kiln each log their writes, and clear the log when it is read. A snapshot may
+//! fail or be cancelled after that. This module therefore keeps the changes until a snapshot
+//! contains them.
 
 use kiln_hypervisor::{HypervisorError, Vm, WrittenPageRecorder};
 use kiln_memory::GuestMemory;
@@ -22,7 +23,7 @@ impl MemoryChanges {
     /// this method returns.
     ///
     /// The guest is slower from now on: the first write to each page after a snapshot causes an
-    /// exit to KVM, and the memory has no huge pages.
+    /// exit, and the memory has no huge pages.
     pub(super) fn since(
         snapshot: SnapshotId,
         vm: &dyn Vm,

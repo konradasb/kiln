@@ -17,7 +17,10 @@ pub(crate) enum Cause {
     /// An access to a system register that the framework does not implement.
     SystemRegister(SystemRegisterAccess),
     /// The guest executes an address without memory.
-    InstructionAbort,
+    InstructionAbort {
+        /// Whether the failed access is that of the processor to the page table of the guest.
+        is_page_table_walk: bool,
+    },
     /// The guest accesses an address without memory, or writes read-only memory.
     DataAbort(DataAbort),
     /// Any other instruction that the guest must not use.
@@ -49,6 +52,8 @@ pub(crate) struct SystemRegisterAccess {
 pub(crate) struct DataAbort {
     /// Whether the access is a write. The processor reports cache maintenance as a write.
     pub(crate) is_write: bool,
+    /// Whether the failed access is that of the processor to the page table of the guest.
+    pub(crate) is_page_table_walk: bool,
     /// The instruction.
     pub(crate) access: DataAccess,
 }
@@ -120,7 +125,9 @@ impl Cause {
                 immediate: immediate(syndrome),
             },
             0x18 => Self::SystemRegister(SystemRegisterAccess::of(syndrome)),
-            0x20 => Self::InstructionAbort,
+            0x20 => Self::InstructionAbort {
+                is_page_table_walk: field(syndrome, 7, 1) == 1,
+            },
             0x24 => Self::DataAbort(DataAbort::of(syndrome)),
             _ => Self::Other,
         }
@@ -166,7 +173,11 @@ impl DataAbort {
                 is_wide: flag(15),
             })
         };
-        Self { is_write, access }
+        Self {
+            is_write,
+            is_page_table_walk,
+            access,
+        }
     }
 }
 
@@ -214,7 +225,11 @@ mod tests {
             (0x5, false, DataAccess::Undescribed),       // ldp x1, x2, [x9]
         ];
         for (specific, is_write, access) in aborts {
-            let abort = DataAbort { is_write, access };
+            let abort = DataAbort {
+                is_write,
+                is_page_table_walk: false,
+                access,
+            };
             assert_eq!(cause(0x24, specific), Cause::DataAbort(abort));
         }
         let status = SystemRegisterAccess {
@@ -235,9 +250,14 @@ mod tests {
         let walk = 1 << 24 | 1 << 7 | 5;
         let abort = DataAbort {
             is_write: false,
+            is_page_table_walk: true,
             access: DataAccess::Undescribed,
         };
         assert_eq!(cause(0x24, walk), Cause::DataAbort(abort));
+        for (specific, is_page_table_walk) in [(1 << 7 | 0xd, true), (0xd, false)] {
+            let abort = Cause::InstructionAbort { is_page_table_walk };
+            assert_eq!(cause(0x20, specific), abort);
+        }
     }
 
     #[test]

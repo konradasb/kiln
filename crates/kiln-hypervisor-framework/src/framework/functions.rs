@@ -86,6 +86,7 @@ functions! {
     fn hv_vm_destroy() -> i32;
     fn hv_vm_map(host: *mut c_void, guest: u64, size: usize, flags: u64) -> i32;
     fn hv_vm_unmap(guest: u64, size: usize) -> i32;
+    fn hv_vm_protect(guest: u64, size: usize, flags: u64) -> i32;
     fn hv_vcpu_config_create() -> Object;
     fn hv_vcpu_config_get_feature_reg(config: Object, register: u32, value: *mut u64) -> i32;
     fn hv_vcpu_create(vcpu: *mut u64, exit: *mut *const VcpuExit, config: Object) -> i32;

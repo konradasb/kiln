@@ -19,3 +19,4 @@ mod memory;
 mod registers;
 mod snapshots;
 mod vcpus;
+mod written_pages;

@@ -5,13 +5,15 @@
 #![expect(unsafe_code, reason = "the framework receives memory as raw addresses")]
 
 use std::io;
+use std::ops::Range;
 use std::sync::Arc;
 
 use kiln_hypervisor::HypervisorError;
-use kiln_memory::{AttachedFile, DeviceMemory, FileAccess, GuestMemory, RamRange};
-use kiln_units::GuestAddress;
+use kiln_memory::{AttachedFile, DeviceMemory, FileAccess, GuestMemory, RamRange, WrittenRange};
+use kiln_units::{ByteSize, GuestAddress};
 
-use crate::framework::{GuestAccess, VirtualMachine};
+use crate::framework::{GuestAccess, VirtualMachine, refused};
+use crate::write_log::{PAGE, WriteLog, page_at};
 
 /// The owner of the memory of a range, which must exist as long as the range is mapped.
 #[derive(Debug)]
@@ -35,10 +37,41 @@ enum Owner {
 struct Mapping {
     /// The guest addresses.
     range: RamRange,
-    /// The access of the guest.
+    /// The access of the guest, regardless of the record of its writes.
     access: GuestAccess,
     /// The owner of the memory.
     owner: Owner,
+    /// The record of the writes of the guest. Without it, the guest can write all pages that
+    /// `access` permits.
+    log: Option<WriteLog>,
+}
+
+impl Mapping {
+    /// Returns whether the guest can write to this range, and the range is RAM. Files and devices
+    /// have no record.
+    fn is_recordable(&self) -> bool {
+        matches!(self.owner, Owner::Memory(_)) && self.access == GuestAccess::ReadWrite
+    }
+
+    /// Returns the offset of an address in the range.
+    fn offset_of(&self, address: u64) -> Option<u64> {
+        let offset = address.checked_sub(self.range.start.as_u64())?;
+        (offset < self.range.size.as_u64()).then_some(offset)
+    }
+
+    /// Changes the access of the guest to some pages.
+    fn protect(
+        &self,
+        vm: &VirtualMachine,
+        pages: &Range<u64>,
+        access: GuestAccess,
+    ) -> Result<(), HypervisorError> {
+        let start = pages.start.saturating_mul(PAGE.as_u64());
+        let end = pages.end.saturating_mul(PAGE.as_u64());
+        let size = end.min(self.range.size.as_u64()).saturating_sub(start);
+        let address = GuestAddress::new(self.range.start.as_u64().saturating_add(start));
+        vm.protect(address, ByteSize::from_bytes(size), access)
+    }
 }
 
 /// All ranges of a VM.
@@ -46,8 +79,12 @@ struct Mapping {
 pub(crate) struct GuestMappings {
     /// The ranges, which do not overlap.
     mappings: Vec<Mapping>,
-    /// The number of changes so far.
+    /// The number of changes so far, with those of the access to a recorded page. A vCPU whose
+    /// write fails after another vCPU has received the access repeats it, however often this
+    /// happens.
     generation: u64,
+    /// Whether the writes of the guest are recorded.
+    is_recording: bool,
 }
 
 impl GuestMappings {
@@ -126,7 +163,12 @@ impl GuestMappings {
             range,
             access,
             owner,
+            log: None,
         });
+        // This follows the insertion, so that the owner remains after an error.
+        if self.is_recording {
+            self.protect_unrecorded(vm)?;
+        }
         self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
@@ -155,30 +197,137 @@ impl GuestMappings {
     /// copy-on-write copy otherwise has to protect each page in them: for 1.5 GiB that a guest has
     /// written, it took 139 ms instead of 36 ms.
     pub(crate) fn map_again(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
-        for mapping in &self.mappings {
+        for mapping in &mut self.mappings {
             let Owner::Memory(memory) = &mapping.owner else {
                 continue;
             };
             let RamRange { start, size } = mapping.range;
             let host = memory.host_range(start, size)?;
             vm.unmap(start, size)?;
+            let access = if let Some(log) = &mut mapping.log {
+                log.protected();
+                GuestAccess::ReadOnly
+            } else {
+                mapping.access
+            };
             // SAFETY: `insert` has mapped the same range of the same memory, for the reasons there.
-            unsafe { vm.map(host.as_ptr(), start, size, mapping.access) }?;
+            unsafe { vm.map(host.as_ptr(), start, size, access) }?;
         }
         Ok(())
+    }
+
+    /// Starts to record the writes of the guest, with an empty record.
+    pub(crate) fn track_written_pages(
+        &mut self,
+        vm: &VirtualMachine,
+    ) -> Result<(), HypervisorError> {
+        if self.is_recording {
+            return self.take_written_pages(vm).map(drop);
+        }
+        self.is_recording = true;
+        self.protect_unrecorded(vm)
+    }
+
+    /// Protects all RAM without a record, and gives it one.
+    fn protect_unrecorded(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
+        for mapping in &mut self.mappings {
+            if mapping.is_recordable() && mapping.log.is_none() {
+                let RamRange { start, size } = mapping.range;
+                vm.protect(start, size, GuestAccess::ReadOnly)?;
+                mapping.log = Some(WriteLog::new(size));
+            }
+        }
+        Ok(())
+    }
+
+    /// Ends the record, and allows the guest all writes.
+    pub(crate) fn stop_tracking_written_pages(
+        &mut self,
+        vm: &VirtualMachine,
+    ) -> Result<(), HypervisorError> {
+        self.is_recording = false;
+        for mapping in &mut self.mappings {
+            if mapping.log.is_some() {
+                let RamRange { start, size } = mapping.range;
+                vm.protect(start, size, mapping.access)?;
+                mapping.log = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns the pages that the guest has written since the last call.
+    pub(crate) fn take_written_pages(
+        &mut self,
+        vm: &VirtualMachine,
+    ) -> Result<Vec<WrittenRange>, HypervisorError> {
+        if !self.is_recording {
+            return Err(refused("list written pages", "they are not recorded"));
+        }
+        let mut written = Vec::new();
+        for mapping in &mut self.mappings {
+            let Some((pages, writable)) = mapping.log.as_mut().map(WriteLog::take) else {
+                continue;
+            };
+            for range in &writable {
+                mapping.protect(vm, range, GuestAccess::ReadOnly)?;
+            }
+            written.push(WrittenRange {
+                range: mapping.range,
+                pages,
+            });
+        }
+        Ok(written)
+    }
+
+    /// Returns whether a write to this address requires a call of [`Self::record_write`].
+    pub(crate) fn needs_record(&self, address: GuestAddress) -> bool {
+        self.unrecorded_page(address).is_some()
+    }
+
+    /// Records a write of the guest, and allows further writes to the page. Returns false if the
+    /// guest can write the page already, or if the writes to this address are not recorded.
+    pub(crate) fn record_write(
+        &mut self,
+        vm: &VirtualMachine,
+        address: GuestAddress,
+    ) -> Result<bool, HypervisorError> {
+        let Some((index, page)) = self.unrecorded_page(address) else {
+            return Ok(false);
+        };
+        let Some(mapping) = self.mappings.get_mut(index) else {
+            return Ok(false);
+        };
+        mapping.protect(vm, &(page..page.saturating_add(1)), mapping.access)?;
+        if let Some(log) = &mut mapping.log {
+            log.record(page);
+        }
+        self.generation = self.generation.wrapping_add(1);
+        Ok(true)
+    }
+
+    /// Returns the index of the range with this address and the page there, if the guest cannot
+    /// write the page because the writes are recorded.
+    fn unrecorded_page(&self, address: GuestAddress) -> Option<(usize, u64)> {
+        if !self.is_recording {
+            return None;
+        }
+        let mut mappings = self.mappings.iter().enumerate();
+        let (index, page, log) = mappings.find_map(|(index, mapping)| {
+            let page = page_at(mapping.offset_of(address.as_u64())?);
+            Some((index, page, mapping.log.as_ref()?))
+        })?;
+        (!log.is_writable(page)).then_some((index, page))
     }
 
     /// Returns the access of the guest to an address, or `None` if it has no memory there.
     pub(crate) fn access_at(&self, address: u64) -> Option<GuestAccess> {
         let mut mappings = self.mappings.iter();
-        let mapping = mappings.find(|mapping| {
-            let offset = address.checked_sub(mapping.range.start.as_u64());
-            offset.is_some_and(|offset| offset < mapping.range.size.as_u64())
-        });
+        let mapping = mappings.find(|mapping| mapping.offset_of(address).is_some());
         mapping.map(|mapping| mapping.access)
     }
 
-    /// Returns a number that differs after each change of the ranges.
+    /// Returns a number that differs after each change of the ranges, or of the access to a page.
     pub(crate) fn generation(&self) -> u64 {
         self.generation
     }

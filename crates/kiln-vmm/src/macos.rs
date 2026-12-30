@@ -37,8 +37,7 @@ pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = true;
 /// registers.
 pub(crate) const HAS_OPAQUE_INTERRUPT_STATE: bool = true;
 
-/// The features that this system lacks. Hypervisor.framework does not record changed memory, which
-/// incremental snapshots and migrations need. All other features depend on facilities of Linux.
+/// The features that this system lacks. Most of them depend on facilities of Linux.
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::HostNetworks,
     HostFeature::NetworkSockets,
@@ -47,7 +46,6 @@ pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::DiskServers,
     HostFeature::DirectIo,
     HostFeature::ReservedHugePages,
-    HostFeature::ChangedMemory,
     HostFeature::Migrations,
     HostFeature::MemoryServers,
 ];

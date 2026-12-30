@@ -12,6 +12,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kiln_memory::GuestMemory;
 use kiln_memory_hotplug::HeldBlocks;
 use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
 
@@ -63,10 +64,10 @@ pub(crate) enum LiveCopyStep {
 
 impl RunningMachine {
     /// Starts to copy the memory while the guest is running. Returns `None` if this has no
-    /// advantage: for a stream, or if little has changed since the parent snapshot. Also returns
-    /// `None` if the hypervisor cannot log the writes of the guest, or if the log would lack the
-    /// writes of a device: a PCI device of the host, or a vhost-user device whose back end cannot
-    /// log them.
+    /// advantage: for a stream, if little has changed since the parent snapshot, or for a file if
+    /// the host supports copy-on-write copies of the memory. Also returns `None` if the hypervisor
+    /// cannot log the writes of the guest, or if the log would lack the writes of a device: a PCI
+    /// device of the host, or a vhost-user device whose back end cannot log them.
     ///
     /// The event [`MemoryCopied`](crate::MachineEvent::MemoryCopied) reports the end of each pass.
     ///
@@ -83,7 +84,7 @@ impl RunningMachine {
             parts.check_parent(parent)?;
         }
         let is_migration = matches!(&**target, SnapshotTarget::Migration(_));
-        if !is_migration && target.memory_file().is_none() {
+        if !is_migration && (target.memory_file().is_none() || GuestMemory::HAS_FROZEN_COPIES) {
             return Ok(None);
         }
         if parts.board.vm.written_page_recorder().is_none() {

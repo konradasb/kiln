@@ -87,6 +87,10 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
 - **Order of the vCPUs.** This list identifies the vCPUs by the order of their creation. The thread of
   a vCPU therefore waits until the threads of all lower indices have created theirs
   ([`vcpu_states.rs`](src/vcpu_states.rs)). Otherwise, a vCPU could lose its timer after a restore.
+- **Record of written pages.** The framework has none, so Kiln write-protects the memory with
+  `hv_vm_protect`. The first write to a page causes an exit, which records the page and makes it
+  writable again ([`write_log.rs`](src/write_log.rs)). When the record is read, only the pages in it
+  are protected again. Incremental snapshots and `kiln reclaim` use the record.
 - **Features.** The processor has the generic model of Apple. The guest does not see SME.
 - **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
   A program with this crate therefore also starts on older versions of macOS.
@@ -100,9 +104,8 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
   the access causes an exit although the address has memory. The guest repeats it once, because
   another thread may have added the memory meanwhile. After the second exit, `run` returns
   `MemoryFault`.
-- **Missing parts.** Doorbells, interrupts from events, devices of the host and the record of
-  written pages do not exist, and their methods return `None`. Debugging the guest returns
-  `MissingCapability`.
+- **Missing parts.** Doorbells, interrupts from events and devices of the host do not exist, and
+  their methods return `None`. Debugging the guest returns `MissingCapability`.
 - **An invalid snapshot.** The framework validates the state of the interrupt controller. In a test
   with 20,000 modified states (macOS 26.5), it refused 73 % and accepted 27 %. An accepted state with
   wrong values affects only the guest. Three states ended the process with `SIGTRAP`, all because of
@@ -135,6 +138,7 @@ libkrun.
 | [`src/vcpu_states.rs`](src/vcpu_states.rs) | the start and the interruption of vCPUs |
 | [`src/interrupt_controller.rs`](src/interrupt_controller.rs) | the numbers of interrupts |
 | [`src/guest_mappings.rs`](src/guest_mappings.rs) | the memory of the guest, with its owners |
+| [`src/write_log.rs`](src/write_log.rs) | the pages that the guest has written |
 | [`src/framework.rs`](src/framework.rs), [`src/framework/`](src/framework) | all calls of the framework |
 
 ## Tests
@@ -148,8 +152,9 @@ cargo test -p kiln-hypervisor-framework -- --ignored   # with VMs, on a Mac with
   pass arbitrary syndromes and firmware calls.
 - [`tests/guests`](tests/guests) runs guests of a few instructions with 1 MiB of RAM.
   [`hostile_guests.rs`](tests/guests/hostile_guests.rs) contains those that try to end or block the
-  VMM. [`snapshots.rs`](tests/guests/snapshots.rs) continues guests in a new VM. Each test ends after
-  30 s at the latest.
+  VMM. [`snapshots.rs`](tests/guests/snapshots.rs) continues guests in a new VM, and
+  [`written_pages.rs`](tests/guests/written_pages.rs) compares the record with the writes of a guest.
+  Each test ends after 30 s at the latest.
 - A unit test in [`registers.rs`](src/registers.rs) reads all registers that the framework offers,
   and fails if the state of a vCPU omits one without a known reason. The guest tests and this test
   need a Mac.
@@ -162,3 +167,6 @@ and `kiln` locally.
 
 [0261](../../docs/decisions/0261-hypervisor-independent-core.md): the boundary between Kiln and the
 hypervisor, the oldest version of macOS, and the measurements.
+
+[0267](../../docs/decisions/0267-snapshots-on-macos.md): snapshots, forks, and the record of written
+pages.

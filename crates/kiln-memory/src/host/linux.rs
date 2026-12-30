@@ -107,6 +107,9 @@ pub(crate) fn hides_swapped_pages() -> bool {
     sysinfo().totalswap > 0
 }
 
+/// Whether [`frozen_copy`] can return a copy.
+pub(crate) const HAS_FROZEN_COPIES: bool = false;
+
 /// Returns `None`, because Linux has no copy-on-write copy within a process.
 #[expect(clippy::unnecessary_wraps, reason = "the call can fail on macOS")]
 pub(crate) fn frozen_copy(_start: NonNull<u8>, _length: usize) -> io::Result<Option<NonNull<u8>>> {

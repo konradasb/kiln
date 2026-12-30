@@ -267,7 +267,7 @@ $ kiln snapshot restore --parent monday tuesday
 ```
 
 - **Tracking slows the guest.** After each snapshot, the guest's first write to a page takes about
-  3 µs longer on an Intel Pentium J5040.
+  3 µs longer on an Intel Pentium J5040, and about 2 µs longer on an Apple M4.
 - **A restore needs the whole chain**, up to the full snapshot, with one `--parent` for each
   snapshot and in any order. `kiln snapshot inspect` shows the parent of a snapshot.
 - **The parent must be the VM's last snapshot.** Otherwise the request fails with `KILN-E0509`, and
