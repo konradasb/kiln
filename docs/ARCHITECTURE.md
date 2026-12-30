@@ -21,6 +21,8 @@ starts the file servers of new shared directories ([decision
 0237](decisions/0237-hotplug-of-shared-directories.md)). If
 [tracing](tracing.md) is on, another confined fork sends the spans to a collector, so that no thread
 of the VM process needs the network ([decision 0189](decisions/0189-opentelemetry-tracing.md)).
+Before a VM from a container image starts, one confined process downloads the image, and another one
+converts it ([decision 0200](decisions/0200-oci-images.md)).
 
 ```text
                  ┌──────────────── kiln (one VM) ────────────────┐
@@ -38,10 +40,12 @@ of the VM process needs the network ([decision 0189](decisions/0189-opentelemetr
 | I/O worker | 1, or as many as the spec requests | Moves data between virtqueues and the host | Only its event loop |
 | Disk worker | 1 for each writable disk that is not on a tmpfs, up to `io.workers` for several queues | Serves one disk, and copies small writes to the page cache of the host | The storage, during a write |
 | pmem worker | 1 for each writable pmem device | Syncs the image for the flushes of the guest | The storage, during a sync |
+| vsock worker | 1 if `vsock.host_ports` is set | Serves the vsock device, and connects to sockets of the host | Only its event loop |
 | Share worker | 1 for each shared directory | Copies requests to the file server, and transfers the content of open files | The storage, during a transfer |
 | Loader | 1 | Loads the guest's boot images, or prefetches the working set of a restored guest, and releases resources needed only during startup | The files it reads |
 | Pager | 1, if the VM was restored lazily | Reads each part of guest memory on first access | The snapshot it reads. Any other thread may wait for the pager, so it waits for none of them |
 | Device client | 1 per vhost-user device | Passes the queues of the device to its back end, and connects again after a restart of the back end | A message to the back end, for up to 10 s |
+| Disk client | 1 per image from a disk server | Requests missing pieces from the server, and connects again after its restart | Only its event loop |
 | Console | 1, if there is a console | Moves data between the serial port and a terminal, pipe or file, and any attached clients | That file. The control thread waits for the console at most 1 s |
 
 Other devices do not own threads. A device hands each of its queues to a worker as a task, and the
@@ -264,9 +268,9 @@ for the program. Both have one file for each subject.
 
 ## Crates
 
-Each crate depends only on crates listed below it. Absent dependencies are deliberate: no device
-knows which hypervisor it runs on, and nothing below `kiln-vmm` knows about the API. The Go,
-Python and TypeScript SDKs are not crates, and live in `sdk`
+The table goes from the program down to the basic types, with related crates together. Absent
+dependencies are deliberate: no device knows which hypervisor it runs on, and nothing below
+`kiln-vmm` knows about the API. The Go, Python and TypeScript SDKs are not crates, and live in `sdk`
 ([0075](decisions/0075-the-go-sdk.md), [0076](decisions/0076-the-python-sdk.md),
 [0101](decisions/0101-the-typescript-sdk.md)).
 
@@ -358,6 +362,7 @@ Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`,
 `kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-tap` and
 `kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors), `kiln-passthrough` (VFIO),
 `kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a thread enters a new network), `kiln-fork`,
-`kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter` and `kiln-image-store` (forks),
-`kiln-crash-report` (signal handlers), `kiln-jailer`, `kiln-program-memory`, `kiln-thread` and
-`kiln` (the allocator). Every other crate of the program forbids it.
+`kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter`, `kiln-image-store` and `kiln-command-line`
+(forks), `kiln-confinement` (system calls of another process), `kiln-crash-report` (signal
+handlers), `kiln-jailer`, `kiln-program-memory`, `kiln-thread` and `kiln` (the allocator). Every
+other crate of the program forbids it.
