@@ -437,6 +437,26 @@ class CopyTest(FakeTest):
 
         self.agent(converse).copy_in(site, "/srv")
 
+    def test_names_that_are_not_unicode_are_not_copied(self) -> None:
+        def converse(guest: FakeGuest) -> None:
+            guest.receive()
+            guest.expect(Kind.ENTRY, {"path": [], "kind": "directory", "mode": 0o755})
+            guest.wait_for_end()
+
+        site = self.directory / "site"
+        site.mkdir(mode=0o755)
+        (site / "link").symlink_to(os.fsdecode(b"\xff"))
+        with self.assertRaisesRegex(ValueError, "the target of .* is not valid UTF-8"):
+            self.agent(converse).copy_in(site, "/srv")
+        (site / "link").unlink()
+        # macOS does not permit such a name.
+        with (
+            mock.patch.object(os, "listdir", return_value=[os.fsdecode(b"\xff")]),
+            mock.patch.object(os, "lstat", return_value=site.stat()),
+            self.assertRaisesRegex(ValueError, "the name of .* is not valid UTF-8"),
+        ):
+            self.agent(converse).copy_in(site, "/srv")
+
     def test_a_copy_reports_the_reason_of_the_end(self) -> None:
         def refuse(guest: FakeGuest) -> None:
             guest.receive()

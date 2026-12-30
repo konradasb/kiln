@@ -119,12 +119,15 @@ def _tree(source: str) -> Iterator[tuple[list[str], str]]:
 
 def _send_entry(connection: Connection, names: list[str], path: str) -> None:
     status = os.lstat(path)
+    # The names above the copy are irrelevant.
+    _check_unicode("".join(names), f"the name of {path!r}")
     entry: dict[str, Any] = {"path": names, "mode": stat.S_IMODE(status.st_mode) & 0o777}
     if stat.S_ISDIR(status.st_mode):
         send_document(connection, Kind.ENTRY, {**entry, "kind": "directory"})
     elif stat.S_ISLNK(status.st_mode):
-        link = {**entry, "kind": "link", "target": os.readlink(path)}
-        send_document(connection, Kind.ENTRY, link)
+        target = os.readlink(path)
+        _check_unicode(target, f"the target of the link {path!r}")
+        send_document(connection, Kind.ENTRY, {**entry, "kind": "link", "target": target})
     elif stat.S_ISREG(status.st_mode):
         # The file is opened first, so that the guest does not create a file without content after
         # an error.
@@ -134,6 +137,14 @@ def _send_entry(connection: Connection, names: list[str], path: str) -> None:
                 send(connection, Kind.INPUT, content)
     else:
         raise ValueError(f"{path} is neither a file, a directory nor a link")
+
+
+def _check_unicode(text: str, description: str) -> None:
+    """Fails if a message, which contains only Unicode, cannot contain this text."""
+    try:
+        text.encode()
+    except UnicodeEncodeError as error:
+        raise ValueError(f"{description} is not valid UTF-8") from error
 
 
 class _Destination:

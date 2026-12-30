@@ -701,3 +701,5 @@ the release page on GitHub shows this text.
 - The Python SDK raises a `NotConnectedError` if the operating system gives up a connection to a
   remote host, and a `ConnectionLostError` if the process of a VM resets a connection to a guest, as
   documented. Previously, it raised a `TimeoutError` and a `ConnectionResetError`.
+- `Agent.copy_in` of the Python SDK names the file if a name or the target of a link is not valid
+  UTF-8. Previously, the guest agent refused the copy as an invalid message.
