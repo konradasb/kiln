@@ -1,5 +1,7 @@
 //! Tests of the network devices in a spec.
 
+use std::path::Path;
+
 use super::*;
 
 #[test]

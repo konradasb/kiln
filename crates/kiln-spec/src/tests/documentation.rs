@@ -1,5 +1,7 @@
 //! Tests that the documentation describes the current spec.
 
+use schemars::generate::SchemaSettings;
+
 use super::*;
 
 #[test]
