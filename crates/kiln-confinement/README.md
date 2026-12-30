@@ -189,6 +189,17 @@ own. Everything is denied, except for:
   denied;
 - the target of symbolic links and the size of a page, which the C library reads.
 
+**File servers.** The process of a file server has a profile of its own. It can read and change the
+files below the path of its directory, and nothing outside, also not with a descriptor of another
+directory, a symbolic link, `..`, a hard link or a rename. The rule contains the path that the
+directory has at the start of the server, so the server loses its access if the directory is moved.
+A process has at most one profile. The process that starts the file servers of directories which are
+added later is therefore not confined, because its servers could not install their profiles.
+
+**Flags of open directories.** In a VM with hotplug, the flag `O_APPEND` of a passed directory shows
+that the guest may write to it. The profile of such a VM denies the change of the flags of open
+files.
+
 | | Linux | macOS |
 |---|---|---|
 | Unit | thread | process |
@@ -278,6 +289,8 @@ cargo test -p kiln-confinement    # on Linux, for the musl target, or on macOS
 - `tests/confined_process.rs` runs on macOS. A thread that exists before the confinement attempts to
   read, change and remove files, start a program, use the network, connect to sockets and signal
   another process. The same attempts succeed without the confinement.
+- `tests/file_servers_on_macos.rs` confines a process to a directory. The process attempts to reach a
+  file next to it with paths, `..`, links, renames and a descriptor of the parent directory.
 - All tests with guests run confined. After each run on the lab host, the kernel log shows whether
   any thread violated its rules.
 - `crates/kiln/tests/background/narrow_filters.rs` runs each API operation on VMs without forks and

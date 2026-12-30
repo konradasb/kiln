@@ -12,23 +12,11 @@ use landlock::{
     Scope,
 };
 
-use crate::{ConfinementError, PathRulesSupport, Removal};
+use crate::{ConfinementError, FileAccess, PathRulesSupport, Removal};
 
 /// The newest Landlock version whose features are used, available since Linux 6.12. An older kernel
 /// enforces the part that it supports.
 const VERSION: ABI = ABI::V6;
-
-/// The access of a thread to the files in a directory.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FileAccess {
-    /// Read files and list directories.
-    ReadOnly,
-    /// Read one file, which the rule names in place of a directory.
-    SingleFile,
-    /// Also change, create, rename and remove files. Only a thread with `CAP_MKNOD` can also create
-    /// device nodes.
-    ReadWrite,
-}
 
 impl FileAccess {
     /// Returns the Landlock access rights.

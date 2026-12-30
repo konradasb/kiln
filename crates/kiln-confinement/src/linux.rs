@@ -38,10 +38,10 @@ use landlock::{PathFdError, RulesetError};
 use seccompiler::BpfProgram;
 use thiserror::Error;
 
-pub use paths::{FileAccess, path_rules_support};
+pub use paths::path_rules_support;
 pub use trapped_calls::{TrapListener, TrappedCall};
 
-use crate::{Removal, ThreadKind};
+use crate::{FileAccess, Removal, ThreadKind};
 use paths::{Connections, PathRules};
 
 /// Error of a thread that could not be confined.

@@ -12,12 +12,16 @@ mod profile;
 #[expect(unsafe_code, reason = "no safe library installs a profile")]
 mod sandbox;
 
-use std::io;
+use std::ffi::OsString;
+use std::io::{self, ErrorKind};
+use std::os::fd::BorrowedFd;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{fstat, getpath, lstat};
 use thiserror::Error;
 
-use crate::{PathRulesSupport, Removal, ThreadKind};
+use crate::{FileAccess, PathRulesSupport, Removal, ThreadKind};
 use profile::Profile;
 
 /// The confinement of a thread, which is that of its process.
@@ -43,6 +47,9 @@ pub enum ConfinementError {
         /// The cause.
         source: io::Error,
     },
+    /// The directory of a rule has no path, because it was removed.
+    #[error("macOS does not know the path of an open directory: {0}")]
+    NoPath(#[source] io::Error),
 }
 
 impl From<ConfinementError> for io::Error {
@@ -59,10 +66,10 @@ impl Confinement {
     /// Never fails, unlike on Linux.
     pub fn new(kind: ThreadKind) -> Result<Self, ConfinementError> {
         let profile = match kind {
-            ThreadKind::Control | ThreadKind::HotplugControl | ThreadKind::ForkingControl => {
-                Some(Profile::of_vm())
-            }
+            ThreadKind::Control | ThreadKind::ForkingControl => Some(Profile::of_vm()),
+            ThreadKind::HotplugControl => Some(Profile::of_vm_with_hotplug()),
             ThreadKind::Gateway => Some(Profile::new()),
+            ThreadKind::FileServer => Some(Profile::of_file_server()),
             _ => None,
         };
         Ok(Self { profile })
@@ -106,6 +113,24 @@ impl Confinement {
         Ok(self)
     }
 
+    /// Allows the process to access the files in an open directory and its subdirectories. A rule
+    /// contains the current path of the directory, so the access ends if the directory is moved.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory was removed.
+    pub fn allow_files(
+        mut self,
+        access: FileAccess,
+        directory: BorrowedFd<'_>,
+    ) -> Result<Self, ConfinementError> {
+        if let Some(profile) = &mut self.profile {
+            let path = path_of(directory).map_err(ConfinementError::NoPath)?;
+            profile.allow_files(access, &path);
+        }
+        Ok(self)
+    }
+
     /// Confines the whole process permanently, if this thread controls it. All files must be open
     /// by then.
     ///
@@ -118,6 +143,17 @@ impl Confinement {
             None => Ok(()),
         }
     }
+}
+
+/// Returns the path of an open directory. The system also returns a path for a removed directory,
+/// which can belong to another one by now, so this function compares both.
+fn path_of(directory: BorrowedFd<'_>) -> io::Result<PathBuf> {
+    let path = PathBuf::from(OsString::from_vec(getpath(directory)?.into_bytes()));
+    let (open, found) = (fstat(directory)?, lstat(&path)?);
+    if (open.st_dev, open.st_ino) != (found.st_dev, found.st_ino) {
+        return Err(ErrorKind::NotFound.into());
+    }
+    Ok(path)
 }
 
 /// Returns a conversion for the error of a rule with this path.

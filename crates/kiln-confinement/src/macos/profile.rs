@@ -9,18 +9,26 @@ use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::Removal;
+use crate::{FileAccess, Removal};
 
-/// The rules of every process. It can do nothing except:
-///
-/// - read the targets of symbolic links, which the system requires for each path that contains such
-///   a link, for example `/var`;
-/// - read the size of a page, which the C library requests from the kernel each time.
+/// The rules of every process. It can do nothing except read the size of a page, which the C
+/// library requests from the kernel each time.
 const MINIMUM: &str = r#"(version 1)
 (deny default)
-(allow file-read-metadata (vnode-type SYMLINK))
 (allow sysctl-read (sysctl-name "hw.pagesize" "hw.pagesize_compat"))
 "#;
+
+/// The additional rule for each process that uses paths. The system reads the target of each
+/// symbolic link in a path, for example of `/var`.
+const PATHS: &str = "(allow file-read-metadata (vnode-type SYMLINK))\n";
+
+/// The additional rule for a process that receives directories from a client. The flag `O_APPEND`
+/// of a directory shows that the guest may write to it, so the process must not set the flag.
+const FIXED_FLAGS: &str = "(deny system-fcntl (fcntl-command F_SETFL))\n";
+
+/// The additional rule for a file server. A guest can flush its file system, which has no request
+/// for a single directory.
+const SYNCHRONIZATION: &str = "(allow system-fsctl (fsctl-command FSIOC_SYNC_VOLUME))\n";
 
 /// The additional rules for the process of a VM. It restores the settings of its terminal at the
 /// end. Other requests remain denied, above all the one that simulates input for the shell.
@@ -28,19 +36,49 @@ const TERMINAL: &str = r#"(allow file-ioctl
     (require-all (regex #"^/dev/tty") (ioctl-command TIOCSETA TIOCSETAW TIOCSETAF)))
 "#;
 
+/// The files that a path in a rule stands for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Scope {
+    /// The directory entry with this path.
+    Entry,
+    /// The directory with this path, and everything in it and in its subdirectories.
+    Directory,
+}
+
+impl Scope {
+    /// Returns the name of the filter in a rule.
+    fn filter(self) -> &'static str {
+        match self {
+            Self::Entry => "literal",
+            Self::Directory => "subpath",
+        }
+    }
+}
+
 /// A sandbox profile.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Profile(Vec<u8>);
 
 impl Profile {
-    /// Returns a profile that denies everything except the minimum.
+    /// Returns a profile that denies everything except the minimum, for a process that uses paths.
     pub(super) fn new() -> Self {
-        Self(MINIMUM.into())
+        Self([MINIMUM, PATHS].concat().into())
     }
 
     /// Returns the profile for the process of a VM without files of its own.
     pub(super) fn of_vm() -> Self {
-        Self([MINIMUM, TERMINAL].concat().into())
+        Self([MINIMUM, PATHS, TERMINAL].concat().into())
+    }
+
+    /// Returns the profile for the process of a VM whose devices can change.
+    pub(super) fn of_vm_with_hotplug() -> Self {
+        Self([MINIMUM, PATHS, TERMINAL, FIXED_FLAGS].concat().into())
+    }
+
+    /// Returns the profile for a file server without a directory. It uses only names in open
+    /// directories, and no paths.
+    pub(super) fn of_file_server() -> Self {
+        Self([MINIMUM, SYNCHRONIZATION].concat().into())
     }
 
     /// Returns the text.
@@ -55,7 +93,7 @@ impl Profile {
             Err(error) if error.kind() == ErrorKind::NotFound => real_path_of_entry(socket),
             result => result,
         }?;
-        self.allow("network-outbound", &socket, "");
+        self.allow("network-outbound", Scope::Entry, &socket, "");
         Ok(())
     }
 
@@ -65,16 +103,34 @@ impl Profile {
             Removal::Files => "(require-not (vnode-type DIRECTORY))",
             Removal::Directories => "(vnode-type DIRECTORY)",
         };
-        self.allow("file-write-unlink", &real_path_of_entry(path)?, kind);
+        let path = real_path_of_entry(path)?;
+        self.allow("file-write-unlink", Scope::Entry, &path, kind);
         Ok(())
     }
 
-    /// Allows an operation on the file at this path, if the file also meets `condition`.
-    fn allow(&mut self, operation: &str, path: &Path, condition: &str) {
+    /// Allows access to files. The path must not contain symbolic links.
+    pub(super) fn allow_files(&mut self, access: FileAccess, path: &Path) {
+        let (operations, scope) = match access {
+            FileAccess::ReadOnly => ("file-read*", Scope::Directory),
+            FileAccess::SingleFile => ("file-read*", Scope::Entry),
+            // `file-write*` does not include the last operation, which is any change of a file that
+            // has a set-user-ID or a set-group-ID bit, before or after the change.
+            FileAccess::ReadWrite => (
+                "file-read* file-write* file-write-setugid",
+                Scope::Directory,
+            ),
+        };
+        self.allow(operations, scope, path, "");
+    }
+
+    /// Allows operations on the files at this path that also meet `condition`.
+    fn allow(&mut self, operations: &str, scope: Scope, path: &Path, condition: &str) {
         let text = &mut self.0;
         text.extend_from_slice(b"(allow ");
-        text.extend_from_slice(operation.as_bytes());
-        text.extend_from_slice(b" (require-all (literal \"");
+        text.extend_from_slice(operations.as_bytes());
+        text.extend_from_slice(b" (require-all (");
+        text.extend_from_slice(scope.filter().as_bytes());
+        text.extend_from_slice(b" \"");
         for byte in path.as_os_str().as_bytes() {
             if matches!(byte, b'"' | b'\\') {
                 text.push(b'\\');
@@ -112,7 +168,7 @@ mod tests {
     fn added(change: impl FnOnce(&mut Profile) -> io::Result<()>) -> String {
         let mut profile = Profile::new();
         change(&mut profile).unwrap();
-        String::from_utf8(profile.0[MINIMUM.len()..].to_vec()).unwrap()
+        String::from_utf8(profile.0[MINIMUM.len() + PATHS.len()..].to_vec()).unwrap()
     }
 
     #[test]
@@ -126,6 +182,31 @@ mod tests {
             ),
             "{rule}"
         );
+    }
+
+    #[test]
+    fn only_a_directory_gives_access_to_its_files() {
+        for (access, expected) in [
+            (
+                FileAccess::ReadOnly,
+                "(allow file-read* (require-all (subpath \"/a\\\"\") ))\n",
+            ),
+            (
+                FileAccess::SingleFile,
+                "(allow file-read* (require-all (literal \"/a\\\"\") ))\n",
+            ),
+            (
+                FileAccess::ReadWrite,
+                "(allow file-read* file-write* file-write-setugid (require-all (subpath \
+                 \"/a\\\"\") ))\n",
+            ),
+        ] {
+            let rule = added(|profile| {
+                profile.allow_files(access, Path::new("/a\""));
+                Ok(())
+            });
+            assert_eq!(rule, expected);
+        }
     }
 
     #[test]

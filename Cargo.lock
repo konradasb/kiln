@@ -768,6 +768,7 @@ name = "kiln-confinement"
 version = "1.0.1"
 dependencies = [
  "io-uring",
+ "kiln-fork",
  "kiln-hypervisor",
  "kiln-kvm",
  "kiln-memory",

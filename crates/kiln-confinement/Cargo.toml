@@ -9,13 +9,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock.workspace = true
 libc.workspace = true
 log.workspace = true
-rustix.workspace = true
 seccompiler.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -29,6 +29,7 @@ kiln-memory.workspace = true
 kiln-units.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+kiln-fork.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["process", "pty", "termios"] }
 

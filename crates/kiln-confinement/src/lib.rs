@@ -84,6 +84,18 @@ pub enum Removal {
     Directories,
 }
 
+/// The access of a thread to the files in a directory.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileAccess {
+    /// Read files and list directories.
+    ReadOnly,
+    /// Read one file, which the rule names in place of a directory.
+    SingleFile,
+    /// Also change, create, rename and remove files. Only a privileged thread can also create
+    /// device nodes.
+    ReadWrite,
+}
+
 /// The degree to which a host enforces the Landlock rules.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathRulesSupport {
