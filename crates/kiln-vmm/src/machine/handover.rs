@@ -1,6 +1,7 @@
 //! The part of the machine in the handover of a VM to the destination of its migration.
 
 use kiln_image::Image;
+use kiln_memory_hotplug::HeldBlocks;
 use kiln_migration::GuestState;
 
 use super::memory_layout::GrownMemory;
@@ -11,12 +12,16 @@ use crate::migration::{CopiedOverlay, Outline, UnreleasedVm};
 use crate::{MigrationTarget, SnapshotError};
 
 impl Parts {
-    /// Describes the VM for the destination of a migration.
+    /// Describes the VM for the destination of a migration. The description contains the plugged
+    /// memory, so the caller must hold it until the end of the migration.
     ///
     /// # Errors
     ///
     /// Fails if a device cannot be migrated.
-    pub(crate) fn describe_for(&self, target: &MigrationTarget) -> Result<(), SnapshotError> {
+    pub(crate) fn describe_for(
+        &self,
+        target: &MigrationTarget,
+    ) -> Result<Option<HeldBlocks>, SnapshotError> {
         if !self.spec.host_devices.is_empty() {
             return Err(SnapshotError::NotMigratable {
                 problem: "a PCI device of the host cannot move to another host",
@@ -27,11 +32,13 @@ impl Parts {
                 problem: "the back end of a vhost-user device cannot log its memory writes",
             });
         }
+        let held = self.memory_devices.hold();
         let memory = GrownMemory::of(self.board.memory());
         let processor = self.processors.description();
         let overlays = self.describe_overlays(target)?;
         let outline = Outline::of(&self.spec, processor, memory, overlays);
-        target.describe(&outline, self.processors.counter_hz())
+        target.describe(&outline, self.processors.counter_hz())?;
+        Ok(held)
     }
 
     /// Describes the overlays that are copied, in the order of the spec.

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use kiln_block::{ChangesSince, CopyGuard, DiskWriter, SnapshotBasis};
 use kiln_memory::GuestMemory;
+use kiln_memory_hotplug::HeldBlocks;
 use kiln_snapshot::{PageSet, SnapshotId};
 
 use super::memory_changes::MemoryChanges;
@@ -43,6 +44,8 @@ pub(crate) struct SavingMachine {
     /// Whether an incremental snapshot can have this one as its parent. A crash dump cannot be a
     /// parent, and changes are still tracked since the last snapshot.
     can_be_parent: bool,
+    /// The plugged memory of a VM that migrates, which the destination already knows.
+    _held_memory: Option<HeldBlocks>,
 }
 
 /// The state that a disk needs when the guest resumes during the copy of the disk.
@@ -92,6 +95,13 @@ impl RestingMachine {
             None => target.new_flag(),
         };
         let can_be_parent = !target.is_dump();
+        let is_migration = matches!(*target, SnapshotTarget::Migration(_));
+        let held_memory = is_migration.then(|| self.parts.memory_devices.hold());
+        let held_memory = held_memory.flatten();
+        if let Some(held) = &held_memory {
+            // The guest repeats a refused change as soon as it runs again, also on the destination.
+            held.announce_end();
+        }
         let job = self.snapshot_job(target, live_copy, Arc::clone(&is_wanted), time_to_deadline);
         match job {
             Ok((job, disks)) => {
@@ -103,6 +113,7 @@ impl RestingMachine {
                     disks,
                     is_wanted,
                     can_be_parent,
+                    _held_memory: held_memory,
                 })
             }
             Err(error) => Err((Box::new(self.wake()), error)),

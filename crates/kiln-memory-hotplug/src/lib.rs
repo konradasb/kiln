@@ -14,20 +14,24 @@
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod blocks;
+mod driver;
+mod held_blocks;
 mod registers;
 mod request;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use kiln_event_loop::Worker;
 use kiln_hypervisor::{HypervisorError, PluggableMemoryController};
 use kiln_memory::GuestMemory;
 use kiln_units::ByteSize;
-use kiln_virtio::{Chain, Device, DeviceKind, DriverSignal, Session, SessionRunner};
+use kiln_virtio::{Chain, Device, DeviceKind, Session, SessionRunner};
 
 pub use blocks::RequestObserver;
+pub use held_blocks::HeldBlocks;
 
 use blocks::Blocks;
+use driver::Driver;
 use registers::Registers;
 use request::{Answer, Request};
 
@@ -51,8 +55,8 @@ pub struct MemoryHotplug {
     blocks: Arc<Blocks>,
     /// The configuration space.
     registers: Registers,
-    /// The signal for a changed size, if a driver is active.
-    signal: Mutex<Option<Arc<DriverSignal>>>,
+    /// The active driver, which is notified of a changed size.
+    driver: Arc<Driver>,
 }
 
 impl MemoryHotplug {
@@ -74,7 +78,7 @@ impl MemoryHotplug {
             runner: SessionRunner::new(worker),
             registers: Registers::new(Arc::clone(&blocks)),
             blocks,
-            signal: Mutex::new(None),
+            driver: Arc::default(),
         })
     }
 
@@ -92,7 +96,18 @@ impl MemoryHotplug {
         self.blocks.plugged()
     }
 
+    /// Keeps all blocks as they are until the drop of the returned value. The driver receives the
+    /// response that the device is busy, and repeats its request afterwards. The requested size can
+    /// still change.
+    #[must_use]
+    pub fn hold_blocks(&self) -> HeldBlocks {
+        HeldBlocks::new(Arc::clone(&self.blocks), Arc::clone(&self.driver))
+    }
+
     /// Unplugs all blocks, before a reboot. The device must be stopped, and no vCPU may run.
+    ///
+    /// Has no effect on [held blocks](Self::hold_blocks). The next driver finds them plugged, and
+    /// unplugs them itself before it uses the device.
     ///
     /// # Errors
     ///
@@ -101,15 +116,9 @@ impl MemoryHotplug {
         self.blocks.unplug_all()
     }
 
-    /// Notifies the driver if the requested size has changed. Without an active driver, no
-    /// notification is necessary, because a driver reads the size when it starts.
+    /// Notifies the driver if the requested size has changed.
     fn announce_request(&self) {
-        let signal = self.signal.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(signal) = &*signal
-            && self.registers.announce_request()
-        {
-            signal.configuration_changed();
-        }
+        self.driver.notify_if(|| self.registers.announce_request());
     }
 }
 
@@ -139,8 +148,7 @@ impl Device for MemoryHotplug {
     }
 
     fn start(&self, session: Session) {
-        *self.signal.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(Arc::clone(&session.signal));
+        self.driver.begin(Arc::clone(&session.signal));
         self.announce_request();
         let blocks = Arc::clone(&self.blocks);
         let answer = move |memory: &GuestMemory, chain: &Chain| {
@@ -155,10 +163,7 @@ impl Device for MemoryHotplug {
     // The blocks remain plugged. A new driver unplugs all blocks first, because it does not know
     // which blocks are in use.
     fn forget_driver(&self) {
-        self.signal
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        self.driver.end();
     }
 }
 

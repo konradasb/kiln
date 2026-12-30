@@ -52,7 +52,7 @@ pub(crate) fn receive(connection: UnixStream, overrides: Value) -> Result<Vm, Re
 }
 
 /// The results of both sides of a migration.
-type Outcomes = (Result<(), ErrorCode>, Result<Vm, RestoreError>);
+pub(crate) type Outcomes = (Result<(), ErrorCode>, Result<Vm, RestoreError>);
 
 /// Migrates a VM to another one of this process.
 pub(crate) fn migrate(vm: &mut Vm, overrides: Value) -> Outcomes {
@@ -60,7 +60,11 @@ pub(crate) fn migrate(vm: &mut Vm, overrides: Value) -> Outcomes {
 }
 
 /// Migrates a VM like [`migrate`], and calls `change` during the copy of the memory.
-fn migrate_during(vm: &mut Vm, overrides: Value, change: impl FnOnce(&mut Vm)) -> Outcomes {
+pub(crate) fn migrate_during(
+    vm: &mut Vm,
+    overrides: Value,
+    change: impl FnOnce(&mut Vm),
+) -> Outcomes {
     let (target, connection) = connection(LONG_PAUSE);
     thread::scope(|scope| {
         let destination = scope.spawn(|| receive(connection, overrides));

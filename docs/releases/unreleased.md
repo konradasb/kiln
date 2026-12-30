@@ -615,3 +615,6 @@ the release page on GitHub shows this text.
   accepted only this snapshot as the parent of the next one.
 - If the guest cannot run after `kiln snapshot restore`, the command removes the new VM. Previously,
   the VM remained and kept its name in use.
+- A guest that changes its hotplug memory during a migration, or reboots, can be migrated. The guest
+  changes its memory only after the migration. Previously, the migration failed at its end with
+  `KILN-E0520`.

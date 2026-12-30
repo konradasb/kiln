@@ -26,7 +26,7 @@ use crate::vsock::ask;
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Returns a VM with 256 MiB of boot memory and a maximum of 2 GiB, whose guest runs commands.
-fn spec_that_grows(files: &Directory) -> (VmSpec, PathBuf) {
+pub(crate) fn spec_that_grows(files: &Directory) -> (VmSpec, PathBuf) {
     let socket = files.0.join("socket");
     let mut spec = spec_with_root();
     spec.cpu.count = 2;
@@ -45,7 +45,7 @@ fn spec_that_grows(files: &Directory) -> (VmSpec, PathBuf) {
 }
 
 /// Requests this memory size from the guest.
-fn request(vm: &mut Vm, size: ByteSize) -> Result<(), GuestResourceError> {
+pub(crate) fn request(vm: &mut Vm, size: ByteSize) -> Result<(), GuestResourceError> {
     vm.resize(NewSizes {
         memory: Some(size),
         ..NewSizes::default()
@@ -54,7 +54,7 @@ fn request(vm: &mut Vm, size: ByteSize) -> Result<(), GuestResourceError> {
 
 /// Requests this memory size in MiB from the guest, and waits until it is reached.
 #[track_caller]
-fn resize(vm: &mut Vm, mebibytes: u32) {
+pub(crate) fn resize(vm: &mut Vm, mebibytes: u32) {
     let size = ByteSize::from_mib(mebibytes);
     request(vm, size).unwrap();
     wait_for_size(vm, mebibytes);
@@ -74,7 +74,7 @@ fn shrink(vm: &mut Vm) {
 
 /// Waits until the guest has reported this memory size in MiB.
 #[track_caller]
-fn wait_for_size(vm: &mut Vm, mebibytes: u32) {
+pub(crate) fn wait_for_size(vm: &mut Vm, mebibytes: u32) {
     let size = ByteSize::from_mib(mebibytes);
     let started = Instant::now();
     while vm.take_resized_memory() != Some(size) {
@@ -101,7 +101,7 @@ fn total(socket: &Path) -> u32 {
 }
 
 /// Fills a file in the guest memory with this number of random MiB. Returns the checksum.
-fn fill(socket: &Path, mebibytes: u32) -> String {
+pub(crate) fn fill(socket: &Path, mebibytes: u32) -> String {
     first_word(
         socket,
         &format!(
@@ -127,7 +127,7 @@ fn progress_until_saved(vm: &mut Vm) -> Vec<SnapshotProgress> {
 }
 
 /// Returns the checksum of that file.
-fn sum(socket: &Path) -> String {
+pub(crate) fn sum(socket: &Path) -> String {
     first_word(socket, "busybox md5sum /tmp/file")
 }
 
@@ -269,7 +269,8 @@ fn a_memory_server_serves_only_plugged_memory() {
         KilnMessage::Want(part) => Some(part.position + part.size),
         _ => None,
     });
-    assert!(last.max() <= Some(size.as_u64()));
+    let last = last.max().expect("a request for memory");
+    assert!(last <= size.as_u64(), "{last}");
 }
 
 #[test]

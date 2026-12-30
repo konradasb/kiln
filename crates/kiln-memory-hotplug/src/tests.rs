@@ -1,5 +1,6 @@
 //! Tests of the device with a simulated driver.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
@@ -365,6 +366,49 @@ fn blocks_outlive_the_device_with_the_memory() {
     assert!(!registers.announce_request());
     guest.device.device.take_all().unwrap();
     assert_eq!(guest.blocks(), [0; 0]);
+}
+
+#[test]
+fn held_blocks_do_not_change() {
+    let mut guest = Guest::new(4);
+    assert_eq!(guest.ask(PLUG, 0, 3), DONE);
+    let hold = |guest: &Guest| guest.device.device.hold_blocks();
+    let changes = guest.device.configuration_generation();
+    for one in [hold(&guest), hold(&guest)] {
+        assert_eq!(guest.ask(PLUG, 3, 1), BUSY);
+        assert_eq!(guest.ask(UNPLUG, 0, 1), BUSY);
+        assert_eq!(guest.ask(UNPLUG_ALL, 0, 0), BUSY);
+        assert_eq!(guest.ask(STATE, 0, 3), [0, 0]);
+        // A reboot leaves the blocks to the next driver.
+        guest.device.device.take_all().unwrap();
+        assert_eq!(guest.blocks(), [0, 1, 2]);
+        assert_eq!(guest.device.configuration_generation(), changes);
+        drop(one);
+    }
+    // The driver learns that it can repeat its request.
+    assert_ne!(guest.device.configuration_generation(), changes);
+    assert_eq!(guest.ask(PLUG, 3, 1), DONE);
+    guest.device.device.take_all().unwrap();
+    assert_eq!(guest.blocks(), [0; 0]);
+
+    // Without a refused request, the driver has nothing to repeat.
+    let changes = guest.device.configuration_generation();
+    drop(hold(&guest));
+    assert_eq!(guest.device.configuration_generation(), changes);
+}
+
+#[test]
+fn the_end_of_a_hold_can_be_announced_in_advance() {
+    let mut guest = Guest::new(4);
+    let held = guest.device.device.hold_blocks();
+    assert_eq!(guest.ask(PLUG, 0, 1), BUSY);
+    let changes = guest.device.configuration_generation();
+    held.announce_end();
+    let announced = guest.device.configuration_generation();
+    assert_ne!(announced, changes);
+    held.announce_end();
+    drop(held);
+    assert_eq!(guest.device.configuration_generation(), announced);
 }
 
 #[test]

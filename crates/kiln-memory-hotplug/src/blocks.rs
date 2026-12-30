@@ -8,6 +8,7 @@ use kiln_hypervisor::{HypervisorError, PluggableMemoryController};
 use kiln_memory::{GuestMemory, PluggableRange, Plugged, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 
+use crate::held_blocks::Holds;
 use crate::request::{Answer, BlockRange, Request};
 
 /// An observer of the device. Its methods must not block.
@@ -47,6 +48,8 @@ pub(crate) struct Blocks {
     /// After every change of the goal or of `plugged`, the two are compared under this lock. The
     /// last comparison therefore includes both changes.
     goal: Mutex<Goal>,
+    /// The holds that prevent changes of the blocks. This lock is taken before that of `goal`.
+    holds: Holds,
     /// The observer for fulfilled requests.
     observer: Box<dyn RequestObserver>,
 }
@@ -68,6 +71,7 @@ impl Blocks {
                 size: requested,
                 is_awaited: plugged != requested.as_u64(),
             }),
+            holds: Holds::default(),
             observer,
             pluggable,
             controller,
@@ -78,6 +82,11 @@ impl Blocks {
     /// Returns the range that can contain blocks.
     pub(crate) fn pluggable(&self) -> PluggableRange {
         self.pluggable
+    }
+
+    /// Returns the holds that prevent changes of the blocks.
+    pub(crate) fn holds(&self) -> &Holds {
+        &self.holds
     }
 
     /// Returns the requested size.
@@ -115,6 +124,11 @@ impl Blocks {
 
     /// Executes a request of the driver. Only one thread at a time may call this method.
     pub(crate) fn answer(&self, request: Request) -> Answer {
+        let mut holds = self.holds.lock();
+        if holds.are_held() && request.changes_blocks() {
+            holds.note_refusal();
+            return Answer::Busy;
+        }
         let answer = match request {
             Request::Plug(blocks) => self.plug(blocks),
             Request::Unplug(blocks) => self.unplug(blocks),
@@ -126,9 +140,13 @@ impl Blocks {
         answer.unwrap_or(Answer::Invalid)
     }
 
-    /// Unplugs all blocks. No vCPU may run, and no driver may be active. The requested size remains
-    /// the same, for the next driver.
+    /// Unplugs all blocks, unless they are held. No vCPU may run, and no driver may be active. The
+    /// requested size remains the same, for the next driver.
     pub(crate) fn unplug_all(&self) -> Result<(), HypervisorError> {
+        let holds = self.holds.lock();
+        if holds.are_held() {
+            return Ok(());
+        }
         for block in self.memory.plugged_blocks() {
             self.unplug_one(block)?;
         }

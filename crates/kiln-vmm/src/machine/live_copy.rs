@@ -12,6 +12,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kiln_memory_hotplug::HeldBlocks;
 use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
 
 use super::overlay_copies::OverlayCopies;
@@ -47,6 +48,8 @@ pub(crate) struct LiveCopy {
     written: PageSet,
     /// The overlays that a migration copies.
     overlays: OverlayCopies,
+    /// The plugged memory of a VM that migrates, which the destination already knows.
+    _held_memory: Option<HeldBlocks>,
 }
 
 /// The next step of a copy.
@@ -103,6 +106,7 @@ impl RunningMachine {
             copied: 0,
             written: PageSet::new(parts.board.memory().whole_file_size() / PAGE_SIZE),
             overlays,
+            _held_memory: is_migration.then(|| parts.memory_devices.hold()).flatten(),
         };
         copy.begin_pass(parts, pages);
         Ok(Some(copy))

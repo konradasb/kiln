@@ -150,11 +150,11 @@ impl Vm {
             // The client of the previous snapshot must not receive the result of this one.
             return Err(SnapshotError::InProgress);
         }
-        if let SnapshotTarget::Migration(migration) = &target
-            && let Some(parts) = self.parts()
-        {
-            parts.describe_for(migration)?;
-        }
+        // The copy of the memory and the pause hold the plugged memory themselves.
+        let _held_until_then = match (&target, self.parts()) {
+            (SnapshotTarget::Migration(migration), Some(parts)) => parts.describe_for(migration)?,
+            _ => None,
+        };
         let target = Arc::new(target);
         if self.unfinished_snapshot.is_none()
             && let Phase::Running(machine) = &mut self.phase

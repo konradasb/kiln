@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kiln_balloon::Balloon;
 use kiln_memory::GuestMemory;
-use kiln_memory_hotplug::MemoryHotplug;
+use kiln_memory_hotplug::{HeldBlocks, MemoryHotplug};
 use kiln_units::ByteSize;
 
 use super::MachineError;
@@ -41,7 +41,15 @@ impl MemoryDevices {
         self.growth.as_ref()
     }
 
-    /// Unplugs all hotplug memory. The guest must be paused and must not continue.
+    /// Keeps the plugged memory as it is until the drop of the returned value, which must be on the
+    /// control thread. Returns `None` without hotplug memory.
+    pub(super) fn hold(&self) -> Option<HeldBlocks> {
+        let growth = self.growth.as_ref()?;
+        Some(growth.device.hold_blocks())
+    }
+
+    /// Unplugs all hotplug memory, unless it is [held](Self::hold). The guest must be paused and
+    /// must not continue.
     pub(super) fn reset(&self) -> Result<(), MachineError> {
         match &self.growth {
             Some(growth) => Ok(growth.device.take_all()?),

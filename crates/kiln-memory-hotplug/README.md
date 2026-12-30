@@ -66,6 +66,10 @@ sequenceDiagram
 
 After a reboot, all blocks are unplugged. The new driver plugs them again.
 
+The blocks stay the same during a live migration, because the destination allocates them at its
+start. The device answers that it is busy, and notifies the driver at the end. The driver then
+repeats its request.
+
 ## How it fails
 
 - **The guest cannot free a block:** it keeps the block. The size in `kiln inspect` shows the actual
@@ -100,6 +104,8 @@ unplugged memory. Firecracker removes memory from KVM if a whole slot is unplugg
 |---|---|
 | `lib.rs` | `MemoryHotplug`, the device, and the processing of a request |
 | `blocks.rs` | plugging and unplugging of blocks |
+| `held_blocks.rs` | the refusal of changes during a migration |
+| `driver.rs` | the notification of the driver |
 | `request.rs` | the format of requests and responses |
 | `registers.rs` | the configuration space, with the requested size |
 
@@ -113,9 +119,11 @@ cargo test -p kiln-memory-hotplug      # on Linux
   slots.
 - The fuzz target `memory_hotplug` sends arbitrary requests.
 - `crates/kiln-vmm/tests/linux_guests/growing_memory.rs` resizes Linux guests, and combines this
-  with snapshots, forks and a memory server.
+  with snapshots, forks and a memory server. `resized_migration.rs` combines it with migrations.
 
 ## Design decisions
 
 - [0084](../../docs/decisions/0084-memory-that-grows.md): virtio-mem, the block size, measurements,
   and the limit of the boot memory
+- [0262](../../docs/decisions/0262-unchanged-hotplug-memory-during-a-migration.md): the refusal of
+  changes during a migration

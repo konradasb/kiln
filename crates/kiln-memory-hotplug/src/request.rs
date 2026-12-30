@@ -92,6 +92,14 @@ impl Request {
             _ => Self::Unknown,
         })
     }
+
+    /// Returns whether the request plugs or unplugs blocks.
+    pub(crate) fn changes_blocks(self) -> bool {
+        match self {
+            Self::Plug(_) | Self::Unplug(_) | Self::UnplugAll => true,
+            Self::State(_) | Self::Unknown => false,
+        }
+    }
 }
 
 impl Answer {

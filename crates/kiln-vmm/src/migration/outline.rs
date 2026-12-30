@@ -20,7 +20,8 @@ pub(crate) struct Outline {
     pub(crate) spec: VmSpec,
     /// The processor of the vCPUs, as the guest knows it.
     pub(crate) processor: ProcessorDescription,
-    /// The state of the hotplug memory, if there is any. It cannot change during a migration.
+    /// The state of the hotplug memory, if there is any. The device refuses all changes of the
+    /// guest until the end of the migration ([`HeldBlocks`](kiln_memory_hotplug::HeldBlocks)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<GrownMemory>,
     /// The overlays whose contents the source sends, in the order of their numbers in the messages.

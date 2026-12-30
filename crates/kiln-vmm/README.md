@@ -301,6 +301,8 @@ be able to restore. Two fuzz targets cover this crate: `machine_state` restores 
 [0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md) and
 [0107](../../docs/decisions/0107-live-memory-copy-for-snapshots.md) (snapshots of a running guest),
 [0254](../../docs/decisions/0254-migration-of-persistent-overlays.md) (overlays in a migration),
+[0262](../../docs/decisions/0262-unchanged-hotplug-memory-during-a-migration.md) (hotplug
+memory in a migration),
 [0173](../../docs/decisions/0173-incremental-snapshots-on-cloud-volumes.md) (snapshots on cloud
 volumes), [0112](../../docs/decisions/0112-architecture-specific-modules.md) (architecture-specific
 modules), [0115](../../docs/decisions/0115-aarch64-machine.md) (devices of the aarch64 machine),

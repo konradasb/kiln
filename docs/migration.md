@@ -186,6 +186,8 @@ a failure during the handover, the process exits.
 - While the guest is paused for the migration, Kiln also refuses all other changes of the VM with
   `KILN-E0502`, because the destination would not receive them. For a VM that was paused before, this
   is the whole time of the copy.
+- The size of the [hotplug memory](memory.md#memory-hotplug) does not change during a migration. A
+  guest with a new requested size reaches it afterwards, on the destination.
 - Kiln does not announce the MAC address of a vhost-user network card. Switches learn its new
   location from the next frame that the guest sends.
 
@@ -243,3 +245,5 @@ Decision records:
 - [0244](decisions/0244-counter-frequency-in-the-first-migration-message.md): Counter frequency in
   the first migration message
 - [0254](decisions/0254-migration-of-persistent-overlays.md): Migration of persistent overlays
+- [0262](decisions/0262-unchanged-hotplug-memory-during-a-migration.md): Unchanged hotplug memory
+  during a migration
