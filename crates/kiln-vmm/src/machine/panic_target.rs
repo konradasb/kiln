@@ -5,11 +5,12 @@
 
 mod snapshot_files;
 
-use std::fs::{File, TryLockError};
+use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
+use kiln_image::{ImageAccess, ImageError, once_free};
 use kiln_spec::VmSpec;
 use rustix::fs::{Mode, OFlags, fcntl_getfl};
 
@@ -68,11 +69,13 @@ fn open_dump(path: &Path, passed: &PassedFiles) -> io::Result<File> {
     Ok(file)
 }
 
-/// Locks a file, so that two VMs never write to it.
+/// Locks a file, so that two VMs never write to it. A VM can restart before the host has released
+/// the files of its killed process, so this function waits for a short time, as for a disk.
 fn lock(file: &File) -> io::Result<()> {
-    file.try_lock().map_err(|error| match error {
-        TryLockError::WouldBlock => io::Error::other("another VM uses it"),
-        TryLockError::Error(error) => error,
+    once_free(|| kiln_image::lock(file, ImageAccess::ReadWrite)).map_err(|error| match error {
+        ImageError::InUse => io::Error::other("another VM uses it"),
+        ImageError::Lock(error) => error,
+        error => io::Error::other(error),
     })
 }
 

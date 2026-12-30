@@ -741,3 +741,5 @@ the release page on GitHub shows this text.
   keeps a crashed process from its end.
 - On macOS, the Rust SDK closes a TLS connection to the console or a program of a remote VM after
   its user has closed it. Previously, the connection stayed open until the VM sent data.
+- A VM with `lifecycle.panic_dump` or `lifecycle.panic_snapshot` starts directly after a kill of its
+  previous process. Previously, it could fail with the error `another VM uses it`.

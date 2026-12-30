@@ -75,7 +75,7 @@ pub(super) fn has_snapshot(mut state: &File) -> io::Result<bool> {
 mod tests {
     use std::os::unix::fs::{FileExt, symlink};
     use std::path::PathBuf;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use std::{env, fs, process, thread};
 
     use kiln_snapshot::{Description, PAGE_SIZE, SnapshotId, write_state};
@@ -101,23 +101,6 @@ mod tests {
     /// Opens the files in a directory at a path.
     fn open(path: &Path) -> io::Result<Option<SnapshotFiles>> {
         open_snapshot_files(path, &disks(), &PassedFiles::default())
-    }
-
-    /// Opens the files again after their close. If another test starts a program at this time, the
-    /// new process has a copy of the locked descriptor for a moment.
-    fn open_again(path: &Path) -> io::Result<Option<SnapshotFiles>> {
-        let started = Instant::now();
-        loop {
-            match open(path) {
-                Err(error)
-                    if error.to_string() == "another VM uses it"
-                        && started.elapsed() < Duration::from_secs(10) =>
-                {
-                    thread::sleep(Duration::from_millis(1));
-                }
-                result => return result,
-            }
-        }
     }
 
     /// Writes the state of a complete snapshot.
@@ -157,8 +140,13 @@ mod tests {
         let files = open(&path).unwrap();
         let error = open(&path).unwrap_err();
         assert_eq!(error.to_string(), "another VM uses it");
-        drop(files);
-        open_again(&path).unwrap().unwrap();
+        // The host can release the files of a killed process only after the start of the next one.
+        let previous = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            drop(files);
+        });
+        open(&path).unwrap().unwrap();
+        previous.join().unwrap();
         fs::remove_dir_all(path).unwrap();
     }
 
@@ -169,13 +157,13 @@ mod tests {
         files.state.set_len(4096).unwrap();
         files.memory.set_len(4096).unwrap();
         drop(files);
-        let files = open_again(&path).unwrap().unwrap();
+        let files = open(&path).unwrap().unwrap();
         files.clear().unwrap();
         files.check().unwrap();
         complete(&files);
         assert!(has_snapshot(&files.state).unwrap());
         drop(files);
-        assert!(open_again(&path).unwrap().is_none());
+        assert!(open(&path).unwrap().is_none());
         fs::remove_dir_all(path).unwrap();
     }
 
