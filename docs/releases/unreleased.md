@@ -703,3 +703,5 @@ the release page on GitHub shows this text.
   documented. Previously, it raised a `TimeoutError` and a `ConnectionResetError`.
 - `Agent.copy_in` of the Python SDK names the file if a name or the target of a link is not valid
   UTF-8. Previously, the guest agent refused the copy as an invalid message.
+- `create_networks` of the Python SDK no longer blocks if the `kiln` program writes more than 64 KiB
+  of messages.

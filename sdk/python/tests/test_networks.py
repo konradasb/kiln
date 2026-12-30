@@ -7,8 +7,11 @@ import unittest
 import kiln
 
 PROGRAM = """
-import json, socket, sys, tempfile
-if sys.argv[1] == "fail":
+import json, signal, socket, sys, tempfile
+if sys.argv[1] in ("fail", "fail-with-log"):
+    if sys.argv[1] == "fail-with-log":
+        signal.alarm(5)
+        sys.stderr.write("log\\n" * 100_000)
     sys.exit("error: no permission")
 assert sys.argv[1:5] == ["network", "create", "--count", "2"], sys.argv
 assert json.loads(sys.argv[5]) == {"id": "net0", "backend": "automatic", "queues": 2}, sys.argv
@@ -48,6 +51,7 @@ class NetworkTest(unittest.TestCase):
     def test_a_failure_is_reported(self) -> None:
         for command, reason in [
             ([sys.executable, "-c", PROGRAM, "fail"], "no permission"),
+            ([sys.executable, "-c", PROGRAM, "fail-with-log"], "no permission"),
             (["/nothing"], "cannot start /nothing"),
         ]:
             with self.assertRaisesRegex(kiln.NetworkError, reason):

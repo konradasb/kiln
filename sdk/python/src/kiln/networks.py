@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import subprocess
+import tempfile
 from collections.abc import Sequence
 
 from ._documents import from_plain, to_json
@@ -52,10 +53,11 @@ def create_networks(
     document = to_json(card).decode()
     arguments = [*command, "network", "create", "--count", str(count), document]
     near, far = socket.socketpair()
-    with near:
+    # A pipe for the messages could fill while this function waits for the networks.
+    with near, tempfile.TemporaryFile() as log:
         try:
             process = subprocess.Popen(
-                arguments, stdin=subprocess.DEVNULL, stdout=far.fileno(), stderr=subprocess.PIPE
+                arguments, stdin=subprocess.DEVNULL, stdout=far.fileno(), stderr=log
             )
         except OSError as error:
             raise NetworkError(f"cannot start {arguments[0]}: {error}") from error
@@ -64,7 +66,8 @@ def create_networks(
             far.close()
         with process:
             data, files = _receive(near)
-            _, messages = process.communicate()
+        log.seek(0)
+        messages = log.read()
     try:
         if process.returncode != 0:
             raise NetworkError(messages.decode(errors="replace").strip())
