@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from kiln import Agent, AgentError, Client
+from kiln import Agent, AgentError, BootSpec, Client, VmSpec
 from kiln._connection import Connection, Deadline
 from kiln._messages import Kind, receive, send
 
@@ -26,6 +26,29 @@ NOT_FOUND = {
     "detail": "There is no VM `web`.",
     "fix": "Look.",
 }
+
+LARGE_SPEC = VmSpec(name="web", boot=BootSpec(kernel="a" * (2 << 20)))
+"""A spec that does not fit into the buffers of a connection."""
+
+TOO_LARGE = json.dumps({**NOT_FOUND, "status": 413, "code": "KILN-E0704"}).encode()
+
+
+def connection_of(connected: socket.socket, deadline: Deadline) -> Connection:
+    """Returns the connection with this socket."""
+    connection = Connection.__new__(Connection)
+    connection.socket = connected
+    connection.deadline = deadline
+    return connection
+
+
+def refuse_early(connection: socket.socket) -> None:
+    """Refuses a request after its first bytes, like Kiln if the request is too large.
+
+    The client is still sending LARGE_SPEC when the connection ends.
+    """
+    connection.recv(1024)
+    head = f"HTTP/1.1 413 X\r\nContent-Length: {len(TOO_LARGE)}\r\n\r\n"
+    connection.sendall(head.encode() + TOO_LARGE)
 
 
 def vm_document(disks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -76,6 +99,9 @@ class FakeTest(unittest.TestCase):
         """Does the same with TLS connections, and returns the address."""
 
         def handle_encrypted(connection: socket.socket) -> None:
+            # The kernel would otherwise delay a response until the client has acknowledged the
+            # TLS tickets, and discard it if the server closes the connection before that.
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             try:
                 encrypted = tls.wrap_socket(connection, server_side=True)
             except OSError:
@@ -172,9 +198,7 @@ class FakeGuest:
 
     def __init__(self, test: unittest.TestCase, connection: socket.socket) -> None:
         self._test = test
-        self._connection = Connection.__new__(Connection)
-        self._connection.socket = connection
-        self._connection.deadline = Deadline(10)
+        self._connection = connection_of(connection, Deadline(10))
 
     def expect(self, kind: Kind, content: bytes | dict[str, Any]) -> None:
         """Receives the next message, and compares it."""

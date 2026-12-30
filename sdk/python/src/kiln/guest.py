@@ -79,7 +79,7 @@ def open_port(vsock: Vsock, port: int, deadline: Deadline) -> Connection:
 def _request_port(connection: Connection, port: int) -> None:
     """Requests a port, and closes the connection if the request fails."""
     try:
-        connection.send(f"connect {port}\n".encode())
+        connection.send_request(f"connect {port}\n".encode())
         # Exactly one line is read, because the following bytes belong to the connection with the
         # guest.
         answer = b""

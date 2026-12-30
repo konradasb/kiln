@@ -6,6 +6,7 @@ import http
 import http.client
 import io
 import socket
+import ssl
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TypeVar
@@ -31,6 +32,9 @@ MAX_PASSED_FILES = 253
 """The maximum number of open files in a request."""
 
 _BUSY_INTERVAL = 0.001
+
+_ENDED_BY_PEER = (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN)
+"""The errors of a write to a connection that the peer has closed. macOS has all three."""
 
 
 def check_file_count(count: int) -> None:
@@ -84,6 +88,14 @@ def _lost_hosts_reported() -> Iterator[None]:
         raise ConnectionAbortedError(error.errno, error.strerror) from error
 
 
+def is_ended_by_peer(error: OSError) -> bool:
+    """Returns whether a write failed because the peer has closed the connection.
+
+    The last data of the peer can then still be received.
+    """
+    return error.errno in _ENDED_BY_PEER or isinstance(error, ssl.SSLEOFError)
+
+
 class Connection:
     """A connection to a Unix socket, or to another host."""
 
@@ -131,6 +143,18 @@ class Connection:
                     sent = self.socket.send(view)
             view = view[sent:]
 
+    def send_request(self, content: bytes, files: Sequence[int] = ()) -> None:
+        """Sends a request, which the peer may answer before it has read all of it.
+
+        A peer that refuses a request closes the connection after the answer, so the rest of the
+        request cannot be sent. If there is no answer, receiving it fails.
+        """
+        try:
+            self.send(content, files)
+        except OSError as error:
+            if not is_ended_by_peer(error):
+                raise
+
     def receive(self, size: int) -> bytes:
         """Receives some bytes, or none after the peer has closed the connection."""
         self.socket.settimeout(self.deadline.remaining())
@@ -171,7 +195,7 @@ class Connection:
             # The bytes after the response belong to the caller.
             self._read_ahead = 1
         try:
-            self.send("\r\n".join([*lines, "", ""]).encode() + body, files)
+            self.send_request("\r\n".join([*lines, "", ""]).encode() + body, files)
             # HTTPResponse uses only the method makefile of a socket.
             response = http.client.HTTPResponse(self, method=method)  # type: ignore[arg-type]
             response.begin()

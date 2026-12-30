@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import http.client
 import io
 import os
@@ -14,11 +15,12 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from fakes import FakeGuest, FakeTest
+from fakes import FakeGuest, FakeTest, connection_of
 
 import kiln
-from kiln._connection import Deadline
+from kiln._connection import Connection, Deadline
 from kiln._messages import MAX_CONTENT_SIZE, Kind
+from kiln.guest import open_port
 
 
 def time_for_one_attempt() -> contextlib.AbstractContextManager[Any]:
@@ -57,6 +59,16 @@ class GuestTest(FakeTest):
             kiln.connect_to_guest(self.answering(b"refused reset\n"), 80)
         with self.assertRaises(kiln.ConnectionLostError):
             kiln.connect_to_guest(self.answering(b"conn"), 80)
+
+    def test_a_refusal_can_precede_the_request(self) -> None:
+        def refused(deadline: Deadline) -> Connection:
+            client, server = socket.socketpair()
+            with server:
+                server.sendall(b"refused too-many-connections\n")
+            return connection_of(client, deadline)
+
+        with self.assertRaisesRegex(kiln.KilnError, "refused: too-many-connections"):
+            open_port(refused, 80, Deadline(10))
 
 
 class GuestConnectionTest(FakeTest):
@@ -411,6 +423,28 @@ class CopyTest(FakeTest):
             guest.say(Kind.ENDED, {"exited": 0})
 
         self.agent(converse).copy_in(site, "/srv")
+
+    def test_a_copy_reports_the_reason_of_the_end(self) -> None:
+        def refuse(guest: FakeGuest) -> None:
+            guest.receive()
+            guest.say(Kind.REFUSED, {"reason": "not-permitted", "message": "read-only"})
+
+        send = Connection.send
+        for code in (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN):
+
+            def fail_after_request(
+                connection: Connection, content: bytes, files: Any = (), code: int = code
+            ) -> None:
+                if content[:1] == bytes([Kind.ENTRY]):
+                    raise OSError(code, "gone")
+                send(connection, content, files)
+
+            with (
+                self.subTest(errno.errorcode[code]),
+                mock.patch.object(Connection, "send", fail_after_request),
+                self.assertRaisesRegex(kiln.GuestPermissionError, "read-only"),
+            ):
+                self.agent(refuse).write_file("/etc/x", b"content")
 
     def test_a_file_is_written(self) -> None:
         def converse(guest: FakeGuest) -> None:

@@ -13,7 +13,7 @@ from typing import Any
 from unittest import mock
 
 from encrypted import EncryptedTest
-from fakes import NOT_FOUND, Answer, Request, vm_document
+from fakes import LARGE_SPEC, NOT_FOUND, Answer, Request, refuse_early, vm_document
 
 import kiln
 from kiln import _dumps
@@ -88,6 +88,13 @@ class RemoteTest(EncryptedTest):
             client.vm("other")
         self.assertEqual(caught.exception.code, kiln.ErrorCode.VM_NOT_FOUND)
         self.assertIsNone(client.socket)
+
+    def test_a_refusal_arrives_although_the_request_was_not_read(self) -> None:
+        address = self.host(refuse_early)
+        client = kiln.Client.remote(address, self.credentials(), timeout=10)
+        with self.assertRaises(kiln.ProblemError) as raised:
+            client.create(LARGE_SPEC)
+        self.assertEqual(raised.exception.code, kiln.ErrorCode.REQUEST_TOO_LARGE)
 
     def test_events_end_with_the_connection(self) -> None:
         event = {"id": 1, "time": "2026-12-23T01:02:03Z", "type": "started"}

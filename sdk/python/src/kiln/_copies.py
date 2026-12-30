@@ -11,7 +11,7 @@ import stat
 from collections.abc import Callable, Iterator
 from typing import Any, TypeGuard
 
-from ._connection import Connection
+from ._connection import Connection, is_ended_by_peer
 from ._messages import MAX_CONTENT_SIZE, Kind, fail, read_document, receive, send, send_document
 from .errors import AgentError, CopyTooLargeError
 
@@ -58,7 +58,9 @@ def _send_files(
         send_document(connection, Kind.REQUEST, {"write_files": {"path": target, "name": name}})
         send_all()
         send(connection, Kind.INPUT, b"")
-    except (BrokenPipeError, ConnectionResetError) as error:
+    except OSError as error:
+        if not is_ended_by_peer(error):
+            raise
         # The agent has closed the connection, and has probably sent the reason.
         broken = error
     kind, content = receive(connection)

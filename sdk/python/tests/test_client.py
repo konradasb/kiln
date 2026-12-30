@@ -9,7 +9,7 @@ import time
 import unittest
 from collections.abc import Callable
 
-from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
+from fakes import LARGE_SPEC, NOT_FOUND, Answer, FakeTest, Request, refuse_early, vm_document
 
 import kiln
 
@@ -148,6 +148,34 @@ class ClientTest(FakeTest):
         self.assertEqual(raised.exception.problem.status, 404)
         self.assertEqual(str(raised.exception), "There is no VM `web`. (Look.) [KILN-E0302]")
         self.assertEqual(self.requests[0].line, "POST /v1/vms/..%2Fa%20b%3Fc/stop")
+
+    def test_a_refusal_arrives_although_the_request_was_not_read(self) -> None:
+        connections: list[socket.socket] = []
+
+        def refuse(connection: socket.socket) -> None:
+            connections.append(connection)
+            refuse_early(connection)
+
+        client = kiln.Client(self.serve(refuse), timeout=10)
+        with self.assertRaises(kiln.ProblemError) as raised:
+            client.create(LARGE_SPEC)
+        self.assertEqual(raised.exception.code, kiln.ErrorCode.REQUEST_TOO_LARGE)
+        self.assertEqual(len(connections), 1)
+
+        # Without an answer, the request may have been handled or not.
+        with self.assertRaises(kiln.ConnectionLostError):
+            kiln.Client(self.serve(lambda _: None), timeout=10).create(LARGE_SPEC)
+
+    def test_the_time_limit_applies_to_an_unread_request(self) -> None:
+        is_over = threading.Event()
+
+        def ignore(_: socket.socket) -> None:
+            is_over.wait(5)
+
+        client = kiln.Client(self.serve(ignore), timeout=0.1)
+        with self.assertRaises(TimeoutError):
+            client.create(LARGE_SPEC)
+        is_over.set()
 
     def test_errors_without_a_response_are_distinct(self) -> None:
         with self.assertRaises(kiln.NotConnectedError):
