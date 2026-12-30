@@ -2,14 +2,10 @@
 
 use std::fs;
 
-use kiln_lab_files::wait_until;
 use serde_json::{Value, json};
 
 use crate::shares::{directory, wait_for_rounds};
-use crate::user::User;
-
-/// The option for a VM that supports hotplug.
-const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
+use crate::user::{HOTPLUG, User};
 
 /// A guest script that mounts a shared directory as soon as it is there, writes a file in each
 /// round, and unmounts the directory when the host creates a file in it.
@@ -22,14 +18,6 @@ const WRITE_UNTIL_REQUEST: &str = "busybox mount -t devtmpfs none /dev; echo REA
 const READ: &str = "busybox mount -t devtmpfs none /dev; echo READY; \
      until busybox mount -t virtiofs share0 /mnt 2>/dev/null; do busybox usleep 20000; done; \
      busybox cat /mnt/greeting; echo wrong >/mnt/file || echo REFUSED; busybox sleep 1000";
-
-/// Waits until the guest has printed this line. The kernel can print the script itself.
-fn wait_for_line(user: &User, name: &str, line: &str) {
-    wait_until(line, || {
-        let log = user.kiln(&["logs", name]);
-        log.lines().any(|other| other == line)
-    });
-}
 
 /// Returns the tags of the shared directories of a VM.
 fn tags(user: &User, name: &str) -> Vec<Value> {
@@ -50,7 +38,7 @@ fn a_running_vm_gets_and_loses_a_shared_directory() {
     let forkable = "--set=lifecycle.forkable=true";
     let run = ["run", "--detach", HOTPLUG, forkable];
     user.run_script(&run, "web", WRITE_UNTIL_REQUEST);
-    wait_for_line(&user, "web", "READY");
+    user.wait_for_line("web", "READY");
     assert_eq!(user.kiln(&["device", "add", "web", &share]), "share0\n");
     wait_for_rounds(&shared);
     assert_eq!(tags(&user, "web"), ["share0"]);
@@ -79,7 +67,7 @@ fn a_running_vm_gets_and_loses_a_shared_directory() {
     user.kiln(&["device", "rm", "web-1", "share1", "--timeout=60"]);
     wait_for_rounds(&shared);
     fs::write(shared.join("leave"), "").unwrap();
-    wait_for_line(&user, "web-1", "LEFT");
+    user.wait_for_line("web-1", "LEFT");
     user.kiln(&["device", "rm", "web-1", "share0", "--timeout=60"]);
     assert_eq!(tags(&user, "web-1"), Vec::<Value>::new());
     assert!(shared.join("round").exists());
@@ -101,11 +89,11 @@ fn a_read_only_directory_that_is_added_stays_unchanged() {
     let (shared, path) = directory(&user, "shared");
     fs::write(shared.join("greeting"), "HELLO\n").unwrap();
     user.run_script(&["run", "--detach", HOTPLUG], "web", READ);
-    wait_for_line(&user, "web", "READY");
+    user.wait_for_line("web", "READY");
     let share = format!("--share=path={path},read_only=true");
     assert_eq!(user.kiln(&["device", "add", "web", &share]), "share0\n");
-    wait_for_line(&user, "web", "HELLO");
-    wait_for_line(&user, "web", "REFUSED");
+    user.wait_for_line("web", "HELLO");
+    user.wait_for_line("web", "REFUSED");
     assert!(!shared.join("file").exists());
     user.kiln(&["rm", "--force", "web"]);
 }
@@ -122,7 +110,7 @@ fn an_unusable_shared_directory_is_refused() {
     user.kiln(&["rm", "--force", "fixed"]);
 
     user.run_script(&["run", "--detach", HOTPLUG], "web", script);
-    wait_for_line(&user, "web", "READY");
+    user.wait_for_line("web", "READY");
     let missing = ["device", "add", "web", "--share=/nowhere"];
     user.expect_failure(&missing, 1, "KILN-E0418");
     // The file of a device is not a directory.

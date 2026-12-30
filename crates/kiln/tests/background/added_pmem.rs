@@ -6,10 +6,7 @@ use std::path::PathBuf;
 use kiln_lab_files::wait_until;
 use serde_json::{Value, json};
 
-use crate::user::User;
-
-/// The option for a VM that supports hotplug.
-const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
+use crate::user::{HOTPLUG, User};
 
 /// The size of the images. It is valid for a writable image too.
 const SIZE: usize = 2 << 20;
@@ -35,14 +32,6 @@ fn image(user: &User, line: &str) -> (PathBuf, String) {
     fs::write(&path, content).unwrap();
     let text = path.to_str().unwrap().to_owned();
     (path, text)
-}
-
-/// Waits until the guest has printed this line. The kernel can print the script itself.
-fn wait_for_line(user: &User, name: &str, line: &str) {
-    wait_until(line, || {
-        let log = user.kiln(&["logs", name]);
-        log.lines().any(|other| other == line)
-    });
 }
 
 /// Returns the first lines of the images in each report of the guest.
@@ -143,12 +132,12 @@ fn a_removed_image_has_the_writes_of_the_guest_and_is_unlocked() {
     let (path, text) = image(&user, "data");
     let option = format!("--pmem={text}");
     user.run_script(&["run", "--detach", HOTPLUG], "web", WRITE);
-    wait_for_line(&user, "web", "READY");
+    user.wait_for_line("web", "READY");
     assert_eq!(user.kiln(&["device", "add", "web", &option]), "pmem0\n");
-    wait_for_line(&user, "web", "LEFT");
+    user.wait_for_line("web", "LEFT");
     let script = "echo READY; busybox sleep 1000";
     user.run_script(&["run", "--detach", HOTPLUG], "other", script);
-    wait_for_line(&user, "other", "READY");
+    user.wait_for_line("other", "READY");
     let add = ["device", "add", "other", &option];
     user.expect_failure(&add, 1, "KILN-E0403");
     user.kiln(&["device", "rm", "web", "pmem0", "--timeout=60"]);
@@ -170,7 +159,7 @@ fn an_unusable_pmem_device_is_refused() {
     user.kiln(&["rm", "--force", "fixed"]);
 
     user.run_script(&["run", "--detach", HOTPLUG], "web", script);
-    wait_for_line(&user, "web", "READY");
+    user.wait_for_line("web", "READY");
     let missing = ["device", "add", "web", "--pmem=/nowhere"];
     user.expect_failure(&missing, 1, "KILN-E0401");
     let unknown = ["device", "rm", "web", "pmem0"];

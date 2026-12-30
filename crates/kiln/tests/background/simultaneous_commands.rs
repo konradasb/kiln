@@ -10,21 +10,15 @@ use std::time::Duration;
 use kiln_lab_files::{end_of, wait_until};
 use serde_json::Value;
 
-use crate::interruptions::send;
+use crate::interruptions::{SIGTERM, send};
 use crate::kill;
-use crate::user::{COUNT, Outcome, User};
-
-/// The number of SIGTERM.
-const SIGTERM: i32 = 15;
+use crate::user::{COUNT, FORKABLE, Outcome, User};
 
 /// The number of attempts to interrupt a command, each at a later moment.
 const ATTEMPTS: u32 = 40;
 
 /// The time between the moments of two attempts.
 const STEP: Duration = Duration::from_millis(2);
-
-/// The options for a VM that supports fork.
-const FORKABLE: &str = "--set=lifecycle.forkable=true";
 
 /// Starts a command without an output.
 fn start(user: &User, arguments: &[&str]) -> Child {

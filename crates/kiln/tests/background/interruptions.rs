@@ -17,7 +17,7 @@ use crate::snapshots::wait_until_it_counts;
 use crate::user::{COUNT, Storage, User};
 
 /// The number of SIGTERM.
-const SIGTERM: i32 = 15;
+pub(crate) const SIGTERM: i32 = 15;
 
 /// The maximum number of snapshots that may finish before their interruption.
 const MAX_ATTEMPTS: u32 = 10;

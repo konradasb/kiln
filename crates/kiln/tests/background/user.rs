@@ -21,6 +21,12 @@ pub(crate) const AGENT: &str = "busybox mount -t devtmpfs none /dev; busybox mou
 pub(crate) const COUNT: &str =
     "i=0; while true; do echo COUNT $i; i=$((i + 1)); busybox usleep 20000; done";
 
+/// The option for a VM that supports fork.
+pub(crate) const FORKABLE: &str = "--set=lifecycle.forkable=true";
+
+/// The option for a VM that supports hotplug.
+pub(crate) const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
+
 /// A user with VMs that are not visible to other users.
 pub(crate) struct User {
     /// The runtime directory.
@@ -219,6 +225,14 @@ impl User {
     /// Waits until the guest has printed a text.
     pub(crate) fn wait_for_output(&self, name: &str, text: &str) {
         wait_until(text, || self.kiln(&["logs", name]).contains(text));
+    }
+
+    /// Waits until the guest has printed this line. The kernel can print the script itself.
+    pub(crate) fn wait_for_line(&self, name: &str, line: &str) {
+        wait_until(line, || {
+            let log = self.kiln(&["logs", name]);
+            log.lines().any(|other| other == line)
+        });
     }
 
     /// Prints the state of a VM, its use of the CPUs, and the end of its log, which show why a test

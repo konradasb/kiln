@@ -14,10 +14,7 @@ use serde_json::{Value, json};
 use crate::kill;
 use crate::networks::greeting;
 use crate::snapshots::wait_until_it_counts;
-use crate::user::{COUNT, User};
-
-/// The options for a VM that supports fork.
-const FORKABLE: &str = "--set=lifecycle.forkable=true";
+use crate::user::{COUNT, FORKABLE, User};
 
 /// A guest script that greets each vsock client.
 const GREET: &str = "busybox nc -lk -p 7000 -e busybox echo HELLO & echo READY; wait";

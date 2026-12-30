@@ -8,10 +8,7 @@ use kiln_lab_files::{host_device, wait_until};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
-use crate::user::User;
-
-/// The option for a VM that supports hotplug.
-const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
+use crate::user::{HOTPLUG, User};
 
 /// A guest script that reports the first word of the second disk and the network cards.
 const REPORT: &str = "busybox mount -t devtmpfs none /dev; busybox mount -t sysfs none /sys; \
