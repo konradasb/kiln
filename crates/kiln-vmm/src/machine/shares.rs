@@ -164,9 +164,11 @@ fn open_directory(share: &ShareSpec, passed: &PassedFiles) -> io::Result<OwnedFd
 /// Returns the error for a shared directory.
 fn error_of(share: &ShareSpec, source: io::Error) -> MachineError {
     let source = match source.kind() {
-        ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset => {
-            io::Error::other("its file server has exited")
-        }
+        // macOS returns the last one if the server exits during a write.
+        ErrorKind::UnexpectedEof
+        | ErrorKind::BrokenPipe
+        | ErrorKind::ConnectionReset
+        | ErrorKind::NotConnected => io::Error::other("its file server has exited"),
         ErrorKind::TimedOut => io::Error::other(
             "its file server has not responded in time; the file system of the host may be slow",
         ),
@@ -191,6 +193,23 @@ mod tests {
             let size = max_nodes_size(directories).as_usize();
             assert!(size > 0);
             assert!(size * directories <= MAX_NODES_SIZE.as_usize());
+        }
+    }
+
+    #[test]
+    fn an_error_names_the_exit_of_the_file_server() {
+        let share: ShareSpec = serde_json::from_str(r#"{"path": "/srv"}"#).unwrap();
+        for kind in [
+            ErrorKind::UnexpectedEof,
+            ErrorKind::BrokenPipe,
+            ErrorKind::ConnectionReset,
+            ErrorKind::NotConnected,
+        ] {
+            let error = error_of(&share, kind.into());
+            let MachineError::Share { source, .. } = error else {
+                panic!("{error:?}");
+            };
+            assert_eq!(source.to_string(), "its file server has exited");
         }
     }
 }
