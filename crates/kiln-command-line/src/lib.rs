@@ -11,7 +11,7 @@ mod attach;
 mod background;
 mod balloon;
 mod change_state;
-#[cfg(any(feature = "reference", all(test, target_os = "linux")))]
+#[cfg(any(feature = "reference", test))]
 mod command_reference;
 mod command_trace;
 mod completion;

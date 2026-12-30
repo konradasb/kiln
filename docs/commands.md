@@ -388,10 +388,9 @@ kiln run --detach --name web --memory 1GiB --set memory.max=8GiB -f vm.toml
 kiln resize web --memory 4GiB
 kiln inspect web | jq .memory.size                # progress
 kiln resize web --disk disk0=20GiB                # then run resize2fs in the guest
+kiln run --detach --name ci --set cpu.max=8 -f vm.toml
+kiln resize ci --cpus 8
 ```
-
-  kiln run --detach --name ci --set cpu.max=8 -f vm.toml
-  kiln resize ci --cpus 8
 
 ## kiln update
 
@@ -784,7 +783,9 @@ kiln debug web
 
 The command speaks the remote protocol of GDB on standard input and output, so GDB starts it itself:
 
-  gdb vmlinux -ex 'target remote | kiln debug web'
+```text
+gdb vmlinux -ex 'target remote | kiln debug web'
+```
 
 The VM pauses until the debugger continues it. After `detach`, `quit` or the end of this command, it
 runs as before.
@@ -1738,12 +1739,14 @@ descriptors are sent with the first bytes, in the order of the flags, so the req
 first one as `{"fd": 0}`.
 
 Each FILE is one of:
-  /dev/fd/N          a file descriptor inherited from the caller
-  listen=PATH        a new listening Unix socket at this path, for example for the child of a fork
-  tap=NAME           a tap device, by name
-  network=CARD       a new network for a network card, which is JSON as in the spec of a VM
-  served=DISK        the disk server of a disk, which is JSON as in the spec of a VM
-  vhost-user=DEVICE  the back end of a vhost-user device, which is JSON as in the spec of a VM
+```text
+/dev/fd/N          a file descriptor inherited from the caller
+listen=PATH        a new listening Unix socket at this path, for example for the child of a fork
+tap=NAME           a tap device, by name
+network=CARD       a new network for a network card, which is JSON as in the spec of a VM
+served=DISK        the disk server of a disk, which is JSON as in the spec of a VM
+vhost-user=DEVICE  the back end of a vhost-user device, which is JSON as in the spec of a VM
+```
 
 With `tap=NAME,queues=N`, the flag opens a tap device with the flag `multi_queue`, and passes N
 descriptors: one for each queue.

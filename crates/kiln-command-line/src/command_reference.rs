@@ -85,10 +85,32 @@ fn write_command(page: &mut String, command: &Command, heading: &str) {
     }
     line(page, format_args!("```"));
     if !notes.is_empty() {
-        line(page, format_args!("\n{}", notes.trim_end()));
+        page.push('\n');
+        write_notes(page, notes.trim_end());
     }
     for subcommand in subcommands(command) {
         write_command(page, subcommand, "###");
+    }
+}
+
+/// Writes the paragraphs after the examples. Indented lines are code, except in a list.
+fn write_notes(page: &mut String, notes: &str) {
+    let mut is_in_list = false;
+    let mut is_in_code = false;
+    for text in notes.lines() {
+        is_in_list = text.starts_with("- ") || is_in_list && text.starts_with(' ');
+        let code = text.strip_prefix("  ").filter(|_| !is_in_list);
+        if code.is_some() != is_in_code {
+            line(
+                page,
+                format_args!("{}", if is_in_code { "```" } else { "```text" }),
+            );
+            is_in_code = !is_in_code;
+        }
+        line(page, format_args!("{}", code.unwrap_or(text)));
+    }
+    if is_in_code {
+        line(page, format_args!("```"));
     }
 }
 
@@ -156,14 +178,43 @@ fn line(page: &mut String, text: std::fmt::Arguments<'_>) {
     let _ = writeln!(page, "{text}");
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn indented_notes_are_code() {
+        let mut page = String::new();
+        let notes =
+            "Run:\n\n  one\n    two\n\nEach is:\n  three\n\n- A point, which\n  continues.\n\nEnd.";
+        write_notes(&mut page, notes);
+        let expected = "Run:\n\n```text\none\n  two\n```\n\nEach is:\n```text\nthree\n```\n\n\
+                        - A point, which\n  continues.\n\nEnd.\n";
+        assert_eq!(page, expected);
+    }
+
+    /// The page. `cargo xtask generate-command-reference` updates it.
+    const PAGE: &str = include_str!("../../../docs/commands.md");
+
+    /// Another host lacks some commands, so this test compares the sections of single commands.
+    #[test]
+    fn the_sections_of_the_reference_are_up_to_date() {
+        let page = page();
+        let (_, commands) = page.split_once("\n## kiln ").unwrap();
+        for section in commands
+            .split("\n## ")
+            .flat_map(|part| part.split("\n### "))
+        {
+            let is_list = section.contains("| Command | Description |");
+            assert!(is_list || PAGE.contains(section.trim_end()), "{section}");
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
     fn the_reference_is_up_to_date() {
         assert!(
-            page() == include_str!("../../../docs/commands.md"),
+            page() == PAGE,
             "docs/commands.md is out of date: run `cargo xtask generate-command-reference`"
         );
     }

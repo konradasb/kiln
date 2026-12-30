@@ -16,7 +16,6 @@ Examples:
   kiln resize web --memory 4GiB
   kiln inspect web | jq .memory.size                # progress
   kiln resize web --disk disk0=20GiB                # then run resize2fs in the guest
-
   kiln run --detach --name ci --set cpu.max=8 -f vm.toml
   kiln resize ci --cpus 8")]
 pub(crate) struct Resize {
