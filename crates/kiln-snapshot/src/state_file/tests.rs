@@ -191,3 +191,24 @@ proptest! {
         prop_assert!(read_state::<Value>(&file[..]).is_err());
     }
 }
+
+#[test]
+fn a_state_file_is_complete_with_its_last_byte() {
+    let is_complete = |file: &str| is_complete_state(file.as_bytes()).unwrap();
+    assert!(is_complete(FORMAT_1));
+    for length in 0..FORMAT_1.len() {
+        assert!(!is_complete(&FORMAT_1[..length]), "{length}");
+        // The size of the file was set before.
+        let zeros = "\0".repeat(FORMAT_1.len() - length);
+        let file = format!("{}{zeros}", &FORMAT_1[..length]);
+        assert!(!is_complete(&file), "{length}");
+    }
+    // A newer version of Kiln wrote this file.
+    let newer = FORMAT_1.replace("{\"kiln_snapshot\":1,", "{\"kiln_snapshot\":9999,");
+    assert!(is_complete(&newer));
+    let huge = FORMAT_1.replace(
+        "\"state_bytes\":15,",
+        "\"state_bytes\":18446744073709551615,",
+    );
+    assert!(!is_complete(&huge));
+}

@@ -149,6 +149,45 @@ pub fn read_description(file: impl Read) -> Result<Description, ReadError> {
     Ok(read_header(&mut file)?.description)
 }
 
+/// Returns whether a state file in any format was written up to its end. Neither the checksum nor
+/// the machine state is verified.
+///
+/// # Errors
+///
+/// Fails if the file cannot be read.
+pub fn is_complete_state(file: impl Read) -> io::Result<bool> {
+    let mut file = BufReader::new(file);
+    let header = match read_header(&mut file) {
+        Ok(header) => header,
+        Err(ReadError::File(error)) => return Err(error),
+        Err(_) => return Ok(false),
+    };
+    // The size is untrusted, so the buffer has a fixed size. `io::copy` could make system calls
+    // that a confined thread is not allowed to make.
+    let mut buffer = [0; 4096];
+    let mut left = header.state_bytes;
+    while left > 0 {
+        let part = usize::try_from(left).map_or(buffer.len(), |left| left.min(buffer.len()));
+        let part = &mut buffer[..part];
+        if !read_whole(&mut file, part)? {
+            return Ok(false);
+        }
+        left = left.saturating_sub(u64::try_from(part.len()).unwrap_or(left));
+    }
+    // The line ending is the last byte of the file.
+    let mut end = [0];
+    Ok(read_whole(&mut file, &mut end)? && end == *b"\n")
+}
+
+/// Fills the buffer. Returns false if the file ends before.
+fn read_whole(file: &mut impl Read, buffer: &mut [u8]) -> io::Result<bool> {
+    match file.read_exact(buffer) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Reads the machine state of a snapshot, and converts it to the newest format. The values are not
 /// validated: the caller must check them during the restore.
 ///
@@ -209,13 +248,11 @@ fn read_body(file: &mut impl Read, size: u64, checksum: Checksum) -> Result<Vec<
     let mut state = Vec::new();
     file.take(size).read_to_end(&mut state)?;
     let mut end = [0];
-    match file.read_exact(&mut end) {
-        Ok(()) if end == *b"\n" => {}
-        Ok(()) => return Err(ReadError::Damaged("the state is longer than specified")),
-        Err(error) if error.kind() == ErrorKind::UnexpectedEof => {
-            return Err(ReadError::Damaged("the state file is truncated"));
-        }
-        Err(error) => return Err(error.into()),
+    if !read_whole(file, &mut end)? {
+        return Err(ReadError::Damaged("the state file is truncated"));
+    }
+    if end != *b"\n" {
+        return Err(ReadError::Damaged("the state is longer than specified"));
     }
     if Checksum::of(&state) != checksum {
         return Err(ReadError::Damaged(

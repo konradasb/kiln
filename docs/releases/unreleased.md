@@ -789,3 +789,5 @@ the release page on GitHub shows this text.
 - A VM in a container starts after a kill of its previous process during the creation of the API or
   vsock socket. Previously, it failed with the error `Address already in use` if both processes had
   the same process ID.
+- `lifecycle.panic_snapshot` replaces a snapshot whose process was killed while it was writing the
+  file `state`. Previously, Kiln took it for a complete one, and saved no later panic.

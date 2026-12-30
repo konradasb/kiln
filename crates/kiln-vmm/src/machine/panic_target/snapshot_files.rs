@@ -9,7 +9,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
-use kiln_snapshot::{MEMORY_FILE, STATE_FILE, SavedDisk, read_description};
+use kiln_snapshot::{MEMORY_FILE, STATE_FILE, SavedDisk, is_complete_state};
 use kiln_spec::DiskSpec;
 use rustix::fs::{Mode, OFlags};
 
@@ -64,11 +64,12 @@ fn open_directory(path: &Path, passed: &PassedFiles) -> io::Result<OwnedFd> {
     Ok(rustix::fs::open(path, flags, Mode::empty())?)
 }
 
-/// Returns whether this state file belongs to a complete snapshot. Until the end of a snapshot, the
-/// file is empty or contains only zeros.
+/// Returns whether this state file belongs to a complete snapshot, in any format. Until the end of
+/// a snapshot, the file is empty or contains only zeros. A kill of the process can leave a part of
+/// the state.
 pub(super) fn has_snapshot(mut state: &File) -> io::Result<bool> {
     state.rewind()?;
-    Ok(read_description(state).is_ok())
+    is_complete_state(state)
 }
 
 #[cfg(test)]
@@ -164,6 +165,22 @@ mod tests {
         assert!(has_snapshot(&files.state).unwrap());
         drop(files);
         assert!(open(&path).unwrap().is_none());
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn a_snapshot_with_an_incomplete_state_is_replaced() {
+        let path = directory("cut");
+        let files = open(&path).unwrap().unwrap();
+        complete(&files);
+        let length = files.state.metadata().unwrap().len();
+        // The process was killed while it was writing the state. The size of the file can be set
+        // before.
+        for incomplete in [length, length - 1] {
+            files.state.set_len(length - 1).unwrap();
+            files.state.set_len(incomplete).unwrap();
+            assert!(!has_snapshot(&files.state).unwrap(), "{incomplete}");
+        }
         fs::remove_dir_all(path).unwrap();
     }
 
