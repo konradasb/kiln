@@ -341,3 +341,31 @@ fn a_child_has_a_network_of_its_own() {
         &format!("{FROM_HOST} over TCP"),
     );
 }
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn no_child_remains_if_the_vm_is_killed_during_a_fork() {
+    /// The time between the moments of two attempts. A fork takes about 40 ms.
+    const STEP: Duration = Duration::from_millis(3);
+
+    let host = Host::new();
+    let mut failures = 0;
+    for attempt in 0..20 {
+        host.start_shell("web", &[FORKABLE]);
+        let process = host.process_of("web").to_string();
+        let mut fork = host.kiln(&["fork", "--name=one", "--name=two", "web"]);
+        let fork = thread::spawn(move || run_program(&mut fork).unwrap());
+        thread::sleep(STEP * attempt);
+        let kill = Command::new("kill").args(["-9", &process]).status();
+        assert!(kill.unwrap().success());
+        if fork.join().unwrap().status.success() {
+            host.output_of(&["rm", "--force", "one", "two"]);
+        } else {
+            failures += 1;
+        }
+        host.output_of(&["rm", "--force", "web"]);
+        wait_until("all processes have ended", || processes(&host).is_empty());
+        assert_eq!(host.output_of(&["ps"]).lines().count(), 1, "{attempt}");
+    }
+    assert!(failures > 0);
+}

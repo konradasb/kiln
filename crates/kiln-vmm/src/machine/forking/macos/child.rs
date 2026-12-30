@@ -57,7 +57,7 @@ impl Files {
 impl Parcel {
     /// Lives as the child: creates its VM, and calls the main function once the helper has
     /// confirmed that the parent knows this process. Returns the exit code.
-    pub(super) fn live(self, memory: GuestMemory, mut confirmations: &PipeReader) -> u8 {
+    pub(super) fn live(self, memory: GuestMemory, confirmations: &PipeReader) -> u8 {
         let Self {
             mut description,
             layers,
@@ -73,11 +73,16 @@ impl Parcel {
         let mut files = Files(files.into_iter());
         let vm = replace_standard_files(&mut files)
             .and_then(|()| create_vm(description, layers, memory, &mut files));
-        if confirmations.read_exact(&mut [0]).is_err() {
+        if !is_confirmed(confirmations) {
             return 1;
         }
         main(vm, own_files, &message)
     }
+}
+
+/// Waits until the parent knows one more child. Returns false if the helper has ended before that.
+fn is_confirmed(mut confirmations: &PipeReader) -> bool {
+    confirmations.read_exact(&mut [0]).is_ok()
 }
 
 /// Removes the last files, and returns them in their order.
@@ -230,9 +235,19 @@ fn devices(
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Write, pipe};
     use std::os::fd::AsRawFd;
 
     use super::*;
+
+    #[test]
+    fn each_child_needs_a_confirmation() {
+        let (confirmations, mut helper) = pipe().unwrap();
+        helper.write_all(&[1; 2]).unwrap();
+        drop(helper);
+        let children = [(); 3].map(|()| is_confirmed(&confirmations));
+        assert_eq!(children, [true, true, false]);
+    }
 
     #[test]
     fn the_last_files_are_for_the_main_function() {
