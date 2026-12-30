@@ -405,7 +405,13 @@ fn a_file_keeps_the_newest_output() {
     }
     drop(client);
     port.end();
-    assert!((KEEP..KEEP * 5 / 4 + 8192).contains(&largest), "{largest}");
+    // APFS frees the storage of a hole later.
+    let excess = if cfg!(target_os = "macos") {
+        3 * KEEP
+    } else {
+        KEEP / 4 + 8192
+    };
+    assert!((KEEP..KEEP + excess).contains(&largest), "{largest}");
     let mut bytes = Vec::new();
     written.read_to_end(&mut bytes).unwrap();
     let expected = [b"before", &*line.repeat(1000)].concat();
