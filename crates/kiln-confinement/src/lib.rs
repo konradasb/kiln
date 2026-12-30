@@ -74,3 +74,23 @@ pub enum ThreadKind {
     /// filter allows it to open files for reading, and the path rules decide which ones.
     ImageDownloader,
 }
+
+/// The kind of directory entries that a thread may remove.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Removal {
+    /// Files and sockets.
+    Files,
+    /// Empty directories.
+    Directories,
+}
+
+/// The degree to which a host enforces the Landlock rules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathRulesSupport {
+    /// The host enforces all rules.
+    Full,
+    /// The host has an older kernel, which enforces some rules.
+    Partial,
+    /// The host does not support Landlock.
+    Missing,
+}

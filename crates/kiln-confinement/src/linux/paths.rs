@@ -12,20 +12,11 @@ use landlock::{
     Scope,
 };
 
-use crate::ConfinementError;
+use crate::{ConfinementError, PathRulesSupport, Removal};
 
 /// The newest Landlock version whose features are used, available since Linux 6.12. An older kernel
 /// enforces the part that it supports.
 const VERSION: ABI = ABI::V6;
-
-/// The kind of directory entries that a thread may remove.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Removal {
-    /// Files and sockets.
-    Files,
-    /// Empty directories.
-    Directories,
-}
 
 /// The access of a thread to the files in a directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,17 +62,6 @@ pub(crate) enum Connections {
     None,
     /// The thread can connect to every port.
     AnyPort,
-}
-
-/// The degree to which a host enforces the Landlock rules.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PathRulesSupport {
-    /// The host enforces all rules.
-    Full,
-    /// The host has an older kernel, which enforces some rules.
-    Partial,
-    /// The host does not support Landlock.
-    Missing,
 }
 
 /// The Landlock rules of a thread, for paths, TCP ports and abstract Unix sockets.
