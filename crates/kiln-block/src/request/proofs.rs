@@ -3,9 +3,11 @@
 
 use std::mem::ManuallyDrop;
 
-use kiln_overlay::Run;
+use kiln_overlay::{Overlay, Place, Run};
 
+use super::location::Part;
 use super::*;
+use crate::disk::SECTOR_SIZE;
 
 /// Returns a read or a write of any range of a disk with this number of sectors, of which any part
 /// is complete.

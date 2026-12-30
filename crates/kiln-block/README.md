@@ -316,6 +316,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |
 | `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
+| `request/location.rs` | The location of the data in the files of a disk |
 | `request/parts_ahead.rs` | The announcement of the later parts of a read |
 | `ring.rs`, `ring/operation.rs`, `kernel_queues.rs` | Requests in flight, their operations, and the memory of a ring |
 | `ring/direct_requests.rs`, `ring/bounce.rs` | Requests to a disk with direct I/O, and transfers through an aligned buffer |
