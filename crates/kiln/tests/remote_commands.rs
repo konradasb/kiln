@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kiln_api::{SavingState, Server, SimulatedService, SnapshotFormats, Version};
-use kiln_lab_files::run_program;
+use kiln_lab_files::{result_of, run_program};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm};
 use kiln_test_files::TestDirectory;
@@ -130,7 +130,7 @@ impl Drop for RemoteVm {
     fn drop(&mut self) {
         self.is_over.store(true, Ordering::Relaxed);
         for server in self.servers.drain(..) {
-            server.join().unwrap();
+            let () = result_of("the last turn of a server", server);
         }
     }
 }

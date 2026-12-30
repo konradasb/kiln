@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
 
-use kiln_lab_files::{LimitedReader, RunningProgram, end_of, lab_kernel, run_program, wait_until};
+use kiln_lab_files::{
+    LimitedReader, RunningProgram, end_of, lab_kernel, result_of, run_program, wait_until,
+};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, MigrationOptions, VmState};
 use kiln_tls::TestAuthority;
@@ -232,33 +234,31 @@ fn a_change_that_the_destination_would_miss_is_refused() {
     listener.set_nonblocking(true).unwrap();
     let deadline = r#"--set=lifecycle.deadline={"after_ms":3600000,"action":"pause"}"#;
     let change = ["update", "web", deadline];
-    thread::scope(|scope| {
-        let options = MigrationOptions::default();
-        let migration =
-            scope.spawn(move || source.migrate("web", &Client::new(destination), &options));
-        let mut accepted = None;
-        wait_until("the connection of the source", || {
-            accepted = listener.accept().ok();
-            accepted.is_some()
-        });
-        let (mut connection, _) = accepted.unwrap();
-        let mut reader = LimitedReader::new(connection.try_clone().unwrap());
-        let mut request = Vec::new();
-        while !request.ends_with(b"}") {
-            let mut piece = [0; 1000];
-            let length = reader.read(&mut piece).unwrap();
-            assert_ne!(length, 0, "incomplete request");
-            request.extend(&piece[..length]);
-        }
-        let response = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n\
-                        Upgrade: kiln-migration\r\n\r\n";
-        connection.write_all(response.as_bytes()).unwrap();
-        // The guest is paused already, so its state is final when the source sends a message.
-        reader.read_exact(&mut [0]).unwrap();
-        user.expect_failure(&change, 1, "KILN-E0502");
-        drop((connection, reader));
-        migration.join().unwrap().unwrap_err();
+    let options = MigrationOptions::default();
+    let migration =
+        thread::spawn(move || source.migrate("web", &Client::new(destination), &options));
+    let mut accepted = None;
+    wait_until("the connection of the source", || {
+        accepted = listener.accept().ok();
+        accepted.is_some()
     });
+    let (mut connection, _) = accepted.unwrap();
+    let mut reader = LimitedReader::new(connection.try_clone().unwrap());
+    let mut request = Vec::new();
+    while !request.ends_with(b"}") {
+        let mut piece = [0; 1000];
+        let length = reader.read(&mut piece).unwrap();
+        assert_ne!(length, 0, "incomplete request");
+        request.extend(&piece[..length]);
+    }
+    let response = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n\
+                    Upgrade: kiln-migration\r\n\r\n";
+    connection.write_all(response.as_bytes()).unwrap();
+    // The guest is paused already, so its state is final when the source sends a message.
+    reader.read_exact(&mut [0]).unwrap();
+    user.expect_failure(&change, 1, "KILN-E0502");
+    drop((connection, reader));
+    result_of("the end of the migration", migration).unwrap_err();
     // The guest stays here, and so does the change.
     user.kiln(&change);
     let spec = user.inspect("web")["spec"].clone();

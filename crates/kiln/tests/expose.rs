@@ -13,8 +13,8 @@ use std::time::Duration;
 use std::{fs, thread};
 
 use kiln_lab_files::{
-    LimitedReader, RunningProgram, end_of, kiln_program, lab_kernel, lab_root_disk, run_program,
-    wait_until,
+    LimitedReader, RunningProgram, end_of, kiln_program, lab_kernel, lab_root_disk, result_of,
+    run_program, wait_until,
 };
 use kiln_sdk::{ByteSize, Client, ClientCredentials, SnapshotOptions, VmState};
 use kiln_test_files::TestDirectory;
@@ -148,13 +148,16 @@ fn a_client_with_a_certificate_can_use_the_complete_api() {
     exposed.create("busybox poweroff -f");
 
     // The event stream ends when the VM is deleted.
-    let events = thread::scope(|scope| {
-        let follower = scope.spawn(|| exposed.send("GET", "/v1/vms/web/events", ""));
-        exposed.wait_for_state("stopped");
-        let deleted = exposed.send("DELETE", "/v1/vms/web", "");
-        assert!(deleted.starts_with("HTTP/1.1 204 "), "{deleted}");
-        follower.join().unwrap()
+    let mut stream = exposed.request("GET", "/v1/vms/web/events", "");
+    let follower = thread::spawn(move || {
+        let mut events = String::new();
+        stream.read_to_string(&mut events).unwrap();
+        events
     });
+    exposed.wait_for_state("stopped");
+    let deleted = exposed.send("DELETE", "/v1/vms/web", "");
+    assert!(deleted.starts_with("HTTP/1.1 204 "), "{deleted}");
+    let events = result_of("the end of the event stream", follower);
     assert!(events.contains(r#""type":"stopped""#), "{events}");
     // The gateway exits, because the API socket no longer exists.
     assert!(end_of(&mut exposed.served).unwrap().success());
@@ -238,7 +241,7 @@ fn the_sdk_controls_a_remote_vm() {
         assert_ne!(console.read_line(&mut line).unwrap(), 0);
     }
     is_answered.store(true, Ordering::Relaxed);
-    typist.join().unwrap();
+    let () = result_of("the end of the input", typist);
 
     // The directory and the stream contain complete snapshots, and the VM still runs.
     let options = SnapshotOptions::default();
