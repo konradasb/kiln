@@ -1,17 +1,19 @@
-//! The thread of one vCPU.
+//! The thread of one vCPU, and its handle.
+
+mod vcpu_loop;
 
 use std::convert::Infallible;
 use std::fmt::{self, Debug, Formatter};
 use std::hint::spin_loop;
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kiln_confinement::Confinement;
 use kiln_hypervisor::{ClockReading, VcpuAvailability, VcpuClock, VcpuState};
-use kiln_hypervisor::{HypervisorError, StatisticsSource, Vcpu, VcpuInterrupter, VcpuStop};
+use kiln_hypervisor::{HypervisorError, StatisticsSource, Vcpu, VcpuInterrupter};
 use kiln_thread::{IdleThread, processor_time_of_thread};
 
 use super::{EventListener, PAUSE_DELAY, PAUSE_POLL_TIME};
@@ -19,6 +21,7 @@ use super::{Preparation, Visit};
 use super::{VcpuActivity, VcpuEvent, VcpuEventKind, VcpuThreadError};
 use crate::Devices;
 use crate::prepared_threads::start_thread;
+use vcpu_loop::VcpuLoop;
 
 /// A request to a vCPU thread. The thread ends when no more requests are possible.
 enum Request {
@@ -463,114 +466,6 @@ impl Drop for VcpuThread {
         {
             // This fails if the thread has panicked, which has already been reported.
             let _ = handle.join();
-        }
-    }
-}
-
-/// The data of the thread.
-struct VcpuLoop {
-    /// The index of the vCPU.
-    vcpu_index: usize,
-    /// The vCPU.
-    vcpu: Box<dyn Vcpu>,
-    /// The state at the start of the thread.
-    initial_state: VcpuState,
-    /// The devices of the guest.
-    devices: Arc<Devices>,
-    /// The receiver of vCPU events.
-    listener: EventListener,
-    /// The receiver of requests.
-    requests: Receiver<Request>,
-    /// The sender of responses.
-    responses: Sender<Response>,
-}
-
-/// The reason why a vCPU is not running.
-enum Pause {
-    /// A request was completed, with this response.
-    Requested(Response),
-    /// The vCPU stopped by itself.
-    ByItself(VcpuEventKind),
-    /// No more requests are possible.
-    Ended,
-}
-
-impl VcpuLoop {
-    /// Processes requests until no more are possible.
-    fn wait_and_run(mut self) {
-        while let Ok(request) = self.requests.recv() {
-            let pause = match request {
-                Request::Resume => self.run(),
-                // The vCPU had already stopped by itself.
-                Request::Pause => Pause::Requested(Ok(())),
-                Request::Reset(preparation) => Pause::Requested(self.reset(preparation)),
-                Request::Save(state, at) => {
-                    // There is no receiver if another vCPU has failed.
-                    let _ = state.send(self.save(&at));
-                    continue;
-                }
-                Request::Visit(visit) => {
-                    visit(&*self.vcpu);
-                    continue;
-                }
-                Request::Restore(state) => {
-                    // A reset must not give the guest the processor of a new vCPU.
-                    self.initial_state.adopt_processor(&state);
-                    Pause::Requested(self.vcpu.set_state(&state))
-                }
-                Request::SetAvailability(availability) => {
-                    Pause::Requested(self.vcpu.set_availability(availability))
-                }
-                Request::SetClock(clock, at) => Pause::Requested(self.vcpu.set_clock(&clock, &at)),
-            };
-            match pause {
-                Pause::Requested(response) => {
-                    // There is no receiver if another vCPU did not respond.
-                    let _ = self.responses.send(response);
-                }
-                Pause::ByItself(kind) => (self.listener)(VcpuEvent {
-                    vcpu_index: self.vcpu_index,
-                    kind,
-                }),
-                Pause::Ended => return,
-            }
-        }
-    }
-
-    /// Restores the initial state of the vCPU, and prepares it.
-    fn reset(&self, preparation: Option<Preparation>) -> Response {
-        self.vcpu.set_state(&self.initial_state)?;
-        preparation.map_or(Ok(()), |prepare| prepare(&*self.vcpu))
-    }
-
-    /// Returns the state of the vCPU, and its clock at this time.
-    fn save(&self, at: &ClockReading) -> SavedState {
-        // The clock contains the deadline of the timer, and the state its pending interrupt. If the
-        // timer expires between the two reads, both contain it, and the guest receives one
-        // additional interrupt. In the reverse order, neither would contain it, and a guest that
-        // waits for the timer would hang.
-        let clock = self.vcpu.clock(at)?;
-        Ok((self.vcpu.state()?, clock))
-    }
-
-    /// Runs the vCPU until a request or until it stops by itself.
-    fn run(&mut self) -> Pause {
-        self.vcpu.report_pause();
-        loop {
-            match self.vcpu.run(&*self.devices) {
-                Ok(VcpuStop::Interrupted) => match self.requests.try_recv() {
-                    Ok(Request::Pause) => return Pause::Requested(Ok(())),
-                    Err(TryRecvError::Disconnected) => return Pause::Ended,
-                    // The interruption was for a request that has already been processed. There are
-                    // no other requests while the vCPU is running.
-                    Ok(_) | Err(TryRecvError::Empty) => {}
-                },
-                Ok(VcpuStop::Reset) => return Pause::ByItself(VcpuEventKind::Reset),
-                Ok(VcpuStop::TripleFault) => return Pause::ByItself(VcpuEventKind::TripleFault),
-                Ok(VcpuStop::PowerOff) => return Pause::ByItself(VcpuEventKind::PowerOff),
-                Ok(VcpuStop::Trap(trap)) => return Pause::ByItself(VcpuEventKind::Trap(trap)),
-                Err(error) => return Pause::ByItself(VcpuEventKind::Failed(error)),
-            }
         }
     }
 }
