@@ -20,9 +20,14 @@ fn stream() -> (FrameStream, UnixStream) {
     (FrameStream::new(near).unwrap(), far)
 }
 
-/// Returns a frame with recognizable content.
+/// Returns a frame with recognizable content, whose sender is always the same.
 fn frame(size: usize) -> Vec<u8> {
-    (0_u8..=250).cycle().skip(size % 251).take(size).collect()
+    let content = (0_u8..=250).cycle().skip(size % 251).take(size);
+    let mut frame: Vec<_> = content.collect();
+    if let Some(sender) = frame.get_mut(6..12) {
+        sender.fill(2);
+    }
+    frame
 }
 
 /// Returns a frame as it is on the stream.
@@ -179,17 +184,42 @@ fn a_frame_is_sent_whatever_part_of_it_is_a_copy() {
     let (stream, mut far) = stream();
     let memory = memory();
     let sent = frame(QUESTION_SIZE);
-    for copied in [HEADER_SIZE, HEAD_SIZE, HEAD_SIZE + 1, QUESTION_SIZE] {
+    for copied in [SENDER.end, HEAD_SIZE, HEAD_SIZE + 1, QUESTION_SIZE] {
         send_with_copy(&stream, &memory, &sent, copied).unwrap();
         let mut received = vec![0; PREFIX_SIZE + sent.len()];
         far.read_exact(&mut received).unwrap();
         assert!(received == encoded(&sent), "{copied}");
     }
-    // The start lacks a part of the virtio header.
-    for copied in [0, HEADROOM, HEADER_SIZE - 1] {
+    // The start lacks a part of the virtio header or of the MAC addresses.
+    for copied in [0, HEADROOM, HEADER_SIZE - 1, SENDER.end - 1] {
         let error = send_with_copy(&stream, &memory, &sent, copied).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     }
+}
+
+#[test]
+fn a_guest_sends_from_a_limited_number_of_mac_addresses() {
+    let (stream, mut far) = stream();
+    let memory = memory();
+    let from = |sender: usize| {
+        let mut frame = frame(60);
+        frame[6..12].copy_from_slice(&sender.to_le_bytes()[..6]);
+        frame
+    };
+    let mut deliver = |sender| {
+        send(&stream, &memory, &from(sender))?;
+        let mut received = vec![0; PREFIX_SIZE + 60];
+        far.read_exact(&mut received)?;
+        assert_eq!(received, encoded(&from(sender)));
+        io::Result::Ok(())
+    };
+    for sender in 0..MAX_SENDERS {
+        deliver(sender).unwrap();
+    }
+    deliver(MAX_SENDERS).unwrap_err();
+    // The known addresses still work.
+    deliver(0).unwrap();
+    deliver(MAX_SENDERS - 1).unwrap();
 }
 
 #[test]

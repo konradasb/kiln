@@ -15,6 +15,7 @@ mod prefix;
 
 use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
+use std::ops::Range;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -41,6 +42,13 @@ const BUFFER_SIZE: usize = 128 << 10;
 /// The MAC address that asks whether the peer is ready. It is a locally administered one.
 const PROBE: [u8; 6] = [2, 0, 0, 0, 0, 1];
 
+/// The place of the sender's MAC address in a frame that starts with a virtio header.
+const SENDER: Range<usize> = HEADER_SIZE + 6..HEADER_SIZE + 12;
+
+/// The maximum number of MAC addresses from which a guest can send. gvproxy stores each of them
+/// until it ends, so a hostile guest could otherwise exhaust the memory of the host.
+const MAX_SENDERS: usize = 64;
+
 /// The offset of an ARP packet in a frame that starts with a virtio header.
 const ARP_START: usize = HEADER_SIZE + 12;
 
@@ -66,6 +74,9 @@ struct StreamState {
     outgoing: Vec<u8>,
     /// The number of bytes of `outgoing` that were sent since.
     flushed: usize,
+    /// The MAC addresses from which the guest has sent, at most [`MAX_SENDERS`]. A reset of the
+    /// device does not clear them, because the peer does not notice it.
+    senders: Vec<[u8; 6]>,
     /// Whether the peer closed the connection or violated the protocol. The guest has no network
     /// from then on.
     is_closed: bool,
@@ -99,6 +110,7 @@ impl FrameStream {
                 end: HEADROOM,
                 outgoing: Vec::new(),
                 flushed: 0,
+                senders: Vec::new(),
                 is_closed: false,
             }),
         })
@@ -231,13 +243,14 @@ impl StreamAccess<'_> {
     }
 
     /// Sends a frame that consists of `start` followed by the content of `rest`. `start` contains
-    /// at least the whole virtio header, whose end is overwritten with the length prefix. If the
-    /// socket accepts only part of the frame, the rest of it is kept and [`Self::flush`] sends it
-    /// later.
+    /// at least the virtio header, whose end is overwritten with the length prefix, and the two MAC
+    /// addresses. If the socket accepts only part of the frame, the rest of it is kept and
+    /// [`Self::flush`] sends it later.
     ///
     /// # Errors
     ///
-    /// Fails if the frame has an invalid size, or if the connection is closed.
+    /// Fails if the frame has an invalid size, if the guest sends from too many MAC addresses, or
+    /// if the connection is closed.
     pub(crate) fn send(&mut self, start: &mut [u8], rest: &mut IoBuffers) -> io::Result<()> {
         if !self.flush() {
             return Err(io::ErrorKind::WouldBlock.into());
@@ -249,10 +262,17 @@ impl StreamAccess<'_> {
         let size = size.saturating_sub(HEADER_SIZE);
         let prefix = to_prefix(size);
         let prefix = prefix.filter(|_| (MIN_FRAME_SIZE..=MAX_FRAME_SIZE).contains(&size));
+        let sender = start.get(SENDER).and_then(<[u8]>::first_chunk).copied();
         let head = start.get_mut(HEADROOM..).unwrap_or_default();
-        let (Some(prefix), Some(place)) = (prefix, head.first_chunk_mut::<PREFIX_SIZE>()) else {
+        let place = head.first_chunk_mut::<PREFIX_SIZE>();
+        let (Some(prefix), Some(place), Some(sender)) = (prefix, place, sender) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
+        if !self.state.accepts(sender) {
+            return Err(io::Error::other(
+                "the guest sends from too many MAC addresses",
+            ));
+        }
         *place = prefix;
         let head = &*head;
 
@@ -313,6 +333,18 @@ impl StreamAccess<'_> {
 }
 
 impl StreamState {
+    /// Returns whether the guest can send from this MAC address, and stores it.
+    fn accepts(&mut self, sender: [u8; 6]) -> bool {
+        if self.senders.contains(&sender) {
+            return true;
+        }
+        let has_room = self.senders.len() < MAX_SENDERS;
+        if has_room {
+            self.senders.push(sender);
+        }
+        has_room
+    }
+
     /// Returns the size of the next frame if all of it has arrived.
     fn buffered_frame_size(&self) -> io::Result<Option<usize>> {
         let received = self.incoming.get(self.start..self.end).unwrap_or_default();
