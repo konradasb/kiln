@@ -1,5 +1,7 @@
 //! Tests of snapshots into files of the client and into the response.
 
+use kiln_unix_socket::MAX_PASSED_FILES;
+
 use super::*;
 
 #[test]
@@ -177,4 +179,23 @@ fn missing_and_unexpected_files_are_errors() {
     send_with_files(&client, LIST.as_bytes(), &[file]).unwrap();
     let answer = receive(&mut server, &mut client, 1);
     assert!(answer.starts_with("HTTP/1.1 400 "), "{answer}");
+}
+
+#[test]
+fn the_number_of_files_of_a_request_is_limited() {
+    let directory = Directory::new();
+    let mut server = Server::bind(&directory.socket(), version()).unwrap();
+    let service = &mut SimulatedService::default();
+    let client = UnixStream::connect(directory.socket()).unwrap();
+    // Each byte of the request arrives with a file.
+    let mut send_file = || {
+        send_with_files(&client, b"G", &[client.as_fd()]).unwrap();
+        server.serve(service);
+        server.files().count()
+    };
+    for _ in 0..MAX_PASSED_FILES {
+        assert_eq!(send_file(), 2);
+    }
+    // The connection has ended, and only the listener remains.
+    assert_eq!(send_file(), 1);
 }

@@ -294,3 +294,47 @@ impl JsonSchema for CreateVm {
         CreateVmDocument::json_schema(generator)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_request_contains_the_options_of_the_restore() {
+        let request = CreateVm::from_snapshot("/dev/fd/9", SpecOverrides::default());
+        let minimal = json!({ "snapshot": { "path": "/dev/fd/9" }, "start": false });
+        assert_eq!(serde_json::to_value(&request).unwrap(), minimal);
+
+        let memory = SavedMemory {
+            socket: Some("/dev/fd/4".into()),
+            ..SavedMemory::default()
+        };
+        let files = [("/base/memory".into(), "/dev/fd/7".into())];
+        let request = request
+            .with_parents(vec!["/base".into(), "/dev/fd/5".into()])
+            .with_snapshot_files(files.into())
+            .with_memory(memory)
+            .with_disk_server(LayerServerSpec::new("/disks"))
+            .with_clock(SavedClock::Continue)
+            .started();
+        let complete = json!({
+            "snapshot": {
+                "path": "/dev/fd/9",
+                "parents": ["/base", "/dev/fd/5"],
+                "files": { "/base/memory": "/dev/fd/7" },
+                "memory": { "load": "lazy", "source": "file", "socket": "/dev/fd/4" },
+                "disk_server": { "socket": "/disks", "on_timeout": "fail" },
+                "clock": "continue",
+            },
+            "start": true,
+        });
+        assert_eq!(serde_json::to_value(&request).unwrap(), complete);
+        assert_eq!(request.descriptors(), [4, 5, 7, 9].into());
+        assert_eq!(
+            serde_json::from_value::<CreateVm>(complete).unwrap(),
+            request
+        );
+    }
+}

@@ -93,6 +93,18 @@ fn oversized_requests_are_refused_early() {
 }
 
 #[test]
+fn a_request_can_reach_all_limits() {
+    let headers = "A: b\r\n".repeat(MAX_HEADERS - 2);
+    let head = format!("PUT / HTTP/1.1\r\nContent-Length: {MAX_BODY_SIZE}\r\n{headers}C: ");
+    let rest = "c".repeat(MAX_HEAD_SIZE - head.len() - 4);
+    let body = "b".repeat(MAX_BODY_SIZE);
+    let request = format!("{head}{rest}\r\n\r\n{body}");
+    let (parsed, length) = whole(request.as_bytes());
+    assert_eq!(length, MAX_REQUEST_SIZE);
+    assert!(parsed.body == body.as_bytes());
+}
+
+#[test]
 fn a_response_has_a_content_length() {
     let answer = Response::json(200, &"é").with_header("Allow", "GET");
     let expected = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAllow: GET\r\n\
