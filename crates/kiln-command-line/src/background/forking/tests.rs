@@ -53,3 +53,27 @@ fn a_child_with_too_many_files_is_refused() {
         failure.detail
     );
 }
+
+#[test]
+fn a_vm_that_remains_paused_is_reported_with_the_failure_of_its_fork() {
+    let failure = |detail: &str| Failure {
+        code: ErrorCode::HostExhausted,
+        detail: detail.to_owned(),
+        fix: None,
+    };
+    let details = |outcomes: Vec<Result<String, Failure>>| -> Vec<String> {
+        let outcomes = outcomes.into_iter();
+        let details = outcomes.map(|outcome| outcome.unwrap_or_else(|failure| failure.detail));
+        details.collect()
+    };
+    let not_resumed = "cannot resume `web` after the fork: no memory";
+    let forked = Err(failure("no child"));
+    let outcomes = outcomes_of("web", forked, Err(failure("no memory"))).unwrap();
+    assert_eq!(details(outcomes), ["no child", not_resumed]);
+    let forked = Ok(vec![Ok("web-1".to_owned())]);
+    let outcomes = outcomes_of("web", forked, Err(failure("no memory"))).unwrap();
+    assert_eq!(details(outcomes), ["web-1", not_resumed]);
+
+    let failed = outcomes_of("web", Err(failure("no child")), Ok(())).unwrap_err();
+    assert_eq!(failed.detail, "no child");
+}

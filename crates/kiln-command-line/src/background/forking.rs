@@ -80,10 +80,7 @@ impl BackgroundVm {
         } else {
             Ok(())
         };
-        let mut outcomes = forked?;
-        // The user must also learn of the children if the VM remains paused.
-        outcomes.extend(resumed.err().map(Err));
-        Ok(outcomes)
+        outcomes_of(self.directory.name(), forked, resumed)
     }
 
     /// Forks the VM in as many requests as necessary.
@@ -196,6 +193,28 @@ impl BackgroundVm {
             }
         }
     }
+}
+
+/// Returns the outcomes of a fork, with that of the resumption of the VM `name` afterwards. If the
+/// VM remains paused, the user learns of this too, whether or not there are children.
+fn outcomes_of(
+    name: &str,
+    forked: Result<Vec<Result<String, Failure>>, Failure>,
+    resumed: Result<(), Failure>,
+) -> Result<Vec<Result<String, Failure>>, Failure> {
+    let Err(failure) = resumed else {
+        return forked;
+    };
+    let not_resumed = Failure {
+        detail: format!("cannot resume `{name}` after the fork: {}", failure.detail),
+        fix: failure
+            .fix
+            .or_else(|| Some(format!("resume it with `kiln resume {name}`"))),
+        ..failure
+    };
+    let mut outcomes = forked.unwrap_or_else(|failure| vec![Err(failure)]);
+    outcomes.push(Err(not_resumed));
+    Ok(outcomes)
 }
 
 /// Records a child once it responds, and returns its name. All resources of an unresponsive child

@@ -608,3 +608,5 @@ the release page on GitHub shows this text.
 - A snapshot of a VM contains an open file of a shared directory with one of its remaining names, if
   the file has several names and the host has removed the one that the guest used last. Previously,
   the file was lost for the guest after a restore.
+- If `kiln fork` fails and the VM remains paused, the command reports both. Previously, it reported
+  only the failure of the fork.
