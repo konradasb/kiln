@@ -334,6 +334,11 @@ impl IoBuffers {
     /// Fails if guest memory was lost, either in the buffers or in the descriptors that were read
     /// to find them.
     pub fn wait_for_content(&self) -> Result<(), MemoryError> {
+        // The content of a file is never withheld. However, an earlier access can have found a lost
+        // page, which contains zeros since then. The file may also have been detached.
+        self.files
+            .iter()
+            .try_for_each(AttachedFile::check_content)?;
         if !self.memory.is_withheld() {
             return Ok(());
         }

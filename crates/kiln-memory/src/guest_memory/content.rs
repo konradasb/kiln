@@ -114,12 +114,8 @@ impl GuestMemory {
     ///
     /// Fails if content was lost.
     pub fn check_content(&self) -> Result<(), MemoryError> {
-        let is_lost = |file: &AttachedFile| file.mapping().has_lost_pages();
-        if self.files().with(|files| files.iter().any(is_lost)) {
-            return Err(MemoryError::Lost {
-                cause: Arc::new(MemoryError::AttachedFileLost),
-            });
-        }
+        self.files()
+            .with(|files| files.iter().try_for_each(AttachedFile::check_content))?;
         if !self.is_withheld() {
             return Ok(());
         }

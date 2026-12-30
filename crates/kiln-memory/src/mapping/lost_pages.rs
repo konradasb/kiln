@@ -32,7 +32,7 @@ const TAKEN: usize = 1;
 /// The value for no signal file.
 const NO_SIGNAL: RawFd = -1;
 
-/// The watched ranges. A VM has at most two for its RAM, and one for each attached file. Most
+/// The watched ranges. A VM has at most three for its RAM, and one for each attached file. Most
 /// processes have one VM.
 static ENTRIES: [Entry; 64] = [const { Entry::new() }; 64];
 

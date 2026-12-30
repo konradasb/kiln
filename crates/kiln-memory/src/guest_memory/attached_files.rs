@@ -150,6 +150,16 @@ impl AttachedFile {
         *kept = Some(Arc::clone(signal));
     }
 
+    /// Checks that all previous reads returned the content of the file.
+    pub(crate) fn check_content(&self) -> Result<(), MemoryError> {
+        if self.0.mapping.has_lost_pages() {
+            return Err(MemoryError::Lost {
+                cause: Arc::new(MemoryError::AttachedFileLost),
+            });
+        }
+        Ok(())
+    }
+
     /// Returns the mapping.
     pub(super) fn mapping(&self) -> &Mapping {
         &self.0.mapping

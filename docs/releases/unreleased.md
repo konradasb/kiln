@@ -371,3 +371,6 @@ the release page on GitHub shows this text.
   also if the back end reports the change while the VM is paused or the driver starts the device.
 - A response of the metadata service arrives if the VM is paused while the guest has no free receive
   buffers. Previously, the response could stall until the guest sent another packet.
+- If the image of a pmem device is truncated while the VM runs, a disk or network request of the
+  guest that uses a lost page as its buffer fails. Previously, the request could transfer zeros in
+  the moment before the VM ended.

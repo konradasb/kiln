@@ -242,6 +242,27 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
 }
 
 #[test]
+fn a_lost_page_of_an_attached_file_is_not_written_to_another_file() {
+    let memory = memory();
+    let (image, target) = (file(ByteSize::from_mib(2)), file(ByteSize::from_kib(4)));
+    let attached = attach(&memory, &[(&image, FileAccess::ReadWrite)]).unwrap();
+    let mut buffers = IoBuffers::new(memory.clone());
+    let lost = GuestAddress::new(FIRST + 0x1000);
+    buffers.push(lost, ByteSize::from_bytes(4)).unwrap();
+    buffers.write_to_position(&target, 0).unwrap();
+    target.write_all_at(b"file", 0).unwrap();
+    image.set_len(0x1000).unwrap();
+    // This access replaces the page by zeros, which the kernel could then read.
+    assert_eq!(read(&memory, lost.as_u64()).unwrap(), [0; 4]);
+    assert!(buffers.write_to_position(&target, 0).is_err());
+    memory.detach_file(&attached[0]);
+    assert!(buffers.write_to_position(&target, 0).is_err());
+    let mut content = [0; 4];
+    target.read_exact_at(&mut content, 0).unwrap();
+    assert_eq!(content, *b"file");
+}
+
+#[test]
 fn a_truncated_attached_file_is_found_without_an_access() {
     let memory = memory();
     assert!(!memory.has_files_to_check());
