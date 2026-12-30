@@ -368,18 +368,22 @@ class Client:
                     return
                 if len(line) == _MAX_EVENT_SIZE:
                     raise InvalidResponseError("an event exceeds the maximum size")
+                if not line.endswith(b"\n"):
+                    # The process has ended while it sent this line.
+                    return
                 # The document also contains the number. All other lines are irrelevant.
                 if line.startswith(b"data:"):
                     yield from_json(Event, line.removeprefix(b"data:"))
 
     def wait(self, name: str, *, timeout: float | None = None) -> Stop:
         """Waits until a VM has stopped, and returns the reason."""
+        limit = Deadline(timeout)
         for event in self.events(name, timeout=timeout):
             if event.type not in (EventType.STOPPED, EventType.MISSED):
                 continue
             # The VM may have been started again since then.
             try:
-                vm = self._vm_after_stop(name)
+                vm = self._vm_after_stop(name, limit)
             except (NotConnectedError, ConnectionLostError):
                 # With ``on_stop = exit``, the process ends too.
                 if event.stop is None:
@@ -389,15 +393,15 @@ class Client:
                 return vm.stop
         raise ConnectionLostError("the VM no longer exists")
 
-    def _vm_after_stop(self, name: str) -> Vm:
+    def _vm_after_stop(self, name: str, limit: Deadline) -> Vm:
         """Returns a VM whose process may be ending."""
         try:
-            return self.vm(name)
+            return self._ask("GET", _path(name), Vm, limit=limit)
         except ConnectionLostError:
             # The process may have ended after the kernel accepted the connection. If so, the second
             # request cannot connect. For a remote VM, it can lose the connection too, because the
             # gateway accepts connections without the process.
-            return self.vm(name)
+            return self._ask("GET", _path(name), Vm, limit=limit)
 
     def console(self, name: str) -> socket.socket:
         """Connects to the console of a VM.
@@ -923,15 +927,18 @@ class Client:
         vm = self._ask("DELETE", _path(name, kind, device), Vm)
         # A tag can be the same as the ID of another device.
         is_present = has_share if kind == "shares" else has_device
+        limit = Deadline(timeout)
         started = time.monotonic()
         while vm.state != VmState.STOPPED and is_present(vm, device):
             if timeout is not None and time.monotonic() - started >= timeout:
                 raise TimeoutError(f"the guest has not released {device} within {timeout} s")
             time.sleep(_INTERVAL)
-            vm = self.vm(name)
+            vm = self._ask("GET", _path(name), Vm, limit=limit)
 
-    def _connect(self) -> Connection:
-        return Connection(self._target, Deadline(self.timeout), self._headers)
+    def _connect(self, limit: Deadline | None = None) -> Connection:
+        """Connects with the time limit of the client, and within the limit of the caller."""
+        deadline = (limit or Deadline(None)).at_most(self.timeout)
+        return Connection(self._target, deadline, self._headers)
 
     def _require_local(self) -> str:
         """Returns the socket. A TCP connection cannot carry open files."""
@@ -952,11 +959,18 @@ class Client:
         return self._ask("POST", path, kind, body, files)
 
     def _ask(
-        self, method: str, path: str, kind: type[T], body: bytes = b"", files: Sequence[int] = ()
+        self,
+        method: str,
+        path: str,
+        kind: type[T],
+        body: bytes = b"",
+        files: Sequence[int] = (),
+        *,
+        limit: Deadline | None = None,
     ) -> T:
         if files:
             self._require_local()
-        with self._connect() as connection:
+        with self._connect(limit) as connection:
             return read_document(connection.request(method, path, {}, body, files), kind)
 
 

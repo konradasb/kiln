@@ -1,18 +1,23 @@
 import contextlib
+import errno
 import json
 import os
 import socket
+import ssl
 import struct
 import threading
 import zlib
 from collections.abc import Callable
 from io import BytesIO
 from typing import Any
+from unittest import mock
 
 from encrypted import EncryptedTest
 from fakes import NOT_FOUND, Answer, Request, vm_document
 
 import kiln
+from kiln import _dumps
+from kiln._remote import RemoteHost
 from kiln._snapshot_stream import store
 
 STATE = {
@@ -227,6 +232,37 @@ class RemoteTest(EncryptedTest):
                 with self.assertRaises(kiln.InvalidResponseError):
                     client.create_dump("web", path)
                 self.assertFalse(path.exists())
+
+    def test_the_notes_of_a_dump_are_read_once(self) -> None:
+        count, size = 1000, 1 << 20
+        header = struct.pack(
+            "<16sHHIQQQIHHHHHH", b"\x7fELF", 4, 62, 1, 0, 64, 0, 0, 64, 56, count, 0, 0, 0
+        )
+        table = struct.pack("<IIQQQQQQ", 4, 0, 0, 0, 0, size, 0, 0) * count
+        path = self.directory / "web.core"
+        path.write_bytes((header + table).ljust(size, b"\0"))
+        with path.open("rb") as file, mock.patch.object(os, "pread", wraps=os.pread) as pread:
+            _dumps._read(file.fileno(), size)
+        self.assertLess(sum(call.args[1] for call in pread.call_args_list), 20 * size)
+
+    def test_a_lost_host_is_a_lost_connection(self) -> None:
+        # The kernel reports this after its keepalive probes, also without a time limit.
+        lost = TimeoutError(errno.ETIMEDOUT, "Operation timed out")
+        client = self.remote_kiln(lambda _: b"")
+        with (
+            mock.patch.object(ssl.SSLSocket, "recv", side_effect=lost),
+            self.assertRaises(kiln.ConnectionLostError),
+        ):
+            client.vm("web")
+
+    def test_an_address_of_an_unsupported_family_is_skipped(self) -> None:
+        client = self.remote_kiln(lambda _: (200, vm_document()))
+        host = client._target
+        assert isinstance(host, RemoteHost)
+        addresses = socket.getaddrinfo("127.0.0.1", host._address.port, type=socket.SOCK_STREAM)
+        unsupported = (255, socket.SOCK_STREAM, 0, "", ("::1", 1))
+        with mock.patch.object(socket, "getaddrinfo", return_value=[unsupported, *addresses]):
+            self.assertEqual(client.vm("web").name, "web")
 
     def test_an_incomplete_chunk_is_a_lost_connection(self) -> None:
         head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"

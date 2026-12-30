@@ -163,7 +163,12 @@ class RemoteHost:
         for family, kind, protocol, _, address in socket.getaddrinfo(
             self._address.host, self._address.port, type=socket.SOCK_STREAM
         ):
-            connection = socket.socket(family, kind, protocol)
+            try:
+                connection = socket.socket(family, kind, protocol)
+            except OSError as error:
+                # The host may lack a family, such as IPv6.
+                failure = error
+                continue
             try:
                 connection.settimeout(deadline.remaining())
                 connection.connect(address)

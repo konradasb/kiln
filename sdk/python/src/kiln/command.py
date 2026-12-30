@@ -54,6 +54,7 @@ class Command:
         self._sending = threading.Lock()
         self._code: int | None = None
         self._error: BaseException | None = None
+        self._input_error: Exception | None = None
         self._ended = threading.Event()
         try:
             send_document(connection, Kind.REQUEST, request)
@@ -63,9 +64,13 @@ class Command:
         except BaseException:
             connection.close()
             raise
-        # The input may never end, so this thread is not joined.
-        threading.Thread(target=self._send_input, args=[stdin], daemon=True).start()
-        threading.Thread(target=self._receive, daemon=True).start()
+        try:
+            # The input may never end, so this thread is not joined.
+            threading.Thread(target=self._send_input, args=[stdin], daemon=True).start()
+            threading.Thread(target=self._receive, daemon=True).start()
+        except BaseException:
+            connection.close()
+            raise
 
     def __enter__(self) -> "Command":
         return self
@@ -93,11 +98,16 @@ class Command:
         Returns the exit code, or the negative number of the signal that killed the command. After
         the timeout, in seconds, it raises a :class:`TimeoutError`, and the command continues to
         run.
+
+        If a read of the input failed, the input of the command ended there. If the command was
+        successful nevertheless, this raises the error of the read.
         """
         if not self._ended.wait(timeout):
             raise TimeoutError("the command is still running")
         if self._code is None:
             raise self._error or AgentError("the command was killed")
+        if self._code == 0 and self._input_error is not None:
+            raise self._input_error
         return self._code
 
     def send_signal(self, signal: int) -> None:
@@ -114,13 +124,33 @@ class Command:
             send_document(self._connection, Kind.CONTROL, control)
 
     def _send_input(self, stdin: Source | None) -> None:
-        # Reading from a closed file raises a ValueError.
-        with contextlib.suppress(OSError, ValueError):
-            while stdin is not None and (content := stdin.read(MAX_CONTENT_SIZE)):
-                with self._sending:
-                    send(self._connection, Kind.INPUT, content)
-        with contextlib.suppress(OSError), self._sending:
-            send(self._connection, Kind.INPUT, b"")
+        # If the input cannot be sent, the command has ended, and the receiving thread reports the
+        # result.
+        with contextlib.suppress(OSError):
+            while content := self._read_input(stdin):
+                # A file-like object can return more than the requested size.
+                for start in range(0, len(content), MAX_CONTENT_SIZE):
+                    with self._sending:
+                        part = content[start : start + MAX_CONTENT_SIZE]
+                        send(self._connection, Kind.INPUT, part)
+            with self._sending:
+                send(self._connection, Kind.INPUT, b"")
+
+    def _read_input(self, stdin: Source | None) -> bytes:
+        """Returns the next part of the input, or nothing at its end or after an error."""
+        if stdin is None:
+            return b""
+        try:
+            content = stdin.read(MAX_CONTENT_SIZE)
+            if isinstance(content, str):
+                raise TypeError("the input is a text file instead of a binary file")
+            return content
+        except ValueError:
+            # The file was closed.
+            return b""
+        except Exception as error:
+            self._input_error = error
+            return b""
 
     def _receive(self) -> None:
         try:

@@ -494,3 +494,12 @@ the release page on GitHub shows this text.
   link whose target is not valid UTF-8. Previously, the guest received a different target.
 - The disk server and the memory server of the Go SDK limit the rate of log messages about a
   function that panics.
+- In the Python SDK, `Command.wait` raises the error of a failed read of `stdin` if the command was
+  successful otherwise. Previously, the command silently received an incomplete input, and a file in
+  text mode left the command waiting for the end of its input.
+- In the Python SDK, the time limits of `Client.wait` and of the methods that remove a device also
+  apply if the process of the VM does not respond.
+- In the Python SDK, a lost connection to a host that has disappeared raises a
+  `ConnectionLostError`. Previously, it raised a `TimeoutError`, also without a time limit.
+- The Python SDK connects to a remote host with an IPv6 and an IPv4 address if this host does not
+  support IPv6.

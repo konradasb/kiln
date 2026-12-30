@@ -1450,6 +1450,9 @@ Returns the exit code, or the negative number of the signal that killed the comm
 the timeout, in seconds, it raises a `TimeoutError`, and the command continues to
 run.
 
+If a read of the input failed, the input of the command ended there. If the command was
+successful nevertheless, this raises the error of the read.
+
 <a name="Command.send_signal"></a>
 #### Command.send_signal()
 

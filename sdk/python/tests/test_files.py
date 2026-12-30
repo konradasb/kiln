@@ -10,12 +10,13 @@ import sys
 import threading
 import unittest
 from functools import partial
+from unittest import mock
 
 from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
 
 import kiln
 from kiln._vfio import find_vfio_files
-from kiln._vhost import without_unaccepted_vhost
+from kiln._vhost import open_vhost, without_unaccepted_vhost
 
 SNAPSHOT = {
     "id": "s2",
@@ -586,6 +587,21 @@ class ForkTest(FakeTest):
             with self.assertRaisesRegex(ValueError, "location of a new one"):
                 self.forkable(b"").fork("web", [kiln.Child("a", self.path("a.s"))])
             self.assertEqual(self.names(), ["web.o.1"])
+
+    def test_a_child_has_a_process_or_an_error(self) -> None:
+        client = self.forkable((201, {"vm": self.vm, "children": [{"name": "a"}]}))
+        with self.assertRaises(kiln.InvalidResponseError):
+            client.fork("web", [kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))])
+        self.assertEqual(self.names(), ["web.o.1"])
+
+    def test_the_number_of_queues_is_limited(self) -> None:
+        with (
+            mock.patch.object(os, "open", return_value=-1) as opened,
+            mock.patch.object(os, "close"),
+            self.assertRaises(ValueError),
+        ):
+            open_vhost(kiln.NetworkSpec(id="net0", queues=100_000, vhost=True))
+        self.assertEqual(opened.call_count, 0)
 
     def test_a_failed_fork_leaves_no_files(self) -> None:
         child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))

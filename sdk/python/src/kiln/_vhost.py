@@ -6,15 +6,20 @@ import re
 from collections.abc import Callable
 
 from . import _models as models
+from ._connection import MAX_PASSED_FILES
 
 _VHOST_NET = "/dev/vhost-net"
 
 
 def open_vhost(card: models.NetworkSpec) -> list[int]:
     """Returns a file for each queue pair of a card, or none if the card does not have ``vhost``."""
+    count = (card.queues or 1) if card.vhost else 0
+    # The number can come from the process of a VM, and must not use up the files of this program.
+    if count > MAX_PASSED_FILES:
+        raise ValueError(f"{count} queue pairs have more files than a request")
     opened: list[int] = []
     try:
-        for _ in range((card.queues or 1) if card.vhost else 0):
+        for _ in range(count):
             opened.append(os.open(_VHOST_NET, os.O_RDWR | os.O_CLOEXEC))
     except OSError:
         for file in opened:

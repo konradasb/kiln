@@ -7,7 +7,7 @@ import http.client
 import io
 import socket
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TypeVar
 
 from ._documents import from_json
@@ -48,10 +48,31 @@ class Deadline:
             raise TimeoutError("the time limit was exceeded")
         return remaining
 
+    def at_most(self, timeout: float | None) -> "Deadline":
+        """Returns the earlier of this end and that of another time limit, which starts now."""
+        limited = Deadline(timeout)
+        if limited._end is None or (self._end is not None and self._end < limited._end):
+            limited._end = self._end
+        return limited
+
     def sleep(self, seconds: float) -> None:
         """Sleeps, but at most for the remaining time."""
         remaining = self.remaining()
         time.sleep(seconds if remaining is None else min(seconds, remaining))
+
+
+@contextlib.contextmanager
+def _lost_hosts_reported() -> Iterator[None]:
+    """Distinguishes a host that has disappeared from the end of the time limit.
+
+    Python raises a TimeoutError for both.
+    """
+    try:
+        yield
+    except TimeoutError as error:
+        if error.errno != errno.ETIMEDOUT:
+            raise
+        raise ConnectionAbortedError(error.errno, error.strerror) from error
 
 
 class Connection:
@@ -93,17 +114,19 @@ class Connection:
         view = memoryview(content)
         while view:
             self.socket.settimeout(self.deadline.remaining())
-            if files:
-                sent = socket.send_fds(self.socket, [view], files)
-                files = ()
-            else:
-                sent = self.socket.send(view)
+            with _lost_hosts_reported():
+                if files:
+                    sent = socket.send_fds(self.socket, [view], files)
+                    files = ()
+                else:
+                    sent = self.socket.send(view)
             view = view[sent:]
 
     def receive(self, size: int) -> bytes:
         """Receives some bytes, or none after the peer has closed the connection."""
         self.socket.settimeout(self.deadline.remaining())
-        return self.socket.recv(size)
+        with _lost_hosts_reported():
+            return self.socket.recv(size)
 
     def receive_exactly(self, size: int) -> bytes:
         """Receives this many bytes."""

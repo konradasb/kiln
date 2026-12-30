@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from collections.abc import Callable
@@ -193,6 +194,34 @@ class ClientTest(FakeTest):
         self.assertEqual(second.type, kiln.EventType.STOPPED)
         self.assertEqual(second.stop, kiln.Stop(reason=kiln.StopReason.CRASHED))
         self.assertEqual(self.requests[0].headers["Last-Event-ID"], "4")
+
+    def test_an_incomplete_event_is_the_end_of_the_events(self) -> None:
+        # The process ended within the second event.
+        client = self.kiln(lambda _: (200, event(5, "started") + b'data: {"id":6,"ty'))
+        self.assertEqual([received.id for received in client.events("web")], [5])
+
+    def test_a_silent_process_does_not_exceed_the_time_limit(self) -> None:
+        present = vm_document([{"id": "data", "path": "/data"}])
+        calls: list[Callable[[kiln.Client], object]] = [
+            lambda client: client.wait("web", timeout=0.2),
+            lambda client: client.remove_disk("web", "data", timeout=0.2),
+        ]
+        for call in calls:
+            is_over = threading.Event()
+
+            def respond(request: Request, is_over: threading.Event = is_over) -> Answer:
+                if request.line.endswith("/events"):
+                    return 200, event(3, "missed")
+                if request.line.startswith("DELETE"):
+                    return 202, present
+                is_over.wait(5)
+                return b""
+
+            socket_path = self.serve(self.kiln_answering(respond))
+            with self.assertRaises(TimeoutError):
+                # This client has no time limit of its own.
+                call(kiln.Client(socket_path))
+            is_over.set()
 
     def test_wait_returns_how_the_vm_ended(self) -> None:
         stop = {"reason": "powered-off"}

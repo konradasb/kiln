@@ -295,6 +295,67 @@ class CommandTest(FakeTest):
         with self.assertRaises(kiln.AgentError):
             agent.copy_out("/nothing", self.directory / "copy")
 
+    def test_a_failure_of_the_input_is_reported(self) -> None:
+        class BrokenFile(io.BytesIO):
+            def read(self, _size: int | None = -1, /) -> bytes:
+                raise OSError("the disk is broken")
+
+        code = 0
+
+        def converse(guest: FakeGuest) -> None:
+            guest.expect(Kind.REQUEST, {"run": {"program": "cat"}})
+            guest.expect(Kind.INPUT, b"")
+            guest.say(Kind.ENDED, {"exited": code})
+
+        agent = self.agent(converse)
+        for stdin, error in ((BrokenFile(), OSError), (io.StringIO("text"), TypeError)):
+            command = agent.start(["cat"], stdin=stdin)  # type: ignore[arg-type]
+            with self.subTest(error), command, self.assertRaises(error):
+                command.wait(2)
+        # The result of the command takes precedence.
+        code = 3
+        with agent.start(["cat"], stdin=BrokenFile()) as command:
+            self.assertEqual(command.wait(2), 3)
+        # A closed file is the end of the input.
+        code = 0
+        closed = io.BytesIO(b"text")
+        closed.close()
+        with agent.start(["cat"], stdin=closed) as command:
+            self.assertEqual(command.wait(2), 0)
+
+    def test_a_large_part_of_the_input_is_divided(self) -> None:
+        class GenerousFile(io.BytesIO):
+            def read(self, _size: int | None = -1, /) -> bytes:
+                return super().read()
+
+        def converse(guest: FakeGuest) -> None:
+            guest.expect(Kind.REQUEST, {"run": {"program": "cat"}})
+            guest.expect(Kind.INPUT, b"x" * MAX_CONTENT_SIZE)
+            guest.expect(Kind.INPUT, b"x")
+            guest.expect(Kind.INPUT, b"")
+            guest.say(Kind.ENDED, {"exited": 0})
+
+        content = GenerousFile(b"x" * (MAX_CONTENT_SIZE + 1))
+        with self.agent(converse).start(["cat"], stdin=content) as command:
+            self.assertEqual(command.wait(2), 0)
+
+    def test_a_command_without_threads_is_killed(self) -> None:
+        is_killed = threading.Event()
+
+        def converse(guest: FakeGuest) -> None:
+            guest.wait_for_end()
+            is_killed.set()
+
+        agent = self.agent(converse)
+        with (
+            mock.patch("kiln.command.threading.Thread", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError) as raised,
+        ):
+            agent.start(["sleep"])
+        # The traceback refers to the connection until here.
+        self.assertTrue(is_killed.wait(2))
+        del raised
+
     def test_unread_input_is_not_an_error(self) -> None:
         def converse(guest: FakeGuest) -> None:
             guest.expect(Kind.REQUEST, {"run": {"program": "true"}})
@@ -419,6 +480,8 @@ class CopyTest(FakeTest):
             "up link": [ROOT, up, through, b"x"],
             "root link": [root, file, b"x"],
             "replaced root": [ROOT, root],
+            "no unicode": [ROOT, b'{"path":["\\ud800"],"kind":"file","mode":420}', b"x"],
+            "zero in link": [ROOT, b'{"path":["x"],"kind":"link","mode":511,"target":"a\\u0000b"}'],
         }.items():
             outside.mkdir()
             inside.mkdir()

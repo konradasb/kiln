@@ -9,7 +9,7 @@ import os
 import posixpath
 import stat
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, TypeGuard
 
 from ._connection import Connection
 from ._messages import MAX_CONTENT_SIZE, Kind, fail, read_document, receive, send, send_document
@@ -91,9 +91,17 @@ def _checked_name(name: str) -> str:
     return name
 
 
-def _is_name(name: object) -> bool:
+def _is_name(name: object) -> TypeGuard[str]:
     """Returns whether a name is valid for an entry in a directory."""
-    return isinstance(name, str) and name not in ("", ".", "..") and not set(name) & {"/", "\0"}
+    return _is_path(name) and name not in ("", ".", "..") and "/" not in name
+
+
+def _is_path(text: object) -> TypeGuard[str]:
+    """Returns whether a value from the guest can be a path."""
+    try:
+        return isinstance(text, str) and b"\0" not in os.fsencode(text)
+    except UnicodeEncodeError:
+        return False
 
 
 def _tree(source: str) -> Iterator[tuple[list[str], str]]:
@@ -140,8 +148,10 @@ class _Destination:
         self._parent = os.open(parent or ".", _DIRECTORY)
 
     def close(self) -> None:
-        self._close_file()
-        os.close(self._parent)
+        try:
+            self._close_file()
+        finally:
+            os.close(self._parent)
 
     def write(self, content: bytes) -> None:
         """Writes the next bytes of the current file."""
@@ -188,12 +198,12 @@ class _Destination:
             case {"kind": "file"}:
                 _remove(parent, name)
                 self._file = os.open(name, _NEW_FILE, mode, dir_fd=parent)
-            case {"kind": "link", "target": str(target)}:
+            case {"kind": "link", "target": target} if _is_path(target):
                 _remove(parent, name)
                 os.symlink(target, name, dir_fd=parent)
             case _:
                 raise AgentError(
-                    f"the guest agent sent the unknown file type {entry.get('kind')!r:.80}"
+                    f"the guest agent sent an invalid file of the type {entry.get('kind')!r:.80}"
                 )
 
     def _count(self, size: int) -> None:

@@ -15,6 +15,7 @@ _HEADER_SIZE = 64
 _ENTRY_SIZE = 56
 _NOTES = 4
 _MAX_NOTES_SIZE = 16 << 20
+"""The maximum size of all notes that are read from a dump."""
 
 
 class Input(Protocol):
@@ -73,6 +74,8 @@ def _read(file: int, size: int) -> Dump:
     table = os.pread(file, count * _ENTRY_SIZE, _HEADER_SIZE)
     dump = Dump()
     expected = 0
+    # A hostile sender could otherwise have the same notes read thousands of times.
+    unread = _MAX_NOTES_SIZE
     for start in range(0, len(table), _ENTRY_SIZE):
         entry = table[start : start + _ENTRY_SIZE]
         kind, position, content_size = (
@@ -80,7 +83,8 @@ def _read(file: int, size: int) -> Dump:
             for field in (slice(0, 4), slice(8, 16), slice(32, 40))
         )
         expected = max(expected, position + content_size)
-        if kind == _NOTES and position + content_size <= min(size, _MAX_NOTES_SIZE):
+        if kind == _NOTES and position + content_size <= size and content_size <= unread:
+            unread -= content_size
             dump.kernel = _kernel_release(os.pread(file, content_size, position))
     if len(table) < count * _ENTRY_SIZE or expected != size:
         raise InvalidResponseError(f"the crash dump is incomplete: {size} of {expected} bytes")

@@ -75,6 +75,10 @@ class Forking:
         for child, sent, forked in zip(
             self._children, self.request.children, answer.children, strict=True
         ):
+            if forked.process is None and forked.problem is None:
+                raise InvalidResponseError(
+                    f"the child {child.name} has neither a process nor an error"
+                )
             client = self._new_client(os.fspath(child.socket), None)
             error = ProblemError(forked.problem) if forked.problem else None
             result.children.append(ForkedChild(forked.name, client, forked.process, error))
