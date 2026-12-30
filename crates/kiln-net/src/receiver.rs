@@ -191,10 +191,12 @@ impl Receiver {
         let expects = |reception: &Reception<'_>| reception.awaits_response(now);
         let mut awaits_response = reception.as_ref().is_some_and(expects);
         for turn in 0..FRAMES_AT_ONCE {
-            if self.waiting.is_none() {
+            self.prepare_chains()?;
+            // Without a chain, the frame remains at its source, where it survives a pause. The
+            // metadata service has no timer and would not repeat a lost frame.
+            if self.waiting.is_none() && !self.chains.is_empty() {
                 self.waiting = self.take_answer(metadata);
             }
-            self.prepare_chains()?;
             match self.deliver_waiting()? {
                 NextStep::ContinuePass => continue,
                 NextStep::AwaitChains => {

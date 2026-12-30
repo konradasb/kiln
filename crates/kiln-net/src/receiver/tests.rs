@@ -364,6 +364,31 @@ fn an_answer_of_the_metadata_service_goes_before_all_others() {
 }
 
 #[test]
+fn a_reply_of_the_metadata_service_survives_a_pause_without_chains() {
+    let mut service = MetadataService::new(Arc::default());
+    service.receive(&QUESTION[12..], Instant::now());
+    let service = Mutex::new(service);
+    let mut setup = Setup::new(FrameLayout::ManyChains);
+    let serve = |setup: &mut Setup| {
+        let progress = setup.receiver.serve(
+            &mut LinkAccess::Packets(setup.near.as_fd()),
+            &RateLimits::default(),
+            Some(&service),
+            &mut idle_polling(),
+        );
+        progress.unwrap()
+    };
+    assert_eq!(serve(&mut setup), Progress::Waiting);
+
+    // The pause ends the receiver, and the next one gets its queue.
+    let active = setup.receiver.into_queue();
+    setup.receiver = Receiver::new(active, FrameLayout::ManyChains, None, Arc::default());
+    setup.add_chains(0, 1, 0x1000);
+    assert_eq!(serve(&mut setup), Progress::Waiting);
+    assert_eq!(setup.guest.used(), [(0, 54)]);
+}
+
+#[test]
 fn the_filter_reads_a_response_before_the_guest_can_change_it() {
     let filter = Arc::new(name_filter());
     let mut setup = Setup::with_filter(FrameLayout::ManyChains, Some(Arc::clone(&filter)));

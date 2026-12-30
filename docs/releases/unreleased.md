@@ -369,3 +369,5 @@ the release page on GitHub shows this text.
   links and then renamed another one. Previously, the guest received `ESTALE`.
 - A change of the registers of a vhost-user device, such as the size of a disk, reaches the guest
   also if the back end reports the change while the VM is paused or the driver starts the device.
+- A response of the metadata service arrives if the VM is paused while the guest has no free receive
+  buffers. Previously, the response could stall until the guest sent another packet.
