@@ -1,6 +1,7 @@
 """A fake Kiln process and a fake agent, whose responses the tests choose."""
 
 import contextlib
+import errno
 import json
 import os
 import shutil
@@ -9,7 +10,7 @@ import ssl
 import tempfile
 import threading
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -183,14 +184,26 @@ class FakeTest(unittest.TestCase):
                 # The time limit of the client may end between its connection and its first line.
                 return
             self.assertEqual(line, b"connect 1023\n")
-            try:
+            # The time limit may also end before the answer.
+            is_connected = False
+            with client_may_leave():
                 connection.sendall(b"connected\n")
-            except BrokenPipeError:
-                # The time limit may also end before the answer.
-                return
-            converse(FakeGuest(self, connection))
+                is_connected = True
+            if is_connected:
+                converse(FakeGuest(self, connection))
 
         return Agent(self.serve(handle))
+
+
+@contextlib.contextmanager
+def client_may_leave() -> Iterator[None]:
+    """Ends the block without an error if the client has closed the connection before a write."""
+    try:
+        yield
+    except OSError as error:
+        # macOS returns the second one if the client closes the connection at the same time.
+        if error.errno not in (errno.EPIPE, errno.ENOTCONN):
+            raise
 
 
 class FakeGuest:

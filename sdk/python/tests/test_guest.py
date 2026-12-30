@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from fakes import FakeGuest, FakeTest, connection_of
+from fakes import FakeGuest, FakeTest, client_may_leave, connection_of
 
 import kiln
 from kiln._connection import Connection, Deadline
@@ -54,7 +54,7 @@ class GuestTest(FakeTest):
                 return  # The client gave up before it asked, as its time was over.
             self.assertEqual(request, b"connect 80\n")
             # The client may stop before it has received the response.
-            with contextlib.suppress(BrokenPipeError):
+            with client_may_leave():
                 connection.sendall(waiting.pop(0) if len(waiting) > 1 else waiting[0])
 
         return self.serve(handle)
@@ -103,7 +103,7 @@ class GuestConnectionTest(FakeTest):
 
         def converse(guest: FakeGuest) -> None:
             # The patience of the client may end before its request, or before the answer.
-            with contextlib.suppress(kiln.AgentError, BrokenPipeError):
+            with contextlib.suppress(kiln.AgentError), client_may_leave():
                 guest.expect(Kind.REQUEST, {"connect": {"port": 80}})
                 if waiting:
                     guest.say(Kind.REFUSED, {"reason": waiting.pop(0), "message": "no"})
@@ -277,7 +277,7 @@ class CommandTest(FakeTest):
             guest.say(Kind.OUTPUT, b"123456")
             guest.say(Kind.ERROR_OUTPUT, "12\N{EURO SIGN}".encode())
             # The client closes the connection when the output exceeds the limit.
-            with contextlib.suppress(BrokenPipeError):
+            with client_may_leave():
                 guest.say(Kind.ENDED, {"exited": 0})
 
         agent = self.agent(converse)
@@ -514,7 +514,7 @@ class CopyTest(FakeTest):
             def converse(guest: FakeGuest) -> None:
                 guest.expect(Kind.REQUEST, {"read_files": {"path": "/srv/site"}})
                 # The client closes the connection when the copy exceeds the limit.
-                with contextlib.suppress(BrokenPipeError):
+                with client_may_leave():
                     for message in messages:
                         kind = Kind.OUTPUT if isinstance(message, bytes) else Kind.ENTRY
                         guest.say(kind, message)
