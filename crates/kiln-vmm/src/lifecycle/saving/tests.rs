@@ -15,7 +15,7 @@ use seccompiler::{
 };
 
 use super::*;
-use crate::{DumpTarget, IncrementalFiles, SnapshotFiles};
+use crate::{DumpTarget, IncrementalFiles, SnapshotFiles, VmState};
 
 /// The request `KVM_GET_DIRTY_LOG`.
 const KVM_GET_DIRTY_LOG: u64 = 0x4010_ae42;

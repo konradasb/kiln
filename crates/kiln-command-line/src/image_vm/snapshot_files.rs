@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn an_initramfs_that_cannot_be_added_leaves_the_snapshot() {
-        let directory = directory("not-added");
+        let directory = TestDirectory::new("not-added");
         let store = ImageStore::new(directory.join("images"));
         let spec = spec(store.clone());
         assert!(InitramfsCopy::read(&spec, &store).unwrap().is_none());
@@ -343,7 +343,6 @@ mod tests {
         fs::remove_file(files.initramfs()).unwrap();
         fs::create_dir(files.initramfs()).unwrap();
         assert!(InitramfsCopy::read(&spec, &store).is_err());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
