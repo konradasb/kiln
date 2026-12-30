@@ -92,7 +92,7 @@ forks before the process has a second thread.
 |---|---|
 | [`src/main.rs`](src/main.rs) | the entry point |
 | [`src/allocator.rs`](src/allocator.rs) | the global allocator |
-| `tests/run.rs` | foreground VMs and the terminal |
+| `tests/run/` | foreground VMs and the terminal |
 | `tests/background/` | background VMs: lifecycle, snapshots, forks, networks, guest agent, upgrades from earlier releases |
 | `tests/run_on_macos.rs` | VMs on a Mac, and the errors for features that require Linux |
 | `tests/serve.rs`, `tests/expose.rs` | the API, locally and over TLS |
