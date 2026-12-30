@@ -476,3 +476,5 @@ the release page on GitHub shows this text.
   itself.
 - After the migration of a fork, the base images of its disks stay locked for the parent and the
   other forks on the first host. Previously, another VM could open such an image for writes.
+- With `on_timeout = "stop"`, a stalled disk server also stops a VM that was started again after
+  such a stop. Previously, the reads of the guest waited forever.

@@ -42,8 +42,11 @@ const CONNECTION: Token = Token(0);
 pub(crate) struct FetchTask {
     /// The state that the disk shares.
     shared: Arc<Shared>,
-    /// Tells the VMM to stop the VM, unless it was called.
-    stop_vm: Option<StopRequest>,
+    /// Tells the VMM to stop the VM.
+    stop_vm: StopRequest,
+    /// Whether the VMM was told to stop the VM, whose reads still wait. A VM that is started again
+    /// has new reads.
+    is_stop_requested: bool,
     /// Connects to the server if this thread may not do so.
     connector: SocketConnector,
     /// The registration of the socket.
@@ -104,7 +107,8 @@ impl FetchTask {
         Ok(Self {
             asked: PieceSet::new(shared.pieces.count()),
             shared,
-            stop_vm: Some(stop_vm),
+            stop_vm,
+            is_stop_requested: false,
             connector,
             sources,
             link,
@@ -243,6 +247,7 @@ impl FetchTask {
         let timeout = self.shared.settings.timeout;
         let oldest = wants.waiting().next();
         let Some(late) = oldest.filter(|want| want.since.elapsed() >= timeout) else {
+            self.is_stop_requested = false;
             return;
         };
         let part = self.shared.pieces.part(&late.numbers);
@@ -258,8 +263,8 @@ impl FetchTask {
                 wants.settle(|want| is_late(want).then_some(Outcome::Failed));
             }
             OnTimeout::StopVm => {
-                if let Some(stop_vm) = self.stop_vm.take() {
-                    stop_vm(error);
+                if !mem::replace(&mut self.is_stop_requested, true) {
+                    (self.stop_vm)(error);
                 }
             }
         }
@@ -315,7 +320,7 @@ impl FetchTask {
             Link::Greeting(_, since) => at(since.checked_add(timeout)),
             Link::Serving(_) => Progress::Waiting,
         };
-        if self.stop_vm.is_none() {
+        if self.is_stop_requested {
             return retry;
         }
         let oldest = lock(&self.shared.wants).waiting().next();

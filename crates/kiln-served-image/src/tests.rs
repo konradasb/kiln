@@ -7,6 +7,7 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
 use std::{env, fs, process, thread};
 
 use kiln_disk_protocol::{Client, DiskServer, KilnMessage, Part, ServerMessage, greet};
@@ -325,17 +326,22 @@ fn a_late_read_fails_or_stops_the_vm() {
     assert!(lab.stops.try_recv().is_err());
 
     let lab = Lab::new(SHORT, OnTimeout::StopVm);
-    let want = lab.want(6..8, &own);
-    let error = loop {
-        lab.worker.step(Duration::from_millis(10));
-        if let Ok(error) = lab.stops.try_recv() {
-            break error.to_string();
-        }
-    };
-    lab.worker.step(2 * SHORT);
-    assert!(lab.stops.try_recv().is_err());
-    assert_eq!(want.outcome(), None);
-    assert!(error.contains("8KiB at position 24576"), "{error}");
+    // The second read is one of the VM after another start.
+    for _ in 0..2 {
+        let want = lab.want(6..8, &own);
+        let started = Instant::now();
+        let error = loop {
+            lab.worker.step(Duration::from_millis(10));
+            if let Ok(error) = lab.stops.try_recv() {
+                break error.to_string();
+            }
+            assert!(started.elapsed() < LONG, "the VM does not stop");
+        };
+        lab.worker.step(2 * SHORT);
+        assert!(lab.stops.try_recv().is_err());
+        assert_eq!(want.outcome(), None);
+        assert!(error.contains("8KiB at position 24576"), "{error}");
+    }
 }
 
 #[test]
