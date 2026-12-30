@@ -158,6 +158,10 @@ memory from the server.
 - The file can be any file that supports `pread`, such as a cache file or a `memfd` that the server
   has just written. It must contain all of the data, and must not change until the `provide` is
   `taken`.
+- A read of the file must not block. `timeout_ms` applies to messages, and not to `pread`: if the
+  storage of the file stops responding, such as a network file system, the guest and a stop of the
+  VM wait until the storage responds. Do not provide a file whose content is only fetched during the
+  read, such as one of a FUSE file system.
 - Each `provide` carries its own file descriptor, which may refer to the same file every time. Kiln
   closes the descriptor.
 - Kiln does not re-read memory that the guest already has, but still sends `taken` for the
@@ -244,7 +248,7 @@ the error code KILN-E0508 and the server's message, when:
   server is silent or absent. The default is 60 seconds. A server that needs longer than that to
   locate data should send `failed` itself.
 
-The guest never sees incorrect memory, and never waits indefinitely.
+The guest never sees incorrect memory. It waits indefinitely only if a read of a provided file does.
 
 A server should be equally strict. It should expect the other end to close the connection at any
 time, and then stop fetching memory for that VM.
