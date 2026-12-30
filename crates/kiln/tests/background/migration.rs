@@ -237,7 +237,8 @@ fn a_change_that_the_destination_would_miss_is_refused() {
     let source = Client::new(user.directory.join("kiln").join("web").join("api.sock"));
     let destination = user.directory.join("silent");
     let listener = UnixListener::bind(&destination).unwrap();
-    let change = ["update", "web", "--set=lifecycle.deadline.after_ms=3600000"];
+    let deadline = r#"--set=lifecycle.deadline={"after_ms":3600000,"action":"pause"}"#;
+    let change = ["update", "web", deadline];
     thread::scope(|scope| {
         let options = MigrationOptions::default();
         let migration =
