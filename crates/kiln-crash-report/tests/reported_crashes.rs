@@ -3,11 +3,12 @@
 //!
 //! Each crash happens in a process of its own: this test program, started again with the name of
 //! what to do. `crates/kiln/tests/crashes.rs` does some of this to Kiln itself.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 #![expect(unsafe_code, reason = "crashes are not safe")]
 
 use std::alloc::System;
+use std::fs::{File, remove_file};
 use std::hint::black_box;
 use std::io::{self, Read, Write, pipe};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -19,7 +20,7 @@ use std::{env, ptr, thread};
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_crash_report::{ReportingAllocator, report_crashes};
-use rustix::fs::{MemfdFlags, OFlags, fcntl_setfl, memfd_create};
+use rustix::fs::{OFlags, fcntl_setfl};
 use rustix::process::{Pid, Signal, kill_process};
 
 /// As in the `kiln` binary, but with the allocator of the C library.
@@ -28,6 +29,13 @@ static ALLOCATOR: ReportingAllocator<System> = ReportingAllocator(System);
 
 /// More bytes than any process can have, but not more than a `Vec` accepts.
 const TOO_MUCH: usize = 1 << 62;
+
+/// The signal of an access to the guard page below a stack, and its name.
+const FULL_STACK: (i32, &str) = if cfg!(target_os = "macos") {
+    (libc::SIGBUS, "its stack is full (SIGBUS)")
+} else {
+    (libc::SIGSEGV, "its stack is full (SIGSEGV)")
+};
 
 /// Has the name of what the process is to do, if it is one of ours.
 const ACTION: &str = "KILN_CRASH_TEST_ACTION";
@@ -76,8 +84,7 @@ fn the_action_of_another_process() {
         "be busy" => be_busy,
         other => panic!("there is no action {other}"),
     };
-    let empty = memfd_create("empty", MemfdFlags::empty()).unwrap();
-    EMPTY_FILE.set(empty).unwrap();
+    EMPTY_FILE.set(empty_file()).unwrap();
     let confinement = Confinement::new(ThreadKind::Worker).unwrap();
     let thread = thread::Builder::new().name("worker".to_owned());
     let thread = thread.spawn(move || {
@@ -85,6 +92,19 @@ fn the_action_of_another_process() {
         action();
     });
     thread.unwrap().join().unwrap();
+}
+
+/// Returns a file without content and without a name.
+fn empty_file() -> OwnedFd {
+    let path = env::temp_dir().join(format!("kiln-crash-{}", std::process::id()));
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    remove_file(path).unwrap();
+    file.into()
 }
 
 fn read_nothing() {
@@ -184,11 +204,7 @@ fn a_crash_is_told_and_ends_the_process_as_it_always_does() {
             libc::SIGSEGV,
             "SIGSEGV for the address 0x10",
         ),
-        (
-            "fill the stack",
-            libc::SIGSEGV,
-            "its stack is full (SIGSEGV)",
-        ),
+        ("fill the stack", FULL_STACK.0, FULL_STACK.1),
         (
             "read after the end of a file",
             libc::SIGBUS,
@@ -291,8 +307,14 @@ fn a_signal_at_any_moment_ends_the_process() {
         kill_process(Pid::from_child(&process), Signal::SEGV).unwrap();
         let status = end_of(&mut process);
         let error = error.join().unwrap();
-        assert_eq!(status.code(), Some(139), "{status}: {error}");
-        let said = "error: Kiln was ended by SIGSEGV, which the process ";
+        // macOS does not report that a process sent the signal.
+        let said = if cfg!(target_os = "macos") {
+            assert_eq!(status.signal(), Some(libc::SIGSEGV), "{status}: {error}");
+            "error: Kiln crashed: SIGSEGV for the address 0x"
+        } else {
+            assert_eq!(status.code(), Some(139), "{status}: {error}");
+            "error: Kiln was ended by SIGSEGV, which the process "
+        };
         assert_eq!(error.matches(said).count(), 1, "{error}");
     }
 }

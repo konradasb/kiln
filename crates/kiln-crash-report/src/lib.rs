@@ -8,7 +8,7 @@
 //! A crash writes no metrics and cleans nothing up. Whatever manages the VM must already expect its
 //! process to disappear, for example after `kill -9`.
 #![deny(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 #[expect(unsafe_code, reason = "a global allocator is unsafe to implement")]
 mod failed_allocations;

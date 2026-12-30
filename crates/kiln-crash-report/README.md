@@ -2,7 +2,7 @@
 
 Crash reports for panics, fatal signals and failed allocations of the Kiln process.
 
-**Used by** `kiln-command-line`, `kiln` · **Uses** `kiln-error-codes` · **Linux only** ·
+**Used by** `kiln-command-line`, `kiln` · **Uses** `kiln-error-codes` · **Works on** Linux and macOS ·
 **`unsafe`** for signal handlers and the allocator
 
 ## The problem
@@ -65,7 +65,8 @@ and the process exits regardless. For a background VM, `kiln logs --kiln` shows 
 
 **A fault keeps its signal.** After the report, the handler restores the default action and returns.
 The instruction faults again, and the signal terminates the process. A core dump then contains the
-thread in its original state.
+thread in its original state. macOS does not report whether a process sent the signal. The handler
+there therefore also sends the signal to its own thread, and the message names a fault in both cases.
 
 **A failed allocation** is reported by an allocator that wraps the real one. The Rust standard
 library would report it too, but takes a lock, may open files for a backtrace, and then calls
@@ -105,14 +106,15 @@ overflow that its handler cannot report.
 | File | Contents |
 |---|---|
 | `lib.rs` | installation of the reports, and the panic hook |
-| `signals.rs` | the signal handler, and the calls that it may use |
+| `signals.rs` | the signal handler |
+| `signals/linux.rs`, `signals/macos.rs` | the calls that the handler may use |
 | `failed_allocations.rs` | the wrapper of the allocator |
 | `message.rs` | the buffer for a message |
 
 ## Tests
 
 ```bash
-cargo test -p kiln-crash-report          # on Linux
+cargo test -p kiln-crash-report          # on Linux or macOS
 cargo test -p kiln --test crashes        # on a lab host, with a real VM
 ```
 
