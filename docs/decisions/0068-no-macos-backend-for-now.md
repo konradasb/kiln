@@ -27,4 +27,7 @@ That changed on 22 December 2026.
   7.3.11 VM on the M4. GICv3, `irqfd` and `ioeventfd` are available. An exit takes
   about 33 µs there, so the host is for functional tests and not for benchmarks.
 
+**Update of 30 December 2026.** [0261](0261-hypervisor-independent-core.md) replaces this decision.
+Kiln gets a backend for Hypervisor.framework.
+
 [encore]: https://encore.dev/blog/firecracker-apple-silicon
