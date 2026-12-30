@@ -72,16 +72,20 @@ impl Message {
 
 impl Write for Message {
     fn write_str(&mut self, text: &str) -> std::fmt::Result {
-        for byte in text.bytes() {
-            if self.length >= self.limit {
+        for character in text.chars() {
+            // The guest may influence the text, and must not send control codes to a terminal. Some
+            // of them are not ASCII.
+            let is_shown = !character.is_control() || character == '\n';
+            let shown = if is_shown { character } else { '?' };
+            let end = self.length.saturating_add(shown.len_utf8());
+            let place = self.bytes.get_mut(self.length..end);
+            let Some(place) = place.filter(|_| end <= self.limit) else {
+                // Nothing may follow the cut.
+                self.limit = self.length;
                 break;
-            }
-            if let Some(place) = self.bytes.get_mut(self.length) {
-                // The guest may influence the text, and must not send control codes to a terminal.
-                let is_shown = !byte.is_ascii_control() || byte == b'\n';
-                *place = if is_shown { byte } else { b'?' };
-                self.length = self.length.saturating_add(1);
-            }
+            };
+            shown.encode_utf8(place);
+            self.length = end;
         }
         Ok(())
     }
@@ -107,9 +111,9 @@ mod tests {
     #[test]
     fn nothing_in_a_message_controls_a_terminal() {
         let mut message = Message::new();
-        message.add(format_args!("\x1b[2J in "));
+        message.add(format_args!("\x1b[2J\u{9b}2J in "));
         message.add_thread(b"a\x07\xffb\0rest");
         let text = String::from_utf8(message.finish(REPORT_THE_BUG).to_vec()).unwrap();
-        assert!(text.starts_with("error: ?[2J in `a??b`\n"), "{text}");
+        assert!(text.starts_with("error: ?[2J?2J in `a??b`\n"), "{text}");
     }
 }

@@ -450,3 +450,4 @@ the release page on GitHub shows this text.
   4294967295", instead of "a nonzero u32".
 - The trace exporter reports the status of a collector that refuses a large batch before its end, and
   does not send the batch again. Previously, the log contained "Broken pipe".
+- A crash report contains no control characters outside ASCII, which some terminals interpret.
