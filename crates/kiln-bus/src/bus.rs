@@ -215,6 +215,10 @@ mod tests {
             assert_eq!(refused, Err(BusError::InvalidRange { range: bad }));
         }
         bus.insert(range(u64::MAX, 1), Numbered::new(1)).unwrap();
+        // An access beyond the last address does not reach the device there.
+        let mut data = [0; 2];
+        bus.read(u64::MAX, &mut data);
+        assert_eq!(data, [0xff; 2]);
     }
 
     proptest! {

@@ -175,6 +175,16 @@ mod tests {
     }
 
     #[test]
+    fn a_read_of_status_register_a_ends_the_validity_of_the_time() {
+        let clock = Clock::default();
+        let held = Some((Instant::now(), DateTime::from_unix_time(0)));
+        clock.state.lock().unwrap().held = held;
+        assert_eq!(register(&clock, 0x09), 0x70);
+        register(&clock, 0x0a);
+        assert_eq!(clock.state.lock().unwrap().held, None);
+    }
+
+    #[test]
     fn numbers_are_converted_to_bcd() {
         assert_eq!([0, 9, 10, 59, 99].map(decimal), [0, 9, 0x10, 0x59, 0x99]);
     }
@@ -182,9 +192,9 @@ mod tests {
     #[test]
     fn the_status_says_that_the_time_is_valid() {
         let clock = Clock::default();
-        assert_eq!(register(&clock, STATUS_A) & 0x80, 0);
-        assert_eq!(register(&clock, STATUS_B), 0x02);
+        assert_eq!(register(&clock, 0x0a) & 0x80, 0);
+        assert_eq!(register(&clock, 0x0b), 0x02);
         // The highest bit of the index is ignored.
-        assert_eq!(register(&clock, STATUS_D | 0x80), 0x80);
+        assert_eq!(register(&clock, 0x0d | 0x80), 0x80);
     }
 }

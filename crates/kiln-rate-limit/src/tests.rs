@@ -74,13 +74,15 @@ fn the_time_of_a_pause_is_known_to_all_copies() {
 
 #[test]
 fn a_limit_can_come_and_go() {
-    let limits = RateLimits::default();
-    let copy = limits.clone();
-    limits.own().change(limit(None, Some(1)));
-    copy.spend(ByteSize::ZERO);
-    assert!(copy.paused_until().is_some());
-    limits.own().change(RateLimit::default());
-    limits.end_pause();
-    assert_eq!(copy.paused_until(), None);
-    assert!(copy.throttled() < Duration::from_millis(900));
+    for new in [limit(None, Some(1)), limit(Some(1), None)] {
+        let limits = RateLimits::default();
+        let copy = limits.clone();
+        limits.own().change(new);
+        copy.spend(ByteSize::from_bytes(1));
+        assert!(copy.paused_until().is_some());
+        limits.own().change(RateLimit::default());
+        limits.end_pause();
+        assert_eq!(copy.paused_until(), None);
+        assert!(copy.throttled() < Duration::from_millis(900));
+    }
 }

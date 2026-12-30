@@ -125,6 +125,8 @@ fn received_bytes_wait_until_they_are_read() {
     assert_eq!(port.rooms(), 1);
 
     port.serial.receive(&input);
+    port.write(offset::FIFO_CONTROL, FifoControl::ENABLE);
+    assert_eq!(port.read(offset::LINE_STATUS) & 1, 1);
     port.write(offset::FIFO_CONTROL, FifoControl::CLEAR_RECEIVED);
     assert_eq!(port.rooms(), 1);
     assert_eq!(port.read(offset::LINE_STATUS) & 1, 0);
@@ -179,6 +181,8 @@ fn loopback_mode_returns_the_output() {
     // Linux detects a port in this way.
     port.write(offset::MODEM_CONTROL, 0x1a);
     assert_eq!(port.read(offset::MODEM_STATUS), 0x90);
+    port.write(offset::MODEM_CONTROL, 0x15);
+    assert_eq!(port.read(offset::MODEM_STATUS), 0x60);
     port.write(offset::DATA, 0x42);
     assert_eq!(port.read(offset::DATA), 0x42);
     assert_eq!(port.output(), TakenOutput::default());
