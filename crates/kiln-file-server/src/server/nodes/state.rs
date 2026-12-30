@@ -119,6 +119,7 @@ impl Nodes {
             let node_without_file = Node {
                 parent: node.parent,
                 name,
+                other_name: None,
                 is_unlinked: false,
                 kind: FileType::from_raw_mode(node.kind),
                 inode: None,
@@ -230,6 +231,7 @@ mod tests {
             let node = Node {
                 parent: *parent,
                 name: CString::new(*name).unwrap(),
+                other_name: None,
                 is_unlinked: false,
                 kind: *kind,
                 inode: None,

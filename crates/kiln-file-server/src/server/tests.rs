@@ -12,6 +12,8 @@ use zerocopy::IntoBytes;
 
 use super::*;
 
+mod hard_links;
+
 /// A shared directory, and the server for it.
 struct Share {
     /// The directory, which is removed on drop.

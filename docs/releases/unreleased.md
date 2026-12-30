@@ -466,3 +466,5 @@ the release page on GitHub shows this text.
 - A snapshot of a running VM and a migration contain all writes of a vhost-user back end that did
   not respond in time and was replaced by a new one. Previously, writes shortly before the end of
   the old back end could be missing.
+- An open file in a shared directory survives a restore if the guest had removed only one of its hard
+  links before the snapshot. Previously, access to the file could fail with `ESTALE`.

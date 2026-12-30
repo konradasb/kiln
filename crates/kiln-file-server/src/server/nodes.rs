@@ -11,23 +11,23 @@
 //! can change names meanwhile, so the server identifies the restored nodes with a name before each
 //! change of this name.
 
+mod changed_names;
 mod identity;
 mod restored_names;
 mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
-use std::mem;
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat, fstat, openat, statat};
+use rustix::fs::{FileType, Mode, OFlags, Stat, fstat, openat};
 use rustix::io::Errno;
 
 use super::names::check_name;
 use crate::fuse::ROOT;
 use crate::saved::SavedIdentity;
-use identity::{identity_at, identity_of};
+use identity::identity_of;
 use restored_names::RestoredNames;
 
 /// The maximum number of nodes. Each takes about 200 bytes of memory, and a restored one about 100
@@ -70,7 +70,10 @@ struct Node {
     parent: u64,
     /// The name in the parent directory.
     name: CString,
-    /// Whether that name no longer refers to the file. After that, only the descriptor does. A
+    /// The previous name and its directory, if the guest has found the file under several names. If
+    /// these are hard links, the file keeps this name after the removal of the current one.
+    other_name: Option<(u64, CString)>,
+    /// Whether the current name no longer refers to the file. After that, only the descriptor does. A
     /// restored node without a descriptor has lost its file.
     is_unlinked: bool,
     /// The file type.
@@ -89,6 +92,12 @@ impl Node {
     /// Returns whether the file has this name.
     fn is_named(&self, parent: u64, name: &CStr) -> bool {
         !self.is_unlinked && self.parent == parent && self.name.as_c_str() == name
+    }
+
+    /// Returns whether this is the previous name of the file.
+    fn was_named(&self, parent: u64, name: &CStr) -> bool {
+        let other = self.other_name.as_ref();
+        other.is_some_and(|(directory, other)| *directory == parent && other.as_c_str() == name)
     }
 
     /// Returns whether the snapshot shows that a file with this identity is another one.
@@ -183,7 +192,7 @@ impl Nodes {
             && let Some(node) = self.by_number.get_mut(&id)
         {
             node.lookups = node.lookups.saturating_add(1);
-            self.renamed(id, parent, name);
+            self.found_as(id, parent, name);
             return Ok(id);
         }
         if self.by_number.len() >= MAX_NODES {
@@ -195,6 +204,7 @@ impl Nodes {
         let node = Node {
             parent,
             name: name.to_owned(),
+            other_name: None,
             is_unlinked: false,
             kind: FileType::from_raw_mode(found.st_mode),
             inode: Some(inode),
@@ -420,64 +430,6 @@ impl Nodes {
             if let Some(node) = self.by_number.get_mut(&id) {
                 node.descriptor = None;
             }
-        }
-    }
-
-    /// Returns the node of the file with this name, if the guest has looked it up. Opens its
-    /// descriptor, so that the file remains usable after the removal of the name. `directory` is
-    /// the open parent directory.
-    pub(super) fn known_as(
-        &mut self,
-        parent: u64,
-        directory: &OwnedFd,
-        name: &CStr,
-    ) -> Option<u64> {
-        let attributes = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
-        self.identify(parent, name, &attributes, || identity_at(directory, name));
-        let id = self.node_of(&attributes, parent, name)?;
-        self.descriptor(id).ok()?;
-        Some(id)
-    }
-
-    /// Returns whether two nodes refer to the same file.
-    pub(super) fn are_same_file(&self, one: u64, other: u64) -> bool {
-        let inode = |id| self.by_number.get(&id).and_then(|node| node.inode);
-        one == other || inode(one).is_some_and(|known| inode(other) == Some(known))
-    }
-
-    /// Records that the guest has given an unused name to a file. A restored node with this name
-    /// has therefore lost its file, and must not refer to the new one.
-    pub(super) fn named(&mut self, parent: u64, name: &CStr) {
-        for id in self.restored.nodes(parent, name) {
-            self.lose_file(id);
-        }
-    }
-
-    /// Records that the guest has removed a name of a node.
-    pub(super) fn unlinked(&mut self, id: u64, parent: u64, name: &CStr) {
-        let Some(node) = self.by_number.get_mut(&id) else {
-            return;
-        };
-        if node.is_named(parent, name) {
-            node.is_unlinked = true;
-            if let Some((position, _)) = &node.descriptor {
-                self.closable.remove(position);
-            }
-        }
-    }
-
-    /// Records that a node now has this name. The node may have lost the name that the server knew,
-    /// but not a hard link with another name.
-    pub(super) fn renamed(&mut self, id: u64, parent: u64, name: &CStr) {
-        let Some(node) = self.by_number.get_mut(&id) else {
-            return;
-        };
-        node.parent = parent;
-        name.clone_into(&mut node.name);
-        if mem::take(&mut node.is_unlinked)
-            && let Some((position, _)) = &node.descriptor
-        {
-            self.closable.insert(*position, id);
         }
     }
 }

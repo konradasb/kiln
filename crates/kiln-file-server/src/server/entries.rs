@@ -229,13 +229,15 @@ impl Server {
         self.nodes.named(new_parent, new_name);
         if let Some(replaced) = replaced {
             if flags.contains(RenameFlags::EXCHANGE) {
-                self.nodes.renamed(replaced, parent, name);
+                self.nodes
+                    .renamed(replaced, (new_parent, new_name), (parent, name));
             } else {
                 self.nodes.unlinked(replaced, new_parent, new_name);
             }
         }
         if let Some(node) = node {
-            self.nodes.renamed(node, new_parent, new_name);
+            self.nodes
+                .renamed(node, (parent, name), (new_parent, new_name));
         }
         Ok(())
     }
