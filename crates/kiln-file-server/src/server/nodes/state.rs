@@ -36,8 +36,8 @@ impl Nodes {
     ///
     /// The state does not contain nodes that no name refers to. The host may have removed the name
     /// of an open file or given it to another file. The names of open files are therefore checked
-    /// now, and the state contains the identities of these files, so that a restored server detects
-    /// later changes.
+    /// now, and an open file that has only its previous name left is saved with it. The state
+    /// contains the identities of these files, so that a restored server detects later changes.
     ///
     /// The nodes have a maximum size in bytes of JSON, because a guest can look up a million files
     /// with long names. The nodes above it are omitted, the least important ones first.
@@ -46,13 +46,23 @@ impl Nodes {
         max_bytes: usize,
         open: impl Iterator<Item = u64>,
     ) -> (Vec<SavedNode>, u64) {
-        let in_use = self.with_ancestors(open);
+        let mut unexamined = self.with_ancestors(open);
+        let mut in_use = BTreeSet::new();
         let mut lost = BTreeSet::new();
         let mut identities = BTreeMap::new();
-        for id in &in_use {
-            match self.examine_name(*id) {
-                NameOnHost::Lost => drop(lost.insert(*id)),
-                NameOnHost::Kept(identity) => drop(identities.insert(*id, identity)),
+        while let Some(id) = unexamined.pop_first() {
+            if !in_use.insert(id) {
+                continue;
+            }
+            let mut name = self.examine_name(id);
+            if matches!(name, NameOnHost::Lost) && self.takes_other_name(id) {
+                name = self.examine_name(id);
+                // The directories of this name may be other ones.
+                unexamined.extend(self.with_ancestors([id].into_iter()));
+            }
+            match name {
+                NameOnHost::Lost => drop(lost.insert(id)),
+                NameOnHost::Kept(identity) => drop(identities.insert(id, identity)),
             }
         }
         let mut free = max_bytes;

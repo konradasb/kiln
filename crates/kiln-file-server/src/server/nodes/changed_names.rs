@@ -55,20 +55,30 @@ impl Nodes {
         if !node.is_named(parent, name) {
             return;
         }
-        let other = node.other_name.take();
-        let other = other.filter(|(parent, name)| self.has_name(id, *parent, name));
+        if self.takes_other_name(id) {
+            return;
+        }
         let Some(node) = self.by_number.get_mut(&id) else {
             return;
         };
-        if let Some((parent, name)) = other {
-            node.parent = parent;
-            node.name = name;
-            return;
-        }
         node.is_unlinked = true;
         if let Some((position, _)) = &node.descriptor {
             self.closable.remove(position);
         }
+    }
+
+    /// Replaces the current name of a node, which no longer refers to its file, by the previous
+    /// one. Returns false if the file has lost that name too.
+    pub(super) fn takes_other_name(&mut self, id: u64) -> bool {
+        let node = self.by_number.get_mut(&id);
+        let other = node.and_then(|node| node.other_name.take());
+        let other = other.filter(|(parent, name)| self.has_name(id, *parent, name));
+        let (Some((parent, name)), Some(node)) = (other, self.by_number.get_mut(&id)) else {
+            return false;
+        };
+        node.parent = parent;
+        node.name = name;
+        true
     }
 
     /// Returns whether this name refers to the file of a node with a known inode.

@@ -605,3 +605,6 @@ the release page on GitHub shows this text.
   migration. Previously, a stalled stream prevented the end of the process.
 - The errors of a snapshot, a migration or a balloon name the disk, the network card or the other
   device that caused them. Previously, some named only the kind of the device or its PCI slot.
+- A snapshot of a VM contains an open file of a shared directory with one of its remaining names, if
+  the file has several names and the host has removed the one that the guest used last. Previously,
+  the file was lost for the guest after a restore.
