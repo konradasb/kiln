@@ -22,7 +22,7 @@ use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kiln_memory::GuestMemory;
-use kiln_overlay::{CommitOutcome, Overlay, Place, Step, StepOutcome};
+use kiln_overlay::{CommitOutcome, Overlay, Step, StepOutcome};
 use kiln_units::ByteSize;
 use kiln_virtio::QueueError;
 use vmm_sys_util::eventfd::EventFd;
@@ -164,12 +164,9 @@ impl State {
     /// Records discarded sectors. The overlay contains zeros for those that it contained before,
     /// and the others keep their location.
     fn record_discard(&mut self, mut sectors: Range<u64>) {
-        while !sectors.is_empty() {
-            let run = self.overlay.run(sectors.clone());
-            if run.place == Place::Overlay {
-                self.overlay.insert(sectors.start..run.end);
-            }
-            sectors.start = run.end;
+        while let Some(own) = self.overlay.next_own(sectors.clone()) {
+            sectors.start = own.end;
+            self.overlay.insert(own);
         }
     }
 }
