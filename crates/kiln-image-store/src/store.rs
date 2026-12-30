@@ -23,7 +23,7 @@ mod partial_file;
 mod partial_layer;
 mod record;
 
-use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
+use std::fs::{self, DirBuilder, File, Metadata, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -185,11 +185,11 @@ impl ImageStore {
         let _lock = Lock::of_store(&self.directory)?;
         // Another command may have removed the image in the meantime.
         let missing = || StoreError::NotFound(name.digest.to_string());
-        let record = self.record(&name).ok_or_else(missing)?;
+        let (record, disk) = self.record(&name).ok_or_else(missing)?;
         let mut all_names = self.names()?;
         all_names.add(names, name.digest);
         all_names.write(&self.directory)?;
-        self.stored(&name, record, &all_names)
+        Ok(self.stored(&name, record, &disk, &all_names))
     }
 
     /// Moves a complete disk to its final place.
@@ -229,8 +229,9 @@ impl ImageStore {
         let names = self.names()?;
         let mut images = Vec::new();
         for name in self.disks()? {
-            if let Some(record) = self.record(&name) {
-                images.push(self.stored(&name, record, &names)?);
+            // Another command can remove an image at any time.
+            if let Some((record, disk)) = self.record(&name) {
+                images.push(self.stored(&name, record, &disk, &names));
             }
         }
         images.sort_by(|one: &StoredImage, other| {
@@ -368,12 +369,13 @@ impl ImageStore {
             .collect())
     }
 
-    /// Returns the record of an image, unless the image is missing or damaged.
-    fn record(&self, name: &DiskName) -> Option<Record> {
+    /// Returns the record of an image and the metadata of its disk, unless the image is missing or
+    /// damaged.
+    fn record(&self, name: &DiskName) -> Option<(Record, Metadata)> {
         let record = fs::read(name.record(&self.directory)).ok()?;
         let record: Record = serde_json::from_slice(&record).ok()?;
         let disk = fs::metadata(name.disk(&self.directory)).ok()?;
-        (disk.is_file() && disk.len() == record.size).then_some(record)
+        (disk.is_file() && disk.len() == record.size).then_some((record, disk))
     }
 
     /// Returns the names of all images.
@@ -386,19 +388,18 @@ impl ImageStore {
         &self,
         name: &DiskName,
         record: Record,
+        disk: &Metadata,
         names: &Names,
-    ) -> Result<StoredImage, StoreError> {
-        let disk = name.disk(&self.directory);
-        let metadata = fs::metadata(&disk).map_err(StoreError::about(&disk))?;
-        Ok(StoredImage {
+    ) -> StoredImage {
+        StoredImage {
             digest: name.digest,
             names: names.of(&name.digest),
-            size: ByteSize::from_bytes(metadata.len()),
-            storage: ByteSize::from_bytes(metadata.blocks().saturating_mul(STORAGE_UNIT)),
-            disk,
+            disk: name.disk(&self.directory),
+            size: ByteSize::from_bytes(disk.len()),
+            storage: ByteSize::from_bytes(disk.blocks().saturating_mul(STORAGE_UNIT)),
             imported: record.imported,
             configuration: record.configuration,
-        })
+        }
     }
 }
 
