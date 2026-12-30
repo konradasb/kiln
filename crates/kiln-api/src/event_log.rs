@@ -81,7 +81,12 @@ impl EventLog {
 
     /// Returns the event after the one with this number, or the first event without a number. If
     /// events in between were discarded, returns an event that reports this.
+    ///
+    /// A number after that of the newest event is from another process, on a host whose clock is
+    /// ahead of this one or was set back. All events are new to its client.
     pub(crate) fn after(&self, id: Option<u64>) -> Option<Event> {
+        let newest = self.events.back()?.id;
+        let id = id.filter(|id| *id <= newest);
         let is_new = |event: &&RecordedEvent| id.is_none_or(|id| event.id > id);
         if let Some(dropped) = self.last_dropped.as_ref().filter(is_new) {
             return Some(dropped.document(Change::Missed));
@@ -122,6 +127,16 @@ mod tests {
         assert_eq!(read(&log, Some(all[2].id)), []);
         // For example an event of a previous process.
         assert_eq!(read(&log, Some(1)), all);
+    }
+
+    #[test]
+    fn an_event_number_of_a_host_with_a_later_clock_hides_no_events() {
+        let mut log = EventLog::new();
+        let number = u64::MAX;
+        assert_eq!(read(&log, Some(number)), []);
+        log.record(Change::Created);
+        log.record(Change::Started);
+        assert_eq!(read(&log, Some(number)), read(&log, None));
     }
 
     #[test]

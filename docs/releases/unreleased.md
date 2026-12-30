@@ -429,3 +429,6 @@ the release page on GitHub shows this text.
 - `kiln cp` with a source such as `.` or `web:/` says that the source has no name. Previously, the
   error said that the sender had sent an invalid file name.
 - The manual pages keep the lines of lists. Previously, the items of a list were one paragraph.
+- A client that follows the events of a VM on another host, for example after a migration, receives
+  all events even if the clock of the first host was ahead. Previously, it received none until the
+  clock of the second host had passed the number in `Last-Event-ID`.
