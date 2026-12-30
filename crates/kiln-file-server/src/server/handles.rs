@@ -117,12 +117,15 @@ impl Handles {
 
     /// Opens the files of all handles of a node that are not open since a restore. This must
     /// precede the removal of the name, because the server cannot open a file without a name.
+    ///
+    /// Several nodes can refer to the file after a restore, and the guest can have it open through
+    /// any of them.
     pub(super) fn open_files_of(&mut self, node: u64, nodes: &mut Nodes) {
         for (id, handle) in &mut self.by_number {
-            if handle.node != node || handle.file.is_some() {
+            if handle.file.is_some() || !nodes.are_same_file(handle.node, node) {
                 continue;
             }
-            match nodes.open(node, handle.flags) {
+            match nodes.open(handle.node, handle.flags) {
                 Ok(file) => handle.file = Some(Rc::new(file)),
                 Err(error) => log::debug!("cannot reopen the file of handle {id}: {error}"),
             }

@@ -593,8 +593,8 @@ the release page on GitHub shows this text.
 - The errors of a snapshot, a migration or a balloon name the disk, the network card or the other
   device that caused them. Previously, some named only the kind of the device or its PCI slot.
 - A restored guest can still access an open file of a shared directory that had several names (hard
-  links), if the guest or the host had removed or renamed one of them before the snapshot.
-  Previously, the guest could receive `ESTALE`.
+  links), if the guest or the host had removed or renamed one of them before the snapshot, or the
+  guest replaces one of them after the restore. Previously, the guest could receive `ESTALE`.
 - If `kiln fork` fails and the VM remains paused, the command reports both. Previously, it reported
   only the failure of the fork.
 - If `kiln snapshot create` cannot read the initramfs of a VM from a container image, it fails
