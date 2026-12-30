@@ -799,3 +799,5 @@ the release page on GitHub shows this text.
   the time for these searches grew with the square of the memory size, and the restore of a guest with
   much memory could take seconds longer.
 - Many simultaneous clients of `kiln forward` no longer delay its reaction to Ctrl-C.
+- An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at the
+  start of the process could leave it behind with the name of the VM.

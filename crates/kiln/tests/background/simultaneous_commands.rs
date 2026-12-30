@@ -81,6 +81,24 @@ fn an_interrupted_creation_leaves_no_process_without_a_vm() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn an_interrupted_start_of_a_server_leaves_no_process() {
+    let user = User::new();
+    fs::create_dir(user.directory.join("kiln")).unwrap();
+    let mut interruptions = 0;
+    for attempt in 0..ATTEMPTS {
+        let serve = start(&user, &["serve", "--detach", "--name=web"]);
+        if interrupt(serve, attempt) {
+            interruptions += 1;
+            assert!(directories(&user).is_empty(), "{attempt}");
+        } else {
+            user.kiln(&["rm", "web"]);
+        }
+    }
+    assert!(interruptions > 0);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_vm_starts_again_after_an_interrupted_start() {
     let user = User::new();
     user.run_script(&["create"], "web", COUNT);

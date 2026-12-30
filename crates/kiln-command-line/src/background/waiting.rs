@@ -7,11 +7,13 @@ use std::io::ErrorKind;
 use std::os::unix::net::UnixStream;
 
 use kiln_error_codes::ErrorCode;
+use kiln_sdk::Error as ClientError;
 use kiln_unix_socket::{connect_now, process_of_peer};
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process};
 
 use super::BackgroundVm;
+use crate::deferred_signals::DeferredSignals;
 use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::runtime_directory::RuntimeDirectory;
@@ -26,13 +28,21 @@ pub(crate) struct WaitingProcess {
 }
 
 impl BackgroundVm {
-    /// Starts a process that waits for a VM, and reserves the name of the VM.
+    /// Starts a process that waits for a VM, and reserves the name of the VM. After a signal such
+    /// as Ctrl-C, neither the process nor its directory remains.
     pub(crate) fn wait_for(name: &str) -> Result<Self, Failure> {
         kiln_spec::check_name(name)?;
+        let signals = DeferredSignals::block()?;
         let claim = RuntimeDirectory::of_user().vm(name).claim()?;
         claim.directory().mark_as_waiting()?;
         if let Some(lock) = claim.lock() {
-            Self::new(claim.directory().clone()).launch_process(lock, None)?;
+            let vm = Self::new(claim.directory().clone());
+            let mut started = vm.launch_process(lock, None)?;
+            if !signals.are_absent() {
+                let _ = started.kill();
+                let _ = started.wait();
+                return Err(ClientError::Cancelled.into());
+            }
         }
         Ok(Self::new(claim.keep()))
     }
