@@ -4,7 +4,7 @@
 //! connection.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -201,7 +201,7 @@ struct Response {
 impl Response {
     /// Reads a response up to the end of its body.
     fn read(mut reader: impl BufRead) -> io::Result<Self> {
-        let malformed = || io::Error::new(io::ErrorKind::InvalidData, "malformed response");
+        let malformed = || io::Error::new(ErrorKind::InvalidData, "malformed response");
         let mut line = String::new();
         reader.read_line(&mut line)?;
         let (_, status) = line.trim_end().split_once(' ').ok_or_else(malformed)?;
@@ -209,18 +209,22 @@ impl Response {
         let mut length: u64 = 0;
         loop {
             line.clear();
-            reader.read_line(&mut line)?;
-            let Some((name, value)) = line.trim_end().split_once(':') else {
+            if reader.read_line(&mut line)? == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            if line.trim_end().is_empty() {
                 break;
-            };
+            }
+            let (name, value) = line.split_once(':').ok_or_else(malformed)?;
             if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().map_err(|_| malformed())?;
             }
         }
+        let length = length.min(BODY_LIMIT);
         let mut body = String::new();
-        reader
-            .take(length.min(BODY_LIMIT))
-            .read_to_string(&mut body)?;
+        if u64::try_from(reader.take(length).read_to_string(&mut body)?) != Ok(length) {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
         Ok(Self { status, body })
     }
 
@@ -251,6 +255,16 @@ mod tests {
             (response.status.as_str(), response.body.as_str()),
             ("400 Bad Request", "wrong")
         );
+    }
+
+    #[test]
+    fn an_incomplete_response_is_an_error() {
+        let response = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwrong";
+        assert!(Response::read(&response[..]).is_ok());
+        // The VMM ended within the line of a header, after it, or within the body.
+        for length in [20, 36, response.len() - 1] {
+            assert!(Response::read(&response[..length]).is_err(), "{length}");
+        }
     }
 
     #[test]
