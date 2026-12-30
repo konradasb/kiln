@@ -46,6 +46,10 @@ boundaries of messages. Memory servers and disk servers use it. It requires Linu
 | connected, or no response | a process uses the socket, and `listen` returns an error |
 | not a socket | the file is kept, and `listen` returns an error |
 
+macOS also refuses a connection if the accept queue of a running process is full. `listen` therefore
+tries to connect a datagram socket there. The kernel refuses it with another error if a process has
+the socket open.
+
 Two processes can find the same abandoned socket at the same time. Each first renames the file,
 which succeeds for only one of them, and checks the renamed file again. A new socket is therefore
 never removed by mistake.

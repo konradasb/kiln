@@ -746,3 +746,5 @@ the release page on GitHub shows this text.
   keeps a crashed process from its end.
 - On macOS, the timer for `lifecycle.deadline` uses the same clock as the deadline. Previously, an
   adjustment of the wall clock could make the process of the VM busy shortly before the deadline.
+- On macOS, a new VM no longer replaces the API socket or the vsock socket of a running VM whose
+  accept queue is full.

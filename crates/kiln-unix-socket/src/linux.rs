@@ -22,6 +22,9 @@ pub(crate) const SEND_FLAGS: SendFlags = SendFlags::NOSIGNAL;
 /// Programs that this process starts at the same time do not inherit the received files.
 pub(crate) const RECEIVE_FLAGS: RecvFlags = RecvFlags::CMSG_CLOEXEC;
 
+/// The type of a socket that checks whether a process has another one open.
+pub(crate) const TYPE_FOR_CHECK: SocketType = SocketType::STREAM;
+
 /// Returns whether the other program will send no more data.
 pub(crate) fn has_finished(stream: &UnixStream) -> bool {
     has_event(stream, PollFlags::RDHUP, PollFlags::RDHUP)

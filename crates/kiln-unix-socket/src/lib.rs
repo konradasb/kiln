@@ -295,15 +295,15 @@ fn remove_if_still_abandoned(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Returns whether no process listens on a socket, or the socket is gone. It does not wait for a
+/// Returns whether no process has a socket open, or the socket is gone. It does not wait for a
 /// process that listens but accepts no connections. The type of the socket does not matter, because
-/// Linux checks first whether a process has it open.
+/// both systems check first whether a process has it open.
 ///
 /// # Errors
 ///
 /// Fails if this process cannot create a socket for the check.
 fn is_abandoned(path: &Path) -> io::Result<bool> {
-    let socket = system::new_socket(SocketType::STREAM, WhenBusy::Fail)?;
+    let socket = system::new_socket(system::TYPE_FOR_CHECK, WhenBusy::Fail)?;
     let connected = connect(&socket, &SocketAddrUnix::new(path)?);
     Ok(matches!(connected, Err(Errno::CONNREFUSED | Errno::NOENT)))
 }

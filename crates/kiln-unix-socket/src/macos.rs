@@ -27,6 +27,11 @@ pub(crate) const SEND_FLAGS: SendFlags = SendFlags::empty();
 /// This system has no flag that closes the received files on `exec`.
 pub(crate) const RECEIVE_FLAGS: RecvFlags = RecvFlags::empty();
 
+/// The type of a socket that checks whether a process has another one open. No socket of Kiln has
+/// this type, so the connection to an open one fails with `EPROTOTYPE`. A connection of the same
+/// type would fail with `ECONNREFUSED` if the accept queue is full, as if no process existed.
+pub(crate) const TYPE_FOR_CHECK: SocketType = SocketType::DGRAM;
+
 /// Returns whether the other program will send no more data. This system reports the end of the
 /// requested direction as `POLLHUP`.
 pub(crate) fn has_finished(stream: &UnixStream) -> bool {

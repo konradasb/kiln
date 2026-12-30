@@ -86,12 +86,15 @@ fn an_abandoned_socket_has_one_successor() {
 }
 
 #[test]
-#[cfg(target_os = "linux")]
 fn a_process_that_accepts_nothing_is_not_waited_for() {
     let path = path("silent");
     let (socket, _owner) = listen(&path).unwrap();
     rustix::net::listen(&socket, 0).unwrap();
-    let _first = UnixStream::connect(&path).unwrap();
+    let mut clients = Vec::new();
+    while let Ok(client) = connect_now(&path) {
+        clients.push(client);
+        assert!(clients.len() < 200, "the accept queue has no limit");
+    }
     let error = listen(&path).unwrap_err();
     assert!(matches!(error, ListenError::InUse { .. }), "{error}");
 }
