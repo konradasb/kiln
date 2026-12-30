@@ -18,7 +18,7 @@ pub use clocks::{ClockReading, VcpuClock, counter_frequency};
 pub use interrupt_controller::{GicAddresses, MessageController};
 pub use register_id::{FeatureRegister, RegisterId};
 pub use vcpu_affinity::vcpu_affinity;
-pub use writable_features::WritableFeatures;
+pub use writable_features::{VcpuFeatures, WritableFeatures};
 
 use std::fmt::Debug;
 
@@ -34,6 +34,15 @@ pub const INTERRUPT_PINS: u32 = 32;
 pub trait HostFeatures {
     /// Returns the size of guest addresses in bits.
     fn guest_address_bits(&self) -> u32;
+
+    /// Returns the values that these registers have in a new vCPU without restrictions, and the
+    /// features that the VMM can hide.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the hypervisor does not have one of the registers, or cannot create the temporary
+    /// vCPU that it needs.
+    fn vcpu_features(&self, registers: &[RegisterId]) -> Result<VcpuFeatures, HypervisorError>;
 
     /// Returns the part of the interrupt controller that receives message-signalled interrupts.
     fn message_controller(&self) -> MessageController;
@@ -72,9 +81,9 @@ pub trait VmArchitecture {
     fn clock(&self) -> Result<ClockReading, HypervisorError>;
 
     /// Places the interrupt controller in the guest address space, and starts it. It is a `GICv3`
-    /// with the message controller of [`HostFeatures::message_controller`]. The caller must have created all vCPUs, and
-    /// must call this method before the first vCPU runs and before the first interrupt is
-    /// connected.
+    /// with the message controller of [`HostFeatures::message_controller`]. The caller must have
+    /// created all vCPUs, and must call this method before the first vCPU runs and before the first
+    /// interrupt is connected.
     ///
     /// # Errors
     ///

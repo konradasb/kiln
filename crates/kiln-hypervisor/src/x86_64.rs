@@ -36,6 +36,14 @@ pub trait HostFeatures {
     /// Fails if the hypervisor rejects the request.
     fn supported_cpuid(&self) -> Result<Vec<CpuidLeaf>, HypervisorError>;
 
+    /// Checks that a new vCPU can have this TSC frequency.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the frequency differs from that of the host, and the processor cannot scale the
+    /// counter to it.
+    fn check_tsc_khz(&self, khz: u32) -> Result<(), HypervisorError>;
+
     /// Returns whether vCPUs can have the Hyper-V interface.
     fn offers_hyper_v(&self) -> bool;
 

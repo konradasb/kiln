@@ -1,8 +1,8 @@
 //! The processor that an aarch64 host offers to guests, and its restriction to a CPU profile.
 //!
-//! KVM describes the processor in the feature registers of a new VM. The features therefore come
-//! from a vCPU, not from the hypervisor. All vCPUs of a VM share these registers, and they are
-//! constant after the first vCPU has run.
+//! The features are those of a new vCPU, because a hypervisor can hide features of the processor
+//! from all guests. All vCPUs of a VM share these registers, and they are constant after the first
+//! vCPU has run.
 
 mod description;
 mod errors;
@@ -14,7 +14,8 @@ use kiln_cpu_profile::{
     UnnamedFeatures, arm_address_bits, limit_arm_addresses,
 };
 use kiln_hypervisor::{
-    FeatureRegister, Hypervisor, HypervisorError, RegisterId, Vcpu, VcpuStart, Vm, WritableFeatures,
+    FeatureRegister, Hypervisor, HypervisorError, RegisterId, Vcpu, VcpuFeatures, Vm,
+    WritableFeatures,
 };
 
 pub use description::ProcessorDescription;
@@ -60,16 +61,28 @@ pub struct UnnamedFields(Vec<(ArmIdRegister, usize)>);
 struct FeatureRegisters([u64; ArmIdRegister::ALL.len()]);
 
 impl HostProcessor {
-    /// Reads the features of this host from a temporary VM.
+    /// Reads the features of this host.
     ///
     /// # Errors
     ///
-    /// Fails if the hypervisor cannot create the VM or return the features.
+    /// Fails if the hypervisor cannot return the features.
     pub fn read(hypervisor: &dyn Hypervisor) -> Result<Self, HypervisorError> {
-        let vm = hypervisor.create_vm()?;
-        let vcpu = vm.create_vcpu(0)?;
-        vcpu.initialise(VcpuStart::Running)?;
-        Self::of_new_vcpu(&*vm, &*vcpu)
+        let all = ArmIdRegister::ALL.map(register_id);
+        let ids: Vec<_> = all.into_iter().chain([RegisterId::MAIN_ID]).collect();
+        let VcpuFeatures {
+            registers,
+            writable,
+        } = hypervisor.vcpu_features(&ids)?;
+        let value = |id| {
+            let mut registers = registers.iter();
+            let found = registers.find(|(one, _)| *one == id);
+            let missing = HypervisorError::Register { action: "read", id };
+            Ok(found.ok_or(missing)?.1)
+        };
+        Ok(Self {
+            offered: ProcessorFeatures::read(value)?,
+            writable,
+        })
     }
 
     /// Reads the features of this host from an initialised vCPU that has not run yet.
@@ -181,9 +194,16 @@ impl ProcessorFeatures {
     ///
     /// Fails if the hypervisor cannot return the features.
     pub fn of_new_vcpu(vcpu: &dyn Vcpu) -> Result<Self, HypervisorError> {
+        Self::read(|id| vcpu.register(id))
+    }
+
+    /// Reads the features with a function that returns the value of a register.
+    fn read(
+        value: impl Fn(RegisterId) -> Result<u64, HypervisorError>,
+    ) -> Result<Self, HypervisorError> {
         Ok(Self {
-            main_id: MainId::of_register(vcpu.register(RegisterId::MAIN_ID)?),
-            registers: FeatureRegisters::read(|register| vcpu.register(register_id(register)))?,
+            main_id: MainId::of_register(value(RegisterId::MAIN_ID)?),
+            registers: FeatureRegisters::read(|register| value(register_id(register)))?,
         })
     }
 

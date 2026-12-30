@@ -19,8 +19,8 @@ use kvm_ioctls::{Cap, VcpuFd, VmFd};
 use super::vm::KvmVm;
 use super::{Kvm, refused};
 use crate::{
-    ARCH_CAPABILITIES, ClockReading, CpuidLeaf, HostFeatures, HypervisorError, INTERRUPT_PINS,
-    MICROCODE_REVISION, ModelRegister, VmArchitecture,
+    ARCH_CAPABILITIES, ClockReading, CpuidLeaf, HostFeatures, Hypervisor, HypervisorError,
+    INTERRUPT_PINS, MICROCODE_REVISION, ModelRegister, VmArchitecture,
 };
 pub(super) use debugging::{set_debugging, trap};
 pub(super) use vcpu::{VcpuDetails, report_pause};
@@ -83,6 +83,12 @@ pub(super) fn create_vm(kvm: &kvm_ioctls::Kvm) -> Result<VmFd, kvm_ioctls::Error
 impl HostFeatures for Kvm {
     fn supported_cpuid(&self) -> Result<Vec<CpuidLeaf>, HypervisorError> {
         supported_cpuid(&self.device)
+    }
+
+    /// KVM scales the counter per vCPU, so this requires a temporary VM.
+    fn check_tsc_khz(&self, khz: u32) -> Result<(), HypervisorError> {
+        let vm = self.create_vm()?;
+        vm.create_vcpu(0)?.set_tsc_khz(khz)
     }
 
     fn offers_hyper_v(&self) -> bool {

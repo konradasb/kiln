@@ -181,7 +181,6 @@ pub(in crate::machine) fn check_saved(
 }
 
 /// Checks that this host can continue a guest with this processor, before its state is available.
-/// The features of the host come from a temporary VM.
 ///
 /// # Errors
 ///

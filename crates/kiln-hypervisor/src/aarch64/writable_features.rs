@@ -1,6 +1,6 @@
 //! The parts of the feature registers that a VM can limit.
 
-use crate::FeatureRegister;
+use crate::{FeatureRegister, RegisterId};
 
 /// The number of feature registers, which is that of KVM (`KVM_ARM_FEATURE_ID_RANGE_SIZE`).
 const REGISTERS: usize = 192;
@@ -27,4 +27,13 @@ impl WritableFeatures {
     pub fn bits(&self, register: FeatureRegister) -> u64 {
         self.0.get(register.index()).copied().unwrap_or(0)
     }
+}
+
+/// The processor features of a new vCPU.
+#[derive(Clone, Debug)]
+pub struct VcpuFeatures {
+    /// The requested registers with their values.
+    pub registers: Vec<(RegisterId, u64)>,
+    /// The bits of the registers that the VMM can change.
+    pub writable: WritableFeatures,
 }

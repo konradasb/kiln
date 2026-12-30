@@ -1,6 +1,6 @@
 //! Tests with real vCPUs.
 
-use kiln_hypervisor::Kvm;
+use kiln_hypervisor::{Kvm, VcpuStart};
 
 use super::*;
 

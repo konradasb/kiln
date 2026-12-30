@@ -206,9 +206,7 @@ pub(in crate::machine) fn check_host(
         kiln_cpu::check(&vcpu.processor(), &host)?;
     }
     clocks.check(u32::try_from(saved.len()).unwrap_or(u32::MAX))?;
-    // KVM scales the counter per vCPU, so the check requires a temporary VM.
-    let vm = hypervisor.create_vm()?;
-    Ok(vm.create_vcpu(0)?.set_tsc_khz(clocks.tsc_khz)?)
+    Ok(hypervisor.check_tsc_khz(clocks.tsc_khz)?)
 }
 
 /// Returns the size of the physical addresses of a guest in bits.

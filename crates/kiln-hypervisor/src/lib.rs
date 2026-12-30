@@ -32,7 +32,7 @@ mod x86_64;
 pub use aarch64::{
     ClockReading, FeatureRegister, FloatingPointRegister, GicAddresses, HostFeatures,
     INTERRUPT_PINS, MessageController, RegisterId, SavableInterruptController, VcpuClock,
-    VcpuRegisters, VcpuStart, VmArchitecture, WritableFeatures, counter_frequency,
+    VcpuFeatures, VcpuRegisters, VcpuStart, VmArchitecture, WritableFeatures, counter_frequency,
     interrupt_controller_state, interrupt_controller_state::InterruptControllerState,
     vcpu_affinity, vcpu_state, vcpu_state::VcpuState,
 };
