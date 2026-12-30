@@ -90,7 +90,8 @@ func (v guestVsock) dialOnce(ctx context.Context, port uint32) (net.Conn, error)
 	}
 	// The guest responds only after its driver has started.
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	_, err = fmt.Fprintf(conn, "connect %d\n", port)
+	// The process can refuse the connection before it reads the request.
+	_, err = fmt.Fprintf(requestConn{conn}, "connect %d\n", port)
 	var answer string
 	if err == nil {
 		answer, err = readShortLine(conn)

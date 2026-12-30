@@ -94,6 +94,32 @@ func (c answeringConn) Read(data []byte) (int, error) {
 	return c.answer.Read(data)
 }
 
+func TestARefusalCanPrecedeTheRequestOfAPort(t *testing.T) {
+	refused := guestVsock{open: func(context.Context) (net.Conn, error) {
+		ends, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+		if err != nil {
+			return nil, err
+		}
+		syscall.Write(ends[1], []byte("refused too-many-connections\n"))
+		syscall.Close(ends[1])
+		file := os.NewFile(uintptr(ends[0]), "socket")
+		defer file.Close()
+		return net.FileConn(file)
+	}}
+	_, err := refused.dial(t.Context(), 80)
+	if err == nil || !strings.Contains(err.Error(), "refused: too-many-connections") {
+		t.Error(err)
+	}
+}
+
+func TestTheEndOfAConnectionHasSeveralErrors(t *testing.T) {
+	for _, code := range []syscall.Errno{syscall.EPIPE, syscall.ECONNRESET, syscall.ENOTCONN} {
+		if err := (&net.OpError{Op: "write", Err: os.NewSyscallError("write", code)}); !isGone(err) {
+			t.Errorf("%v is another failure", err)
+		}
+	}
+}
+
 func TestAConnectionIsNotLostAtTheEndOfTheContext(t *testing.T) {
 	isConnected := false
 	answers := []string{"refused port-closed\n", "connected\n"}

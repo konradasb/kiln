@@ -144,6 +144,24 @@ func TestARemoteVMAnswers(t *testing.T) {
 	}
 }
 
+func TestARemoteRefusalArrivesAlthoughTheRequestWasNotRead(t *testing.T) {
+	client := remoteClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, refusal)
+	})
+	// The response and the failed write arrive in any order.
+	for range 500 {
+		if _, err := client.Create(t.Context(), largeSpec()); !errors.Is(err, ErrRequestTooLarge) {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestARemoteConsoleGoesBothWays(t *testing.T) {
 	client := remoteClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		conn, input, err := w.(http.Hijacker).Hijack()

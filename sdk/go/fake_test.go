@@ -95,6 +95,15 @@ func fakeKiln(
 	}
 }
 
+// largeSpec returns a spec that does not fit into the buffers of a connection.
+func largeSpec() Spec {
+	return Spec{Name: "web", Boot: Boot{Kernel: strings.Repeat("a", 2<<20)}}
+}
+
+// refusal is the response of Kiln to a request that is too large.
+const refusal = "HTTP/1.1 413 X\r\nContent-Length: 48\r\n\r\n" +
+	`{"code":"KILN-E0704","detail":"No","status":413}`
+
 func readFakeRequest(t *testing.T, conn *net.UnixConn) (fakeRequest, bool) {
 	content, control := make([]byte, 64<<10), make([]byte, 4<<10)
 	size, controlSize, _, _, err := conn.ReadMsgUnix(content, control)

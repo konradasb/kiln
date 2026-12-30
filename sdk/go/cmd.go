@@ -347,8 +347,7 @@ func (c *Cmd) writeOutput(sink io.Writer, content []byte) error {
 
 // isGone returns whether a message was not sent because the command has ended.
 func isGone(err error) bool {
-	return errors.Is(err, net.ErrClosed) ||
-		errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
+	return errors.Is(err, net.ErrClosed) || isEndedByPeer(err)
 }
 
 // prefixWriter stores the beginning of the written data.

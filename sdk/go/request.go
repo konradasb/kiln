@@ -152,7 +152,10 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 			if err == nil && r.connected != nil {
 				r.connected(conn)
 			}
-			return conn, err
+			if err != nil {
+				return nil, err
+			}
+			return requestConn{conn}, nil
 		},
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
@@ -303,6 +306,31 @@ func readBody(ctx context.Context, response *http.Response) ([]byte, error) {
 		return nil, fmt.Errorf("%w: the size exceeds %d bytes", ErrInvalidResponse, maxResponseSize)
 	}
 	return body, nil
+}
+
+// requestConn is a connection for a request, which Kiln can answer before it has
+// read all of it. Kiln then closes the connection, so the rest of the request
+// cannot be sent. After such an error, an HTTP client would discard the response.
+type requestConn struct {
+	net.Conn
+}
+
+// Write sends a part of the request. If Kiln has closed the connection, the
+// result is only visible in the next read, which fails without a response.
+func (c requestConn) Write(data []byte) (int, error) {
+	sent, err := c.Conn.Write(data)
+	if isEndedByPeer(err) {
+		return len(data), nil
+	}
+	return sent, err
+}
+
+// isEndedByPeer returns whether a write failed because the peer has closed the
+// connection. The last data of the peer can then still be read. macOS has all
+// three errors.
+func isEndedByPeer(err error) bool {
+	return errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ENOTCONN)
 }
 
 // fileConn is a connection that sends open files with its first bytes.

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -102,6 +103,42 @@ func TestErrorsWithoutAnAnswerCanBeToldApart(t *testing.T) {
 		}
 	}
 	if _, err := endless.VM(t.Context(), "web"); !errors.Is(err, ErrInvalidResponse) {
+		t.Error(err)
+	}
+}
+
+func TestARefusalArrivesAlthoughTheRequestWasNotRead(t *testing.T) {
+	var attempts atomic.Int32
+	client := NewClient(serveConnections(t, func(conn *net.UnixConn) {
+		attempts.Add(1)
+		conn.Read(make([]byte, 1024))
+		io.WriteString(conn, refusal)
+	}))
+	// The response and the failed write arrive in any order.
+	for attempt := range int32(100) {
+		if _, err := client.Create(t.Context(), largeSpec()); !errors.Is(err, ErrRequestTooLarge) {
+			t.Fatal(err)
+		}
+		if sent := attempts.Load() - attempt; sent != 1 {
+			t.Fatalf("the request was sent %d times", sent)
+		}
+	}
+	// Without a response, Kiln may have handled the request or not.
+	client = NewClient(serveConnections(t, func(conn *net.UnixConn) {
+		conn.Read(make([]byte, 1024))
+	}))
+	if _, err := client.Create(t.Context(), largeSpec()); !errors.Is(err, ErrInterrupted) {
+		t.Error(err)
+	}
+}
+
+func TestAnUnreadRequestEndsWithItsContext(t *testing.T) {
+	isOver := make(chan struct{})
+	client := NewClient(serveConnections(t, func(*net.UnixConn) { <-isOver }))
+	defer close(isOver)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := client.Create(ctx, largeSpec()); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error(err)
 	}
 }
