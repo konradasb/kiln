@@ -10,7 +10,6 @@ mod upgrades;
 
 use std::fs;
 use std::io::{Read, Write};
-#[cfg(target_os = "linux")]
 use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;

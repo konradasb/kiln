@@ -16,8 +16,9 @@ use crate::{Version, VmService};
 /// The maximum number of connections. Further clients wait until a connection ends.
 const MAX_CONNECTIONS: usize = 64;
 
-/// The time between two attempts at a postponed request. Only a slow or absent memory server delays
-/// a pause, so this time is insignificant in comparison.
+/// The time between two attempts at a postponed request, and between two checks of a half-closed
+/// connection. Only a slow or absent memory server delays a pause, so this time is insignificant in
+/// comparison.
 const REPETITION_INTERVAL: Duration = Duration::from_millis(5);
 
 /// The delay before another attempt to accept clients, if the host lacks resources for a
@@ -82,18 +83,19 @@ impl Server {
             self.connections.len() < MAX_CONNECTIONS && self.time_to_next_attempt().is_none();
         let listener = can_accept.then(|| PollFd::new(&self.listener, PollFlags::IN));
         let connections = self.connections.iter();
-        let connections = connections.filter(|connection| !connection.is_postponed());
+        let connections = connections.filter(|connection| !needs_repetition(connection));
         let connections =
             connections.map(|connection| PollFd::new(&connection.stream, connection.awaited()));
         listener.into_iter().chain(connections)
     }
 
     /// Returns the time after which [`Self::serve`] must be called even if no file is ready. There
-    /// is one while a request is postponed, and after a failure to accept a client.
+    /// is one while a request is postponed or a half-closed connection waits for a snapshot, and
+    /// after a failure to accept a client.
     #[must_use]
     pub fn time_to_repetition(&self) -> Option<Duration> {
-        let is_postponed = self.connections.iter().any(Connection::is_postponed);
-        let repetition = is_postponed.then_some(REPETITION_INTERVAL);
+        let needs_repetition = self.connections.iter().any(needs_repetition);
+        let repetition = needs_repetition.then_some(REPETITION_INTERVAL);
         let times = [repetition, self.time_to_next_attempt()];
         times.into_iter().flatten().min()
     }
@@ -105,7 +107,8 @@ impl Server {
     }
 
     /// Handles all pending requests without blocking. Also repeats those that were postponed until
-    /// the guest is paused, whose connections are not among [`Self::files`].
+    /// the guest is paused, and checks the half-closed connections. Neither are among
+    /// [`Self::files`].
     pub fn serve(&mut self, service: &mut dyn VmService) {
         let mut index = 0;
         while index < self.connections.len() {
@@ -204,6 +207,11 @@ impl Server {
             false
         });
     }
+}
+
+/// Returns whether a connection must be checked repeatedly, because no event reports its progress.
+fn needs_repetition(connection: &Connection) -> bool {
+    connection.is_postponed() || connection.is_half_closed()
 }
 
 #[cfg(test)]

@@ -18,8 +18,6 @@ fn a_snapshot_response_follows_its_completion() {
     // sending side.
     let last = LIST.replace("\r\n\r\n", "\r\nConnection: close\r\n\r\n");
     client.write_all(last.as_bytes()).unwrap();
-    // macOS does not distinguish this from a disconnected client.
-    #[cfg(target_os = "linux")]
     client.shutdown(Shutdown::Write).unwrap();
     client.set_nonblocking(true).unwrap();
     server.serve(service);

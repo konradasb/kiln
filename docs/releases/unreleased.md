@@ -732,3 +732,5 @@ the release page on GitHub shows this text.
   failed with the error `Invalid argument`.
 - On macOS, a time limit of more than 24 days no longer causes the error `Invalid argument` in the
   Rust SDK and the commands, and a very low rate limit no longer ends the worker of its device.
+- On macOS, a client of the API that shuts down only its sending side no longer cancels the snapshot
+  that it waits for.

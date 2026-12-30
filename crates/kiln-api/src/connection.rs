@@ -5,8 +5,10 @@ use std::mem;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
-use kiln_unix_socket::{MAX_PASSED_FILES, is_temporary, receive_with_files};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use kiln_unix_socket::{
+    MAX_PASSED_FILES, has_finished, has_hung_up, is_temporary, receive_with_files,
+};
+use rustix::event::PollFlags;
 
 use crate::event_stream::{CONTENT_TYPE, EventStream};
 use crate::http::{self, CONTINUE, MAX_REQUEST_SIZE, Parsed, Persistence, Request, Response};
@@ -220,9 +222,14 @@ impl Connection {
     /// Returns whether the client has closed the connection. A client that has only shut down its
     /// sending side still waits for the response.
     fn has_left(&self) -> bool {
-        let mut files = [PollFd::new(&self.stream, PollFlags::HUP)];
-        // A signal can interrupt the call. The next check then detects the end.
-        poll(&mut files, Some(&Timespec::default())).is_ok_and(|count| count > 0)
+        has_hung_up(&self.stream)
+    }
+
+    /// Returns whether the client waits for a snapshot, but has shut down its sending side. The
+    /// connection must then be checked repeatedly for its end, because `poll` of macOS already
+    /// reports the shutdown as `POLLHUP`.
+    pub(crate) fn is_half_closed(&self) -> bool {
+        self.awaits_snapshot() && has_finished(&self.stream) && !self.has_left()
     }
 
     /// Sends new events, if the client has requested an event stream.
