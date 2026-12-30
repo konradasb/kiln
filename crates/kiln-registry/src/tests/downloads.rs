@@ -50,6 +50,26 @@ fn an_interrupted_download_continues() {
 }
 
 #[test]
+fn a_connection_that_fails_after_the_last_byte_changes_nothing() {
+    let registry = changing(|_, mut response| {
+        if response.status == 200 && response.body.len() > 100_000 {
+            // The last chunk, which marks the end, is missing.
+            let size = format!("{:x}\r\n", response.body.len());
+            response.body = [size.as_bytes(), &response.body, b"\r\n"].concat();
+            response.sent = Some(response.body.len());
+            response = response.with("Transfer-Encoding", "chunked");
+        }
+        response
+    });
+    result(&registry).unwrap();
+    let requests = registry.requests();
+    let mut ranges = requests
+        .iter()
+        .filter_map(|request| request.header("range"));
+    assert_eq!(ranges.next(), None);
+}
+
+#[test]
 fn a_repeated_part_of_a_layer_is_no_progress() {
     let registry = changing(|number, response| match response.status {
         // Without a limit, the download would now end with another error.

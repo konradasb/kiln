@@ -460,3 +460,5 @@ the release page on GitHub shows this text.
   `docker.io`, such as `docker.io.example.com`. Previously, this start was missing.
 - An image of certain sizes, such as 6.1 GiB, can be converted to a disk without additional free
   space. Previously, the conversion could fail as if the image were too large.
+- The download of a layer is complete with its last byte. Previously, `kiln image pull` could
+  download the whole layer again if the connection failed right afterwards.

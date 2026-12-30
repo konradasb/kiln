@@ -36,7 +36,7 @@ impl TestRequest {
 pub struct TestResponse {
     /// The status code.
     pub status: u16,
-    /// The headers, without the length.
+    /// The headers. The server adds the length, unless the body has another transfer encoding.
     pub headers: Vec<(String, String)>,
     /// The body.
     pub body: Vec<u8>,
@@ -156,8 +156,12 @@ impl State {
             for (name, value) in &response.headers {
                 head.extend([name, ": ", value, "\r\n"]);
             }
-            let length = response.body.len().to_string();
-            head.extend(["Content-Length: ", &length, "\r\n\r\n"]);
+            let mut names = response.headers.iter().map(|(name, _)| name.as_str());
+            if !names.any(|name| name == "Transfer-Encoding") {
+                let length = response.body.len().to_string();
+                head.extend(["Content-Length: ", &length, "\r\n"]);
+            }
+            head.push_str("\r\n");
             let output = stream.get_mut();
             output.write_all(head.as_bytes())?;
             let sent = response.sent.unwrap_or(response.body.len());
