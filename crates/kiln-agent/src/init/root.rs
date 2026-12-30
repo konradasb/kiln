@@ -139,16 +139,23 @@ pub(super) fn enter() -> io::Result<()> {
         file_system.mount()?;
     }
     for (path, mode) in DIRECTORIES {
-        if !Path::new(path).exists() {
-            fs::create_dir(path)
-                .and_then(|()| fs::set_permissions(path, Permissions::from_mode(mode)))
-                .map_err(|error| explain(&format!("create {path}"), error))?;
-        }
+        create_missing(Path::new(path), mode)
+            .map_err(|error| explain(&format!("create {path}"), error))?;
     }
     for (path, target) in LINKS {
         unless_it_exists(symlink(target, path))?;
     }
     Ok(())
+}
+
+/// Creates a directory with these permissions, unless the image has something at this path. This
+/// can also be a link whose target does not exist, which only some programs need.
+fn create_missing(path: &Path, mode: u32) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Ok(()) => fs::set_permissions(path, Permissions::from_mode(mode)),
+        Err(_) if fs::symlink_metadata(path).is_ok() => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Waits until the kernel has found the root disk.
@@ -198,5 +205,31 @@ impl VirtualFileSystem {
             Err(_) if self.necessity == Necessity::Optional => Ok(()),
             result => result.map_err(|error| explain(&format!("mount {target}"), error)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, process};
+
+    use super::*;
+
+    #[test]
+    fn only_missing_directories_are_created() {
+        let directory = env::temp_dir().join(format!("kiln-root-{}", process::id()));
+        fs::create_dir(&directory).unwrap();
+        let mode_of = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let missing = directory.join("tmp");
+        create_missing(&missing, 0o1777).unwrap();
+        assert_eq!(mode_of(&missing), 0o1777);
+        create_missing(&missing, 0o755).unwrap();
+        assert_eq!(mode_of(&missing), 0o1777);
+        // A link without a target remains.
+        let link = directory.join("run");
+        symlink("absent", &link).unwrap();
+        create_missing(&link, 0o755).unwrap();
+        assert!(!link.exists());
+        create_missing(&directory.join("absent/etc"), 0o755).unwrap_err();
+        fs::remove_dir_all(&directory).unwrap();
     }
 }

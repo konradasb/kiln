@@ -482,3 +482,5 @@ the release page on GitHub shows this text.
   only the state of the VM showed the failure.
 - A guest from a container image powers off at once, even if its processes continuously create new
   ones. Previously, such processes could delay the end of the VM without a limit.
+- A container image whose `/etc`, `/run` or `/tmp` is a link to a missing directory starts.
+  Previously, its guest did not boot.
