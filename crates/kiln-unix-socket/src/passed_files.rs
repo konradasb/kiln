@@ -10,27 +10,14 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, SendAncillaryBuffer,
-    SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
+    SendAncillaryMessage, recvmsg, sendmsg,
 };
+
+use crate::system::{RECEIVE_FLAGS, SEND_FLAGS, close_on_exec};
 
 /// The maximum number of files per message, which is the limit of Linux (`SCM_MAX_FD`). A fork with
 /// many children passes several files for each child.
 pub const MAX_PASSED_FILES: usize = 253;
-
-/// A closed connection causes an error instead of `SIGPIPE`. On other systems, the standard library
-/// sets an equivalent option on each socket.
-#[cfg(target_os = "linux")]
-const SEND_FLAGS: SendFlags = SendFlags::NOSIGNAL;
-/// No flags are necessary.
-#[cfg(not(target_os = "linux"))]
-const SEND_FLAGS: SendFlags = SendFlags::empty();
-
-/// Programs that this process starts at the same time do not inherit the files.
-#[cfg(target_os = "linux")]
-const RECEIVE_FLAGS: RecvFlags = RecvFlags::CMSG_CLOEXEC;
-/// This system has no such flag.
-#[cfg(not(target_os = "linux"))]
-const RECEIVE_FLAGS: RecvFlags = RecvFlags::empty();
 
 /// The size of the ancillary data for the maximum number of files.
 const ROOM: usize = rustix::cmsg_space!(ScmRights(MAX_PASSED_FILES));
@@ -146,11 +133,7 @@ fn receive(
         _ => None,
     });
     let passed: Vec<_> = passed.flatten().collect();
-    // Only Linux supports `CMSG_CLOEXEC`.
-    #[cfg(not(target_os = "linux"))]
-    for file in &passed {
-        rustix::io::fcntl_setfd(file, rustix::io::FdFlags::CLOEXEC)?;
-    }
+    close_on_exec(&passed)?;
     Ok((received.bytes, passed, received.flags))
 }
 

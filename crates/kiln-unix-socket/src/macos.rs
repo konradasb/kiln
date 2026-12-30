@@ -1,0 +1,81 @@
+//! Sockets of macOS.
+
+use std::fs::{Permissions, set_permissions};
+use std::io;
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+
+use rustix::event::PollFlags;
+use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
+use rustix::net::sockopt::{set_socket_nosigpipe, socket_type};
+use rustix::net::{
+    AddressFamily, RecvFlags, SendFlags, SocketType, getpeername, getsockname, socket,
+};
+
+use crate::peer::has_event;
+use crate::{PERMISSIONS, WhenBusy};
+
+/// No flags are necessary, because each socket has the option `SO_NOSIGPIPE`.
+pub(crate) const SEND_FLAGS: SendFlags = SendFlags::empty();
+
+/// This system has no flag that closes the received files on `exec`.
+pub(crate) const RECEIVE_FLAGS: RecvFlags = RecvFlags::empty();
+
+/// Returns whether the other program will send no more data. This system reports the end of the
+/// requested direction as `POLLHUP`.
+pub(crate) fn has_finished(stream: &UnixStream) -> bool {
+    has_event(stream, PollFlags::IN, PollFlags::HUP)
+}
+
+/// Returns whether both directions are closed.
+pub(crate) fn has_hung_up(stream: &UnixStream) -> bool {
+    has_finished(stream) && has_event(stream, PollFlags::OUT, PollFlags::HUP)
+}
+
+/// Creates a Unix socket of this type.
+pub(crate) fn new_socket(kind: SocketType, when_busy: WhenBusy) -> Result<OwnedFd, Errno> {
+    let socket = socket(AddressFamily::UNIX, kind, None)?;
+    fcntl_setfd(&socket, FdFlags::CLOEXEC)?;
+    set_socket_nosigpipe(&socket, true)?;
+    ioctl_fionbio(&socket, when_busy == WhenBusy::Fail)?;
+    Ok(socket)
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "the call of Linux can fail")]
+/// Does nothing, because this system ignores the permissions of a socket without a file.
+pub(crate) fn limit_access_to_socket(_socket: &OwnedFd) -> Result<(), Errno> {
+    Ok(())
+}
+
+/// Sets the permissions of the file of a socket.
+pub(crate) fn limit_access_to_file(path: &Path) -> io::Result<()> {
+    set_permissions(path, Permissions::from_mode(PERMISSIONS.into()))
+}
+
+/// Closes received files in programs that this process starts.
+pub(crate) fn close_on_exec(files: &[OwnedFd]) -> Result<(), Errno> {
+    files
+        .iter()
+        .try_for_each(|file| fcntl_setfd(file, FdFlags::CLOEXEC))
+}
+
+/// Returns whether a file is a Unix socket of this type.
+pub(crate) fn is_unix_socket(file: impl AsFd, kind: SocketType) -> bool {
+    let is_unix = |file: &_| {
+        getsockname(file).is_ok_and(|address| address.address_family() == AddressFamily::UNIX)
+    };
+    socket_type(&file) == Ok(kind) && is_unix(&file)
+}
+
+/// Returns whether a socket has no connection. This system does not report whether it also accepts
+/// connections.
+pub(crate) fn is_listening(socket: impl AsFd) -> bool {
+    getpeername(socket).is_err()
+}
+
+/// Always fails, because file descriptors are passed to Kiln only on Linux.
+pub(crate) fn duplicate_descriptor(_number: u32) -> io::Result<OwnedFd> {
+    Err(io::ErrorKind::Unsupported.into())
+}

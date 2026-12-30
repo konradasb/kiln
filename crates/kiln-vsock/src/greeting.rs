@@ -3,9 +3,8 @@
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 
+use kiln_unix_socket::has_finished;
 use rustix::net::{RecvFlags, recv};
-
-use crate::peer;
 
 /// The length of the longest valid line: `connect 4294967295` with its line ending.
 const MAX_LINE_SIZE: usize = 19;
@@ -38,7 +37,7 @@ impl Greeting {
     /// Reads the line if it is complete. Data after the line remains in the socket.
     pub(crate) fn read(mut stream: &UnixStream) -> Self {
         // The program can finish at any time, so this check precedes the look at its data.
-        let has_finished = peer::has_finished(stream);
+        let is_finished = has_finished(stream);
         let mut bytes = [0; MAX_LINE_SIZE];
         let size = match recv(stream, &mut bytes, RecvFlags::PEEK) {
             Ok((_, 0)) => return Self::Gone,
@@ -50,7 +49,7 @@ impl Greeting {
         };
         let seen = bytes.get(..size).unwrap_or_default();
         let greeting = Self::parse(seen);
-        if greeting == Self::Incomplete && has_finished {
+        if greeting == Self::Incomplete && is_finished {
             return Self::Gone;
         }
         if matches!(greeting, Self::Port(_)) {

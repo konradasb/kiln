@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 log.workspace = true
-rustix = { workspace = true, features = ["fs", "net", "process"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "process"] }
 thiserror.workspace = true
 
 [lints]

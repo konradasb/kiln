@@ -4,7 +4,7 @@
 //! transport: a Unix domain socket of the type `SOCK_SEQPACKET`. Each packet is one message, which
 //! can carry an open file. Only the connection setup waits for the other program, so that one that
 //! stops responding cannot block Kiln.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![forbid(unsafe_code)]
 
 mod connecting;
@@ -254,4 +254,5 @@ fn is_closed(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

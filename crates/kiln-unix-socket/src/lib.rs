@@ -5,25 +5,31 @@
 //! open files over their connection.
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(not(target_os = "linux"))]
+mod macos;
 mod messages;
 mod own_descriptors;
 mod passed_files;
+mod peer;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(not(target_os = "linux"))]
+use macos as system;
 
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::FileTypeExt;
-#[cfg(not(target_os = "linux"))]
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::{mem, process};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
-use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
-use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, bind, connect, socket};
-#[cfg(target_os = "linux")]
-use rustix::net::{SocketFlags, socket_with};
+use rustix::io::Errno;
+use rustix::net::{SocketAddrUnix, SocketType, bind, connect};
 use thiserror::Error;
 
 pub use messages::{ReceivedMessage, receive_message};
@@ -32,10 +38,20 @@ pub use passed_files::{
     MAX_PASSED_FILES, receive_with_available_files, receive_with_files, receive_with_files_now,
     send_with_files,
 };
+pub use peer::{has_finished, has_hung_up};
 
 /// Only the user of the Kiln process may connect. A client of the API can make Kiln open any file
 /// that this user can open, and a guest trusts connections from its host.
-const PERMISSIONS: u32 = 0o600;
+const PERMISSIONS: rustix::fs::RawMode = 0o600;
+
+/// The behaviour of an operation on a socket that cannot complete at once.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WhenBusy {
+    /// The operation blocks the thread.
+    Wait,
+    /// The operation fails with [`ErrorKind::WouldBlock`].
+    Fail,
+}
 
 /// Error while creating a listening socket.
 #[derive(Debug, Error)]
@@ -77,11 +93,8 @@ impl UnboundSocket {
 
     /// Creates a socket of this type.
     fn with_type(kind: SocketType) -> io::Result<Self> {
-        let socket = non_blocking_socket(kind)?;
-        // On Linux, `bind` gives the file the permissions of the socket, without those in the
-        // umask.
-        #[cfg(target_os = "linux")]
-        rustix::fs::fchmod(&socket, rustix::fs::Mode::from_raw_mode(PERMISSIONS))?;
+        let socket = system::new_socket(kind, WhenBusy::Fail)?;
+        system::limit_access_to_socket(&socket)?;
         Ok(Self(socket))
     }
 
@@ -111,8 +124,7 @@ impl UnboundSocket {
         let unfinished = Path::new(&unfinished);
         bind_to(&socket, unfinished).map_err(|error| refused(error.into()))?;
         let finish = || {
-            #[cfg(not(target_os = "linux"))]
-            fs::set_permissions(unfinished, fs::Permissions::from_mode(PERMISSIONS))?;
+            system::limit_access_to_file(unfinished)?;
             // The kernel reduces the length of the queue to its own maximum.
             rustix::net::listen(&socket, i32::MAX)?;
             move_to_free_path(unfinished, path)
@@ -163,15 +175,9 @@ pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenEr
 /// # Errors
 ///
 /// Fails if no program accepts the connection now. With a full accept queue, the kind of the error
-/// is [`ErrorKind::WouldBlock`] on Linux, and [`ErrorKind::ConnectionRefused`] on other systems.
+/// is [`ErrorKind::WouldBlock`] on Linux, and [`ErrorKind::ConnectionRefused`] on macOS.
 pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
-    #[cfg(target_os = "linux")]
-    let socket = {
-        let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
-        socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?
-    };
-    #[cfg(not(target_os = "linux"))]
-    let socket = non_blocking_socket(SocketType::STREAM)?;
+    let socket = system::new_socket(SocketType::STREAM, WhenBusy::Fail)?;
     connect(&socket, &SocketAddrUnix::new(path)?)?;
     Ok(socket)
 }
@@ -199,12 +205,27 @@ fn bind_to(socket: &OwnedFd, path: &Path) -> Result<(), Errno> {
     bind(socket, &SocketAddrUnix::new(path)?)
 }
 
-/// Creates a non-blocking socket of this type.
-fn non_blocking_socket(kind: SocketType) -> Result<OwnedFd, Errno> {
-    let socket = socket(AddressFamily::UNIX, kind, None)?;
-    fcntl_setfd(&socket, FdFlags::CLOEXEC)?;
-    ioctl_fionbio(&socket, true)?;
-    Ok(socket)
+/// Creates a Unix socket of the type `SOCK_SEQPACKET`, for a connection to a program that uses
+/// [`listen_for_packets`].
+///
+/// # Errors
+///
+/// Fails if this process has reached its limit of open files. macOS does not support this type.
+pub fn packet_socket(when_busy: WhenBusy) -> io::Result<OwnedFd> {
+    Ok(system::new_socket(SocketType::SEQPACKET, when_busy)?)
+}
+
+/// Returns whether a passed file is a Unix socket of this type.
+#[must_use]
+pub fn is_unix_socket(file: impl AsFd, kind: SocketType) -> bool {
+    system::is_unix_socket(file, kind)
+}
+
+/// Returns whether a passed socket accepts connections. macOS does not report this, so there the
+/// result is also true for a socket without a connection.
+#[must_use]
+pub fn is_listening(socket: impl AsFd) -> bool {
+    system::is_listening(socket)
 }
 
 impl SocketPath {
@@ -280,7 +301,7 @@ fn remove_if_still_abandoned(path: &Path) -> io::Result<()> {
 ///
 /// Fails if this process cannot create a socket for the check.
 fn is_abandoned(path: &Path) -> io::Result<bool> {
-    let socket = non_blocking_socket(SocketType::STREAM)?;
+    let socket = system::new_socket(SocketType::STREAM, WhenBusy::Fail)?;
     let connected = connect(&socket, &SocketAddrUnix::new(path)?);
     Ok(matches!(connected, Err(Errno::CONNREFUSED | Errno::NOENT)))
 }

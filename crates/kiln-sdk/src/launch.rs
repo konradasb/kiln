@@ -93,7 +93,8 @@ fn serves(socket: &Path) -> bool {
 }
 
 /// macOS refuses a connection if the accept queue is full.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::{env, fs, process};

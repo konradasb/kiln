@@ -42,12 +42,15 @@ fn fill_buffer(guest: &mut Guest, ports: Ports) -> u32 {
 fn the_number_of_connections_is_limited() {
     allow_many_files();
     let directory = Directory::new();
-    let _listener = UnixListener::bind(directory.path("host")).unwrap();
+    let listener = UnixListener::bind(directory.path("host")).unwrap();
     let mut guest = Guest::start(&directory);
     let ports = |guest| Ports { guest, ..PORTS };
+    let mut accepted = Vec::new();
     for port in 0..MAX_CONNECTIONS {
         guest.send(ports(port), Operation::Request);
         guest.expect(Operation::Response);
+        // On macOS, the queue of the kernel is shorter than this limit.
+        accepted.push(listener.accept().unwrap());
     }
     // Neither side can open another connection.
     guest.send(ports(MAX_CONNECTIONS), Operation::Request);

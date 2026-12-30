@@ -12,14 +12,14 @@ publish.workspace = true
 # The listening side, for tests and examples.
 listener = []
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 kiln-unix-socket.workspace = true
 rustix = { workspace = true, features = ["event", "net"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 libc.workspace = true
 serde = { workspace = true, features = ["derive"] }
 vmm-sys-util.workspace = true

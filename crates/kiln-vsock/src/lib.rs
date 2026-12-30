@@ -11,7 +11,7 @@
 //! Connections survive a pause of the VM. A restored guest receives an event that its connections
 //! do not exist any more, and reads its CID again. A clone can therefore have another CID.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod activity;
@@ -21,7 +21,6 @@ mod connections;
 mod exit_report;
 mod greeting;
 mod packet;
-mod peer;
 mod socket;
 mod task;
 

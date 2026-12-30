@@ -5,11 +5,10 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use kiln_unix_socket::{WhenBusy, is_unix_socket, packet_socket};
 use rustix::io::{Errno, ioctl_fionbio};
-use rustix::net::sockopt::{Timeout, set_socket_timeout, socket_domain, socket_type};
-use rustix::net::{
-    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, getpeername, socket_with,
-};
+use rustix::net::sockopt::{Timeout, set_socket_timeout};
+use rustix::net::{SocketAddrUnix, SocketType, getpeername};
 use thiserror::Error;
 
 /// A passed file descriptor is not a connection to another program.
@@ -25,8 +24,7 @@ pub struct NotAConnection;
 /// Fails if no program listens at the path, or if it does not accept the connection in time.
 pub fn connect(path: &Path, timeout: Duration) -> io::Result<OwnedFd> {
     let address = SocketAddrUnix::new(path)?;
-    let (family, kind) = (AddressFamily::UNIX, SocketType::SEQPACKET);
-    let socket = socket_with(family, kind, SocketFlags::CLOEXEC, None)?;
+    let socket = packet_socket(WhenBusy::Wait)?;
     let started = Instant::now();
     let mut rest = timeout;
     loop {
@@ -54,8 +52,7 @@ pub fn connect(path: &Path, timeout: Duration) -> io::Result<OwnedFd> {
 /// Fails if no program accepts the connection now.
 pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
     let address = SocketAddrUnix::new(path)?;
-    let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
-    let socket = socket_with(AddressFamily::UNIX, SocketType::SEQPACKET, flags, None)?;
+    let socket = packet_socket(WhenBusy::Fail)?;
     rustix::net::connect(&socket, &address)?;
     Ok(socket)
 }
@@ -67,9 +64,8 @@ pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
 /// Fails if the descriptor is not a connection for messages.
 pub fn adopt(socket: OwnedFd) -> Result<OwnedFd, NotAConnection> {
     // A socket that is only listening has no peer.
-    let is_connection = socket_type(&socket) == Ok(SocketType::SEQPACKET)
-        && socket_domain(&socket) == Ok(AddressFamily::UNIX)
-        && getpeername(&socket).is_ok();
+    let is_connection =
+        is_unix_socket(&socket, SocketType::SEQPACKET) && getpeername(&socket).is_ok();
     if !is_connection || ioctl_fionbio(&socket, true).is_err() {
         return Err(NotAConnection);
     }

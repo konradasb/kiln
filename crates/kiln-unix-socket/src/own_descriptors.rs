@@ -3,33 +3,20 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
+use crate::system;
+
 /// Duplicates a file descriptor of this process.
 ///
 /// # Errors
 ///
-/// Fails if the descriptor is not open, or the process has too many open files.
-#[cfg(target_os = "linux")]
+/// Fails if the descriptor is not open, or the process has too many open files. It always fails on
+/// macOS, because file descriptors are passed to Kiln only on Linux.
 pub fn duplicate_descriptor(number: u32) -> io::Result<OwnedFd> {
-    use rustix::process::{PidfdFlags, PidfdGetfdFlags, getpid, pidfd_getfd, pidfd_open};
-
-    let number = i32::try_from(number).map_err(|_| io::ErrorKind::InvalidInput)?;
-    // Creating a `BorrowedFd` from a number requires `unsafe`. Here, the kernel validates the
-    // number.
-    let this_process = pidfd_open(getpid(), PidfdFlags::empty())?;
-    Ok(pidfd_getfd(this_process, number, PidfdGetfdFlags::empty())?)
+    system::duplicate_descriptor(number)
 }
 
-/// Always fails, because file descriptors are passed to Kiln only on Linux.
-///
-/// # Errors
-///
-/// Always.
-#[cfg(not(target_os = "linux"))]
-pub fn duplicate_descriptor(_number: u32) -> io::Result<OwnedFd> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::fs::File;
     use std::io::{Read, Write, pipe};

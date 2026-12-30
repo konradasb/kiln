@@ -5,11 +5,12 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::thread;
 use std::time::Duration;
+use std::{iter, thread};
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_units::ByteSize;
+use kiln_unix_socket::connect_now;
 use kiln_virtio::SessionOrigin;
 use proptest::prelude::*;
 
@@ -146,13 +147,15 @@ fn the_guest_can_report_an_exit_code() {
 #[test]
 fn a_host_program_that_does_not_accept_blocks_no_others() {
     let directory = Directory::new();
-    let listener = UnixListener::bind(directory.path("host")).unwrap();
-    // The kernel queues one connection more than the backlog.
-    rustix::net::listen(&listener, 0).unwrap();
+    let path = directory.path("host");
+    let listener = UnixListener::bind(&path).unwrap();
+    // The queue has a few more places than this number, depending on the system.
+    rustix::net::listen(&listener, 1).unwrap();
     let mut guest = Guest::start(&directory);
     let ports = |guest| Ports { guest, ..PORTS };
     guest.send(ports(1), Operation::Request);
     guest.expect(Operation::Response);
+    let _queued: Vec<_> = iter::from_fn(|| connect_now(&path).ok()).collect();
     guest.send(ports(2), Operation::Request);
     assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports(2));
     // The device still serves others.

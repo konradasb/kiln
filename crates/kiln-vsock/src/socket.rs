@@ -6,9 +6,10 @@ use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::Arc;
 
-use kiln_unix_socket::{ListenError, SocketPath, UnboundSocket, listen};
-use rustix::net::sockopt::{socket_acceptconn, socket_domain, socket_type};
-use rustix::net::{AddressFamily, SocketType};
+use kiln_unix_socket::{
+    ListenError, SocketPath, UnboundSocket, is_listening, is_unix_socket, listen,
+};
+use rustix::net::SocketType;
 
 /// The Unix socket for host programs. They can connect before the device exists.
 #[derive(Debug)]
@@ -69,9 +70,7 @@ impl VsockSocket {
     /// Fails if the file is not a listening Unix stream socket.
     pub fn from_passed(file: OwnedFd) -> io::Result<Self> {
         let listener = UnixListener::from(file);
-        let is_fit = socket_domain(&listener)? == AddressFamily::UNIX
-            && socket_type(&listener)? == SocketType::STREAM
-            && socket_acceptconn(&listener)?;
+        let is_fit = is_unix_socket(&listener, SocketType::STREAM) && is_listening(&listener);
         if !is_fit {
             let detail = "the file descriptor is not a listening Unix stream socket";
             return Err(io::Error::new(ErrorKind::InvalidInput, detail));

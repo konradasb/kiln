@@ -1,9 +1,10 @@
 //! A simulated vsock driver, and host programs that communicate with it.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use kiln_confinement::ThreadKind;
@@ -74,12 +75,19 @@ pub(super) struct HostProgram(pub(super) BufReader<UnixStream>);
 
 impl HostProgram {
     pub(super) fn connect(path: &Path) -> Self {
-        Self::new(UnixStream::connect(path).unwrap())
+        loop {
+            match UnixStream::connect(path) {
+                // On macOS, a program does not wait for a place in the queue of the device.
+                Err(error) if error.kind() == ErrorKind::ConnectionRefused => thread::yield_now(),
+                stream => return Self::new(stream.unwrap()),
+            }
+        }
     }
 
     pub(super) fn new(stream: UnixStream) -> Self {
         let timeout = Some(Duration::from_secs(10));
-        stream.set_read_timeout(timeout).unwrap();
+        // macOS refuses this once the device has closed the connection.
+        let _ = stream.set_read_timeout(timeout);
         Self(BufReader::new(stream))
     }
 
@@ -210,7 +218,7 @@ impl Guest {
 
     /// Asserts that no packet arrives within 20 ms.
     pub(super) fn expect_nothing(&mut self) {
-        std::thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
         let packet = self.packet_so_far();
         assert!(packet.is_none(), "{packet:?}");
     }
