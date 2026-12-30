@@ -1,0 +1,19 @@
+; The sandbox profile of gvproxy. PROGRAM is its path, and SETTINGS the directory with its
+; configuration. It can use the network, and nothing else.
+(version 1)
+(deny default)
+(allow process-exec (literal (param "PROGRAM")))
+(allow file-read* (literal (param "PROGRAM")) (subpath (param "SETTINGS")))
+; The dynamic linker and the libraries of the system.
+(allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/urandom")
+    (subpath "/System") (subpath "/usr/lib"))
+(allow file-read-metadata (vnode-type SYMLINK))
+(allow sysctl-read)
+; The name service of the system.
+(allow file-read* (literal "/private/etc/hosts") (literal "/private/etc/services")
+    (literal "/private/var/run/resolv.conf"))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+; Connections of the guest, and published ports.
+(allow system-socket)
+(allow network-outbound (remote ip))
+(allow network-bind network-inbound (local ip))

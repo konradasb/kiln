@@ -341,7 +341,7 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-vhost-user` | Connects a virtio device to the process that implements it, and reconnects after a restart |
 | `kiln-passthrough` | Gives a guest control of a PCI device of the host, with VFIO and the IOMMU |
 | `kiln-trace-exporter` | OTLP exporter for trace spans, in a confined process |
-| `kiln-user-network` | Starts passt, which serves a network without privileges |
+| `kiln-user-network` | Starts passt, or gvproxy on macOS, which serves a network without privileges |
 | `kiln-random` | Random bytes from the kernel |
 | `kiln-event` | Events between threads, on Linux and macOS |
 | `kiln-event-loop` | The event loop of the workers, with epoll or `kqueue` |

@@ -12,7 +12,7 @@ HTTP requests to a socket. Cloud Hypervisor consists of a VMM and a separate cli
 users write their own tools to start VMs in the background, to list them, and to remove their files.
 
 Kiln is one static program for all of these tasks. It requires no daemon and no libraries on the
-host. Only userspace networking requires another program, `passt`:
+host. Only userspace networking requires another program, `passt`, or `gvproxy` on macOS:
 
 | | Programs | Total size on x86-64 |
 |---|---|---:|
@@ -94,7 +94,7 @@ forks before the process has a second thread.
 | [`src/allocator.rs`](src/allocator.rs) | the global allocator |
 | `tests/run/` | foreground VMs and the terminal |
 | `tests/background/` | background VMs: lifecycle, snapshots, forks, networks, guest agent, upgrades from earlier releases |
-| `tests/run_on_macos.rs` | VMs on a Mac, and the errors for features that require Linux |
+| `tests/run_on_macos/` | VMs on a Mac, their networks, and the errors for features that require Linux |
 | `tests/serve.rs`, `tests/expose.rs` | the API, locally and over TLS |
 | `tests/jail` | the restrictions of a jailed process |
 | `tests/crashes.rs` | fatal signals and failed allocations |
@@ -107,8 +107,8 @@ The integration tests run this program with real Linux guests, so they require a
 cargo xtask test
 ```
 
-`tests/run_on_macos.rs` runs on a Mac with macOS 26, and needs the kernel and the root file system
-for aarch64 of `cargo xtask guest`:
+`tests/run_on_macos/` runs on a Mac with macOS 26, and needs the kernel and the root file system for
+aarch64 of `cargo xtask guest`. The tests of networks also need `gvproxy` in `PATH`:
 
 ```bash
 KILN_LAB_DIRECTORY=$PWD/.lab cargo test -p kiln --test run_on_macos -- --ignored

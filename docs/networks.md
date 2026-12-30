@@ -17,6 +17,8 @@ Kiln connects the card to one of three kinds of network:
 | `user` | [Userspace networking](#userspace-networking) with passt | none |
 | `tap` | A tap device that you created | none, if the device belongs to the user |
 
+On [macOS](macos.md#networks), only `user` is available, with gvproxy instead of passt.
+
 ## Configuration
 
 Each `[[networks]]` table, or each `--net`, adds a card:
@@ -47,7 +49,8 @@ the same addresses.
 ## Userspace networking
 
 A user without privileges can give a VM a network, and publish ports of the guest on the host. This
-requires [passt](https://passt.top), which distributions package under that name:
+requires [passt](https://passt.top), which distributions package under that name. On macOS, it
+requires [gvproxy](macos.md#networks) instead:
 
 ```sh
 kiln run --net backend=user -f vm.toml                    # outgoing connections only
@@ -67,6 +70,8 @@ A port has the form `[tcp:|udp:][ADDRESS:]HOST:GUEST`. Without an address, only 
 can connect. Ports below 1024 on the host require root.
 
 The guest cannot reach services that listen only on the host's loopback interface.
+
+This list describes networks on Linux. [VMs on a Mac](macos.md#networks) has the differences.
 
 - **Throughput** is lower than on an automatic network: up to 5 Gbit/s in each direction on a
   Pentium J5040, compared with 12 Gbit/s. The server was in another network namespace, and neither
@@ -318,7 +323,7 @@ the other end of the tap device:
 | [`kiln-net`](../crates/kiln-net/README.md) | the virtio-net device |
 | [`kiln-tap`](../crates/kiln-tap/README.md) | tap devices |
 | [`kiln-host-network`](../crates/kiln-host-network/README.md) | automatic networks: a network namespace, a tap device and NAT |
-| [`kiln-user-network`](../crates/kiln-user-network/README.md) | userspace networking with passt |
+| [`kiln-user-network`](../crates/kiln-user-network/README.md) | userspace networking with passt or gvproxy |
 | [`kiln-packet-filter`](../crates/kiln-packet-filter/README.md) | the egress policy |
 | [`kiln-dhcp`](../crates/kiln-dhcp/README.md) | the DHCP server |
 | [`kiln-vhost`](../crates/kiln-vhost/README.md) | the interface to vhost-net |
@@ -337,3 +342,4 @@ Decision records:
 - [0216](decisions/0216-polling-by-vhost-net.md): Polling by vhost-net
 - [0234](decisions/0234-vhost-net-in-children-and-for-added-cards.md): vhost-net in children and for
   added cards
+- [0264](decisions/0264-userspace-networking-on-macos.md): Userspace networking on macOS

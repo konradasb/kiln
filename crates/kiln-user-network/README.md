@@ -1,8 +1,8 @@
 # kiln-user-network
 
-Userspace networking with passt, without host privileges.
+Userspace networking without host privileges.
 
-**Used by** `kiln-vmm`, `kiln-command-line` · **Linux only** · **No `unsafe`**
+**Used by** `kiln-vmm`, `kiln-command-line` · **Linux and macOS** · **No `unsafe`**
 
 ## The problem
 
@@ -16,6 +16,10 @@ them to a network.
 ```bash
 kiln run -f vm.toml --net backend=user,ports=8080:80
 ```
+
+On macOS, [gvproxy](https://github.com/containers/gvisor-tap-vsock) takes the place of passt. The
+command and the addresses are the same, and [gvproxy on macOS](#gvproxy-on-macos) has the
+differences.
 
 The price is throughput: 5.6 Gbit/s to the guest, compared with 12.2 Gbit/s over a TAP device (Intel
 Pentium J5040, passt of December 2026, median of 20 transfers; TAP device: 3 transfers).
@@ -53,14 +57,36 @@ flowchart LR
 - **The guest cannot reach the loopback interface of the host.** By default, passt would allow this,
   and local databases often accept connections from there without a password.
 
+## gvproxy on macOS
+
+gvproxy works like passt, but trusts the guest more. Kiln compensates for the differences ([decision
+0264](../../docs/decisions/0264-userspace-networking-on-macos.md)):
+
+| | passt | gvproxy |
+|---|---|---|
+| Connection to Kiln | an inherited socket | a socket as standard input and output |
+| Length of a frame | big-endian `u32` | little-endian `u16` |
+| Loopback interface of the host | out of reach with `--no-map-gw` | out of reach with a translation table to an address without a route |
+| Control interface | none | open to the guest, so Kiln protects it with a random token |
+| Confinement | its own namespaces and system call filter | a sandbox profile of Kiln |
+| Report of a successful start | the parent process exits | none, so Kiln waits for the answer to an ARP request |
+| Report of an error | exit code and messages | messages only, which Kiln reads from a second attempt |
+
+The configuration and the token are files in a temporary directory that only the user can read. Kiln
+removes them when gvproxy has started.
+
+A guest sends 11.0 Gbit/s to its host and receives 14.2 Gbit/s (Apple M4, gvproxy 0.9.1, 1 TCP
+connection, median of 10 transfers).
+
 ## How it fails
 
-- **passt is not installed:** an error states this. `kiln doctor` checks for it too.
+- **passt or gvproxy is not installed:** an error states this. `kiln doctor` checks for it too.
 - **A port is in use:** Kiln tries again for 500 ms, because the passt process of a stopped VM
   closes its ports with a short delay. After that, the error contains the message of passt.
 - **No program listens on `socket`,** or the VM process may not write to it: the VM is not created.
 - **passt crashes:** the guest has no network until the VM is restarted.
 - **passt is older than May 2026:** uploads stall for about 0.6 s, and `kiln doctor` reports it.
+- **gvproxy is older than 0.9.0:** the VM is not created, because this version has no token.
 
 **Limitations.** passt must be a version of February 2024 or later. Only IPv4 is supported. Decision
 0149 describes the stalls that remain with the newest version.
@@ -75,8 +101,12 @@ the vhost-user protocol.
 
 | File | Contents |
 |---|---|
-| `src/lib.rs` | `start_passt` starts a network, `arguments` builds the command line, and `connect_to_passt` and `use_connection` attach to a running program |
-| `src/installation.rs` | the search for passt, and the age of its version |
+| `src/lib.rs` | `start_user_network` starts a network, and tries again if a port is in use |
+| `src/linux.rs` | passt: its command line, its messages and its versions |
+| `src/macos.rs` | gvproxy: its command, its readiness and its messages |
+| `src/macos/settings.rs`, `src/macos/profile.sb` | the configuration and the sandbox profile of gvproxy |
+| `src/connection.rs` | `connect_to_passt` and `use_connection` attach to a running program, on Linux only |
+| `src/installation.rs` | the search for the program |
 | `src/send_buffer.rs` | the size of the socket buffers |
 
 The transfer of frames is in [`kiln-net`](../kiln-net).
@@ -84,7 +114,7 @@ The transfer of frames is in [`kiln-net`](../kiln-net).
 ## Tests
 
 ```bash
-cargo test -p kiln-user-network        # on Linux
+cargo test -p kiln-user-network        # the part of this system
 cargo xtask test                   # with passt
 ```
 
@@ -92,6 +122,7 @@ The unit tests check the command line, the versions, the socket size and the err
 `crates/kiln-vmm/tests/linux_guests/userspace_network.rs` runs Linux guests with passt.
 `crates/kiln/tests/jail/main.rs` contains the test with a jail. The tests include DNS, published ports,
 restores, forks, and a passt process that is killed.
+`crates/kiln/tests/run_on_macos/networks.rs` runs Linux guests with gvproxy on a Mac.
 
 ## Design decisions
 
@@ -100,3 +131,4 @@ restores, forks, and a passt process that is killed.
 - [0144](../../docs/decisions/0144-connection-to-a-running-passt.md): the connection to a running
   passt
 - [0149](../../docs/decisions/0149-socket-buffers-for-passt.md): the size of the socket buffers
+- [0264](../../docs/decisions/0264-userspace-networking-on-macos.md): gvproxy on macOS

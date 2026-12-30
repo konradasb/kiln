@@ -85,9 +85,9 @@ fn network_card(
     };
     spec.mac = Some(mac_address);
     if let Link::Stream(stream) = &link {
-        // If passt has exited, the guest has no network, as with any later exit of passt.
+        // If the network stack has exited, the guest has no network, as with any later exit.
         if let Err(error) = stream.announce(mac_address, NetworkSpec::GUEST_ADDRESS) {
-            log::warn!("cannot send the address of the guest to passt: {error}");
+            log::warn!("cannot send the address of the guest to the network stack: {error}");
         }
     }
     let settings = NetworkSettings {

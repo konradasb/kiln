@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
-use kiln_vmm::{Action, Child, ChildNetwork, PausedMachine, Provisions, Vm, start_passt};
+use kiln_vmm::{Action, Child, ChildNetwork, PausedMachine, Provisions, Vm, start_user_network};
 
 use crate::automatic_network::{
     ANSWER, HOST, Outside, PORT, answer_questions, run_script, wait_for_answer,
@@ -193,7 +193,7 @@ fn each_child_has_its_own_network() {
 
     // The client starts passt, because a VM process can no longer start programs.
     let networks = [vec![of_child_spec], Vec::new()].map(|ports| ChildNetwork::User {
-        stream: start_passt(&ports).unwrap(),
+        stream: start_user_network(&ports).unwrap(),
         ports,
     });
     let (mut consoles, files): (Vec<_>, Vec<_>) = networks.iter().map(|_| Console::new()).unzip();
@@ -234,7 +234,7 @@ fn a_client_can_pass_an_open_connection() {
     let _outside = Outside::of_new_host();
     let (mut spec, published) = spec();
     let ports = std::mem::take(&mut spec.networks[0].ports);
-    let connection = OwnedFd::from(start_passt(&ports).unwrap());
+    let connection = OwnedFd::from(start_user_network(&ports).unwrap());
     spec.networks[0].socket = Some("/dev/fd/5".into());
     spec.boot.extra_arguments = Some(format!("init=/bin/sh -- -c \"{ANSWER}\""));
     let mut vm = Vm::new(

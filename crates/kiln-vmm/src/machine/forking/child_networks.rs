@@ -33,9 +33,9 @@ pub enum ChildNetwork {
         /// Without files, Kiln serves the card of a child.
         vhost: Vec<VhostFile>,
     },
-    /// A userspace network from [`start_passt`](crate::start_passt). The parent must have a
-    /// userspace network too, because a guest cannot give up the offloads of a tap device while it
-    /// is running.
+    /// A userspace network from [`start_user_network`](crate::start_user_network). The parent
+    /// must have a userspace network too, because a guest cannot give up the offloads of a tap
+    /// device while it is running.
     User {
         /// The connection to passt.
         stream: FrameStream,

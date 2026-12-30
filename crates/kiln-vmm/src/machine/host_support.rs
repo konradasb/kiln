@@ -6,7 +6,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use kiln_spec::{DiskSpec, HugePages, VmSpec};
+use kiln_spec::{DiskSpec, HugePages, NetworkBackend, NetworkSpec, VmSpec};
 
 use super::MachineError;
 use crate::system;
@@ -14,8 +14,10 @@ use crate::system;
 /// A feature that not all operating systems offer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostFeature {
-    /// Network cards, which need taps, `passt` or vhost-net.
-    NetworkCards,
+    /// Network cards on a tap device, which exists already or which Kiln creates.
+    HostNetworks,
+    /// Network cards that connect to a running userspace network stack.
+    NetworkSockets,
     /// Directories of the host, whose servers are confined processes.
     SharedDirectories,
     /// Devices in other processes.
@@ -57,7 +59,8 @@ impl HostFeature {
 impl Display for HostFeature {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::NetworkCards => "network cards",
+            Self::HostNetworks => "network cards with the backend `automatic` or `tap`",
+            Self::NetworkSockets => "network cards with a `socket`",
             Self::SharedDirectories => "shared directories",
             Self::VhostUserDevices => "vhost-user devices",
             Self::HostDevices => "PCI devices of the host",
@@ -81,12 +84,20 @@ pub(super) fn check_spec(spec: &VmSpec) -> Result<(), MachineError> {
 fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
     let lifecycle = &spec.lifecycle;
     let has_servers = |disk: &DiskSpec| disk.server.is_some() || disk.layer_server.is_some();
+    let has_host_network = |card: &NetworkSpec| card.backend != NetworkBackend::User;
     let reserves = matches!(
         spec.memory.huge_pages,
         HugePages::Reserved2Mib | HugePages::Reserved1Gib
     );
     [
-        (HostFeature::NetworkCards, !spec.networks.is_empty()),
+        (
+            HostFeature::HostNetworks,
+            spec.networks.iter().any(has_host_network),
+        ),
+        (
+            HostFeature::NetworkSockets,
+            spec.networks.iter().any(|card| card.socket.is_some()),
+        ),
         (HostFeature::SharedDirectories, !spec.shares.is_empty()),
         (HostFeature::VhostUserDevices, !spec.vhost_user.is_empty()),
         (HostFeature::HostDevices, !spec.host_devices.is_empty()),
@@ -115,9 +126,15 @@ mod tests {
     fn a_spec_names_the_features_that_it_uses() {
         let mut spec = VmSpec::default();
         spec.disks.push(DiskSpec::new("disk"));
+        spec.networks.push(NetworkSpec {
+            backend: NetworkBackend::User,
+            ..NetworkSpec::default()
+        });
         assert_eq!(used_features(&spec).next(), None);
         check_spec(&spec).unwrap();
 
+        spec.networks[0].socket = Some("passt.sock".into());
+        spec.networks.push(NetworkSpec::default());
         spec.disks[0].direct_io = true;
         spec.memory.huge_pages = HugePages::Reserved2Mib;
         spec.shares.push(ShareSpec {
@@ -129,6 +146,8 @@ mod tests {
         spec.lifecycle.forkable = true;
         spec.lifecycle.panic_dump = Some("dump".into());
         let expected = [
+            HostFeature::HostNetworks,
+            HostFeature::NetworkSockets,
             HostFeature::SharedDirectories,
             HostFeature::DirectIo,
             HostFeature::ReservedHugePages,

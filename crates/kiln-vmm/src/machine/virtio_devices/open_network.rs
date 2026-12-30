@@ -6,7 +6,7 @@ use std::path::Path;
 use kiln_host_network::{GuestAddresses, HostNetwork, HostNetworkError};
 use kiln_net::{FrameStream, Tap, TapError};
 use kiln_spec::{NetworkBackend, NetworkSpec};
-use kiln_user_network::{UserNetworkError, connect_to_passt, start_passt, use_connection};
+use kiln_user_network::{UserNetworkError, connect_to_passt, start_user_network, use_connection};
 use kiln_vhost::VhostNet;
 
 use crate::machine::MachineError;
@@ -46,13 +46,14 @@ pub(in crate::machine) fn open_network(
     })
 }
 
-/// Connects to the userspace network of a network card. Starts passt if the card has no socket.
+/// Connects to the userspace network of a network card. Starts a network stack if the card
+/// has no socket.
 fn userspace_network(
     spec: &NetworkSpec,
     passed: &PassedFiles,
 ) -> Result<FrameStream, UserNetworkError> {
     let Some(socket) = &spec.socket else {
-        return start_passt(&spec.ports);
+        return start_user_network(&spec.ports);
     };
     let connection = passed.duplicate(socket);
     let connection = connection.map_err(|source| UserNetworkError::NotConnected {

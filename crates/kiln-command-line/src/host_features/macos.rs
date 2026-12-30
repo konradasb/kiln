@@ -6,6 +6,9 @@ use kiln_hypervisor::Hypervisor;
 
 /// Returns whether the feature is available to a VM of this process.
 pub(super) fn is_there(feature: Feature, _hypervisor: &dyn Hypervisor) -> bool {
+    if feature == Feature::UserNetwork {
+        return kiln_user_network::is_installed();
+    }
     !matches!(
         feature,
         Feature::DiskDirectIo
@@ -13,12 +16,8 @@ pub(super) fn is_there(feature: Feature, _hypervisor: &dyn Hypervisor) -> bool {
             | Feature::TapNetwork
             | Feature::AutomaticNetwork
             | Feature::PassedNetwork
-            | Feature::UserNetwork
             | Feature::NetworkQueues
             | Feature::NetworkVhost
-            | Feature::NetworkReach
-            | Feature::NetworkReachNames
-            | Feature::Metadata
             | Feature::SharedDirectory
             | Feature::ShareExtendedAttributes
             | Feature::ShareHotplug

@@ -13,7 +13,7 @@ use kiln_api::NewNetwork;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{NetworkBackend, NetworkSpec};
 use kiln_unix_socket::{MAX_PASSED_FILES, send_with_files};
-use kiln_vmm::start_passt;
+use kiln_vmm::start_user_network;
 
 use crate::Error;
 use crate::background::{create_network, user_network};
@@ -127,7 +127,7 @@ impl NetworksToPass {
     ) -> Result<(), Failure> {
         let id = card.id.as_deref().unwrap_or("net0");
         let network = match card.backend {
-            NetworkBackend::User => user_network(id, start_passt(&card.ports), &card.ports)?,
+            NetworkBackend::User => user_network(id, start_user_network(&card.ports), &card.ports)?,
             NetworkBackend::Automatic | NetworkBackend::Tap => create_network(id, card)?,
         };
         self.documents.push(network.with_indices(files));

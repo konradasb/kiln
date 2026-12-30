@@ -39,7 +39,9 @@ pub use kiln_memory::MemoryState;
 pub use kiln_net::{FrameActivity, FrameStream, NetworkActivity, Tap, TapError};
 pub use kiln_pmem::PmemActivity;
 pub use kiln_shared_directory::ShareActivity;
-pub use kiln_user_network::{UserNetworkError, connect_to_passt, start_passt, use_connection};
+pub use kiln_user_network::{
+    UserNetworkError, connect_to_passt, start_user_network, use_connection,
+};
 pub use kiln_vhost::{VhostError, VhostFile};
 pub use kiln_vsock::{GuestCid, VsockActivity};
 pub use lifecycle::{

@@ -8,7 +8,7 @@ use kiln_api::{HostProcess, NewChild, NewNetwork, NewVsock, Vm};
 use kiln_sdk::fork_files::{OverlayNames, listen, open_vhost_of_child};
 use kiln_spec::{NetworkBackend, OnStop, SerialOutput, SerialSpec, VmSpec};
 
-use kiln_vmm::start_passt;
+use kiln_vmm::start_user_network;
 
 use super::super::BackgroundVm;
 use super::super::open_networks::{create_network, open_tap, user_network};
@@ -64,7 +64,7 @@ impl NewVm {
                 // The parent still publishes the ports of the spec.
                 None if card.backend == NetworkBackend::User => {
                     let ports = chosen.map_or(&[][..], |chosen| chosen.ports(index));
-                    user_network(&id, start_passt(ports), ports)?
+                    user_network(&id, start_user_network(ports), ports)?
                 }
                 None => create_network(&id, card)?,
             };

@@ -558,7 +558,7 @@ there. `memory_protocol` lists the supported versions of the
 | `network.tap` | A network card on an existing tap device | `/dev/net/tun` |
 | `network.automatic` | A network created by Kiln (`--net`) | `/dev/net/tun`, `CAP_NET_ADMIN` and `CAP_SYS_ADMIN` |
 | `network.passed` | An `automatic` network that [the client creates](#networks-of-the-client), for a process without privileges | the client needs those of `network.automatic` |
-| `network.user` | A [userspace network](networks.md#userspace-networking) (`--net backend=user`) | `passt` in `PATH`, except for a card with a `socket` |
+| `network.user` | A [userspace network](networks.md#userspace-networking) (`--net backend=user`) | `passt` in `PATH`, except for a card with a `socket`. On macOS, `gvproxy` in `PATH` |
 | `network.queues` | [Several queue pairs](networks.md#queues) for a network card (`queues`) | |
 | `network.vhost` | [Queues that the host kernel serves](networks.md#vhost-net) (`vhost`) | `/dev/net/tun`, `/dev/vhost-net` |
 | `network.reach` | Rules for what [a guest may reach](networks.md) over such a network | |

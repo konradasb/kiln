@@ -44,7 +44,7 @@ The guest is hostile. It can run arbitrary code in its kernel, and it knows Kiln
 | Device and PCI registers | one Kiln thread per vCPU | the address, size and value of each access |
 | Device queues | one worker thread | the entire queue and its descriptors, even while they are being read |
 | Disk requests | the host kernel, through `io_uring`, or `preadv` and `pwritev` for small writes, for images on a tmpfs and on hosts without `io_uring` | position, length and data |
-| Network card packets | the host kernel, through a tap device, or passt | all bytes |
+| Network card packets | the host kernel, through a tap device, or passt, or gvproxy on macOS | all bytes |
 | Queues of a network card, only with `vhost = true` | the host kernel (vhost-net) | the entire queue and its descriptors |
 | Queues of a [vhost-user device](vhost-user.md) | the back end, a process that you provide | the entire queue and its descriptors |
 | [PCI devices of the host](pci-passthrough.md) | the device and its firmware, the IOMMU and `vfio-pci` in the host kernel, and the vCPU thread | the registers of the device, its configuration space and its interrupts |
@@ -110,8 +110,8 @@ can also reach:
   does not give this access: the process can then connect only to sockets of type `SOCK_SEQPACKET`
   in the directory of the server ([0228](decisions/0228-hotplug-of-served-disks.md)).
 - **All Unix sockets in the directory of a vhost-user back end** whose device was added to a running
-  VM ([0249](decisions/0249-hotplug-of-vhost-user-devices.md)). Create the socket of each back end in
-  a directory of its own.
+  VM ([0249](decisions/0249-hotplug-of-vhost-user-devices.md)). Create the socket of each back end
+  in a directory of its own.
 - **The directories of the VM's own sockets.** The process can remove files from them and from their
   subdirectories, but cannot open them. Use a separate directory for the sockets of each VM. On a
   host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
@@ -131,7 +131,14 @@ guest runs. An attacker who has taken over the process cannot open files, start 
 network or signal other processes. The process can connect only to the Unix sockets in
 `vsock.host_ports`, and can remove only the VM's own files.
 
-Two risks are higher than on Linux:
+The network card of a guest leads to [gvproxy](macos.md#networks), a separate process with the
+user's rights. A second sandbox profile permits it to use the network and the name service, and
+denies access to other files, programs and Unix sockets. An attacker who has taken over gvproxy can
+therefore connect to services on 127.0.0.1, which the guest itself cannot. gvproxy has an interface
+that publishes ports, which the guest can reach. A random token, which Kiln does not keep, protects
+it ([0264](decisions/0264-userspace-networking-on-macos.md)).
+
+Two other risks are higher than on Linux:
 
 - **The kernel of the host.** The attacker can use most system calls, and a call that the profile
   denies does not end the process.
@@ -291,7 +298,8 @@ to the user that the VM runs as.**
   rights, or those of `nobody` if Kiln runs as root. passt confines itself with namespaces and a
   system call filter. The guest cannot reach the host's loopback interface, and other hosts reach
   only ports that are published on an address other than 127.0.0.1. `reach` applies here too. With
-  `socket`, these restrictions depend on the options of the passt process that you start.
+  `socket`, these restrictions depend on the options of the passt process that you start. On macOS,
+  [gvproxy](#vms-on-macos) takes the place of passt.
 - **A tap device** that you name is yours to protect. Kiln forwards the guest's traffic to it
   unmodified.
 - **Offload requests** of the guest are validated before a frame reaches the host kernel. Kiln drops

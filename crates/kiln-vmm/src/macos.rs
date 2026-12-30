@@ -33,7 +33,8 @@ pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = true;
 /// interrupt controller in the format of a snapshot, and does not record changed memory. All other
 /// features depend on facilities of Linux.
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
-    HostFeature::NetworkCards,
+    HostFeature::HostNetworks,
+    HostFeature::NetworkSockets,
     HostFeature::SharedDirectories,
     HostFeature::VhostUserDevices,
     HostFeature::HostDevices,

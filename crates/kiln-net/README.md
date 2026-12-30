@@ -4,7 +4,8 @@ virtio-net device.
 
 **Used by** `kiln-vmm`, `kiln-user-network` · **Uses** `kiln-virtio`, `kiln-memory`,
 `kiln-event-loop`, `kiln-packet-filter`, `kiln-rate-limit`, `kiln-metadata`, `kiln-dhcp`,
-`kiln-metrics`, `kiln-tap`, `kiln-vhost`, `kiln-units` · **Linux only** · **no `unsafe`**
+`kiln-metrics`, `kiln-tap`, `kiln-vhost`, `kiln-units` · **Linux and macOS**, but tap devices
+only on Linux · **no `unsafe`**
 
 ## The problem
 
@@ -138,13 +139,17 @@ stateDiagram-v2
 | Privileges | `CAP_NET_ADMIN` to create the device | none |
 | Queue pairs | up to 64 | 1 |
 | Offloads | checksum, TCP, and UDP on Linux 6.2 or later | none; an MTU of 65,520 bytes instead |
-| Frame boundaries | kept by the kernel | a 4-byte length in front of each frame |
+| Frame boundaries | kept by the kernel | a 4-byte length in front of each frame; 2 bytes on macOS |
 | Link is full | the kernel drops the frame | the guest waits |
 | TCP from the guest | 12.5 Gbit/s | 4.9 Gbit/s between stalls |
 
 The last row comes from a script on an Intel Pentium J5040, with 3 runs each and the passt version
 of January 2026 ([decision 0092](../../docs/decisions/0092-userspace-networking.md)). passt has to
 terminate each connection of the guest and open a socket of its own.
+
+On macOS, the stream leads to gvproxy instead of passt, and a tap device is not available. The two
+programs use different formats for the length, and the module `prefix` contains that of each system
+([decision 0264](../../docs/decisions/0264-userspace-networking-on-macos.md)).
 
 **Optional functions** cost little when they are disabled:
 
@@ -178,7 +183,7 @@ RARP broadcast frames with the MAC address of the guest to the tap device, withi
   KILN-E0903.
 - **The VM is paused while a frame waits for more chains.** The frame is lost and counted. TCP sends
   it again.
-- **passt exits or crashes.** The VM continues without a network until it is started again. A stall
+- **passt or gvproxy exits or crashes.** The VM continues without a network until it is started again. A stall
   within passt is also possible: decision 0092 lists the observed ones.
 
 ## Compared with Firecracker and Cloud Hypervisor
@@ -235,7 +240,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 ## Tests
 
 ```bash
-cargo test -p kiln-net     # on Linux
+cargo test -p kiln-net     # on Linux; on macOS, only the tests of the stream
 ```
 
 - Unit tests use a datagram socket in place of a tap device and a driver in place of a guest. They
@@ -270,5 +275,6 @@ cargo test -p kiln-net     # on Linux
 - [0089](../../docs/decisions/0089-what-a-guest-may-reach.md): the egress filter
 - [0091](../../docs/decisions/0091-metadata.md): the metadata service
 - [0092](../../docs/decisions/0092-userspace-networking.md): networks without privileges
+- [0264](../../docs/decisions/0264-userspace-networking-on-macos.md): userspace networks on macOS
 - [0093](../../docs/decisions/0093-file-descriptors-in-place-of-paths.md): tap devices opened by
   another process

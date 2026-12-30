@@ -62,6 +62,7 @@ separate.
 | Event | `kiln-event` | `eventfd` | `kqueue` with a user event |
 | Event loop | `kiln-event-loop` | `epoll` | `kqueue` |
 | Guest memory | `kiln-memory` | `mmap`, `memfd`, huge pages, `userfaultfd` | `mmap`, unlinked files |
+| Userspace networks | `kiln-user-network` | passt | gvproxy ([0264](0264-userspace-networking-on-macos.md)) |
 | Disk I/O | `kiln-block` | `io_uring`, or a worker for each queue | a worker for each queue ([0128](0128-disk-io-without-io_uring.md)) |
 | Confinement | `kiln-confinement` | seccomp, Landlock, capabilities | a sandbox profile for the process |
 

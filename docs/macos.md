@@ -12,7 +12,10 @@ missing. A Mac is suitable for development and tests with your own guests. For a
 - A version of Kiln after 1.0.1, which is only a client on macOS. Until the next release, [build
   Kiln from source](#build-from-source).
 
-`kiln doctor` checks the first two. Neither root nor an extension of the system is necessary.
+- For networks, [gvproxy](https://github.com/containers/gvisor-tap-vsock) 0.9.0 or later in `PATH`:
+  see [Networks](#networks).
+
+`kiln doctor` checks the Mac and gvproxy. Neither root nor an extension of the system is necessary.
 
 ## First VM
 
@@ -25,6 +28,7 @@ $ curl -fsSL $releases/kiln-guest-aarch64.tar.gz | tar -xz
 $ export PATH="$PWD/kiln:$PATH"
 $ kiln doctor
 ok       hypervisor   Hypervisor.framework can create a VM
+ok       gvproxy      installed, for the networks of guests
 ```
 
 Start a VM in the background, and run a command in it:
@@ -43,12 +47,49 @@ A browser marks downloaded files as quarantined, and macOS then refuses to run t
 Apple has not notarised it. `curl` and Homebrew do not mark files. To remove the mark, run `xattr -d
 com.apple.quarantine kiln/kiln`.
 
+## Networks
+
+A guest reaches the internet over a [userspace network](networks.md#userspace-networking), which
+gvproxy provides. Download it, compare its checksum, and install it in a directory of `PATH`, such
+as `~/.local/bin`:
+
+```console
+$ releases=https://github.com/containers/gvisor-tap-vsock/releases/latest/download
+$ curl -fsSLO $releases/gvproxy-darwin
+$ curl -fsSL $releases/sha256sums | grep ' gvproxy-darwin$' | shasum -a 256 -c
+gvproxy-darwin: OK
+$ mkdir -p ~/.local/bin
+$ install -m 755 gvproxy-darwin ~/.local/bin/gvproxy
+```
+
+Podman contains gvproxy too, but not in `PATH`. With Homebrew, it is
+`$(brew --prefix podman)/libexec/podman/gvproxy`.
+
+`--net backend=user` then gives a guest a network, and `ports` publishes its ports on the Mac:
+
+```console
+$ kiln run --net backend=user,ports=8080:80 --kernel guest/vmlinux --disk path=guest/rootfs.ext4
+```
+
+- **The addresses are the same as on Linux:** 198.18.0.2 for the guest, and 198.18.0.1 for the
+  gateway and the DNS server.
+- **The guest cannot reach services that listen only on 127.0.0.1 of the Mac.** It reaches those
+  that listen on all addresses, at the address of the Mac in its network. `reach=internet` [prevents
+  this](networks.md#guest-egress-policy) if that address is private.
+- **Published ports** accept connections only from the Mac itself, unless you name another address,
+  as in `ports=0.0.0.0:8080:80`.
+- **Throughput** is 11.0 Gbit/s from the guest to the Mac, and 14.2 Gbit/s to the guest (Apple M4,
+  gvproxy 0.9.1, one TCP connection, median of 10 transfers).
+- **A VM starts 0.03 s later** with a network.
+
+Decision [0264](decisions/0264-userspace-networking-on-macos.md) explains the choice of gvproxy.
+
 ## Missing features
 
 A command or a spec that needs one of these features fails with an error that names it:
 
-- network cards. Programs in the guest and on the host can communicate over [vsock](vsock.md), and
-  `kiln forward` makes TCP servers in the guest available on the host;
+- network cards on tap devices, automatic networks (`--net` without a value), and network cards with
+  several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
 - shared directories. `kiln cp` copies files;
 - container images as root file systems;
 - snapshots, forks, live migration and crash dumps;
@@ -60,15 +101,16 @@ Decision [0261](decisions/0261-hypervisor-independent-core.md) explains the reas
 ## Isolation
 
 The process of a VM has a sandbox profile, which denies access to other files, programs and
-networks. The protection is weaker than that of Linux with a jail: see [VMs on
-macOS](threat-model.md#vms-on-macos).
+networks. gvproxy runs outside this process, with a profile of its own that permits network
+connections, but no access to other files and programs. The protection is weaker than that of Linux
+with a jail: see [VMs on macOS](threat-model.md#vms-on-macos).
 
 ## Differences
 
 - **The clock of a guest is late after the Mac has slept,** because the counter of the guest stops
-  meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because it
-  only corrects the clock after a jump of the counter. To set the clock from the real-time clock of
-  the VM, run `kiln exec one -- hwclock -s -u`.
+  meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because
+  it only corrects the clock after a jump of the counter. To set the clock from the real-time clock
+  of the VM, run `kiln exec one -- hwclock -s -u`.
 - **The host has pages of 16 KiB.** The balloon returns memory only if all four guest pages of a
   host page are free.
 - **An overlay needs a file system with sparse files,** such as APFS. HFS+, which older external

@@ -1706,8 +1706,10 @@ name = "kiln-user-network"
 version = "1.0.1"
 dependencies = [
  "kiln-net",
+ "kiln-random",
  "kiln-spec",
  "rustix",
+ "serde_json",
  "thiserror",
 ]
 

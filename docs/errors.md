@@ -652,8 +652,9 @@ truncate --size %4096 disk.img
 **A userspace network for the VM cannot be created**
 
 A card with `backend = "user"` is connected to [passt](https://passt.top). Kiln starts it for each
-such card, unless the card has a `socket`. The message says why passt did not start, or why the
-connection to the socket failed.
+such card, unless the card has a `socket`. On macOS, Kiln starts
+[gvproxy](https://github.com/containers/gvisor-tap-vsock) instead. The message says why the program
+did not start, or why the connection to the socket failed.
 
 If it is not installed, install it. Kiln searches for it in `PATH`, and needs a version from
 February 2024 or later:
@@ -663,7 +664,10 @@ sudo apt install passt
 sudo dnf install passt
 ```
 
-If passt cannot listen on a port, the port is in use, or it is below 1024 and Kiln does not run as
+On macOS, [install gvproxy](macos.md#networks) 0.9.0 or later. Kiln refuses older versions, because
+their control interface is open to the guest.
+
+If the program cannot listen on a port, the port is in use, or it is below 1024 and Kiln does not run as
 root. Publish another host port, for example `--net ports=8080:80`. A restored VM publishes the
 ports that the saved VM had. If that VM is still running, give the restored one other ports with
 `--net net0=ports=8081:80`.

@@ -9,7 +9,7 @@ use kiln_api::NewNetwork;
 use kiln_spec::{NetworkSpec, PublishedPort, descriptor_in};
 use kiln_vmm::{
     FrameStream, MachineError, Tap, UserNetworkError, connect_to_passt, new_host_network,
-    start_passt, use_connection,
+    start_user_network, use_connection,
 };
 
 use crate::failure::Failure;
@@ -60,13 +60,14 @@ pub(crate) fn create_network(id: &str, card: &NetworkSpec) -> Result<NewNetwork<
     })
 }
 
-/// Connects to the userspace network of a network card. Starts passt if the card has no socket.
+/// Connects to the userspace network of a network card. Starts a network stack if the card
+/// has no socket.
 pub(super) fn open_user_network(
     id: &str,
     card: &NetworkSpec,
 ) -> Result<NewNetwork<OwnedFd>, Failure> {
     let stream = match &card.socket {
-        None => start_passt(&card.ports),
+        None => start_user_network(&card.ports),
         Some(socket) => match passed_file(socket)? {
             Some(connection) => use_connection(connection),
             None => connect_to_passt(socket),

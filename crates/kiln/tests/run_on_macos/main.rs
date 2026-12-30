@@ -5,8 +5,12 @@
 //! ```text
 //! KILN_LAB_DIRECTORY=$PWD/.lab cargo test -p kiln --test run_on_macos -- --ignored
 //! ```
+//!
+//! The tests of networks also need `gvproxy` in `PATH`, and are skipped without it.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+mod networks;
 
 use std::ffi::{OsString, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -287,13 +291,23 @@ fn a_missing_feature_is_named() {
     let spec = host.directory.join("forkable.toml");
     fs::write(spec, "[lifecycle]\nforkable = true\n").unwrap();
     for (arguments, feature) in [
-        (&["--net"][..], "network cards"),
+        (
+            &["--net"][..],
+            "network cards with the backend `automatic` or `tap`",
+        ),
+        (
+            &["--net=backend=user,socket=x"],
+            "network cards with a `socket`",
+        ),
         (&["--share=."], "shared directories"),
         (&["--disk=path=x,direct_io=true"], "disks with direct I/O"),
         (&["-f", "forkable.toml"], "forks"),
         (&["alpine"], "container images"),
         (&["--detach", "--name=web", "alpine"], "container images"),
-        (&["--detach", "--name=web", "--net"], "network cards"),
+        (
+            &["--detach", "--name=web", "--net=tap0"],
+            "network cards with the backend `automatic` or `tap`",
+        ),
     ] {
         let message = refusal(&run_program(&mut host.run(arguments)).unwrap());
         let expected = format!("{feature} require Linux");

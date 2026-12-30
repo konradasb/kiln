@@ -19,9 +19,10 @@ the release page on GitHub shows this text.
   features that this host lacks. See [requirements of a
   snapshot](https://github.com/konradasb/kiln/blob/main/docs/cpu-profiles.md#requirements-of-a-snapshot).
 - `kiln run` boots aarch64 Linux guests on a Mac with Apple silicon and macOS 26, through
-  Hypervisor.framework. A sandbox profile confines the process of the VM. Networks, shared
-  directories, snapshots, forks and container images require Linux. See [VMs on a
-  Mac](https://github.com/konradasb/kiln/blob/main/docs/macos.md).
+  Hypervisor.framework. A sandbox profile confines the process of the VM. With gvproxy 0.9.0 or
+  later, `--net backend=user` gives a guest access to the internet and publishes its ports, without
+  root. Other kinds of network, shared directories, snapshots, forks and container images require
+  Linux. See [VMs on a Mac](https://github.com/konradasb/kiln/blob/main/docs/macos.md).
 - `kiln kernel decompress` writes the uncompressed kernel of an aarch64 distribution to a new file,
   on any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at
   each boot. See [decompression of a

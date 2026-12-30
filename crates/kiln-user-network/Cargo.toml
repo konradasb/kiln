@@ -1,6 +1,6 @@
 [package]
 name = "kiln-user-network"
-description = "Userspace networking with passt, without host privileges"
+description = "Userspace networking without host privileges"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,12 @@ publish.workspace = true
 [dependencies]
 kiln-net.workspace = true
 kiln-spec.workspace = true
-rustix = { workspace = true, features = ["fs"] }
+rustix = { workspace = true, features = ["fs", "net"] }
 thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kiln-random.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
