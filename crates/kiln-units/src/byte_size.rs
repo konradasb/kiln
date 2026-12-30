@@ -310,6 +310,24 @@ mod tests {
         assert!(error.to_string().contains("write `4096MiB`"), "{error}");
     }
 
+    #[test]
+    fn arithmetic_does_not_wrap() {
+        let [one, last] = [1, u64::MAX].map(ByteSize::from_bytes);
+        assert_eq!(last.checked_sub(one).unwrap().checked_add(one), Some(last));
+        assert_eq!(last.checked_add(one), None);
+        assert_eq!(one.checked_sub(last), None);
+    }
+
+    #[test]
+    fn a_multiple_has_no_remainder() {
+        let page = ByteSize::from_kib(4);
+        for (bytes, is_multiple) in [(0, true), (4095, false), (4096, true), (4097, false)] {
+            let size = ByteSize::from_bytes(bytes);
+            assert_eq!(size.is_multiple_of(page), is_multiple, "{size}");
+            assert_eq!(size.is_multiple_of(ByteSize::ZERO), bytes == 0, "{size}");
+        }
+    }
+
     proptest! {
         #[test]
         fn what_is_shown_can_be_read_back(bytes: u64) {

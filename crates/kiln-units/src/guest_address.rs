@@ -75,6 +75,17 @@ mod tests {
     }
 
     #[test]
+    fn only_address_zero_is_aligned_to_zero() {
+        let page = ByteSize::from_kib(4);
+        for (address, is_aligned) in [(0, true), (0xfff, false), (0x1000, true), (0x1001, false)] {
+            let address = GuestAddress::new(address);
+            assert_eq!(address.is_aligned_to(page), is_aligned, "{address}");
+            let is_zero = address == GuestAddress::new(0);
+            assert_eq!(address.is_aligned_to(ByteSize::ZERO), is_zero, "{address}");
+        }
+    }
+
+    #[test]
     fn addresses_are_shown_in_hexadecimal() {
         assert_eq!(GuestAddress::new(0x10_0000).to_string(), "0x100000");
     }

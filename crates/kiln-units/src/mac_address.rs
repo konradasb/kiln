@@ -122,6 +122,13 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_locally_administered_address_is_unicast_for_any_bytes() {
+        let address = MacAddress::locally_administered([0xff, 1, 2, 3, 4, 5]);
+        assert_eq!(address.octets(), [2, 1, 2, 3, 4, 5]);
+        assert_eq!(MacAddress::new(address.octets()), Ok(address));
+    }
+
     proptest! {
         #[test]
         fn an_address_is_read_as_it_is_written(octets: [u8; 6]) {
