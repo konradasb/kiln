@@ -182,6 +182,46 @@ fn a_change_of_a_program_removes_its_capabilities() {
 }
 
 #[test]
+fn a_refused_change_of_a_program_keeps_its_capabilities() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, _) = share.create("a", OFlags::RDWR, 0o755).unwrap();
+    let handle = share.open(node, OFlags::RDONLY).unwrap();
+    let allocate = |share: &mut Share| {
+        let request = fuse::Allocate {
+            handle,
+            size: 1,
+            ..Default::default()
+        };
+        let parts = [request.as_bytes()];
+        share.send(Operation::Allocate, node, &parts).map(drop)
+    };
+    let set_size = |share: &mut Share| {
+        let request = fuse::SetAttributes {
+            valid: fuse::set::SIZE | fuse::set::HANDLE,
+            handle,
+            size: 1,
+            ..Default::default()
+        };
+        let parts = [request.as_bytes()];
+        share.send(Operation::SetAttributes, node, &parts).map(drop)
+    };
+    let changes: [Change<'_>; 3] = [
+        &|share| share.write(handle, 0, OFlags::empty(), b"new"),
+        &allocate,
+        &set_size,
+    ];
+    let name = "security.capability";
+    share
+        .set(node, name, CAPABILITY, XattrFlags::empty())
+        .unwrap();
+    for change in changes {
+        assert_eq!(change(&mut share), Err(Errno::BADF));
+        assert_eq!(share.get(node, name).unwrap(), CAPABILITY);
+    }
+    assert_eq!(fs::read(share.path("a")).unwrap(), b"");
+}
+
+#[test]
 fn only_files_and_directories_have_extended_attributes() {
     let mut share = Share::new(Access::ReadWrite);
     symlink("a", share.path("link")).unwrap();

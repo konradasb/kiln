@@ -104,7 +104,7 @@ impl Server {
     /// Sets the size of a file, which the guest may have open with this handle.
     fn set_size(&mut self, node: u64, handle: Option<u64>, size: u64) -> Result<(), Errno> {
         let writable = match handle {
-            Some(handle) => self.handles.file(handle, &mut self.nodes)?,
+            Some(handle) => self.handles.writable_file(handle, &mut self.nodes)?,
             None => Rc::new(self.nodes.open(node, OFlags::WRONLY)?),
         };
         self.revoke_capabilities(&writable)?;

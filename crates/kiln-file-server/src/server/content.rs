@@ -83,7 +83,9 @@ impl Server {
         let request: fuse::Transfer = arguments.take()?;
         let size = usize::try_from(request.size).map_err(|_| Errno::INVAL)?;
         let content = arguments.rest().get(..size).ok_or(Errno::INVAL)?;
-        let file = self.handles.file(request.handle, &mut self.nodes)?;
+        let file = self
+            .handles
+            .writable_file(request.handle, &mut self.nodes)?;
         self.revoke_capabilities(&file)?;
         let written = if appends(&request) {
             let content = [IoSlice::new(content)];
@@ -118,7 +120,9 @@ impl Server {
     /// `FUSE_FALLOCATE`
     pub(super) fn allocate(&mut self, mut arguments: Arguments<'_>) -> Result<(), Errno> {
         let request: fuse::Allocate = arguments.take()?;
-        let file = self.handles.file(request.handle, &mut self.nodes)?;
+        let file = self
+            .handles
+            .writable_file(request.handle, &mut self.nodes)?;
         let mode = FallocateFlags::from_bits_retain(request.mode);
         self.revoke_capabilities(&file)?;
         fallocate(file, mode, request.offset, request.size)

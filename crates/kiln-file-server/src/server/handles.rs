@@ -94,6 +94,20 @@ impl Handles {
         Ok(file)
     }
 
+    /// Returns an open file for a change of its content, or `EBADF` if the guest has opened it only
+    /// for reads. The host would refuse the change itself, but not the changes that precede it.
+    pub(super) fn writable_file(
+        &mut self,
+        id: u64,
+        nodes: &mut Nodes,
+    ) -> Result<Rc<OwnedFd>, Errno> {
+        let handle = self.by_number.get(&id).ok_or(Errno::BADF)?;
+        if (handle.flags & OFlags::ACCMODE).is_empty() {
+            return Err(Errno::BADF);
+        }
+        self.file(id, nodes)
+    }
+
     /// Opens the files of all handles of a node that are not open since a restore. This must
     /// precede the removal of the name, because the server cannot open a file without a name.
     pub(super) fn open_files_of(&mut self, node: u64, nodes: &mut Nodes) {
