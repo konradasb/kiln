@@ -114,3 +114,15 @@ fn a_process_that_accepts_nothing_keeps_its_socket() {
     let error = listen(&path).unwrap_err();
     assert!(matches!(error, ListenError::InUse { .. }), "{error}");
 }
+
+#[test]
+fn an_unfinished_socket_of_a_killed_process_with_the_same_id_is_no_obstacle() {
+    let path = path("same-id");
+    let unfinished = path.with_added_extension(process::id().to_string());
+    // The file of a socket remains after the end of its process.
+    drop(UnixListener::bind(&unfinished).unwrap());
+    let listening = listen(&path);
+    fs::remove_file(&unfinished).unwrap();
+    let (_socket, _path) = listening.unwrap();
+    UnixStream::connect(&path).unwrap();
+}

@@ -57,6 +57,9 @@ const PATIENCE: Duration = Duration::from_millis(500);
 /// accept.
 const INTERVAL: Duration = Duration::from_millis(20);
 
+/// The maximum number of temporary names for a new socket.
+const MAX_NAMES: u32 = 16;
+
 /// The behaviour of an operation on a socket that cannot complete at once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WhenBusy {
@@ -132,18 +135,15 @@ impl UnboundSocket {
         // The socket is created under a temporary name, because `bind` creates the file before the
         // socket listens. The permissions precede `listen`, so that no other user can connect in
         // between.
-        let mut unfinished = path.as_os_str().to_owned();
-        unfinished.push(format!(".{}", process::id()));
-        let unfinished = Path::new(&unfinished);
-        bind_to(&socket, unfinished).map_err(|error| refused(error.into()))?;
+        let unfinished = bind_beside(&socket, path).map_err(|error| refused(error.into()))?;
         let finish = || {
-            system::limit_access_to_file(unfinished)?;
+            system::limit_access_to_file(&unfinished)?;
             // The kernel reduces the length of the queue to its own maximum.
             rustix::net::listen(&socket, i32::MAX)?;
-            move_to_free_path(unfinished, path)
+            move_to_free_path(&unfinished, path)
         };
         if let Err(error) = finish() {
-            fs::remove_file(unfinished).map_err(refused)?;
+            fs::remove_file(&unfinished).map_err(refused)?;
             return Err(refused(error));
         }
         Ok((socket, SocketPath(path.to_owned())))
@@ -217,6 +217,22 @@ fn move_to_free_path(from: &Path, to: &Path) -> io::Result<()> {
             fs::remove_file(from)
         }
         result => Ok(result?),
+    }
+}
+
+/// Binds a socket to a temporary name for this path, and returns the name.
+fn bind_beside(socket: &OwnedFd, path: &Path) -> Result<PathBuf, Errno> {
+    let mut unfinished = path.with_added_extension(process::id().to_string());
+    let mut attempts = 1..MAX_NAMES;
+    loop {
+        // The file can belong to a killed process with the same ID, which is common in containers.
+        // It can also belong to a running process in another container, so it is not removed.
+        match (bind_to(socket, &unfinished), attempts.next()) {
+            (Err(Errno::ADDRINUSE), Some(attempt)) => {
+                unfinished = path.with_added_extension(format!("{}-{attempt}", process::id()));
+            }
+            (result, _) => return result.map(|()| unfinished),
+        }
     }
 }
 

@@ -786,3 +786,6 @@ the release page on GitHub shows this text.
 - A restore fails if the file `memory` of the snapshot is truncated while Kiln reads it, and a VM
   stops if a file with its memory was truncated immediately before Kiln mapped it. Previously, the
   guest could read zeros in place of the missing data.
+- A VM in a container starts after a kill of its previous process during the creation of the API or
+  vsock socket. Previously, it failed with the error `Address already in use` if both processes had
+  the same process ID.
