@@ -334,6 +334,7 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-confinement` | What each kind of thread may request from the host: system calls and paths |
 | `kiln-unix-socket` | Listens at a path, for one user and one process, and passes open files |
 | `kiln-host-network` | A host network that is exclusive to one VM and is removed with it |
+| `kiln-ioctl` | Requests to the drivers of Linux, which fail on other systems |
 | `kiln-tap` | Opens and creates tap devices, for the network device and for clients that fork a VM |
 | `kiln-vfio-files` | Finds and opens the files of a PCI device of the host, for the VM process and for clients |
 | `kiln-vhost` | Passes the queues of a network card to the host kernel (vhost-net), and takes them back |
@@ -346,7 +347,7 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-event-loop` | The event loop of the workers, with epoll or `kqueue` |
 | `kiln-hypervisor` | The traits for a VM and its vCPUs |
 | `kiln-kvm` | The backend for KVM |
-| `kiln-hypervisor-framework` | The backend for Hypervisor.framework of macOS, which `kiln` does not use yet |
+| `kiln-hypervisor-framework` | The backend for Hypervisor.framework of macOS, for guests on a Mac |
 | `kiln-memory` | Guest RAM |
 | `kiln-spec` | The document that describes a VM |
 | `kiln-error-codes` | Stable error codes and their explanations |
@@ -362,8 +363,8 @@ reach (decision 0025).
 The modules `proofs` contain proofs with Kani (decision 0223), and are not compiled otherwise.
 
 Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`, `kiln-kvm`,
-`kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-tap` and
-`kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors), `kiln-passthrough` (VFIO),
+`kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-ioctl`,
+`kiln-tap` and `kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors), `kiln-passthrough` (VFIO),
 `kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a thread enters a new network), `kiln-fork`,
 `kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter`, `kiln-image-store` and `kiln-command-line`
 (forks), `kiln-confinement` (system calls of another process), `kiln-crash-report` (signal

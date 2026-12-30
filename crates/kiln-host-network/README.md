@@ -111,12 +111,13 @@ namespace per VM and address translation. Users set it up with `ip` and `iptable
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `HostNetwork`, which creates the network, and the choice of addresses |
-| `links.rs` | interfaces, addresses and routes |
-| `packet_rules.rs` | the nftables rules |
-| `netlink.rs` | the netlink protocol |
+| `lib.rs` | `HostNetwork`, which creates the network, and its errors |
+| `creation.rs` | the creation of a network, step by step |
+| `creation/links.rs` | interfaces, addresses and routes |
+| `creation/packet_rules.rs`, `host_rules.rs` | the nftables rules |
+| `creation/netlink.rs` | the netlink protocol |
 | `name_servers.rs` | the choice of the name server |
-| `namespace.rs` | the system call that creates a namespace |
+| `creation/namespace.rs` | the system call that creates a namespace |
 
 ## Tests
 

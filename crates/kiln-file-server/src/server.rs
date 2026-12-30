@@ -54,6 +54,30 @@ pub(crate) struct Privileges {
     pub(crate) can_change_owners: bool,
 }
 
+/// The privileges of a server in tests. It keeps few descriptors, so that it often reopens files.
+const TEST_PRIVILEGES: Privileges = Privileges {
+    max_descriptors: 4,
+    max_open_files: usize::MAX,
+    can_change_owners: true,
+};
+
+/// Serves a directory in the calling thread without confinement, until the other end of the socket
+/// is closed. This function is for tests. Use
+/// [`Connection::start_server`](crate::Connection::start_server) for guests.
+///
+/// # Errors
+///
+/// Fails if the other end violates the protocol, or the socket fails.
+pub fn serve_unconfined(
+    directory: OwnedFd,
+    access: Access,
+    extended_attributes: ExtendedAttributes,
+    socket: &UnixStream,
+) -> io::Result<()> {
+    Server::new(directory, access, extended_attributes, TEST_PRIVILEGES)
+        .serve(socket, |_, _| Err(io::ErrorKind::Unsupported.into()))
+}
+
 /// A server of a shared directory for one guest.
 #[derive(Debug)]
 pub(crate) struct Server {

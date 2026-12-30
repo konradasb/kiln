@@ -50,9 +50,11 @@ separate.
    shared by most crates, and gets a crate of its own, `kiln-event`.
 3. **Kiln's own interface, not an emulation of Linux.** No module offers `epoll` or `eventfd` on
    macOS.
-4. **A crate for a Linux facility stays a Linux crate:** `kiln-tap`, `kiln-vhost`,
-   `kiln-vhost-user`, `kiln-passthrough`, `kiln-fork`, `kiln-jailer`, `kiln-user-network` and
-   others. `kiln-vmm` selects them in one place.
+4. **A crate for a Linux facility compiles on macOS, and fails there.** Examples are `kiln-tap`,
+   `kiln-vhost`, `kiln-passthrough` and `kiln-fork`. Only their lowest layer, the system calls,
+   depends on the system. On macOS, it returns an error that names Linux. `kiln-vmm` therefore needs
+   no `cfg` where it uses these crates, and refuses the features in one place before it creates
+   anything.
 
 | Service | Crate | Linux | macOS |
 |---|---|---|---|

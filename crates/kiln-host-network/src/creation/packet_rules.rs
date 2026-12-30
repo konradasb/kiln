@@ -6,12 +6,13 @@
 
 use std::io;
 use std::net::Ipv4Addr;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::OwnedFd;
 
 use rustix::net::netlink::NETFILTER;
 
-use crate::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket};
-use crate::{FIRST_ADDRESS, GuestAddresses, PREFIX};
+use super::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket};
+use super::{FIRST_ADDRESS, PREFIX};
+use crate::{GuestAddresses, HostRules};
 
 /// Starts a batch: `NFNL_MSG_BATCH_BEGIN`.
 const FIRST: u16 = 16;
@@ -251,36 +252,6 @@ const NAME_SERVER_PORT: u16 = 53;
 #[derive(Debug)]
 pub(crate) struct PacketRules(NetlinkSocket);
 
-/// The rules of the host that forward the packets of a guest. The kernel removes the rules when
-/// this value is dropped or the process ends.
-#[derive(Debug)]
-pub struct HostRules {
-    /// The socket that owns the rules.
-    owner: OwnedFd,
-}
-
-/// Allows passing the rules to another process, which then keeps them.
-impl From<HostRules> for OwnedFd {
-    fn from(rules: HostRules) -> Self {
-        rules.owner
-    }
-}
-
-/// Accepts rules from another process. The file descriptor is not checked, because it is only kept
-/// open.
-impl From<OwnedFd> for HostRules {
-    fn from(owner: OwnedFd) -> Self {
-        Self { owner }
-    }
-}
-
-/// The rules exist as long as any process has this file descriptor open.
-impl AsFd for HostRules {
-    fn as_fd(&self) -> BorrowedFd<'_> {
-        self.owner.as_fd()
-    }
-}
-
 impl PacketRules {
     /// Opens a socket for the network namespace of the current thread.
     pub(crate) fn open() -> io::Result<Self> {
@@ -379,9 +350,7 @@ impl PacketRules {
             table.chain(Hook::Outgoing),
             table.rule(Hook::Outgoing, &steps),
         ])?;
-        Ok(HostRules {
-            owner: self.0.into(),
-        })
+        Ok(OwnedFd::from(self.0).into())
     }
 
     /// Applies all messages as one transaction.

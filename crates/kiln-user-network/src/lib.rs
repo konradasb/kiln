@@ -12,9 +12,11 @@
 //! Kiln can also connect to a passt process that somebody else has started. A jailed VM process
 //! needs this, because its root directory contains no programs.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 mod installation;
+#[cfg_attr(not(target_os = "linux"), path = "send_buffer/limited.rs")]
+mod send_buffer;
 
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
@@ -29,9 +31,7 @@ use kiln_net::FrameStream;
 use kiln_spec::{NetworkSpec, PortProtocol, PublishedPort};
 use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::net::SocketType;
-use rustix::net::sockopt::{
-    set_socket_send_buffer_size, set_socket_send_buffer_size_force, socket_type,
-};
+use rustix::net::sockopt::socket_type;
 
 pub use installation::{Installation, is_installed};
 
@@ -159,8 +159,7 @@ fn socket_pair() -> io::Result<(UnixStream, UnixStream)> {
     let (near, far) = UnixStream::pair()?;
     for socket in [&near, &far] {
         // A smaller buffer only makes the network slower.
-        let _ = set_socket_send_buffer_size_force(socket, SOCKET_BUFFER_SIZE)
-            .or_else(|_| set_socket_send_buffer_size(socket, SOCKET_BUFFER_SIZE));
+        let _ = send_buffer::enlarge(socket, SOCKET_BUFFER_SIZE);
     }
     Ok((near, far))
 }

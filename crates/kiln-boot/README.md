@@ -2,7 +2,7 @@
 
 Kernel, initramfs and firmware loader.
 
-**Runs in** the VM process · **Linux only** · **No `unsafe`**
+**Runs in** the VM process · **Linux and macOS** · **No `unsafe`**
 
 ## The problem
 
@@ -181,7 +181,7 @@ controller. Without them, a guest whose command line has no `reboot=` hangs at a
 ## Tests
 
 ```bash
-cargo test -p kiln-boot                # on Linux
+cargo test -p kiln-boot                # on Linux or macOS
 ```
 
 - Property tests load damaged kernels, which must never cause a crash.

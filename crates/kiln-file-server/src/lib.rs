@@ -8,23 +8,31 @@
 //! live forks, lazy restores and huge pages. This server never accesses the guest memory, at the
 //! cost of two additional copies of the data.
 #![deny(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
+#![cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "only the server uses a part of the protocol"
+    )
+)]
 
 mod connection;
 mod frame;
+#[cfg(target_os = "linux")]
 mod frame_reader;
 mod fuse;
 mod open_file;
-#[expect(unsafe_code, reason = "a fork is unsafe")]
+#[cfg_attr(not(target_os = "linux"), path = "process/absent.rs")]
+#[cfg_attr(target_os = "linux", expect(unsafe_code, reason = "a fork is unsafe"))]
 mod process;
 mod saved;
+#[cfg(target_os = "linux")]
 mod server;
+#[cfg_attr(not(target_os = "linux"), path = "starter/absent.rs")]
 mod starter;
-
-use std::io;
-use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 
 pub use connection::Connection;
 pub use frame::{
@@ -33,7 +41,8 @@ pub use frame::{
 };
 pub use open_file::{Direction, FileGrant, FileReply, FileTransfer, FileUse};
 pub use saved::SavedFiles;
-use server::{Privileges, Server};
+#[cfg(target_os = "linux")]
+pub use server::serve_unconfined;
 pub use starter::ServerStarter;
 
 /// The access of a guest to a shared directory.
@@ -53,27 +62,4 @@ pub enum ExtendedAttributes {
     /// The guest looks for the capabilities of each file that it writes to, which takes an
     /// additional request.
     Supported,
-}
-
-/// The privileges of a server in tests. It keeps few descriptors, so that it often reopens files.
-const TEST_PRIVILEGES: Privileges = Privileges {
-    max_descriptors: 4,
-    max_open_files: usize::MAX,
-    can_change_owners: true,
-};
-
-/// Serves a directory in the calling thread without confinement, until the other end of the socket
-/// is closed. This function is for tests. Use [`Connection::start_server`] for guests.
-///
-/// # Errors
-///
-/// Fails if the other end violates the protocol, or the socket fails.
-pub fn serve_unconfined(
-    directory: OwnedFd,
-    access: Access,
-    extended_attributes: ExtendedAttributes,
-    socket: &UnixStream,
-) -> io::Result<()> {
-    Server::new(directory, access, extended_attributes, TEST_PRIVILEGES)
-        .serve(socket, |_, _| Err(io::ErrorKind::Unsupported.into()))
 }

@@ -12,7 +12,7 @@ publish.workspace = true
 # A back end in a thread, for tests of the front end and of whole VMs.
 back-end = []
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 kiln-confinement.workspace = true
 kiln-event.workspace = true
 kiln-event-loop.workspace = true
@@ -25,7 +25,7 @@ rustix = { workspace = true, features = ["event", "fs", "net"] }
 thiserror.workspace = true
 zerocopy.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 kiln-virtio = { workspace = true, features = ["driver"] }
 
 [lints]

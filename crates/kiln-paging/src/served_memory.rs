@@ -535,4 +535,5 @@ fn overlap(one: &Range<u64>, other: &Range<u64>) -> Option<Range<u64>> {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

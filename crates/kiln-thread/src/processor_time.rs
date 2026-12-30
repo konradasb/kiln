@@ -1,19 +1,27 @@
 //! CPU time of threads and of the process.
 //!
-//! POSIX gives each thread a CPU-time clock, which any thread of the process can read with
-//! `clock_gettime`. The files in `/proc` have the same numbers, but a confined thread cannot open
-//! them.
+//! Any thread of the process can read the time of the others. The files in `/proc` of Linux have
+//! the same numbers, but a confined thread cannot open them.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::mem::MaybeUninit;
-use std::os::unix::thread::JoinHandleExt;
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 /// Returns the CPU time of a thread, or `None` once the thread has ended. The time of a vCPU thread
 /// includes that of the guest.
 #[must_use]
 pub fn processor_time_of_thread<T>(thread: &JoinHandle<T>) -> Option<Duration> {
-    unless_finished(thread, || clock_of_thread(thread).and_then(time_of))
+    unless_finished(thread, || system::time_of_thread(thread))
 }
 
 /// Returns the value that `read` obtains from the C library about a thread, or `None` if the thread
@@ -23,40 +31,10 @@ fn unless_finished<T, V>(thread: &JoinHandle<T>, read: impl FnOnce() -> Option<V
     read().filter(|_| !thread.is_finished())
 }
 
-/// Returns the CPU-time clock of a thread.
-fn clock_of_thread<T>(thread: &JoinHandle<T>) -> Option<libc::clockid_t> {
-    let mut clock = MaybeUninit::uninit();
-    // SAFETY: the C library knows a thread until its handle is joined or dropped, even if the
-    // thread has ended by now, and `clock` has room for the result.
-    let result = unsafe { libc::pthread_getcpuclockid(thread_id(thread)?, clock.as_mut_ptr()) };
-    if result != 0 {
-        return None;
-    }
-    // SAFETY: the call has succeeded, so it wrote the clock.
-    Some(unsafe { clock.assume_init() })
-}
-
 /// Returns the CPU time of this process, including that of threads that have ended.
 #[must_use]
 pub fn processor_time_of_process() -> Option<Duration> {
     time_of(libc::CLOCK_PROCESS_CPUTIME_ID)
-}
-
-/// Returns the C library's identifier of a thread. With musl, Rust exposes it as a number.
-#[cfg(target_env = "musl")]
-fn thread_id<T>(thread: &JoinHandle<T>) -> Option<libc::pthread_t> {
-    let address = usize::try_from(thread.as_pthread_t()).ok()?;
-    Some(std::ptr::with_exposed_provenance_mut(address))
-}
-
-/// Returns the C library's identifier of a thread.
-#[cfg(not(target_env = "musl"))]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the conversion can fail with musl"
-)]
-fn thread_id<T>(thread: &JoinHandle<T>) -> Option<libc::pthread_t> {
-    Some(thread.as_pthread_t())
 }
 
 /// Reads a clock, or returns `None` if it does not exist.

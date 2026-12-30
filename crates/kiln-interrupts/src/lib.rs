@@ -9,7 +9,7 @@
 //! A masked interrupt has no message. A device does not check the mask: its interrupt remains
 //! pending, and is delivered as soon as the guest unmasks it.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod interrupt;

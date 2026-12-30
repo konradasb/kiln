@@ -13,7 +13,7 @@
 //! also not part of guest RAM. A restore can therefore replace them without loading the surrounding
 //! memory, and the guest cannot modify them.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod clock_page;

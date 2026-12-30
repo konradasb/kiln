@@ -10,7 +10,7 @@
 //!
 //! The crate does not depend on the architecture of the host, so that its tests run everywhere.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 mod blob;
 mod error;

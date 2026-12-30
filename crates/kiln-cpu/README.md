@@ -2,7 +2,7 @@
 
 Features and feature registers of vCPUs: CPUID and MSRs on x86-64, and `ID_AA64*_EL1` on aarch64.
 
-**Used by** `kiln-vmm`, `kiln-command-line` · **Linux only** · **No `unsafe`**
+**Used by** `kiln-vmm`, `kiln-command-line` · **Linux and macOS** · **No `unsafe`**
 
 ## The problem
 
@@ -144,7 +144,7 @@ In `src/x86_64/`:
 ## Tests
 
 ```bash
-cargo test -p kiln-cpu    # on Linux
+cargo test -p kiln-cpu    # on Linux or macOS
 ```
 
 - The unit tests construct hosts with Intel and AMD processors, including features that the lab host

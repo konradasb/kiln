@@ -16,7 +16,7 @@
 //! On x86-64, UEFI firmware can start instead of a kernel, and then loads the boot loader of a
 //! disk. For this crate, such firmware is an ELF file with a PVH entry point.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;

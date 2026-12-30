@@ -296,4 +296,5 @@ fn status_in(payload: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

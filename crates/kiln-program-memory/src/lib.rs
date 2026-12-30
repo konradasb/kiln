@@ -10,10 +10,14 @@
 //!
 //! An idle server does the opposite: it maps its program in advance, so that the first request
 //! causes no page faults in code that has not run before.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![deny(unsafe_code)]
 
-#[expect(unsafe_code, reason = "no safe library provides these functions")]
+#[cfg_attr(not(target_os = "linux"), path = "mapped_file/absent.rs")]
+#[cfg_attr(
+    target_os = "linux",
+    expect(unsafe_code, reason = "no safe library provides these functions")
+)]
 mod mapped_file;
 
 pub use mapped_file::{map_ahead, unmap_unused};

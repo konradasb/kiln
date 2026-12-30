@@ -48,7 +48,7 @@ overhead of a VM fell from 4.44 to 2.50 MiB, and its startup time from 20.5 to 1
 |---|---|
 | `lib.rs` | `thread` and the stack size |
 | `idle_thread.rs` | `IdleThread` |
-| `processor_time.rs` | CPU time of a thread and of the process |
+| `processor_time.rs`, `processor_time/` | CPU time of a thread and of the process |
 
 ## Tests
 

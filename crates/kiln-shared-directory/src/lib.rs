@@ -5,7 +5,7 @@
 //! The server passes the open files of the guest to the device, which then reads and writes their
 //! content without the server.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod activity;
@@ -134,4 +134,5 @@ impl Device for SharedDirectory {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

@@ -6,7 +6,7 @@ use std::os::fd::{AsRawFd, BorrowedFd};
 
 use kiln_units::MacAddress;
 
-use crate::netlink::{Attributes, CREATE, Message, NetlinkSocket, attribute};
+use super::netlink::{Attributes, CREATE, Message, NetlinkSocket, attribute};
 
 /// Creates or changes an interface: `RTM_NEWLINK`.
 const NEW_LINK: u16 = 16;

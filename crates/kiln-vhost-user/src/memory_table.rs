@@ -84,6 +84,7 @@ fn region(range: RamRange, file_position: u64) -> Region {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::fs::File;
 

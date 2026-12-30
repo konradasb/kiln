@@ -5,9 +5,9 @@
 //! thread then costs 2 MiB of host memory, and 0.4 ms to clear the page. A stack smaller than a
 //! huge page is backed by 4 KiB pages.
 #![deny(unsafe_code)]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod idle_thread;
-#[cfg(target_os = "linux")]
 #[expect(
     unsafe_code,
     reason = "no safe library reads the CPU clock of another thread"
@@ -17,7 +17,6 @@ mod processor_time;
 use std::thread::Builder;
 
 pub use idle_thread::IdleThread;
-#[cfg(target_os = "linux")]
 pub use processor_time::{processor_time_of_process, processor_time_of_thread};
 
 /// The size of a stack, which is far more than any thread of Kiln uses.

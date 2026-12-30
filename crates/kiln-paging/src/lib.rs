@@ -12,13 +12,14 @@
 //! comes from files that alternate too often to be mapped ([`LazyMemory`]), or from an external
 //! memory server ([`ServedMemory`]).
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod lazy_memory;
 mod mapped_files;
 mod pieces;
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod saved_guest;
 mod served_memory;
 

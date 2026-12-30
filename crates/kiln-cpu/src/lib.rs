@@ -8,7 +8,7 @@
 //!   model-specific registers.
 //! - On aarch64, KVM creates the description, and the VMM can only limit it.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;

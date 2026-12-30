@@ -13,7 +13,7 @@
 //! A back end has access to the whole guest memory, and is trusted with it. It is not trusted with
 //! the VMM process: every message is checked, and every wait has a time limit.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod back_end;
@@ -28,7 +28,7 @@ mod memory_updates;
 mod message;
 mod queue_pairs;
 mod session;
-#[cfg(any(test, feature = "back-end"))]
+#[cfg(all(target_os = "linux", any(test, feature = "back-end")))]
 #[cfg_attr(
     not(test),
     expect(clippy::arithmetic_side_effects, reason = "a test fails by panicking")
@@ -39,8 +39,9 @@ pub use back_end_socket::{BackEndConnector, PassedBackEnd};
 pub use device::{MemoryUpdate, VhostUser, VhostUserSettings};
 pub use error::BackEndError;
 pub use kinds::default_queue_count;
-#[cfg(any(test, feature = "back-end"))]
+#[cfg(all(target_os = "linux", any(test, feature = "back-end")))]
 pub use test_back_end::{Service, StateFault, TestBackEnd};
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

@@ -77,6 +77,7 @@ the vhost-user protocol.
 |---|---|
 | `src/lib.rs` | `start_passt` starts a network, `arguments` builds the command line, and `connect_to_passt` and `use_connection` attach to a running program |
 | `src/installation.rs` | the search for passt, and the age of its version |
+| `src/send_buffer.rs` | the size of the socket buffers |
 
 The transfer of frames is in [`kiln-net`](../kiln-net).
 

@@ -43,4 +43,5 @@ pub fn map_files(memory: &GuestMemory, files: &MemoryChain) -> Result<Mapped, Me
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

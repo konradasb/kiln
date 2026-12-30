@@ -2,7 +2,7 @@
 
 virtio-rng device.
 
-**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-event-loop`, `kiln-memory` · **Linux only** ·
+**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-event-loop`, `kiln-memory` · **Linux and macOS** ·
 **No `unsafe`**
 
 ## The problem
@@ -74,7 +74,7 @@ This crate is the example in [Writing a device](../../docs/writing-a-device.md).
 ## Tests
 
 ```bash
-cargo test -p kiln-entropy    # on Linux
+cargo test -p kiln-entropy    # on Linux or macOS
 ```
 
 The tests drive the device through its queue, as a guest does. They cover oversized and empty

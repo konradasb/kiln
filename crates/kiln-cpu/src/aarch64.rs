@@ -320,4 +320,5 @@ fn feature_register(register: ArmIdRegister) -> FeatureRegister {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;
