@@ -293,6 +293,9 @@ class ClientTest(FakeTest):
             output = b""
             while content := console.recv(100):
                 output += content
+            # Only a request ignores that Kiln has closed the connection.
+            with self.assertRaises(BrokenPipeError):
+                console.sendall(b"lost\n")
         self.assertEqual(output, b"login: root\n")
 
     def test_a_migration_connects_the_processes(self) -> None:

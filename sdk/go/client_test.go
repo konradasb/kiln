@@ -306,6 +306,10 @@ func TestTheConsoleGoesBothWays(t *testing.T) {
 	if output, err := io.ReadAll(console); err != nil || string(output) != "login: root\n" {
 		t.Errorf("got %q, %v", output, err)
 	}
+	// Only a request ignores that Kiln has closed the connection.
+	if _, err := io.WriteString(console, "lost\n"); !isEndedByPeer(err) {
+		t.Errorf("got %v", err)
+	}
 }
 
 func TestByteSizesAreText(t *testing.T) {
