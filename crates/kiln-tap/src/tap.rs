@@ -69,10 +69,10 @@ pub enum TapError {
         name: String,
     },
     /// The file `/dev/net/tun` cannot be opened.
-    #[error("cannot open {TUN}")]
+    #[error("cannot open {TUN}: {0}")]
     Open(#[source] io::Error),
     /// The kernel refuses to attach to the device.
-    #[error("cannot use {name} as a tap device")]
+    #[error("cannot use {name} as a tap device: {source}")]
     Attach {
         /// The name of the device.
         name: String,
@@ -80,7 +80,7 @@ pub enum TapError {
         source: io::Error,
     },
     /// The kernel refuses to configure the device.
-    #[error("cannot set up the tap device {name}")]
+    #[error("cannot set up the tap device {name}: {source}")]
     SetUp {
         /// The name of the device.
         name: String,

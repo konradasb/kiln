@@ -100,3 +100,24 @@ fn a_file_that_is_no_tap_device_is_refused() {
     let error = Tap::from_passed(File::open("/dev/null").unwrap().into()).unwrap_err();
     assert!(matches!(error, TapError::NotATap(_)), "{error}");
 }
+
+#[test]
+fn a_refusal_of_the_host_names_its_cause() {
+    let name = "tap0".to_owned();
+    let cause = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let errors = [
+        TapError::Open(cause()),
+        TapError::Attach {
+            name: name.clone(),
+            source: cause(),
+        },
+        TapError::SetUp {
+            name,
+            source: cause(),
+        },
+    ];
+    for error in errors {
+        let text = error.to_string();
+        assert!(text.ends_with(": permission denied"), "{text}");
+    }
+}

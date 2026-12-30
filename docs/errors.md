@@ -480,6 +480,9 @@ A network card with several `queues` requires a tap device with the flag `multi_
 then says that the device has only one queue. Add the flag to the second command, or set `queues` to
 1.
 
+If `/dev/net/tun` does not exist, load the kernel module with `modprobe tun`. In a container, pass the
+device to the container.
+
 ## KILN-E0407
 
 **The vsock socket cannot be created**

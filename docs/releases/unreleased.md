@@ -557,3 +557,5 @@ the release page on GitHub shows this text.
   convert an image failed in this case with "No child processes".
 - `kiln metrics` merges documents with a large number of metrics in a fraction of a second.
   Previously, one such document could delay the metrics of all VMs by minutes.
+- The errors of tap devices and of overlays name the cause that the host reports, such as a missing
+  permission or a full file system.

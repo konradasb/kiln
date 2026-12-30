@@ -78,6 +78,20 @@ pub enum OverlayError {
     #[error("the disk is too large for an overlay")]
     DiskTooLarge,
     /// The host failed to read or write the file.
-    #[error("cannot read or write the overlay")]
+    #[error("cannot read or write the overlay: {0}")]
     Access(#[from] io::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_access_names_its_cause() {
+        let error = OverlayError::from(io::Error::from(io::ErrorKind::StorageFull));
+        assert_eq!(
+            error.to_string(),
+            "cannot read or write the overlay: no storage space"
+        );
+    }
 }

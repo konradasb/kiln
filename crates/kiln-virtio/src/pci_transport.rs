@@ -88,7 +88,7 @@ pub enum TransportError {
     #[error(transparent)]
     Interrupt(#[from] InterruptError),
     /// The limit of open files is reached.
-    #[error("failed to create an event for a queue")]
+    #[error("failed to create an event for a queue: {0}")]
     Event(#[source] io::Error),
 }
 

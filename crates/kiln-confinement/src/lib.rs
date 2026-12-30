@@ -108,16 +108,16 @@ pub enum ConfinementError {
     #[error("the system call rules are too long for a filter")]
     TooLong,
     /// The kernel rejected the filter.
-    #[error("the host does not support seccomp filters")]
+    #[error("the host does not support seccomp filters: {0}")]
     Filter(#[from] seccompiler::Error),
     /// The kernel rejected a filter that passes system calls to another process.
-    #[error("the host cannot pass system calls to another process")]
+    #[error("the host cannot pass system calls to another process: {0}")]
     Listener(#[source] io::Error),
     /// The kernel rejected the change of the capabilities.
-    #[error("the host does not allow Kiln to drop its capabilities")]
+    #[error("the host does not allow Kiln to drop its capabilities: {0}")]
     Capabilities(#[source] io::Error),
     /// The kernel rejected the Landlock rules.
-    #[error("the host rejected the Landlock rules")]
+    #[error("the host rejected the Landlock rules: {0}")]
     PathRules(#[from] RulesetError),
     /// The directory of a rule could not be opened.
     #[error("cannot open the directory {}: {source}", path.display())]
@@ -128,7 +128,7 @@ pub enum ConfinementError {
         source: PathFdError,
     },
     /// The process has reached its limit of open files.
-    #[error("the process has too many open files")]
+    #[error("the process cannot open another file: {0}")]
     Exhausted(#[source] io::Error),
 }
 
