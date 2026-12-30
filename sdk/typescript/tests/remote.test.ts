@@ -373,6 +373,10 @@ describe("Client.remote", () => {
       "number as a disk": [stream(state({ disks: [{ id: 1 }] })), invalid],
       "no disk": [stream(state({ disks: [null] })), invalid],
       "no ID": [stream(state({ id: null })), invalid],
+      "long header": [
+        stream(state({ padding: "x".repeat(4096) }), PAGES, MEMORY, file("disk-a", 5)),
+        invalid,
+      ],
     };
     const parent = await newDirectory(t);
     const directory = join(parent, "snapshot");

@@ -58,6 +58,7 @@ VALID = stream(
     *(state(), PAGES, data(0, b"\2"), MEMORY, data(4096, b"m" * 4096)),
     *(file("disk-a", 5), data(0, b"di"), data(3, b"k")),
 )
+LONG_HEADER = stream(state(padding="x" * 4096), PAGES, MEMORY, file("disk-a", 5))
 
 
 class RemoteTest(EncryptedTest):
@@ -349,6 +350,7 @@ class RemoteTest(EncryptedTest):
             "path as a disk": (stream(state(disks=[{"id": "/../a"}])), invalid),
             "number as a disk": (stream(state(disks=[{"id": 1}])), invalid),
             "no ID": (stream(state(id=None)), invalid),
+            "long header": (LONG_HEADER, invalid),
         }
         for name, (content, error) in cases.items():
             with self.subTest(name), self.assertRaises(error):

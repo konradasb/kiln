@@ -210,6 +210,9 @@ def _write_all(output: int, content: bytes, deadline: Deadline) -> None:
 
 def _snapshot_in(state: bytes) -> Snapshot:
     """Returns the snapshot that the first line of ``state`` describes."""
+    # Kiln has this limit too. It also limits the number of disks, each of which has an open file.
+    if b"\n" not in state[:_MAX_LINE_SIZE]:
+        raise _damaged("the first line of its state is too long")
     try:
         header = json.loads(state.split(b"\n", 1)[0])
         disks = [disk["id"] for disk in header.get("disks", [])]

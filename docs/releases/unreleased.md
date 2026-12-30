@@ -688,3 +688,5 @@ the release page on GitHub shows this text.
   request. Previously, a request for an ID with a character such as `/` or `?` had another path.
 - A fork with a new overlay for a disk that the VM does not have fails in the SDKs for Go, Python
   and TypeScript, as in the Rust SDK. Previously, the overlay was ignored.
+- The SDKs for Go, Python and TypeScript refuse a snapshot stream from a remote host whose state
+  begins with a line of more than 4 KiB, as Kiln does.

@@ -84,7 +84,12 @@ async function readState(reader: RecordReader): Promise<State> {
 
 /** Returns what the first line of `state` says. */
 function parseState(content: Buffer): Omit<State, "content"> {
-  const header = parseObject(content.subarray(0, content.indexOf(NEWLINE) + 1).toString());
+  const length = content.subarray(0, MAX_LINE_SIZE).indexOf(NEWLINE);
+  if (length < 0) {
+    // Kiln has this limit too. It also limits the number of disks, each of which has an open file.
+    throw damaged("the first line of its state is too long");
+  }
+  const header = parseObject(content.subarray(0, length).toString());
   const memorySize = sizeIn(header, "memory_bytes");
   const disks = Array.isArray(header.disks) ? header.disks.map((disk) => disk?.id) : [];
   const { id, parent, kiln, architecture, created } = header;

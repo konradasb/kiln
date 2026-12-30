@@ -17,7 +17,8 @@ const (
 	// streamFormat is the version of the stream format that this package reads.
 	streamFormat = 1
 
-	// maxRecordSize is the maximum length of a line in a stream.
+	// maxRecordSize is the maximum length of a line in a stream, and of the first
+	// line of the file "state".
 	maxRecordSize = 4 << 10
 
 	// maxStateSize is the maximum length of the file "state", which Kiln has too.
@@ -85,7 +86,12 @@ func openSnapshotStream(input io.Reader) (*snapshotStream, error) {
 	if err := s.readState(); err != nil {
 		return nil, err
 	}
-	first, _, _ := bytes.Cut(s.state, []byte("\n"))
+	// Kiln has this limit too. It also limits the number of disks, each of which has
+	// an open file.
+	first, _, isComplete := bytes.Cut(s.state[:min(len(s.state), maxRecordSize)], []byte("\n"))
+	if !isComplete {
+		return nil, damaged("the first line of its state is too long")
+	}
 	if s.header, err = parseSnapshotHeader(first); err != nil {
 		return nil, damaged(err.Error())
 	}

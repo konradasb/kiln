@@ -427,6 +427,7 @@ func TestNothingIsLeftOfADamagedStream(t *testing.T) {
 	state := stateRecords(streamedState)
 	pages := fileRecord("changed-pages", 1)
 	memory := fileRecord("memory", 12288)
+	padding := strings.Repeat(" ", 4096) + "{"
 	outside := strings.ReplaceAll(streamedState, `"id":"a"`, `"id":"/../a"`)
 	parent := t.TempDir()
 	for name, test := range map[string]struct {
@@ -449,6 +450,10 @@ func TestNothingIsLeftOfADamagedStream(t *testing.T) {
 		"data past the end": {streamOf(state, pages, dataRecord(0, "xx")), ErrInvalidResponse},
 		"data twice": {
 			streamOf(state, pages, dataRecord(0, "x"), dataRecord(0, "x")), ErrInvalidResponse,
+		},
+		"long header": {
+			streamOf(stateRecords(strings.Replace(streamedState, "{", padding, 1)),
+				pages, memory, fileRecord("disk-a", 5)), ErrInvalidResponse,
 		},
 		"disk twice": {
 			streamOf(stateRecords(strings.ReplaceAll(streamedState, `{"id":"a"}`, `{"id":"a"},{"id":"a"}`)),
