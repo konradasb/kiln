@@ -271,7 +271,10 @@ fn many_lookups_do_not_exhaust_the_file_server() {
     fs::create_dir(&other).unwrap();
     fs::write(other.join("marker"), "the other share\n").unwrap();
     let second = format!("--share={}", other.display());
-    let mut vm = Foreground::start(host.run(&[SHELL, &first, &second, "--cpus=2"]));
+    // The guest caches all names, and has to release none of them for lack of memory.
+    let size = ["--cpus=2", "--set=memory.size=1GiB"];
+    let arguments = [&[SHELL, &first, &second], &size[..]].concat();
+    let mut vm = Foreground::start(host.run(&arguments));
     vm.wait_for("Run /bin/sh as init process");
     vm.enter("busybox mount -t proc none /proc; busybox mount -t virtiofs share0 /mnt");
     vm.enter("busybox mkdir /other; busybox mount -t virtiofs share1 /other; cd /mnt");
