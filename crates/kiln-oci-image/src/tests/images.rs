@@ -244,6 +244,10 @@ fn a_layout_can_be_a_directory_or_an_archive() {
     let missing = LayoutDirectory::new(&directory.0);
     let error = missing.image(&Selection::default()).unwrap_err();
     assert!(matches!(error, ImageError::NoImage), "{error}");
+    fs::create_dir(directory.0.join("index.json")).unwrap();
+    let error = missing.image(&Selection::default()).unwrap_err();
+    assert!(error.to_string().contains("this is not a file"), "{error}");
+    fs::remove_dir(directory.0.join("index.json")).unwrap();
 
     fs::create_dir_all(directory.0.join("blobs/sha256")).unwrap();
     fs::write(directory.0.join("index.json"), &index).unwrap();

@@ -342,5 +342,9 @@ mod tests {
         ] {
             name.parse::<ImageReference>().expect_err(name);
         }
+        // The complete name has 255 characters.
+        let longest = "a".repeat(255 - "docker.io/library/".len());
+        longest.parse::<ImageReference>().unwrap();
+        format!("{longest}a").parse::<ImageReference>().unwrap_err();
     }
 }

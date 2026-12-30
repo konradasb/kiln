@@ -128,6 +128,17 @@ fn an_invalid_hard_link_is_refused() {
 }
 
 #[test]
+fn a_file_has_at_most_65000_names() {
+    let names: Vec<_> = (1..=65_000).map(|number| number.to_string()).collect();
+    let mut entries = vec![file("0", "")];
+    entries.extend(names.iter().map(|name| special(name, b'1', "0")));
+    let error = file_error(&[layer(&entries)]);
+    assert!(matches!(error, FileError::Tree(TreeError::TooManyLinks)));
+    entries.pop();
+    assert_eq!(convert(&[layer(&entries)]).unwrap()["0"].links, 65_000);
+}
+
+#[test]
 fn names_can_be_long() {
     let name = "n".repeat(255);
     let path = format!("{name}/{name}/{name}");
@@ -283,4 +294,26 @@ fn a_pax_header_replaces_an_earlier_one() {
     assert_eq!(paths(&files), ["name"]);
     let attributes = [(b"user.b".to_vec(), b"2".to_vec())].into();
     assert_eq!(files["name"].attributes, attributes);
+}
+
+#[test]
+fn an_extended_header_has_a_maximum_size() {
+    let long_path = Header {
+        path: b"long",
+        kind: b'L',
+        ..Header::default()
+    };
+    let (header, content) = file("name", "content");
+    let read = |size| {
+        // The path ends at the first zero.
+        let mut path = b"path\0".to_vec();
+        path.resize(size, 0);
+        let mut writer = ArchiveWriter::default();
+        writer.add(&long_path, &path);
+        writer.add(&header, content);
+        convert(&[writer.finish()])
+    };
+    assert_eq!(paths(&read(1 << 20).unwrap()), ["path"]);
+    let error = read((1 << 20) + 1).unwrap_err().to_string();
+    assert!(error.contains("has more than 1048576 bytes"), "{error}");
 }

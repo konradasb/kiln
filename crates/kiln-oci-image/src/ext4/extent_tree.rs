@@ -181,3 +181,38 @@ pub(super) fn append(extents: &mut Vec<Extent>, block: u64) {
         length: 1,
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_number_of_blocks_is_known_in_advance() {
+        // The root has 4 entries, and a block has 340.
+        for (count, blocks) in [
+            (0, 0),
+            (4, 0),
+            (5, 1),
+            (340, 1),
+            (341, 2),
+            (1360, 4),
+            (1361, 6),
+        ] {
+            let extents: Vec<_> = (0..count)
+                .map(|number| Extent {
+                    logical: number,
+                    physical: u64::from(number) * 2,
+                    length: 1,
+                })
+                .collect();
+            let mut written = 0;
+            let write_block = |_: &_| {
+                written += 1;
+                Ok(1)
+            };
+            write(&extents, 0, write_block).unwrap();
+            assert_eq!(written, blocks, "{count} extents");
+            assert_eq!(block_count(extents.len()), blocks);
+        }
+    }
+}
