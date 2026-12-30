@@ -6,11 +6,14 @@ use std::ffi::c_void;
 use kiln_hypervisor::{GicAddresses, HypervisorError};
 use kiln_units::{ByteSize, GuestAddress};
 
-use super::check;
 use super::functions::{Functions, OwnedObject, functions};
+use super::{check, refused};
 
 /// `HV_IPA_GRANULE_4KB`: the guest memory is mapped in units of 4 KiB.
 const GRANULE_4_KIB: u32 = 0;
+
+/// `HV_BUSY`: the process has the resource already.
+const IN_USE: u32 = 0xfae9_4002;
 
 /// The access of the guest to memory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,6 +64,12 @@ impl VirtualMachine {
         check("map guest memory in units of 4 KiB", result)?;
         // SAFETY: the configuration exists.
         let result = unsafe { (functions.hv_vm_create)(object) };
+        if result.cast_unsigned() == IN_USE {
+            return Err(refused(
+                "create a VM",
+                "macOS allows only one VM in a process",
+            ));
+        }
         check("create a VM", result)?;
         Ok(Self { functions })
     }

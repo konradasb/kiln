@@ -172,7 +172,7 @@ impl FrameworkVcpu {
     }
 
     /// Starts the vCPU at the request of another one.
-    fn begin(&self, start: Start) -> Result<(), HypervisorError> {
+    pub(crate) fn begin(&self, start: Start) -> Result<(), HypervisorError> {
         self.reset()?;
         self.write(PROGRAM_COUNTER, start.entry)?;
         self.write(Register::Core(0), start.argument)
@@ -329,11 +329,11 @@ impl Vcpu for FrameworkVcpu {
     }
 
     fn state(&self) -> Result<VcpuState, HypervisorError> {
-        Err(MISSING_STATE)
+        self.read_state()
     }
 
-    fn set_state(&self, _state: &VcpuState) -> Result<(), HypervisorError> {
-        Err(MISSING_STATE)
+    fn set_state(&self, state: &VcpuState) -> Result<(), HypervisorError> {
+        self.write_state(state)
     }
 
     fn set_availability(&mut self, availability: VcpuAvailability) -> Result<(), HypervisorError> {
@@ -377,11 +377,6 @@ impl Vcpu for FrameworkVcpu {
     /// Has no effect, because the guest has no paravirtual clock.
     fn report_pause(&self) {}
 }
-
-/// The error for the state of a vCPU, which this backend cannot save yet.
-const MISSING_STATE: HypervisorError = HypervisorError::MissingCapability {
-    capability: "saving and restoring vCPUs",
-};
 
 /// Returns the ticks of the counter since an earlier instant.
 fn ticks_since(at: &ClockReading) -> u64 {

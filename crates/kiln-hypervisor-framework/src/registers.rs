@@ -145,26 +145,40 @@ pub(crate) enum InitialValue {
     Constant(u64),
 }
 
+/// The part of an ID that denotes a 64-bit system register, without its encoding.
+const SYSTEM: u64 = 0x6030_0000_0013_0000;
+
+/// The registers whose IDs do not contain the number in the framework. The ID of the comparison
+/// value of the virtual timer has the encoding of another register.
+const NAMED: [(RegisterId, Register); 7] = [
+    (RegisterId::PROGRAM_COUNTER, PROGRAM_COUNTER),
+    (RegisterId::PROCESSOR_STATE, PROCESSOR_STATE),
+    (RegisterId::USER_STACK_POINTER, USER_STACK_POINTER),
+    (RegisterId::KERNEL_STACK_POINTER, KERNEL_STACK_POINTER),
+    (RegisterId::EXCEPTION_LINK, EXCEPTION_LINK),
+    (RegisterId::SAVED_PROCESSOR_STATE, SAVED_PROCESSOR_STATE),
+    (
+        RegisterId::new(SYSTEM | 0xdf02),
+        Register::System(TIMER_DEADLINE),
+    ),
+];
+
 impl Register {
+    /// Returns the ID of KVM, or `None` for the registers `FPCR` and `FPSR`, which have 32 bits.
+    pub(crate) fn id(self) -> Option<RegisterId> {
+        if let Some((id, _)) = NAMED.iter().find(|(_, register)| *register == self) {
+            return Some(*id);
+        }
+        match self {
+            Self::Core(index) => RegisterId::general(index.into()),
+            Self::System(number) => Some(RegisterId::new(SYSTEM | u64::from(number))),
+        }
+    }
+
     /// Returns the register with an ID of KVM, or `None` if the framework does not have it.
     pub(crate) fn of(id: RegisterId) -> Option<Self> {
-        /// The part of an ID that denotes a 64-bit system register, without its encoding.
-        const SYSTEM: u64 = 0x6030_0000_0013_0000;
-        /// The comparison value of the virtual timer, whose ID has the encoding of another
-        /// register.
-        const DEADLINE: u64 = SYSTEM | 0xdf02;
-
-        let named = [
-            (RegisterId::PROGRAM_COUNTER, PROGRAM_COUNTER),
-            (RegisterId::PROCESSOR_STATE, PROCESSOR_STATE),
-            (RegisterId::USER_STACK_POINTER, USER_STACK_POINTER),
-            (RegisterId::KERNEL_STACK_POINTER, KERNEL_STACK_POINTER),
-            (RegisterId::EXCEPTION_LINK, EXCEPTION_LINK),
-            (RegisterId::SAVED_PROCESSOR_STATE, SAVED_PROCESSOR_STATE),
-            (RegisterId::new(DEADLINE), Self::System(TIMER_DEADLINE)),
-        ];
-        if let Some((_, register)) = named.into_iter().find(|(named, _)| *named == id) {
-            return Some(register);
+        if let Some((_, register)) = NAMED.iter().find(|(named, _)| *named == id) {
+            return Some(*register);
         }
         // This ID belongs to the counter, which is not a register for the framework.
         if id == RegisterId::VIRTUAL_COUNTER {

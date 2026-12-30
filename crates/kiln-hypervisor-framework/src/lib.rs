@@ -19,6 +19,7 @@ mod psci;
 mod registers;
 mod syndrome;
 mod vcpu;
+mod vcpu_state;
 mod vcpu_states;
 mod vm;
 

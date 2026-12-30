@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use kiln_hypervisor::vcpu_state::RunState;
 use kiln_hypervisor::{
     FeatureRegister, FloatingPointRegister, HostFeatures, RegisterId, VcpuClock, VcpuStart,
     counter_frequency,
@@ -123,4 +124,34 @@ fn the_counter_continues_from_its_saved_value() {
         guest.vcpu().register(RegisterId::PROGRAM_COUNTER).unwrap() & !0xfff,
         RAM
     );
+}
+
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn a_saved_state_can_be_restored() {
+    let mut guest = Guest::new(&[report_registers(), power_off()]);
+    let x5 = RegisterId::general(5).unwrap();
+    let vector = FloatingPointRegister::Vector(31);
+    let vcpu = guest.vcpu();
+    vcpu.set_register(x5, 5).unwrap();
+    vcpu.set_floating_point_register(vector, 7 << 100).unwrap();
+    let state = vcpu.state().unwrap();
+    assert_eq!(state.run_state, RunState::Running);
+    assert_eq!(state.register(x5), Some(5));
+    let before = guest.run();
+
+    let vcpu = guest.vcpu();
+    assert_ne!(vcpu.state().unwrap(), state);
+    vcpu.set_state(&state).unwrap();
+    assert_eq!(vcpu.state().unwrap(), state);
+    assert_eq!(vcpu.floating_point_register(vector).unwrap(), 7 << 100);
+    assert_eq!(guest.run(), before);
+
+    let vcpu = guest.vcpu();
+    let mut invalid = state.clone();
+    invalid.registers[0].value = [0; 4].as_slice().into();
+    vcpu.set_state(&invalid).unwrap_err();
+    let mut foreign = state;
+    foreign.registers[0].id = RegisterId::VECTOR_LENGTHS;
+    vcpu.set_state(&foreign).unwrap_err();
 }
