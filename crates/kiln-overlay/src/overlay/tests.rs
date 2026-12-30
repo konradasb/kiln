@@ -435,11 +435,16 @@ fn a_file_can_be_shorter_after_a_crash() {
     grow(&overlay, &file, 2 * COUNT).unwrap();
     // The header became durable, but not the length of the file.
     let end = overlay.data_position(Place::Overlay, 9).unwrap();
-    file.set_len(end).unwrap();
-    assert_eq!(open(&file).unwrap().size().sector_count(), 2 * COUNT);
     file.set_len(end - 1).unwrap();
     let error = open(&file).unwrap_err();
     assert!(error.to_string().ends_with("truncated"), "{error}");
+    file.set_len(end).unwrap();
+    let mut overlay = open(&file).unwrap();
+    assert_eq!(overlay.size().sector_count(), 2 * COUNT);
+    // The device punches a hole for zeros, which does not extend the file.
+    overlay.insert(2 * COUNT - 8..2 * COUNT);
+    overlay.commit(&file).unwrap();
+    open(&file).unwrap();
 }
 
 #[test]

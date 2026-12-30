@@ -78,7 +78,8 @@ occupies no storage.
 Sector `n` is at offset `n × 512` from the start of the data area. The contents at the position of a
 sector whose bit is clear are meaningless. The file is as long as it would be if all sectors were
 present. It can be shorter if the host crashed after the disk had grown, but it always contains the
-data of every sector whose bit is set.
+data of every sector whose bit is set. Extend such a file before the first write: a hole for zeros
+beyond its end would not extend it.
 
 A sector whose bit is set and whose data is a hole reads as zeros, regardless of what is below.
 

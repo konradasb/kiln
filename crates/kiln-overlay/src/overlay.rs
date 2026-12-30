@@ -122,7 +122,10 @@ impl Overlay {
             read(file, &new, &layers)?
         };
         let (size, map) = match (known, when_new) {
-            (Some(known), _) => known,
+            (Some((size, map)), _) => {
+                size.complete_length(file)?;
+                (size, map)
+            }
             (None, WhenNew::Create) => (create(file, new, &layers)?, SectorMap::default()),
             (None, WhenNew::Refuse) => return Err(OverlayError::Empty),
         };

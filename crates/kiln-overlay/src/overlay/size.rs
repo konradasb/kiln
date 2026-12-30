@@ -6,7 +6,8 @@
 //! size only if the guest has not flushed any data beyond it.
 //!
 //! The header can become durable before the length of the file. The file is then shorter than
-//! usual, but still contains the data of every sector in its map.
+//! usual, but still contains the data of every sector in its map. The next opening extends it:
+//! zeros are a hole, and a hole beyond the end of a file does not extend the file.
 
 use std::fs::File;
 use std::io;
@@ -56,10 +57,13 @@ impl OverlaySize {
     /// the size, or if the file cannot be written.
     pub fn grow(&self, sector_count: u64, file: &File) -> Result<(), OverlayError> {
         let layout = self.grown_layout(sector_count)?;
-        if file.metadata()?.len() < layout.file_size() {
-            file.set_len(layout.file_size())?;
-        }
+        extend(file, &layout)?;
         Ok(self.adopt(&layout, file)?)
+    }
+
+    /// Extends a file that a crash of the host has left shorter than the disk requires.
+    pub(super) fn complete_length(&self, file: &File) -> io::Result<()> {
+        extend(file, &self.layout())
     }
 
     /// Returns the layout after a growth to this size.
@@ -108,4 +112,12 @@ impl OverlaySize {
         let header = Header::new(layout, state, &self.identity);
         storage.write(header.as_bytes(), 0)
     }
+}
+
+/// Extends a file to the size for this layout, unless it is large enough.
+fn extend(file: &File, layout: &Layout) -> io::Result<()> {
+    if file.metadata()?.len() < layout.file_size() {
+        file.set_len(layout.file_size())?;
+    }
+    Ok(())
 }

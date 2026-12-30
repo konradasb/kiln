@@ -377,3 +377,6 @@ the release page on GitHub shows this text.
 - If `kiln resize --cpus` lowers the number of vCPUs and raises it again directly afterwards, the
   guest gets back a vCPU that it releases in the meantime. Previously, the guest could be left
   without the vCPU until it was restarted.
+- A disk with an overlay works after a crash of the host that followed a growth of the disk. In rare
+  cases, the file of the overlay was too short. Reads of zeros that the guest had written beyond its
+  end then failed, and the disk could not be opened again.
