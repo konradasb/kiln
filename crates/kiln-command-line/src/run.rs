@@ -26,7 +26,7 @@ use crate::image_vm::{ImageArguments, Purpose, StreamArguments, run_attached};
 use crate::inherited_files::duplicates;
 use crate::one_vm::{OneVm, document};
 use crate::open_file_limit::raise_open_file_limit;
-use crate::runtime_directory::{Claim, RuntimeDirectory};
+use crate::runtime_directory::{Claim, RuntimeDirectory, VmDirectory};
 use crate::signals::{EndSignals, wait};
 use crate::terminal::{self, Terminal, duplicate};
 use crate::version;
@@ -148,15 +148,7 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
     complete(&mut spec, Some(&directory))?;
     let on_stop = &mut spec.lifecycle.on_stop;
     on_stop.get_or_insert(OnStop::Exit);
-    let claim = match directory.claim() {
-        Ok(claim) => Some(claim),
-        // The directory is only for other commands. The VM can run without it.
-        Err(failure) if failure.code == ErrorCode::RuntimeDirectoryNotUsable => {
-            log::warn!("other commands cannot access this VM: {}", failure.detail);
-            None
-        }
-        Err(failure) => return Err(failure),
-    };
+    let claim = claim_if_usable(directory)?;
     raise_open_file_limit();
     limit_waits();
     // This must precede the start of other threads, so that they inherit the blocked signals.
@@ -199,20 +191,20 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         turn = take_turns_until(OneVm::is_finished, &signals, server.as_mut(), &mut vm)?;
     }
     let result = vm.conclude();
-    match &result {
-        Ok(Some(StopReason::Killed) | None) => tell(format_args!("the VM was killed")),
+    let was_killed = match &result {
+        Ok(Some(StopReason::Killed) | None) => {
+            tell(format_args!("the VM was killed"));
+            true
+        }
         Ok(Some(StopReason::Deadline)) => {
             tell(format_args!(
                 "the VM was killed, because its deadline has passed"
             ));
+            true
         }
-        Ok(Some(_)) | Err(_) => {}
-    }
-    let has_ended_by_itself = turn == Turn::Done
-        && !matches!(
-            result,
-            Ok(None | Some(StopReason::Killed | StopReason::Deadline))
-        );
+        Ok(Some(_)) | Err(_) => false,
+    };
+    let has_ended_by_itself = turn == Turn::Done && !was_killed;
     // The VM no longer exists for other commands, whatever the reader of the console does.
     drop(vm);
     drop(server);
@@ -221,6 +213,19 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         wait_for_last_output(&written, &signals)?;
     }
     result.map(drop)
+}
+
+/// Claims the directory for the files of a VM, or returns `None` if the directory is not usable. It
+/// is only for other commands, and the VM can run without it.
+fn claim_if_usable(directory: VmDirectory) -> Result<Option<Claim>, Failure> {
+    match directory.claim() {
+        Ok(claim) => Ok(Some(claim)),
+        Err(failure) if failure.code == ErrorCode::RuntimeDirectoryNotUsable => {
+            log::warn!("other commands cannot access this VM: {}", failure.detail);
+            Ok(None)
+        }
+        Err(failure) => Err(failure),
+    }
 }
 
 /// Waits until the reader of the console has accepted all output. This can take any time, for

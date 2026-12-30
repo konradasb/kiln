@@ -68,26 +68,7 @@ pub fn check_disk(disk: &MemoryDisk) -> DiskContents {
             used: vec![None; blocks as usize],
         },
     };
-    let descriptor_blocks = (groups * 64).div_ceil(BLOCK as u64);
-    for group in (0..groups).filter(|group| has_backup(*group)) {
-        let start = group * GROUP;
-        for block in start..=start + descriptor_blocks {
-            reader.use_block(block, 0);
-        }
-        for block in 1..=descriptor_blocks {
-            assert_eq!(
-                disk.block(start + block),
-                disk.block(block),
-                "group {group}"
-            );
-        }
-        if group > 0 {
-            let copy = disk.bytes(start * BLOCK as u64, 1024);
-            assert_eq!(copy[..0x5a], superblock[..0x5a]);
-            assert_eq!(u64::from(u16_at(&copy, 0x5a)), group);
-            assert_eq!(checksum(u32::MAX, &copy[..1020]), u32_at(&copy, 1020));
-        }
-    }
+    check_superblock_copies(&mut reader, &superblock, groups);
     for descriptor in &descriptors {
         reader.use_block(u64_at(descriptor, 0, 0x20), 0);
         reader.use_block(u64_at(descriptor, 4, 0x24), 0);
@@ -100,6 +81,30 @@ pub fn check_disk(disk: &MemoryDisk) -> DiskContents {
     reader.read_tree();
     check_groups(&reader, &descriptors, &superblock);
     reader.contents
+}
+
+/// Checks the copies of the superblock and of the group descriptors.
+fn check_superblock_copies(reader: &mut Reader<'_>, superblock: &[u8], groups: u64) {
+    let descriptor_blocks = (groups * 64).div_ceil(BLOCK as u64);
+    for group in (0..groups).filter(|group| has_backup(*group)) {
+        let start = group * GROUP;
+        for block in start..=start + descriptor_blocks {
+            reader.use_block(block, 0);
+        }
+        for block in 1..=descriptor_blocks {
+            assert_eq!(
+                reader.disk.block(start + block),
+                reader.disk.block(block),
+                "group {group}"
+            );
+        }
+        if group > 0 {
+            let copy = reader.disk.bytes(start * BLOCK as u64, 1024);
+            assert_eq!(copy[..0x5a], superblock[..0x5a]);
+            assert_eq!(u64::from(u16_at(&copy, 0x5a)), group);
+            assert_eq!(checksum(u32::MAX, &copy[..1020]), u32_at(&copy, 1020));
+        }
+    }
 }
 
 /// Checks that the journal is contiguous and empty.

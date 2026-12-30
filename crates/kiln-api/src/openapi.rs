@@ -38,6 +38,27 @@ pub fn document() -> Value {
 
 /// Returns the description of an operation.
 fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
+    let mut operation = json!({
+        "operationId": route.id,
+        "summary": route.summary,
+        "description": route.description,
+        "responses": responses(route, generator),
+    });
+    let parameters = parameters(route);
+    if !parameters.is_empty() {
+        operation["parameters"] = parameters.into();
+    }
+    if let Some(schema_of) = route.body {
+        operation["requestBody"] = json!({
+            "required": true,
+            "content": content("application/json", &schema_of(generator)),
+        });
+    }
+    operation
+}
+
+/// Returns the descriptions of the responses to a request, by status.
+fn responses(route: &Route, generator: &mut SchemaGenerator) -> Map<String, Value> {
     let mut responses = Map::new();
     for answer in route.answers {
         let mut response = json!({ "description": answer.description });
@@ -67,25 +88,22 @@ fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
         "content": content("application/problem+json", &problem),
     });
     responses.insert("default".to_owned(), failure);
+    responses
+}
 
-    let mut operation = json!({
-        "operationId": route.id,
-        "summary": route.summary,
-        "description": route.description,
-        "responses": responses,
-    });
+/// Returns the descriptions of the parameters of a request.
+fn parameters(route: &Route) -> Vec<Value> {
+    let mut parameters = Vec::new();
     if route.path.contains("{vm}") {
-        operation["parameters"] = json!([{
+        parameters.push(json!({
             "name": "vm",
             "in": "path",
             "required": true,
             "description": "The name of the VM",
             "schema": { "type": "string" },
-        }]);
+        }));
     }
-    if route.path.contains("{id}")
-        && let Some(parameters) = operation["parameters"].as_array_mut()
-    {
+    if route.path.contains("{id}") {
         parameters.push(json!({
             "name": "id",
             "in": "path",
@@ -94,9 +112,7 @@ fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
             "schema": { "type": "string" },
         }));
     }
-    if route.has_events()
-        && let Some(parameters) = operation["parameters"].as_array_mut()
-    {
+    if route.has_events() {
         parameters.push(json!({
             "name": "Last-Event-ID",
             "in": "header",
@@ -104,13 +120,7 @@ fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
             "schema": { "type": "integer" },
         }));
     }
-    if let Some(schema_of) = route.body {
-        operation["requestBody"] = json!({
-            "required": true,
-            "content": content("application/json", &schema_of(generator)),
-        });
-    }
-    operation
+    parameters
 }
 
 /// Returns the `content` object for a schema and a media type.
