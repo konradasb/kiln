@@ -648,3 +648,5 @@ the release page on GitHub shows this text.
 - The time of an aarch64 guest no longer advances by up to 20 s at once if the VM was paused before
   its snapshot, which could cause a soft lockup report. Its time also no longer runs
   backwards after a pause of several days.
+- If a snapshot fails because the guest has lost memory, the error now names a fix, like that of a
+  restore.

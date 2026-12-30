@@ -200,6 +200,7 @@ impl SnapshotError {
     #[must_use]
     pub fn fix(&self) -> Option<String> {
         let fix = match self {
+            Self::Machine(error) => return error.fix(),
             Self::NoFileForDisk { .. } => {
                 "send a file for the disk; the SDKs and `kiln snapshot create` do this"
             }
@@ -345,5 +346,25 @@ impl RestoreError {
             ),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn lost_memory_has_the_same_fix_in_a_snapshot_and_a_restore() {
+        let lost = || {
+            MachineError::from(MemoryError::Lost {
+                cause: Arc::new(MemoryError::AttachedFileLost),
+            })
+        };
+        let fix = lost().fix();
+        assert!(fix.is_some());
+        assert_eq!(SnapshotError::from(lost()).fix(), fix);
+        assert_eq!(RestoreError::from(lost()).fix(), fix);
     }
 }

@@ -180,3 +180,47 @@ pub(in crate::machine) fn set_debugged_registers(
 pub(in crate::machine) fn hardware_slots(_vcpu: &dyn Vcpu) -> HardwareSlots {
     HardwareSlots::Shared(4)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use super::*;
+
+    #[test]
+    fn every_register_of_the_debugger_has_a_place_of_its_own() {
+        let mut names = Vec::new();
+        let read = |name| {
+            names.push(name);
+            Ok::<_, Infallible>(None)
+        };
+        Registers::read(DEBUGGED_ARCHITECTURE, read).unwrap();
+        let mut values = Values {
+            general: GeneralRegisters::default(),
+            system: SystemRegisters::default(),
+            kernel_gs_base: 0,
+            extended: ExtendedRegisters {
+                control: 7,
+                area: vec![0; 4096],
+            },
+        };
+        let mut constant = Vec::new();
+        let mut changed = Vec::new();
+        for (name, value) in names.into_iter().zip(1..) {
+            assert!(values.value(name).is_some(), "{name}");
+            // The tag word depends on the values of other registers.
+            if name == "ftag" {
+                continue;
+            }
+            if values.set_value(name, value) {
+                changed.push((name, value));
+            } else {
+                constant.push(name);
+            }
+        }
+        assert_eq!(constant, ["cs", "ss", "ds", "es", "fs", "gs"]);
+        for (name, value) in changed {
+            assert_eq!(values.value(name), Some(value), "{name}");
+        }
+    }
+}
