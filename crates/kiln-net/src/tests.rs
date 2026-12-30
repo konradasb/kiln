@@ -4,9 +4,10 @@ use std::os::unix::net::UnixDatagram;
 use std::time::{Duration, Instant};
 
 use kiln_rate_limit::{Rate, RateLimit};
+use kiln_units::GuestAddress;
 use kiln_vhost::VhostNet;
-use kiln_virtio::DeviceUnderTest;
 use kiln_virtio::network_queues::{CONTROL_QUEUE, MULTIQUEUE};
+use kiln_virtio::{Buffer, DeviceUnderTest};
 
 use super::*;
 
@@ -140,6 +141,39 @@ fn a_driver_selects_the_number_of_pairs() {
     drop(guest.stop());
     guest.device.forget_driver();
     assert_eq!(guest.device.commanded_settings().len(), 0);
+}
+
+#[test]
+fn many_commands_need_one_notification() {
+    let (device, _far) = device(1);
+    let mut guest = DeviceUnderTest::start(device, FEATURES);
+    let control = 2 * PAIRS;
+    guest.write(DATA, &[4, 0, 2, 0]);
+    let buffer = |address, size| Buffer {
+        address: GuestAddress::new(address),
+        size: ByteSize::from_bytes(size),
+    };
+    // One pass executes fewer commands.
+    for _ in 0..40 {
+        let (command, response) = (buffer(DATA, 4), buffer(DATA + 0x100, 1));
+        guest.drivers[control].add(&[command], &[response]).unwrap();
+    }
+    guest.notify(control);
+    assert_eq!(guest.answers(control, 40).len(), 40);
+}
+
+#[test]
+fn a_violation_of_the_protocol_ends_the_transfers() {
+    let (device, far) = device(1);
+    let mut guest = DeviceUnderTest::start(device, FEATURES);
+    // The buffer has no room for the virtio header.
+    guest.ask(0, &[], &[(DATA, 11)]);
+    guest.wait_until_broken();
+    guest.ask(1, &[(DATA + 0x1000, 20)], &[]);
+    let wait = Duration::from_millis(50);
+    far[0].set_read_timeout(Some(wait)).unwrap();
+    far[0].recv(&mut [0; 64]).unwrap_err();
+    assert_eq!(guest.stop().len(), 2 * PAIRS + 1);
 }
 
 #[test]

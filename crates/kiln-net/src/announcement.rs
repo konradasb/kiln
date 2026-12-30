@@ -141,3 +141,22 @@ fn frame(mac_address: MacAddress) -> [u8; HEADER_LENGTH + FRAME_LENGTH] {
     }
     frame
 }
+
+#[cfg(test)]
+mod tests {
+    use std::iter;
+
+    use super::*;
+
+    #[test]
+    fn an_announcement_ends() {
+        let now = Instant::now();
+        let first = Schedule {
+            remaining: ROUNDS,
+            next: now,
+            interval: FIRST_INTERVAL,
+        };
+        let frames = iter::successors(Some(first), |schedule| schedule.after(now));
+        assert_eq!(frames.count(), 5);
+    }
+}

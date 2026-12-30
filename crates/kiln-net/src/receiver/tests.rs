@@ -231,6 +231,43 @@ fn a_frame_that_the_whole_queue_has_no_room_for_is_lost() {
 }
 
 #[test]
+fn a_frame_can_fill_the_whole_queue_exactly() {
+    let mut setup = Setup::new(FrameLayout::ManyChains);
+    setup.add_chains(0, 64, 16);
+    // The link then gets only the first chain.
+    let small = u64::from(MANY_SMALL_FRAMES);
+    for _ in 0..small {
+        setup.far.send(&frame(16)).unwrap();
+    }
+    assert!(!setup.serve());
+    assert_eq!(setup.guest.used().len(), 16);
+    setup.add_chains(64, small, 16);
+    setup.far.send(&frame(64 * 16)).unwrap();
+    assert!(!setup.serve());
+    assert_eq!(setup.guest.used().len(), 64);
+    let last = setup.guest.read(DATA + 79 * 0x1000, 16);
+    assert_eq!(last, frame(64 * 16)[63 * 16..]);
+    assert_eq!(setup.counted(), (small + 1, small * 4 + 64 * 16 - 12, 0));
+}
+
+#[test]
+fn frames_after_the_kernel_use_only_the_chains_that_it_left() {
+    let mut setup = Setup::new(FrameLayout::ManyChains);
+    setup.add_chains(0, 2, 0x1000);
+    // This prepares both chains.
+    assert!(!setup.serve());
+    setup.receiver.rest().unwrap();
+    setup.receiver.continue_at(1);
+    let sent = frame(100);
+    setup.far.send(&sent).unwrap();
+    assert!(!setup.serve());
+    assert_eq!(setup.guest.used().last(), Some(&(1, 100)));
+    assert_eq!(setup.guest.read(DATA + 0x1000 + 12, 88), sent[12..]);
+    // The guest may already use the first buffer for something else.
+    assert_eq!(setup.guest.read(DATA, 100), [0; 100]);
+}
+
+#[test]
 fn no_frame_is_read_without_a_chain() {
     let mut setup = Setup::new(FrameLayout::ManyChains);
     setup.far.send(&frame(100)).unwrap();
@@ -258,6 +295,13 @@ fn a_frame_that_must_fit_into_one_chain_and_does_not_is_lost() {
 
 #[test]
 fn a_chain_without_room_for_a_header_breaks_the_device() {
+    let mut setup = Setup::new(FrameLayout::ManyChains);
+    setup.add_chains(0, 1, 12);
+    setup.add_chains(1, 1, 0x1000);
+    setup.far.send(&frame(100)).unwrap();
+    assert!(!setup.serve());
+    assert_eq!(setup.guest.used(), [(0, 12), (1, 88)]);
+
     let mut setup = Setup::new(FrameLayout::ManyChains);
     setup.add_chains(0, 1, 11);
     assert!(
