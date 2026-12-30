@@ -32,7 +32,7 @@ impl BackgroundVm {
         let claim = RuntimeDirectory::of_user().vm(name).claim()?;
         claim.directory().mark_as_waiting()?;
         if let Some(lock) = claim.lock() {
-            Self::new(claim.directory().clone()).launch_process(lock)?;
+            Self::new(claim.directory().clone()).launch_process(lock, None)?;
         }
         Ok(Self::new(claim.keep()))
     }

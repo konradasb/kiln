@@ -27,6 +27,7 @@ pub(crate) use preparations::Preparations;
 use crate::control_thread::{OwnPaths, confine_control_thread};
 use crate::diagnostics;
 use crate::failure::Failure;
+use crate::parent_process::Dependence;
 use crate::runtime_directory::Claim;
 use documents::{change_between, reason_document};
 
@@ -42,6 +43,8 @@ pub(crate) enum OneVm {
         /// The runtime directory of the future VM, if it is reserved. It is removed if the process
         /// ends without a VM.
         reserved: Option<Claim>,
+        /// The dependence of this process on its parent.
+        dependence: Option<Dependence>,
     },
     /// The VM exists.
     Present {

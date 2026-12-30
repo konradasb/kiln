@@ -15,7 +15,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
-use std::{env, fs, io, process};
+use std::{env, fs, io};
 
 use kiln_api::{CreateVm, Problem, Stop, StopReason, Vm, VmOrigin, VmState};
 use kiln_error_codes::ErrorCode;
@@ -29,6 +29,7 @@ use crate::diagnostics::{self, message_of_line, tell};
 use crate::failure::{Failure, host_failure};
 use crate::image_vm::RestoredFiles;
 use crate::inherited_files::check_inherited;
+use crate::parent_process::Dependence;
 use crate::remote_vm;
 use crate::runtime_directory::{Lock, LostVm, RuntimeDirectory, VmDirectory};
 use crate::snapshot::{Contents, SnapshotSource};
@@ -45,9 +46,6 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The time limit for the response of a VM. An unresponsive VM does not block the list.
 const LIST_PATIENCE: Duration = Duration::from_secs(1);
-
-/// The environment variable with the ID of the process whose end also ends the new process.
-pub(crate) const PARENT_VARIABLE: &str = "KILN_PARENT";
 
 /// The maximum size of the log excerpt in an error, in bytes.
 const MAX_LAST_WORDS: usize = 2048;
@@ -235,11 +233,14 @@ impl BackgroundVm {
         request: &CreateVm,
         signals: &DeferredSignals,
     ) -> Result<(), Failure> {
-        let client = match self.lifetime {
-            Lifetime::OfVm => self.client.cancelled_by(signals.file()?),
-            Lifetime::OfParent => self.client.clone(),
+        let (client, dependence) = match self.lifetime {
+            Lifetime::OfVm => {
+                let client = self.client.cancelled_by(signals.file()?);
+                (client, Dependence::UntilCreation)
+            }
+            Lifetime::OfParent => (self.client.clone(), Dependence::Permanent),
         };
-        let mut started = self.launch_process(lock)?;
+        let mut started = self.launch_process(lock, Some(dependence))?;
         let client = match request.origin {
             VmOrigin::Spec(_) => &client.quick(),
             VmOrigin::Snapshot(_) => client.patient(),
@@ -259,8 +260,13 @@ impl BackgroundVm {
         recorded
     }
 
-    /// Starts a process that serves the API of one VM and holds the lock.
-    fn launch_process(&self, lock: &Lock) -> Result<Child, Failure> {
+    /// Starts a process that serves the API of one VM and holds the lock. Without a dependence, it
+    /// waits for its VM after the end of this process too.
+    fn launch_process(
+        &self,
+        lock: &Lock,
+        dependence: Option<Dependence>,
+    ) -> Result<Child, Failure> {
         let output = VmDirectory::open_log(&self.directory.console_log())?;
         let messages = VmDirectory::open_log(&self.directory.kiln_log())?;
         let needed = || Ok((env::current_exe()?, lock.to_stdio()?));
@@ -282,8 +288,8 @@ impl BackgroundVm {
             .stdin(lock)
             .stdout(output)
             .stderr(messages);
-        if self.lifetime == Lifetime::OfParent {
-            command.env(PARENT_VARIABLE, process::id().to_string());
+        if let Some(dependence) = dependence {
+            dependence.select_for(&mut command);
         }
         let launched = Client::launch(&mut command, &self.directory.api_socket());
         launched

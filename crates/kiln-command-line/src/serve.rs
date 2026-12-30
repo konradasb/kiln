@@ -3,21 +3,20 @@
 //! The main thread serves the clients and processes the events of the VM. It never waits for a
 //! client, and an action of the VM takes milliseconds.
 
-use std::env;
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kiln_api::Server;
-use rustix::process::{Signal, getppid, set_parent_process_death_signal};
 
 use crate::Error;
-use crate::background::{BackgroundVm, PARENT_VARIABLE};
+use crate::background::BackgroundVm;
 use crate::control_thread::{OwnPaths, Turn, take_turns_until};
 use crate::diagnostics::{limit_waits, tell};
 use crate::failure::{Failure, host_failure};
 use crate::one_vm::{OneVm, Preparations};
 use crate::open_file_limit::raise_open_file_limit;
+use crate::parent_process::observe_parent;
 use crate::runtime_directory::Claim;
 use crate::signals::EndSignals;
 use crate::version;
@@ -70,31 +69,13 @@ impl Serve {
     }
 }
 
-/// Requests a signal for the end of the parent process, if the parent has selected this lifetime.
-fn end_with_parent() -> Result<(), Failure> {
-    let Ok(parent) = env::var(PARENT_VARIABLE) else {
-        return Ok(());
-    };
-    let requested = set_parent_process_death_signal(Some(Signal::TERM));
-    requested.map_err(|error| host_failure("to observe the parent process", &error.into()))?;
-    // The parent may have ended before the request.
-    let current = getppid().map(|parent| parent.as_raw_nonzero().to_string());
-    if current != Some(parent) {
-        return Err(host_failure(
-            "to observe the parent process",
-            &ErrorKind::NotFound.into(),
-        ));
-    }
-    Ok(())
-}
-
 /// Serves the API until the VM is deleted, until it has stopped if `on_stop` is `exit`, or until a
 /// signal arrives.
 fn serve(socket: &Path) -> Result<(), Failure> {
     // A jail executes this program through a file descriptor, whose number would otherwise be the
     // name of the process. The name is only for tools such as `ps`.
     let _ = rustix::thread::set_name(c"kiln");
-    end_with_parent()?;
+    let dependence = observe_parent()?;
     raise_open_file_limit();
     limit_waits();
     // This must precede the start of other threads, so that they inherit the blocked signals.
@@ -116,6 +97,7 @@ fn serve(socket: &Path) -> Result<(), Failure> {
         own_paths,
         preparations,
         reserved,
+        dependence,
     };
     let turn = take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm)?;
     // After a signal, the reason is known to the sender.

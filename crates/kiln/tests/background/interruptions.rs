@@ -173,6 +173,38 @@ fn an_interrupted_reception_leaves_no_files() {
     user.kiln(&["rm", "--force", "web"]);
 }
 
+/// Returns the first half of a stream with the snapshot of a VM `web`, which is then removed.
+fn half_of_stream(user: &User) -> Vec<u8> {
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    user.wait_for_output("web", "COUNT 3\r\n");
+    let mut creation = user.command(&["snapshot", "create", "web", "-"]);
+    let mut stream = creation.output().unwrap().stdout;
+    user.kiln(&["rm", "--force", "web"]);
+    stream.truncate(stream.len() / 2);
+    stream
+}
+
+/// The other half of the stream never arrives, so the creation of the VM does not end.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_killed_restore_leaves_no_process() {
+    let user = User::new();
+    let half = half_of_stream(&user);
+    let mut restore = user.command(&["snapshot", "restore", "-"]);
+    let mut restore = restore.stdin(Stdio::piped()).spawn().unwrap();
+    let mut input = restore.stdin.take().unwrap();
+    input.write_all(&half).unwrap();
+    let socket = user.directory.join("kiln/web/api.sock");
+    wait("the process of the VM", || socket.exists());
+    restore.kill().unwrap();
+    restore.wait().unwrap();
+    // The process would otherwise hold the name of the VM.
+    let create = || user.script_command(&["create"], "web", COUNT, &[]);
+    wait("the name is free", || create().status().unwrap().success());
+    user.kiln(&["rm", "--force", "web"]);
+    user.expect_no_vms();
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn an_interrupted_removal_leaves_no_failed_vm() {

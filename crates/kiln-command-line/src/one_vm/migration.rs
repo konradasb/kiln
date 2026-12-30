@@ -48,6 +48,7 @@ impl OneVm {
             own_paths,
             preparations,
             reserved,
+            ..
         } = self
         else {
             let detail = "this process already has another VM, and supports only one";

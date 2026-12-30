@@ -79,6 +79,8 @@ mod open_file_limit;
 mod output_format;
 #[cfg(target_os = "linux")]
 mod override_flags;
+#[cfg(target_os = "linux")]
+mod parent_process;
 mod reclaim;
 #[cfg(target_os = "linux")]
 mod relay;

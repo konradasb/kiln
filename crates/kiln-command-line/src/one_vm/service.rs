@@ -21,6 +21,7 @@ use super::reserved_directory::{fit_spec, record};
 use super::snapshot_requests::{dump_target, saved_document, snapshot_id, snapshot_target};
 use super::{OneVm, live_changes, metrics};
 use crate::failure::Failure;
+use crate::parent_process::{Dependence, outlive_parent};
 use crate::runtime_directory::Claim;
 
 impl VmService for OneVm {
@@ -67,6 +68,7 @@ impl VmService for OneVm {
             own_paths,
             preparations,
             reserved,
+            dependence,
         } = self
         {
             let files = files.into_iter().collect();
@@ -82,6 +84,9 @@ impl VmService for OneVm {
                 }
             };
             record(directory, &vm)?;
+            if *dependence == Some(Dependence::UntilCreation) {
+                outlive_parent()?;
+            }
             reserved.take().map(Claim::keep);
             let unconfined = Some(mem::take(own_paths));
             *self = Self::present(vm, origin, unconfined);

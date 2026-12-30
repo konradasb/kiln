@@ -599,3 +599,5 @@ the release page on GitHub shows this text.
   next server for the whole time limit. Previously, the VM could end at once.
 - `kiln ps` and `kiln rm` no longer wait forever for a process of `kiln serve --detach` that does not
   accept connections.
+- If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists, its
+  process no longer remains in the background with the name of the VM.
