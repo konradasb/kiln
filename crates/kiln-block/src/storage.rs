@@ -161,3 +161,33 @@ impl Drop for Storage {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kiln_image::{Image, ImageAccess, ImageError};
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn a_disk_stays_locked_only_while_requests_are_in_flight() {
+        let directory = TestDirectory::new("storage");
+        let path = directory.join("image");
+        std::fs::write(&path, [0; 512]).unwrap();
+        let open = || Image::open(&path, ImageAccess::ReadWrite);
+        for has_requests in [false, true] {
+            let disk = Disk::from_image(open().unwrap(), "disk0").unwrap();
+            let rings = Arc::new(RingSupply::until_confinement());
+            let storage = Storage::new(disk, IoMethod::Synchronous, rings, 2).unwrap();
+            // The kernel keeps a file open while it executes requests to it.
+            let kept = storage.disk.served_files().next().unwrap();
+            let kept = kept.try_clone_to_owned().unwrap();
+            // The rings of a queue do not return before its requests have ended.
+            let rings = has_requests.then(|| storage.spare_queues.take().unwrap());
+            drop(storage);
+            let is_locked = matches!(open(), Err(ImageError::InUse));
+            assert_eq!(is_locked, has_requests);
+            drop((kept, rings));
+        }
+    }
+}
