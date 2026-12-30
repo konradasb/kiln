@@ -315,7 +315,21 @@ impl Image {
         self.file.unlock()
     }
 
-    /// Locks the file again after [`Self::unlock`], without a wait.
+    /// Unlocks the file for a VM on another host, which continues to use it. An image that is only
+    /// read stays locked: the other VM shares such a lock, and so can a fork of this VM, which
+    /// still needs it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host refuses the operation.
+    pub fn unlock_for_successor(&self) -> io::Result<()> {
+        match self.access {
+            ImageAccess::ReadOnly => Ok(()),
+            ImageAccess::ReadWrite => self.unlock(),
+        }
+    }
+
+    /// Locks the file again after [`Self::unlock_for_successor`], without a wait.
     ///
     /// # Errors
     ///

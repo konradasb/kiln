@@ -474,3 +474,5 @@ the release page on GitHub shows this text.
 - A network card with vhost-net works if the process has too many open files when the driver starts.
   Previously, the guest could receive no interrupts from the card, although Kiln served the card
   itself.
+- After the migration of a fork, the base images of its disks stay locked for the parent and the
+  other forks on the first host. Previously, another VM could open such an image for writes.

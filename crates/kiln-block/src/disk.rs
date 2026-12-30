@@ -110,7 +110,7 @@ impl Disk {
         if let Some(overlay) = &self.overlay {
             overlay.release()?;
         }
-        self.image.unlock()
+        self.image.unlock_for_successor()
     }
 
     /// Locks the files again after [`Self::unlock`], without a wait. Fails if another VM uses one

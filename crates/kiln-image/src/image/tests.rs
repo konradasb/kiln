@@ -47,6 +47,25 @@ fn an_image_has_one_writer_or_several_readers() {
 }
 
 #[test]
+fn a_successor_can_use_an_image_like_its_predecessor() {
+    let scratch = Scratch::new();
+    let writer = scratch.open(ImageAccess::ReadWrite).unwrap();
+    writer.unlock_for_successor().unwrap();
+    drop(scratch.open(ImageAccess::ReadWrite).unwrap());
+    writer.lock_again().unwrap();
+    drop(writer);
+    // A fork of the predecessor still reads the image.
+    let reader = scratch.open(ImageAccess::ReadOnly).unwrap();
+    let of_fork = reader.share().unwrap();
+    reader.unlock_for_successor().unwrap();
+    drop(reader);
+    scratch.open(ImageAccess::ReadOnly).unwrap();
+    let refused = scratch.open(ImageAccess::ReadWrite).unwrap_err();
+    assert!(matches!(refused, ImageError::InUse), "{refused}");
+    drop(of_fork);
+}
+
+#[test]
 fn a_shared_image_stays_locked_until_the_last_user_closes_it() {
     let scratch = Scratch::new();
     let image = scratch.open(ImageAccess::ReadOnly).unwrap();

@@ -62,7 +62,7 @@ impl Parts {
         let mut disks = self.io_devices.disks.iter();
         let unlocked = disks.try_for_each(|disk| disk.unlock_files());
         let mut images = self.io_devices.pmem.iter().map(|device| device.image());
-        let unlocked = unlocked.and_then(|()| images.try_for_each(Image::unlock));
+        let unlocked = unlocked.and_then(|()| images.try_for_each(Image::unlock_for_successor));
         unlocked.map_err(MachineError::exhausted("to unlock a disk image"))
     }
 
