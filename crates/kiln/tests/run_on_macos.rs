@@ -95,13 +95,17 @@ impl Drop for Host {
 /// A VM in the foreground, whose console is a pair of pipes.
 struct Foreground {
     process: RunningProgram,
-    input: ChildStdin,
+    input: Option<ChildStdin>,
     lines: Receiver<String>,
 }
 
 impl Foreground {
-    fn start(mut command: Command) -> Self {
-        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    fn start(command: Command) -> Self {
+        Self::start_with(command, Stdio::piped())
+    }
+
+    fn start_with(mut command: Command, input: Stdio) -> Self {
+        command.stdin(input).stdout(Stdio::piped());
         let mut process = RunningProgram::start(command.stderr(Stdio::piped())).unwrap();
         let output = BufReader::new(process.stdout.take().unwrap());
         let (sender, lines) = channel();
@@ -112,7 +116,7 @@ impl Foreground {
             }
         });
         Self {
-            input: process.stdin.take().unwrap(),
+            input: process.stdin.take(),
             process,
             lines,
         }
@@ -132,7 +136,19 @@ impl Foreground {
     }
 
     fn enter(&mut self, line: &str) {
-        writeln!(self.input, "{line}").unwrap();
+        writeln!(self.input.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    /// Sends the signal with this name.
+    fn send(&self, signal: &str) {
+        let process = self.process.id().to_string();
+        let mut kill = Command::new("kill");
+        assert!(
+            kill.args(["-s", signal, &process])
+                .status()
+                .unwrap()
+                .success()
+        );
     }
 
     /// Waits for the end, and returns the exit code and the messages.
@@ -169,6 +185,28 @@ fn linux_boots_to_a_shell_and_a_power_off() {
     assert_eq!(code, Some(0), "{messages}");
     assert_eq!(messages, "");
     assert_eq!(remaining_files(&host.directory), ["kiln"]);
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_vm_without_input_survives_the_end_of_its_terminal() {
+    let host = Host::new();
+    let kiln = host.run(&[]);
+    // `nohup` ignores SIGHUP in the same way, but also redirects the output.
+    let mut command = Command::new("sh");
+    command.args(["-c", "trap '' HUP; exec \"$0\" \"$@\""]);
+    command.arg(kiln.get_program()).args(kiln.get_args());
+    command.current_dir(&*host.directory);
+    for (name, value) in kiln.get_envs() {
+        command.env(name, value.unwrap());
+    }
+    let mut vm = Foreground::start_with(command, Stdio::null());
+    vm.wait_for("KILN-GUEST-BOOTED");
+    vm.send("HUP");
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(vm.process.try_wait().unwrap(), None);
+    vm.send("QUIT");
+    vm.end();
 }
 
 /// Returns the names of the files in a directory that contain something.
