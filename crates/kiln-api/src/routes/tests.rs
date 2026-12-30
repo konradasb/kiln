@@ -3,11 +3,14 @@
 use std::collections::BTreeSet;
 use std::os::unix::net::UnixStream;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::http::Persistence;
-use crate::{Feature, SimulatedService, SnapshotFormats};
+use crate::{
+    AddDisk, CreateForks, CreateVm, Feature, RecordWorkingSet, SimulatedService, SnapshotFormats,
+};
 
 /// Sends a request, and returns the status, the headers and the body.
 fn send(
@@ -484,4 +487,50 @@ fn every_request_is_documented_and_no_other() {
     let routes = ROUTES.iter();
     let routes = routes.map(|route| format!("{} {}", route.method, route.path));
     assert_eq!(documented, routes.collect());
+}
+
+/// Returns the error of a JSON example that is not a valid `T`.
+fn error_as<T: DeserializeOwned>(sample: Value) -> Option<serde_json::Error> {
+    serde_json::from_value::<T>(sample).err()
+}
+
+#[test]
+fn the_documents_in_the_guides_are_valid() {
+    let pages = [
+        include_str!("../../../../docs/api.md"),
+        include_str!("../../../../docs/forks.md"),
+        include_str!("../../../../docs/hotplug.md"),
+        include_str!("../../../../docs/INTERFACE.md"),
+        include_str!("../../../../docs/memory-server-protocol.md"),
+        include_str!("../../../../docs/operations.md"),
+        include_str!("../../../../docs/snapshots.md"),
+    ];
+    for page in pages {
+        for block in page.split("```json\n").skip(1) {
+            let (text, _) = block.split_once("```").unwrap();
+            let sample: Value = serde_json::from_str(text).unwrap();
+            let has = |name| sample.get(name).is_some();
+            let error = if has("file") {
+                error_as::<RecordWorkingSet>(sample)
+            } else if has("spec") || has("snapshot") {
+                error_as::<CreateVm>(sample)
+            } else if has("children") {
+                error_as::<CreateForks>(sample)
+            } else if has("state") || has("stream") {
+                error_as::<CreateSnapshot>(sample)
+            } else if has("disk") {
+                error_as::<AddDisk>(sample)
+            } else if has("api") {
+                error_as::<Version>(sample)
+            } else if has("code") {
+                error_as::<Problem>(sample)
+            } else {
+                // The messages of memory servers have a test in their crate.
+                let is_message = sample.as_object().is_some_and(|fields| fields.len() == 1);
+                assert!(is_message, "unknown document: {text}");
+                None
+            };
+            assert!(error.is_none(), "{error:?}: {text}");
+        }
+    }
 }
