@@ -173,15 +173,19 @@ fn check_cpu_count(metrics: &[Metric], cpus: &CpuList) -> Result<(), String> {
     Ok(())
 }
 
-/// Measures a metric for the selected VMMs that support it.
+/// Measures a metric for the selected VMMs that support it. There are no results if none does.
 fn measure(
     metric: Metric,
     launcher: &Launcher,
     arguments: &Arguments,
 ) -> Result<Vec<MetricResult>, Box<dyn Error>> {
-    let busy_before = host::wait_until_quiet()?;
     let mut vmms = arguments.vmms.clone();
     vmms.retain(|vmm| metric.applies_to(*vmm));
+    if vmms.is_empty() {
+        eprintln!("{}: no selected VMM supports this metric", metric.name());
+        return Ok(Vec::new());
+    }
+    let busy_before = host::wait_until_quiet()?;
     let series = metric.measure(launcher, &vmms, arguments.runs)?;
     let busy_with_other_work = [busy_before, host::busy_fraction()?];
     let results = series.into_iter().map(|series| MetricResult {
@@ -202,6 +206,20 @@ mod tests {
         for runs in ["0", "1001"] {
             assert!(parse(runs).is_err(), "{runs}");
         }
+    }
+
+    #[test]
+    fn a_metric_without_a_vmm_has_no_results() {
+        let arguments = ["", "--output", "results", "--vmms", "firecracker"];
+        let arguments = Arguments::try_parse_from(arguments).unwrap();
+        let artifacts = Artifacts::in_directory(Path::new("/nowhere"));
+        let cpus = CpuPlan::new(vec![1], vec![2]);
+        let launcher = Launcher::new(artifacts, cpus, "/nowhere".into());
+        assert!(
+            measure(Metric::LiveFork, &launcher, &arguments)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

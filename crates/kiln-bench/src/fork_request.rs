@@ -103,11 +103,11 @@ fn fork(parent: &Parent<'_>, trace: &KernelTrace, start: Start) -> Result<Latenc
     let response = api.request_with_files("POST", &path, &body, &files.sent)?;
     // The child must be the only listener.
     drop(files.sent);
-    let child = ApiSocket::connect(&files.api)?;
+    let child = Child(ApiSocket::connect(&files.api)?);
     if start == Start::OnResume {
         restart_when_idle()?;
         started = Instant::now();
-        child.request("POST", "/v1/vms/child/resume", None)?;
+        child.0.request("POST", "/v1/vms/child/resume", None)?;
     }
     let guest = CommandServer {
         vmm: Vmm::Kiln,
@@ -115,17 +115,26 @@ fn fork(parent: &Parent<'_>, trace: &KernelTrace, start: Start) -> Result<Latenc
     };
     let answered = guest.wait(GUEST_TIMEOUT);
     let answering = started.elapsed();
-    let running = answered
-        .map_err(|source| ForkError::Guest {
-            vm: "child".to_owned(),
-            source,
-        })
-        .and_then(|()| time_to_first_entry(trace, &response));
-    child.request("DELETE", "/v1/vms/child", None)?;
+    answered.map_err(|source| ForkError::Guest {
+        vm: "child".to_owned(),
+        source,
+    })?;
     Ok(Latency {
-        running: running?,
+        running: time_to_first_entry(trace, &response)?,
         answering,
     })
+}
+
+/// A child, which is killed on drop. No command finds it, because its files are not in the runtime
+/// directory.
+struct Child(ApiSocket);
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.request("DELETE", "/v1/vms/child", None) {
+            eprintln!("cannot remove the child of a fork: {error}");
+        }
+    }
 }
 
 /// Returns the time from the request to the first VM entry of the child in this response.
@@ -166,5 +175,32 @@ impl ChildFiles {
         let log = File::create(directory.join("log"))?;
         sent.extend([log.try_clone()?, log]);
         Ok(Self { api, vsock, sent })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::{env, fs, process};
+
+    use super::*;
+
+    #[test]
+    fn a_child_is_killed_on_drop() {
+        let path = env::temp_dir().join(format!("kiln-bench-child-{}", process::id()));
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            // The first connection checks that the process listens.
+            let stream = listener.incoming().nth(1).unwrap().unwrap();
+            let mut request = String::new();
+            BufReader::new(&stream).read_line(&mut request).unwrap();
+            (&stream)
+                .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+                .unwrap();
+            request
+        });
+        drop(Child(ApiSocket::connect(&path).unwrap()));
+        assert_eq!(server.join().unwrap(), "DELETE /v1/vms/child HTTP/1.1\r\n");
+        fs::remove_file(path).unwrap();
     }
 }
