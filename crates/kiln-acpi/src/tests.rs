@@ -121,6 +121,8 @@ fn a_guest_finds_all_tables_from_the_root() {
         let register = &fixed[offset..offset + 12];
         assert_eq!(register, [1, 8, 0, 1, port, 6, 0, 0, 0, 0, 0, 0]);
     }
+    // Devices at I/O ports, no VGA, and no power management of PCI Express links.
+    assert_eq!(fixed[109..111], [0b1_0101, 0]);
     let pci = &tables[2];
     assert_eq!(number(&pci[44..52]), 0xe000_0000);
     assert_eq!(pci[52..56], [0; 4]);
@@ -136,6 +138,18 @@ fn interrupts_are_events_of_devices() {
     assert!(has(&[0x89, 6, 0, 3, 1, 6, 0, 0, 0]));
     assert!(has(b"\x93\x68\x0a\x05\x86PWRB\x0a\x80"));
     assert!(has(b"\x93\x68\x0a\x06\x86VCLK\x0a\x80\x86VGEN\x0a\x80"));
+}
+
+#[test]
+fn devices_have_ports_interrupts_and_buses() {
+    let namespace = tables(&platform()).pop().unwrap();
+    let has = |part: &[u8]| namespace.windows(part.len()).any(|window| window == part);
+    // Eight fixed ports, and an exclusive, edge-triggered interrupt.
+    assert!(has(
+        b"\x47\x01\xf8\x03\xf8\x03\x01\x08\x89\x06\x00\x03\x01\x04\0\0\0\x79"
+    ));
+    // Bus 0, and no other one.
+    assert!(has(b"\x88\x0d\0\x02\x0c\0\0\0\0\0\0\0\0\0\x01\0\x8a"));
 }
 
 #[test]
@@ -257,6 +271,8 @@ fn a_guest_finds_the_identity_of_its_machine() {
 fn every_vcpu_has_an_entry_that_its_id_fits_in() {
     let platform = with_pc_hardware(|hardware| hardware.vcpu_count = 300);
     let interrupts = &tables(&platform)[1];
+    // The address of the local APIC.
+    assert_eq!(number(&interrupts[36..40]), 0xfee0_0000);
     assert_eq!(
         interrupts[44..56],
         [1, 12, 0, 0, 0, 0, 0xc0, 0xfe, 0, 0, 0, 0]
@@ -385,6 +401,29 @@ fn an_arm_guest_has_a_gic_and_psci() {
         (15, 0, 0x808_0000),
     ];
     assert_eq!(found, expected);
+}
+
+#[test]
+fn an_arm_guest_knows_its_timers_and_the_way_of_messages() {
+    let tables = tables(&arm_platform());
+    // Each timer has a level-triggered interrupt, and runs while its vCPU is idle.
+    let timers = tables[3][48..80].chunks(8);
+    let timers = timers.map(|timer| (number(&timer[..4]), number(&timer[4..])));
+    let expected = [(29, 0b100), (30, 0b100), (27, 0b100), (26, 0b100)];
+    assert_eq!(timers.collect::<Vec<_>>(), expected);
+
+    let routing = &tables[4];
+    // The version of the specification that the layout of the nodes follows.
+    assert_eq!(routing[8], 5);
+    let position = |bytes: &[u8]| usize::try_from(number(bytes)).unwrap();
+    let service = position(&routing[40..44]);
+    assert_eq!(routing[service], 0);
+    let bus = service + position(&routing[service + 1..service + 3]);
+    assert_eq!(routing[bus], 2);
+    // All requester IDs of the PCI bus map to the same device IDs of the translation service.
+    let mapping = &routing[bus + position(&routing[bus + 12..bus + 16])..];
+    let mapping: Vec<_> = mapping.chunks(4).map(position).collect();
+    assert_eq!(mapping, [0, 0xffff, 0, service, 0]);
 }
 
 #[test]
