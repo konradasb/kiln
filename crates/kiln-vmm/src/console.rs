@@ -11,7 +11,7 @@ mod output;
 mod pending_output;
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, ErrorKind, Read};
 use std::mem;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -228,7 +228,14 @@ impl InputFile {
         let handle = file.try_clone()?;
         match sources.add(file, INPUT) {
             Ok(source) => Ok(Self::Announced(source)),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            // Linux refuses such a file with the first error, and macOS refuses some devices, such
+            // as `/dev/null`, with the second one.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::PermissionDenied | ErrorKind::InvalidInput
+                ) =>
+            {
                 Ok(Self::AlwaysReady(handle))
             }
             Err(error) => Err(error),

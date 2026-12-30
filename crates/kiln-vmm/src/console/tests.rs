@@ -205,6 +205,15 @@ fn input_can_be_a_file() {
 }
 
 #[test]
+fn input_can_be_a_device_that_cannot_be_monitored() {
+    let port = Port::new(Some(null()), null(), None);
+    port.end();
+    let port = Port::new(Some(File::open("/dev/zero").unwrap()), null(), None);
+    assert_eq!(port.read(1000), vec![0; 1000]);
+    port.end();
+}
+
+#[test]
 fn the_end_key_works_even_if_the_guest_does_not_read() {
     let (input, mut keyboard) = pipe().unwrap();
     let output = File::create("/dev/null").unwrap();

@@ -728,3 +728,5 @@ the release page on GitHub shows this text.
   the error was a missing file.
 - The TypeScript SDK stops its relay process if the description of new networks is invalid, and
   raises an `InvalidResponseError`. Previously, the process kept running.
+- On macOS, `kiln run` starts if its standard input is a device such as `/dev/null`. Previously, it
+  failed with the error `Invalid argument`.
