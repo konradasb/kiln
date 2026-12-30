@@ -51,6 +51,11 @@ fn an_ipv4_header_has_the_expected_bytes() {
         0x45, 0, 0, 0x73, 0, 0, 0x40, 0, 0x40, 0x11, 0xb8, 0x61, 192, 168, 0, 1, 192, 168, 0, 199,
     ];
     assert_eq!(header.to_bytes(), expected);
+    let large = Ipv4Header {
+        packet_size: 0x1234,
+        ..header
+    };
+    assert_eq!(large.to_bytes()[2..4], [0x12, 0x34]);
 }
 
 #[test]

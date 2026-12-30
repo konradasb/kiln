@@ -268,11 +268,16 @@ fn what_is_no_destination_is_explained() {
 fn a_name_is_written_in_lower_case() {
     let destination: Destination = "GitHub.COM:443".parse().unwrap();
     assert_eq!(destination.to_string(), "github.com:443");
-    let long = format!("{}.example", "a".repeat(64));
-    long.parse::<Destination>().unwrap_err();
-    let long = format!("{}example", "a.".repeat(124));
-    long.parse::<Destination>().unwrap_err();
-    long[2..].parse::<Destination>().unwrap();
+}
+
+#[test]
+fn the_length_of_a_name_is_limited() {
+    let long_label = format!("{}.example", "a".repeat(63));
+    let long_name = format!("{}example", "a.".repeat(123));
+    for longest in [long_label, long_name] {
+        longest.parse::<Destination>().unwrap();
+        format!("a{longest}").parse::<Destination>().unwrap_err();
+    }
 }
 
 proptest! {

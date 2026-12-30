@@ -179,6 +179,8 @@ fn a_denial_repeats_the_question() {
     // An additional record, which many resolvers add.
     asked[11] = 1;
     asked.extend(record(&[0], 41, 0, &[]));
+    // The flag "checking disabled", which the denial does not repeat.
+    asked[3] |= 0x10;
     let denial = Question::denial(&asked).unwrap();
     assert_eq!(denial[..4], [0x12, 0x34, 0x81, 0x83]);
     assert_eq!(denial[4..12], [0, 1, 0, 0, 0, 0, 0, 0]);

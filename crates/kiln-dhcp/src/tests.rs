@@ -118,6 +118,7 @@ fn other_messages_get_no_response() {
     };
     assert!(changed(|_| {}).is_some());
     assert_eq!(changed(|frame| frame[0] = 2), None, "one receiver");
+    assert!(!Lease::is_candidate(&CARD));
     assert_eq!(changed(|frame| frame[13] = 6), None, "ARP");
     assert_eq!(changed(|frame| frame[20] = 0x20), None, "a fragment");
     assert_eq!(changed(|frame| frame[23] = 6), None, "TCP");
@@ -132,6 +133,10 @@ fn padding_after_the_message_and_between_options_is_skipped() {
     let mut padded = request(1, &[&[0, 0, 12, 1, b'a', 0]]);
     padded.extend([7; 20]);
     assert!(LEASE.response_to(&padded).is_some());
+    // A single byte of padding does not hide the address after it.
+    let padded = request(3, &[&[0], &[50, 4, 198, 18, 0, 2]]);
+    let lease = LEASE.response_to(&padded).unwrap();
+    assert_eq!(options(&lease)[..3], [53, 1, 5]);
 }
 
 #[test]
