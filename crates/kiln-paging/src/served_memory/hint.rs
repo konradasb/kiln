@@ -63,6 +63,9 @@ mod tests {
         ];
         assert_eq!(hints, [KilnMessage::Soon { ranges }]);
         assert_eq!(of([], size), []);
+        // The working set can come from a guest with more memory.
+        let beyond = PIECE_SIZE..3 * PIECE_SIZE;
+        assert_eq!(of(std::iter::once(beyond), PIECE_SIZE), []);
     }
 
     #[test]
