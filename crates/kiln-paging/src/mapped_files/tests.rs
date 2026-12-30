@@ -75,3 +75,15 @@ fn a_truncated_file_is_found_until_the_memory_is_cleared() {
         memory.check_file_sizes().unwrap();
     }
 }
+
+#[test]
+fn a_truncated_file_is_not_mapped() {
+    let memory = memory();
+    let files = MemoryChain::new([increment([(4, 7)])], file());
+    for file in files.files() {
+        file.set_len(memory.whole_file_size() - 1).unwrap();
+        let error = map_files(&memory, &files).unwrap_err();
+        assert!(matches!(error, MemoryError::FileTooSmall { .. }), "{error}");
+        file.set_len(memory.whole_file_size()).unwrap();
+    }
+}

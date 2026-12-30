@@ -207,7 +207,9 @@ fn read_all(memory: &GuestMemory, files: &MemoryChain) -> Result<(), MemoryError
     for (file, positions) in files.parts(0..memory.whole_file_size()) {
         memory.read_data_of_whole_file(file, positions)?;
     }
-    Ok(())
+    files
+        .files()
+        .try_for_each(|file| memory.check_whole_file(file))
 }
 
 /// Logs the reason why the guest does not start immediately.
@@ -224,5 +226,33 @@ impl From<GuestMemory> for RestoredMemory {
             snapshot: None,
             early_use: EarlyUse::Unknown(NOT_RESTORED),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_error_codes::ErrorCode;
+    use kiln_memory::{Backing, RamRange};
+    use kiln_test_files::unlinked_file;
+    use kiln_units::{ByteSize, GuestAddress};
+
+    use super::*;
+    use crate::RestoreError;
+
+    #[test]
+    fn a_file_that_is_truncated_during_the_load_is_an_error() {
+        let ram = RamRange {
+            start: GuestAddress::new(0),
+            size: ByteSize::from_mib(2),
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        let file = unlinked_file(b"content");
+        file.set_len(ram.size.as_u64()).unwrap();
+        let files = MemoryChain::new([], file.try_clone().unwrap());
+        read_all(&memory, &files).unwrap();
+        // The missing data looks like a hole at the end.
+        file.set_len(ram.size.as_u64() - 1).unwrap();
+        let error = RestoreError::from(read_all(&memory, &files).unwrap_err());
+        assert_eq!(error.code(), ErrorCode::SnapshotDamaged, "{error}");
     }
 }

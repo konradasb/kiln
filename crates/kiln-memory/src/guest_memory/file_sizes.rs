@@ -2,37 +2,40 @@
 //!
 //! A thread of Kiln that accesses a page behind the end of a file receives a signal. A vCPU does
 //! not always cause one: on x86-64, KVM repeats the access forever, and the guest hangs. The owner
-//! of a VM therefore compares the sizes of the files with their earlier sizes from time to time.
+//! of a VM therefore compares the sizes of the files with the required sizes from time to time.
 
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rustix::fs::fstat;
+use kiln_units::ByteSize;
+use rustix::fs::{FileType, fstat};
 
 use super::{AttachedFile, GuestMemory};
 use crate::MemoryError;
 use crate::host::is_remote;
 
-/// A file and its size at the time of the mapping.
+/// A mapped file and its required size.
 #[derive(Debug)]
 pub(super) struct SizedFile {
     /// The file.
     file: File,
-    /// The size in bytes. A block device has the size zero.
-    size: i64,
+    /// The required size in bytes. It is zero for a device, whose metadata does not contain a size.
+    size: u64,
 }
 
 impl SizedFile {
-    /// Returns a file with its current size, or `None` if the file system can block a later
-    /// comparison.
-    pub(super) fn new(file: &File) -> io::Result<Option<Self>> {
+    /// Returns a file that requires this size, or `None` if the file system can block a later
+    /// comparison. The caller has compared the size with that of the file before the mapping. The
+    /// current size could already be smaller.
+    pub(super) fn new(file: &File, size: ByteSize) -> io::Result<Option<Self>> {
         if is_remote(file)? {
             return Ok(None);
         }
+        let is_regular = FileType::from_raw_mode(fstat(file)?.st_mode).is_file();
         Ok(Some(Self {
-            size: fstat(file)?.st_size,
+            size: if is_regular { size.as_u64() } else { 0 },
             file: file.try_clone()?,
         }))
     }
@@ -42,10 +45,11 @@ impl SizedFile {
         self.file.as_raw_fd()
     }
 
-    /// Returns whether the file is smaller than before.
+    /// Returns whether the file is too small.
     fn is_truncated(&self) -> bool {
         // An error says nothing about the size.
-        fstat(&self.file).is_ok_and(|found| found.st_size < self.size)
+        let found = fstat(&self.file);
+        found.is_ok_and(|found| u64::try_from(found.st_size).is_ok_and(|size| size < self.size))
     }
 }
 
@@ -55,9 +59,9 @@ impl SizedFile {
 pub(super) struct FileSizes(Mutex<Vec<SizedFile>>);
 
 impl FileSizes {
-    /// Records the current size of a file, unless the file system can block a later comparison.
-    pub(super) fn record(&self, file: &File) -> io::Result<()> {
-        self.files().extend(SizedFile::new(file)?);
+    /// Records the required size of a file, unless the file system can block a later comparison.
+    pub(super) fn record(&self, file: &File, size: ByteSize) -> io::Result<()> {
+        self.files().extend(SizedFile::new(file, size)?);
         Ok(())
     }
 
@@ -94,7 +98,7 @@ impl GuestMemory {
     ///
     /// # Errors
     ///
-    /// Fails if a file is smaller than at the time of its mapping.
+    /// Fails if a file is smaller than its mapping requires.
     pub fn check_file_sizes(&self) -> Result<(), MemoryError> {
         let is_truncated = |file: &AttachedFile| file.size().is_some_and(SizedFile::is_truncated);
         let cause = if self.files().with(|files| files.iter().any(is_truncated)) {
@@ -113,5 +117,58 @@ impl GuestMemory {
         let cause = Arc::new(cause);
         self.declare_lost(Arc::clone(&cause));
         Err(MemoryError::Lost { cause })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::unlinked_file;
+    use kiln_units::GuestAddress;
+
+    use super::*;
+    use crate::{Backing, FileAccess, FileToAttach, RamRange};
+
+    /// The size of the memory and of the files.
+    const SIZE: ByteSize = ByteSize::from_mib(2);
+
+    fn memory() -> GuestMemory {
+        let ram = RamRange {
+            start: GuestAddress::new(0),
+            size: SIZE,
+        };
+        GuestMemory::new(&[ram], Backing::Private).unwrap()
+    }
+
+    /// Returns a file that was truncated after its size had been checked.
+    fn truncated_file() -> File {
+        let file = unlinked_file(b"content");
+        file.set_len(SIZE.as_u64() - 1).unwrap();
+        file
+    }
+
+    #[test]
+    fn a_file_that_was_truncated_before_its_mapping_is_a_loss() {
+        let memory = memory();
+        memory.check_size_of(&truncated_file()).unwrap();
+        let Err(MemoryError::Lost { cause }) = memory.check_file_sizes() else {
+            unreachable!("the loss is not reported");
+        };
+        assert!(matches!(*cause, MemoryError::FileLost));
+    }
+
+    #[test]
+    fn an_attached_file_that_was_truncated_before_its_mapping_is_a_loss() {
+        let memory = memory();
+        let file = FileToAttach {
+            file: &truncated_file(),
+            size: SIZE,
+            access: FileAccess::ReadOnly,
+            start: None,
+        };
+        memory.attach_files(&[file]).unwrap();
+        let Err(MemoryError::Lost { cause }) = memory.check_file_sizes() else {
+            unreachable!("the loss is not reported");
+        };
+        assert!(matches!(*cause, MemoryError::AttachedFileLost));
     }
 }

@@ -13,7 +13,7 @@ use std::iter;
 use std::ops::{ControlFlow, Range};
 
 use kiln_units::{ByteSize, GuestAddress};
-use rustix::fs::{SeekFrom, seek};
+use rustix::fs::{SeekFrom, fstat, seek};
 use rustix::io::Errno;
 
 use super::{GuestMemory, Region};
@@ -179,7 +179,7 @@ impl GuestMemory {
 
     /// Reads the content of the file at these positions. The memory must contain zeros there.
     /// Memory without content in the file remains zero, so the caller has to check the size of the
-    /// file.
+    /// file afterwards ([`Self::check_whole_file`]).
     ///
     /// # Errors
     ///
@@ -225,18 +225,39 @@ impl GuestMemory {
     }
 
     /// Includes a file in the checks of [`Self::check_file_sizes`] until the memory is cleared. The
-    /// caller has mapped it with [`Self::map_whole_file`].
+    /// caller has mapped it with [`Self::map_whole_file`]. The file must contain all of the memory.
     ///
     /// # Errors
     ///
     /// Fails if this process has reached its limit of open files.
     pub fn check_size_of(&self, file: &File) -> Result<(), MemoryError> {
-        let recorded = self.shared.sizes.record(file);
+        let size = ByteSize::from_bytes(self.whole_file_size());
+        let recorded = self.shared.sizes.record(file, size);
         recorded.map_err(|source| MemoryError::Host {
             action: "keep the file of",
-            size: ByteSize::from_bytes(self.whole_file_size()),
+            size,
             source,
         })
+    }
+
+    /// Checks that a file contains all of the memory. A search for data cannot distinguish a
+    /// truncated file from one that ends with a hole, so the caller checks the size afterwards.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is too small, or if the host cannot determine its size.
+    pub fn check_whole_file(&self, file: &File) -> Result<(), MemoryError> {
+        let needed = ByteSize::from_bytes(self.whole_file_size());
+        let found = fstat(file).map_err(|source| MemoryError::Host {
+            action: "examine the file of",
+            size: needed,
+            source: source.into(),
+        })?;
+        let actual = ByteSize::from_bytes(u64::try_from(found.st_size).unwrap_or(0));
+        if actual < needed {
+            return Err(MemoryError::FileTooSmall { actual, needed });
+        }
+        Ok(())
     }
 
     /// Returns the size of the file.

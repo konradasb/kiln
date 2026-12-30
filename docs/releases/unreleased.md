@@ -783,3 +783,6 @@ the release page on GitHub shows this text.
 - A fork of a VM whose memory server provides less than 2 MiB at once loads all missing memory first.
   Previously, the VM and its children found zeros in place of the pages that had not arrived.
 - `kiln snapshot merge` omits a file `working-set` of more than 16 MiB, which no restore can use.
+- A restore fails if the file `memory` of the snapshot is truncated while Kiln reads it, and a VM
+  stops if a file with its memory was truncated immediately before Kiln mapped it. Previously, the
+  guest could read zeros in place of the missing data.

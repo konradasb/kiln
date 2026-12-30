@@ -323,7 +323,9 @@ impl RestoreError {
             Self::Stream(error) => error.code(),
             Self::Migration(error) => error.code(),
             Self::StreamNotRestorable { .. } => ErrorCode::StreamNotRestorable,
-            Self::WrongLength { .. } | Self::Unsuitable { .. } => ErrorCode::SnapshotDamaged,
+            Self::WrongLength { .. }
+            | Self::Unsuitable { .. }
+            | Self::Memory(MemoryError::FileTooSmall { .. }) => ErrorCode::SnapshotDamaged,
             Self::NoParent { .. } => ErrorCode::SnapshotParentMissing,
             Self::OtherArchitecture { .. } => ErrorCode::StateNotRestorable,
             Self::Memory(_) | Self::DiskNotStored { .. } => ErrorCode::HostExhausted,

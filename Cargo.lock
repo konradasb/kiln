@@ -1233,6 +1233,7 @@ name = "kiln-memory"
 version = "1.0.1"
 dependencies = [
  "kiln-event",
+ "kiln-test-files",
  "kiln-units",
  "libc",
  "log",

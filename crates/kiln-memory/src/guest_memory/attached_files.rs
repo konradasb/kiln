@@ -65,7 +65,7 @@ struct Attachment {
     access: FileAccess,
     /// The file, if other processes can receive it.
     file: Option<File>,
-    /// The size of the file at the time of the mapping, if it can be compared later.
+    /// The required size of the file, if it can be compared later.
     size: Option<SizedFile>,
     /// The event to signal when the file is lost. This value keeps the event open for as long as
     /// the mapping refers to it.
@@ -90,7 +90,7 @@ impl AttachedFile {
             mapping: Mapping::of_attached_file(file, size, range.size, access)?,
             access,
             file: is_passed.then(|| file.try_clone()).transpose()?,
-            size: SizedFile::new(file)?,
+            size: SizedFile::new(file, size)?,
             signal: Mutex::default(),
         })))
     }
@@ -167,7 +167,7 @@ impl AttachedFile {
         &self.0.mapping
     }
 
-    /// Returns the size of the file at the time of the mapping.
+    /// Returns the required size of the file, if it can be compared.
     pub(super) fn size(&self) -> Option<&SizedFile> {
         self.0.size.as_ref()
     }

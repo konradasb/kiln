@@ -16,7 +16,7 @@ pub(crate) fn ranges_of(memory: &GuestMemory) -> Vec<RamRange> {
     joined(&memory.usable_ranges().collect::<Vec<_>>())
 }
 
-/// Returns the pieces for which a file has data, in order.
+/// Returns the pieces for which a file has data, in order. Fails if a file is too small.
 pub(crate) fn pieces_with_data(
     memory: &GuestMemory,
     files: &MemoryChain,
@@ -27,7 +27,12 @@ pub(crate) fn pieces_with_data(
     let has_data = |piece: &RamRange| {
         in_full.contains(&piece.start) || files.has_changes(&positions_of(memory, *piece))
     };
-    Ok(pieces.filter(has_data).collect())
+    let pieces = pieces.filter(has_data).collect();
+    // The guest would read zeros in place of missing data at the end of a file.
+    files
+        .files()
+        .try_for_each(|file| memory.check_whole_file(file))?;
+    Ok(pieces)
 }
 
 /// Returns the position of a piece in a file.
