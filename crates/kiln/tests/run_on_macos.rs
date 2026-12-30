@@ -216,6 +216,8 @@ fn a_vm_runs_in_the_background() {
     let mut save = host.kiln(&["snapshot", "create", "web", "snapshot"]);
     let message = refusal(&save.output().unwrap());
     assert!(message.contains("snapshots require Linux"), "{message}");
+    let message = refusal(&host.kiln(&["dump", "web", "dump"]).output().unwrap());
+    assert!(message.contains("crash dumps require Linux"), "{message}");
 
     host.output_of(&["rm", "--force", "web"]);
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);

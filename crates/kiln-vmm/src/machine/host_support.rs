@@ -34,6 +34,8 @@ pub enum HostFeature {
     Forks,
     /// Snapshots, restores and migrations.
     Snapshots,
+    /// Crash dumps, which need the state of the devices of a paused machine, as a snapshot does.
+    CrashDumps,
 }
 
 impl HostFeature {
@@ -65,6 +67,7 @@ impl Display for HostFeature {
             Self::ChangedMemory => "incremental snapshots",
             Self::Forks => "forks",
             Self::Snapshots => "snapshots",
+            Self::CrashDumps => "crash dumps",
         })
     }
 }
@@ -96,6 +99,7 @@ fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
         (HostFeature::ChangedMemory, spec.memory.track_changes),
         (HostFeature::Forks, lifecycle.forkable),
         (HostFeature::Snapshots, lifecycle.panic_snapshot.is_some()),
+        (HostFeature::CrashDumps, lifecycle.panic_dump.is_some()),
     ]
     .into_iter()
     .filter_map(|(feature, is_used)| is_used.then_some(feature))
@@ -123,11 +127,13 @@ mod tests {
             extended_attributes: false,
         });
         spec.lifecycle.forkable = true;
+        spec.lifecycle.panic_dump = Some("dump".into());
         let expected = [
             HostFeature::SharedDirectories,
             HostFeature::DirectIo,
             HostFeature::ReservedHugePages,
             HostFeature::Forks,
+            HostFeature::CrashDumps,
         ];
         assert!(used_features(&spec).eq(expected));
     }

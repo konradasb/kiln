@@ -43,6 +43,7 @@ pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::ChangedMemory,
     HostFeature::Forks,
     HostFeature::Snapshots,
+    HostFeature::CrashDumps,
 ];
 
 /// `O_RESOLVE_BENEATH`: no part of the path can lead out of the directory.

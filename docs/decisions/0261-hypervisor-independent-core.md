@@ -95,8 +95,8 @@ reads an event before it runs the task. A signal takes 0.19 µs and the read 0.1
 console, disks, vsock, entropy, balloon, pause, reboot and power-off, with `kiln run`, background VMs and
 the API of each VM. The following fail with an error:
 
-- snapshots, forks and migration, because the state of the interrupt controller is opaque and needs
-  an addition to the snapshot format;
+- snapshots, crash dumps, forks and migration, because the state of the interrupt controller is
+  opaque and needs an addition to the snapshot format;
 - network cards, because taps, `passt` and vhost exist only on Linux;
 - shared directories, PCI devices of the host, `userfaultfd`, huge pages, CPU pinning, the jail and
   container images;
