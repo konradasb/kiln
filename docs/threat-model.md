@@ -145,6 +145,12 @@ of added directories has no profile, because its servers could not install their
 no contact with the guest. It accepts only an open directory and a socket from the VM process
 ([0265](decisions/0265-shared-directories-on-macos.md)).
 
+The processes that download and convert a [container image](#container-images) have sandbox profiles
+too. The one that decompresses the layers can use only files that are open already. The one that
+downloads can also open TCP connections and resolve names. The command checks their memory every
+100 ms, and ends a process that uses more than 2 GiB
+([0266](decisions/0266-container-images-on-macos.md)).
+
 Two other risks are higher than on Linux:
 
 - **The kernel of the host.** The attacker can use most system calls, and a call that the profile

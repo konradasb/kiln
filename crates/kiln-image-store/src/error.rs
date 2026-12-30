@@ -52,6 +52,10 @@ pub enum StoreError {
         CPU_TIME.as_secs() / 60
     )]
     TooLong,
+    /// The conversion used too much memory. Only macOS reports this: on Linux, an allocation above
+    /// the limit fails, and the process crashes.
+    #[error("the process that reads the image needs more than {MEMORY} of memory")]
+    TooMuchMemory,
     /// The confined process was killed by the host or by a user.
     #[error("the process that reads the image was killed, possibly because the host lacks memory")]
     Killed,
@@ -112,6 +116,7 @@ impl StoreError {
             | Self::Image(_)
             | Self::Refused(_)
             | Self::TooLong
+            | Self::TooMuchMemory
             | Self::Crashed { .. }
             | Self::Cancelled => ErrorCode::ContainerImageNotUsable,
             Self::Killed | Self::Process(_) => ErrorCode::HostExhausted,

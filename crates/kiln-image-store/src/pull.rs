@@ -11,9 +11,8 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::FileExt;
 use std::slice;
 
 use kiln_oci_image::{
@@ -26,7 +25,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::StoreError;
-use crate::process::{Task, file_in_memory, run_confined};
+use crate::process::{ResultMemory, Task, run_confined};
 use crate::source::{Imported, write_confined};
 use crate::store::{ImageStore, PartialLayer};
 
@@ -204,19 +203,17 @@ fn download<T: Serialize + DeserializeOwned>(
     is_wanted: &dyn Fn() -> bool,
 ) -> Result<T, StoreError> {
     // The result can contain a token, so it must not reach a disk.
-    let output = file_in_memory().map_err(StoreError::Process)?;
+    let mut output = ResultMemory::new(MAX_RESULT_SIZE).map_err(StoreError::Process)?;
     let mut kept = kept.to_vec();
-    kept.push(output.as_raw_fd());
+    kept.extend(output.descriptor());
     let write_result = || {
         let result = serde_json::to_vec(&work()).map_err(io::Error::from);
-        let written = result.and_then(|result| output.write_all_at(&result, 0));
+        let written = result.and_then(|result| output.write(&result));
         written.map_err(StoreError::Process)
     };
     run_confined(Task::Download, &kept, write_result, is_wanted)?;
     // The process was exposed to the network, so its result has a limit too.
-    let mut content = Vec::new();
-    let read = (&output).take(MAX_RESULT_SIZE).read_to_end(&mut content);
-    read.map_err(StoreError::Process)?;
+    let content = output.read().map_err(StoreError::Process)?;
     let result: Result<T, RegistryError> =
         serde_json::from_slice(&content).map_err(|error| StoreError::Process(error.into()))?;
     Ok(result?)

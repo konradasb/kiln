@@ -3,13 +3,13 @@
 mod disk_requests;
 mod guest_memory;
 mod host_files;
-mod image_files;
 mod isolation;
 mod kvm;
 mod path_rules;
 mod userspace_network;
 
 use super::finding::Finding;
+use super::image_files;
 use host_files::HostFiles;
 
 /// Checks the host.

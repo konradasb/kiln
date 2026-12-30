@@ -35,10 +35,14 @@ serde_json.workspace = true
 [target.'cfg(not(target_os = "linux"))'.dev-dependencies]
 kiln-api = { workspace = true, features = ["simulated-service"] }
 kiln-lab-files.workspace = true
+kiln-oci-image = { workspace = true, features = ["verification"] }
+kiln-registry = { workspace = true, features = ["verification"] }
 kiln-sdk = { workspace = true, features = ["tls"] }
 kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-tls-gateway = { workspace = true, features = ["test-router"] }
+nix = { workspace = true, features = ["signal"] }
+rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 
 [lints]

@@ -1,11 +1,9 @@
 //! Tests of the confined process.
 //!
 //! The processes are forks of a test program with several threads. The work in them starts no
-//! threads, and uses only the memory allocator of musl, which supports forks.
+//! threads, and uses only the memory allocator of the system, which supports forks.
 
 use std::hint::spin_loop;
-use std::net::TcpListener;
-use std::process::Command;
 use std::time::Instant;
 
 use kiln_oci_image::ImageError;
@@ -13,8 +11,17 @@ use kiln_oci_image::ImageError;
 use super::*;
 
 /// Runs work in a confined process.
-fn run(work: impl FnOnce() -> Result<(), StoreError>) -> Result<(), StoreError> {
-    run_with(&[], CPU_TIME, work, &|| true)
+pub(super) fn run(work: impl FnOnce() -> Result<(), StoreError>) -> Result<(), StoreError> {
+    run_task(Task::Conversion, work)
+}
+
+/// Runs work in a process that is confined for this task.
+pub(super) fn run_task(
+    task: Task,
+    work: impl FnOnce() -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    // SAFETY: the work in these tests starts no threads and waits for no locks.
+    unsafe { run_in_fork(task, &[], CPU_TIME, work, &|| true) }
 }
 
 /// Runs work in a confined process with other settings.
@@ -26,25 +33,6 @@ fn run_with(
 ) -> Result<(), StoreError> {
     // SAFETY: the work in these tests starts no threads and waits for no locks.
     unsafe { run_in_fork(Task::Conversion, kept, cpu_time, work, is_wanted) }
-}
-
-/// The C library needs these files to connect to a registry by name.
-#[test]
-fn a_download_reads_no_files_but_those_for_names_of_hosts() {
-    let work = || {
-        for path in RESOLVER_FILES {
-            // `io::read_to_string` would also request the size, which the process may not do.
-            let read = |mut file: File| file.read(&mut [0; 4096]);
-            let error = File::open(path).and_then(read).err();
-            let is_unexpected = error.filter(|error| error.kind() != io::ErrorKind::NotFound);
-            assert!(is_unexpected.is_none(), "{path}: {is_unexpected:?}");
-        }
-        let error = File::open("/etc/passwd").unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-        Ok(())
-    };
-    // SAFETY: the work starts no threads and waits for no locks.
-    unsafe { run_in_fork(Task::Download, &[], CPU_TIME, work, &|| true) }.unwrap();
 }
 
 /// Uses the CPU forever.
@@ -78,25 +66,6 @@ fn a_failure_is_reported_with_its_reason() {
     assert_eq!(error.to_string(), full().to_string());
 }
 
-/// An image could exploit a bug in the decompression.
-#[test]
-fn a_forbidden_action_ends_the_process() {
-    let actions: [fn(); 3] = [
-        || drop(File::open("/dev/null")),
-        || drop(TcpListener::bind("127.0.0.1:0")),
-        || drop(Command::new("/bin/true").status()),
-    ];
-    for action in actions {
-        let work = || {
-            action();
-            Ok(())
-        };
-        let error = run(work).unwrap_err();
-        let is_violation = matches!(&error, StoreError::Crashed { end, .. } if end == "SIGSYS");
-        assert!(is_violation, "{error:?}");
-    }
-}
-
 /// A compromised process could otherwise block the command, or control the terminal.
 #[test]
 fn output_is_part_of_the_message_which_has_a_limit() {
@@ -125,16 +94,28 @@ fn the_cpu_time_has_a_limit() {
     assert!(matches!(error, StoreError::TooLong), "{error:?}");
 }
 
+/// A killed command would otherwise leave a process that uses the CPU.
 #[test]
-fn the_memory_has_a_limit() {
-    let work = || {
-        let size = MEMORY.as_usize();
-        let mut memory: Vec<u8> = Vec::new();
-        assert!(memory.try_reserve_exact(size).is_err());
-        memory.try_reserve_exact(size / 2).unwrap();
-        Ok(())
+fn the_process_ends_with_its_parent() {
+    let (mut reader, writer) = io::pipe().unwrap();
+    let kept = [writer.as_raw_fd()];
+    let command = || {
+        let work = || {
+            (&writer).write_all(b"started").unwrap();
+            spin()
+        };
+        let _ = run_with(&kept, CPU_TIME, work, &|| true);
+        0
     };
-    run(work).unwrap();
+    // SAFETY: the child uses only the pipe, starts no threads and waits for no locks.
+    let command = unsafe { kiln_fork::fork(&kept, command) }.unwrap();
+    drop(writer);
+    let mut message = [0; 7];
+    reader.read_exact(&mut message).unwrap();
+    kill_process(command, Signal::KILL).unwrap();
+    wait(command).unwrap();
+    // This waits until no process has the other end of the pipe.
+    assert_eq!(reader.read(&mut message).unwrap(), 0);
 }
 
 #[test]

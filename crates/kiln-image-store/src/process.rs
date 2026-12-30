@@ -6,26 +6,32 @@
 //! new disk and nothing else. The network and the credentials for a registry exist only in the
 //! process of a download, which decompresses nothing.
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
-use kiln_confinement::{Confinement, FileAccess, ThreadKind};
 use kiln_units::ByteSize;
 use nix::sys::signal::{SigSet, SigmaskHow, Signal as NixSignal};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::Errno;
-use rustix::pipe::{PipeFlags, pipe_with};
 use rustix::process::{
-    Pid, PidfdFlags, Resource, Rlimit, Signal, WaitOptions, WaitStatus, getpid, getppid,
-    kill_process, pidfd_open, set_parent_process_death_signal, setrlimit, waitpid,
+    Pid, Resource, Rlimit, Signal, WaitOptions, WaitStatus, getpid, kill_process, setrlimit,
+    waitpid,
 };
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
-use rustix::thread::{CapabilitySet, CapabilitySets, set_capabilities};
 
 use crate::error::StoreError;
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+pub(crate) use system::ResultMemory;
 
 /// The maximum CPU time of all threads of the process together. The conversion of an image with
 /// 1 GiB takes a few seconds.
@@ -60,9 +66,6 @@ const NOT_WRITTEN: u8 = 2;
 /// The exit code for a process that could not be confined.
 const NOT_CONFINED: u8 = 3;
 
-/// The files that the C library reads to resolve the name of a host.
-const RESOLVER_FILES: [&str; 2] = ["/etc/hosts", "/etc/resolv.conf"];
-
 /// The kind of work in a confined process.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Task {
@@ -70,45 +73,6 @@ pub(crate) enum Task {
     Conversion,
     /// The process also connects to servers.
     Download,
-}
-
-impl Task {
-    /// Returns the rules for the process.
-    fn confinement(self) -> io::Result<Confinement> {
-        if self == Self::Conversion {
-            return Ok(Confinement::new(ThreadKind::ImageConverter)?);
-        }
-        let mut confinement = Confinement::new(ThreadKind::ImageDownloader)?;
-        for path in RESOLVER_FILES {
-            match File::open(path) {
-                Ok(file) => {
-                    confinement = confinement.allow_files(FileAccess::SingleFile, file.as_fd())?;
-                }
-                // The C library has default values.
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(confinement)
-    }
-}
-
-/// Checks that this system can convert images.
-///
-/// # Errors
-///
-/// Never fails on Linux.
-pub fn require_support() -> Result<(), StoreError> {
-    Ok(())
-}
-
-/// Creates a file for the result of a process that must not reach a disk.
-///
-/// # Errors
-///
-/// Fails if the host cannot provide the file.
-pub(crate) fn file_in_memory() -> io::Result<File> {
-    Ok(memfd_create("kiln-download", MemfdFlags::CLOEXEC)?.into())
 }
 
 /// Runs `work` in a new process that can only use the open files `kept`. `is_wanted` is called
@@ -148,13 +112,12 @@ unsafe fn run_in_fork(
     work: impl FnOnce() -> Result<(), StoreError>,
     is_wanted: &dyn Fn() -> bool,
 ) -> Result<(), StoreError> {
-    let refused = |error: Errno| StoreError::Process(error.into());
-    let (messages, sender) = pipe_with(PipeFlags::CLOEXEC).map_err(refused)?;
+    let (messages, sender) = io::pipe().map_err(StoreError::Process)?;
     let mut descriptors = kept.to_vec();
     descriptors.push(sender.as_raw_fd());
     let parent = getpid();
     let child = || {
-        let mut sender = File::from(sender);
+        let mut sender = File::from(OwnedFd::from(sender));
         let (code, message) = match confine(task, parent, cpu_time, &sender) {
             Err(error) => (NOT_CONFINED, error.to_string()),
             Ok(()) => match work() {
@@ -171,13 +134,23 @@ unsafe fn run_in_fork(
     };
     // SAFETY: the child uses only the files in `descriptors`. The caller guarantees the rest.
     let child = unsafe { kiln_fork::fork(&descriptors, child) }.map_err(StoreError::Process)?;
-    let process = pidfd_open(child, PidfdFlags::empty()).map_err(refused);
-    let message = process.and_then(|process| wait_for_end(&process, messages, is_wanted));
+    let may_continue = || {
+        if system::exceeds_memory(child) {
+            return Err(StoreError::TooMuchMemory);
+        }
+        if is_wanted() {
+            Ok(())
+        } else {
+            Err(StoreError::Cancelled)
+        }
+    };
+    let process = system::end_of(child).map_err(StoreError::Process);
+    let message = process.and_then(|end| wait_for_end(&end, messages.into(), &may_continue));
     if message.is_err() {
         // The process can only have ended already, and remains as a zombie until the next step.
         let _ = kill_process(child, Signal::KILL);
     }
-    let status = wait(child).map_err(refused)?;
+    let status = wait(child).map_err(|error| StoreError::Process(error.into()))?;
     result(status, &message?)
 }
 
@@ -193,30 +166,15 @@ fn confine(task: Task, parent: Pid, cpu_time: Duration, messages: &File) -> io::
     let mut signals = SigSet::all();
     signals.remove(NixSignal::SIGXCPU);
     signals.thread_swap_mask(SigmaskHow::SIG_SETMASK)?;
-    // The name is only for tools such as `ps`.
-    let _ = rustix::thread::set_name(c"kiln-image");
     let cpu_time = cpu_time.as_secs();
     limit(
         Resource::Cpu,
         cpu_time,
         cpu_time.saturating_add(CPU_TIME_RESERVE),
     )?;
-    limit(Resource::Data, MEMORY.as_u64(), MEMORY.as_u64())?;
     limit(Resource::Fsize, FILE_SIZE.as_u64(), FILE_SIZE.as_u64())?;
     limit(Resource::Core, 0, 0)?;
-    set_capabilities(
-        None,
-        CapabilitySets {
-            effective: CapabilitySet::empty(),
-            permitted: CapabilitySet::empty(),
-            inheritable: CapabilitySet::empty(),
-        },
-    )?;
-    set_parent_process_death_signal(Some(Signal::KILL))?;
-    if getppid() != Some(parent) {
-        return Err(io::Error::other("the parent process has ended"));
-    }
-    Ok(task.confinement()?.apply()?)
+    system::confine(task, parent)
 }
 
 /// Sets the soft and the hard limit of a resource, unless the user already has a lower one.
@@ -231,23 +189,21 @@ fn limit(resource: Resource, soft: u64, hard: u64) -> io::Result<()> {
     }
 }
 
-/// Waits until the process has ended. Returns its message, and fails if the result is no longer
-/// wanted.
+/// Waits until the process has ended, when `process` becomes readable. Returns its message, and
+/// fails as soon as `may_continue` does.
 ///
 /// An attacker can control the process. It must neither block this function, for example by closing
 /// the pipe, nor fill the memory.
 fn wait_for_end(
     process: &OwnedFd,
     messages: OwnedFd,
-    is_wanted: &dyn Fn() -> bool,
+    may_continue: &dyn Fn() -> Result<(), StoreError>,
 ) -> Result<Vec<u8>, StoreError> {
     let interval = Timespec::try_from(INTERVAL).ok();
     let mut messages = Some(File::from(messages));
     let mut message = Vec::new();
     loop {
-        if !is_wanted() {
-            return Err(StoreError::Cancelled);
-        }
+        may_continue()?;
         let mut files = vec![PollFd::new(process, PollFlags::IN)];
         let pipe = messages.as_ref();
         files.extend(pipe.map(|file| PollFd::new(file, PollFlags::IN)));

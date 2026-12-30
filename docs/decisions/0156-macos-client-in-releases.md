@@ -21,6 +21,8 @@ formula installs the client on macOS, with its manual pages and completions.
 pack-release` replaces the signature of the linker. It writes the signature itself, because
 `codesign` exists only on a Mac. *`rcodesign`*, a program for the same purpose on Linux, was
 rejected: it would be one more tool with access to the release files, for about 250 lines of code.
+The archive also contains the kernel and the guest agent for container images
+([0266](0266-container-images-on-macos.md)).
 
 **Tests.** The program was built in a Debian 13 container without the SDK, and ran on macOS 26.5.
 `remote_commands.rs` tests the commands on macOS with a build of the same source.

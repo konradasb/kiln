@@ -9,22 +9,25 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+kiln-confinement.workspace = true
 kiln-error-codes.workspace = true
+kiln-fork.workspace = true
 kiln-oci-image.workspace = true
 kiln-registry.workspace = true
 kiln-units.workspace = true
 log.workspace = true
-nix = { workspace = true, features = ["fs"] }
-rustix = { workspace = true, features = ["fs", "process"] }
+nix = { workspace = true, features = ["fs", "signal"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "stdio"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-kiln-confinement.workspace = true
-kiln-fork.workspace = true
-nix = { workspace = true, features = ["signal"] }
-rustix = { workspace = true, features = ["event", "pipe", "stdio", "thread"] }
+rustix = { workspace = true, features = ["thread"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+nix = { workspace = true, features = ["event"] }
 
 [dev-dependencies]
 kiln-oci-image = { workspace = true, features = ["verification"] }

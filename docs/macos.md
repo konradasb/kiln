@@ -15,25 +15,29 @@ missing. A Mac is suitable for development and tests with your own guests. For a
 - For networks, [gvproxy](https://github.com/containers/gvisor-tap-vsock) 0.9.0 or later in `PATH`:
   see [Networks](#networks).
 
-`kiln doctor` checks the Mac and gvproxy. Neither root nor an extension of the system is necessary.
+`kiln doctor` checks the Mac, gvproxy and the files for [container images](#container-images). Neither root nor an extension of the system is necessary.
 
 ## First VM
 
-Download Kiln, and the kernel and the root file system of the quick start:
+Download Kiln, and start a VM from a container image:
 
 ```console
 $ releases=https://github.com/konradasb/kiln/releases/latest/download
 $ curl -fsSL $releases/kiln-macos-aarch64.tar.gz | tar -xz
-$ curl -fsSL $releases/kiln-guest-aarch64.tar.gz | tar -xz
 $ export PATH="$PWD/kiln:$PATH"
 $ kiln doctor
 ok       hypervisor   Hypervisor.framework can create a VM
 ok       gvproxy      installed, for the networks of guests
+ok       containers   the kernel and the guest agent for container images are installed
+$ kiln run alpine echo hello
+hello
 ```
 
-Start a VM in the background, and run a command in it:
+A VM can also have its own kernel and root file system. Those of the quick start are in another
+archive. The following commands start such a VM in the background, and run a command in it:
 
 ```console
+$ curl -fsSL $releases/kiln-guest-aarch64.tar.gz | tar -xz
 $ kiln run --detach --name one --kernel guest/vmlinux --vsock cid=3 \
     --disk path=guest/rootfs.ext4,overlay=one.overlay
 $ kiln exec one -- uname -sm
@@ -41,11 +45,27 @@ Linux aarch64
 $ kiln rm --force one
 ```
 
-Without `--detach`, the console of the guest is attached to your terminal, and `Ctrl-]` ends the VM.
+Without `--detach`, the console of this guest is attached to your terminal, and `Ctrl-]` ends the VM.
 
 A browser marks downloaded files as quarantined, and macOS then refuses to run the program, because
 Apple has not notarised it. `curl` and Homebrew do not mark files. To remove the mark, run `xattr -d
 com.apple.quarantine kiln/kiln`.
+
+## Container images
+
+[`kiln run IMAGE`](oci-images.md) and `kiln image` work as on Linux. The archive for macOS and the
+Homebrew formula contain the kernel and the guest agent for these VMs. The following differs on a
+Mac:
+
+- **The image needs a variant for arm64.** Most images on Docker Hub have one.
+- **A network needs `--net backend=user`, or published ports,** as in `kiln run --net ports=8080:80
+  nginx`. `--net` without a value requires Linux.
+- **Certificate authorities in the keychain are not used.** Kiln trusts those of
+  `/etc/ssl/cert.pem`. For a registry or a proxy with a certificate of your company, let
+  `SSL_CERT_FILE` name a PEM file with all necessary authorities.
+
+`kiln run alpine true` takes 0.08 s if the image is stored ([conditions of the
+measurement](decisions/0266-container-images-on-macos.md)).
 
 ## Networks
 
@@ -118,7 +138,6 @@ A command or a spec that needs one of these features fails with an error that na
 
 - network cards on tap devices, automatic networks (`--net` without a value), and network cards with
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
-- container images as root file systems;
 - snapshots, forks, live migration and crash dumps;
 - vhost-user devices, disk servers and PCI devices of the host;
 - disks with direct I/O, reserved huge pages, and jails.
@@ -128,7 +147,8 @@ Decision [0261](decisions/0261-hypervisor-independent-core.md) explains the reas
 ## Isolation
 
 The process of a VM has a sandbox profile, which denies access to other files, programs and
-networks. gvproxy runs outside this process, with a profile of its own that permits network
+networks. The processes that
+download and convert a container image have profiles too. gvproxy runs outside this process, with a profile of its own that permits network
 connections, but no access to other files and programs. A shared directory has a process of its own
 too, which can access only this directory. The protection is weaker than that of Linux
 with a jail: see [VMs on macOS](threat-model.md#vms-on-macos).

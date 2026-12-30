@@ -1,5 +1,5 @@
 //! Integration tests of `kiln image`. They need no guest.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod pulls;
@@ -7,6 +7,7 @@ mod pulls;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -22,6 +23,16 @@ use serde_json::Value;
 /// The time limit for a message of another thread.
 const DEADLINE: Duration = Duration::from_secs(60);
 
+/// Returns the path of the program. No lab prepares one for a Mac, where the tests use their own
+/// build.
+fn program() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        env!("CARGO_BIN_EXE_kiln").into()
+    } else {
+        kiln_program()
+    }
+}
+
 /// A user with a store for images. Both are removed at the end of the test.
 struct User(TestDirectory);
 
@@ -33,7 +44,7 @@ impl User {
 
     /// Returns a `kiln image` command.
     fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(kiln_program());
+        let mut command = Command::new(program());
         command.arg("image").args(arguments).current_dir(&self.0);
         command.env("KILN_IMAGES", "images");
         command.env("XDG_RUNTIME_DIR", &*self.0);
@@ -76,11 +87,11 @@ impl User {
         fs::write(self.0.join(path), archive).unwrap();
     }
 
-    /// Returns the names of all files in the store except the lock.
+    /// Returns the names of all files in the store except those of the locks.
     fn files(&self) -> Vec<String> {
         let entries = fs::read_dir(self.0.join("images")).unwrap();
         let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
-        names.filter(|name| name != "lock").collect()
+        names.filter(|name| !name.starts_with("lock")).collect()
     }
 }
 

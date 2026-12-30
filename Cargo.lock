@@ -1162,6 +1162,7 @@ dependencies = [
  "kiln-registry",
  "kiln-test-files",
  "kiln-units",
+ "libc",
  "log",
  "nix",
  "rustix",

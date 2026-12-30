@@ -10,6 +10,7 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+mod images;
 mod networks;
 mod shares;
 
@@ -302,8 +303,6 @@ fn a_missing_feature_is_named() {
         ),
         (&["--disk=path=x,direct_io=true"], "disks with direct I/O"),
         (&["-f", "forkable.toml"], "forks"),
-        (&["alpine"], "container images"),
-        (&["--detach", "--name=web", "alpine"], "container images"),
         (
             &["--detach", "--name=web", "--net=tap0"],
             "network cards with the backend `automatic` or `tap`",

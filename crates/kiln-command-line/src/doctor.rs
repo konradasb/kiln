@@ -5,6 +5,7 @@
 //! checks of each system.
 
 mod finding;
+mod image_files;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

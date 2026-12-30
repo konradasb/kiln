@@ -5,6 +5,7 @@ use kiln_hypervisor::HypervisorError;
 use kiln_user_network::{INSTALLATION, Installation};
 
 use super::finding::Finding;
+use super::image_files;
 
 /// Checks the host.
 pub(super) fn findings() -> Vec<Finding> {
@@ -13,6 +14,7 @@ pub(super) fn findings() -> Vec<Finding> {
     vec![
         hypervisor(vm),
         userspace_network(Installation::of_this_host()),
+        image_files::check(),
     ]
 }
 

@@ -2,8 +2,8 @@
 
 Store of converted container images, which confined processes download and create.
 
-**Used by** `kiln-command-line` · **Works on** Linux; on macOS, every conversion
-fails with an error · **`unsafe`** in `process.rs`, for the fork
+**Used by** `kiln-command-line` · **Works on** Linux and [macOS](#macos) · **`unsafe`** in
+`process.rs`, for the fork, and in `process/macos/system_calls.rs`
 
 ## The problem
 
@@ -75,6 +75,23 @@ too (`PR_SET_PDEATHSIG`).
 The index, the manifest and the headers of an archive are read in the parent. These are JSON
 documents and tar headers with a limited size, and their parsers contain no unsafe code.
 
+#### macOS
+
+The processes have the same tasks and the same values of the limits. Their enforcement differs:
+
+| Limit | Linux | macOS |
+|---|---|---|
+| Files, network, programs | seccomp and Landlock | a [sandbox profile](../kiln-confinement/README.md#macos) |
+| Resolution of names | UDP and two files | a connection to `mDNSResponder` |
+| Capabilities | none | does not apply |
+| CPU time, size of a file | the kernel | the kernel |
+| Memory | the kernel (`RLIMIT_DATA`) | the parent reads the memory in use every 100 ms, and kills the process above the limit |
+| End of the parent | a signal (`PR_SET_PDEATHSIG`) | a thread waits for it, and ends the process |
+
+A system call that the profile denies fails, but does not end the process.
+
+#### Archives
+
 An archive from a pipe, or a compressed one, is first written to a temporary file without a name. A
 second confined process does this.
 
@@ -104,8 +121,8 @@ sequenceDiagram
 
 - **The lock comes between the two downloads,** because only the manifest identifies the image.
   Concurrent commands therefore download the layers once.
-- **A result is a JSON document in a `memfd`,** because it can contain a token, which must not reach a
-  disk. The command limits its size, and checks the documents like those of an archive.
+- **A result is a JSON document in a `memfd`,** or in shared memory on macOS, because it can contain a
+  token, which must not reach a disk. The command limits its size, and checks the documents like those of an archive.
 - **The progress is the size of the files.** The command reads it while it waits for the process.
 - **An interrupted download can be continued by a later command.** The files of the layers then stay in
   the store, with the digest as their name. Their content is untrusted: the next download verifies it
@@ -168,21 +185,27 @@ Neither has a store for images.
 | `store/partial_layer.rs` | the files of layers, and the limits for interrupted downloads |
 | `source.rs` | the import from an archive, a directory or a pipe |
 | `pull.rs` | the download from a registry |
-| `process.rs` | the fork, its limits, and its result. `process/absent.rs` replaces it on macOS |
+| `process.rs` | the fork, its limits, and its result |
+| `process/linux.rs` | the confinement on Linux, the end of the process, and memory for a result |
+| `process/macos.rs` | the same for macOS, and the check of the memory |
+| `process/macos/system_calls.rs` | shared memory for a result, and the memory that a process uses |
 | `error.rs` | errors and their codes |
 
 ## Tests
 
 ```bash
-cargo test -p kiln-image-store    # the conversions run only on Linux
+cargo test -p kiln-image-store    # on Linux or macOS
 ```
 
 - `process/tests.rs` runs forbidden actions in a confined process, and work that exceeds a limit.
+  Those in `process/linux.rs` and `process/macos.rs` cover the mechanisms of each system.
 - `store/tests.rs` imports one image from several threads, removes files in all orders, and
   simulates commands that were killed. `store/tests/layers.rs` continues interrupted downloads.
 - `crates/kiln/tests/container_images/` runs the commands, also with invalid images, signals and a
   registry in the test process. It needs no guest.
 - `crates/kiln/tests/background/container_images.rs` starts a VM with the disk of an image.
+- `crates/kiln/tests/run_on_macos/images.rs` pulls an image from a registry in the test, and runs its
+  program on a Mac.
 
 ## Design decisions
 
@@ -190,3 +213,4 @@ cargo test -p kiln-image-store    # the conversions run only on Linux
   process
 - [0241](../../docs/decisions/0241-continued-image-downloads.md): downloads that a later command
   continues
+- [0266](../../docs/decisions/0266-container-images-on-macos.md): the processes on macOS

@@ -193,7 +193,8 @@ snapshot before the fork.
 - **The guest looks like a container.** It has `/proc`, `/sys`, `/dev` and cgroups. Kiln writes
   `/etc/hostname`, `/etc/hosts` and `/etc/resolv.conf`.
 - **A network needs `--net`**, as in other VMs. `--net ports=8080:80` publishes a port. Without
-  root, networks need [passt](networks.md#userspace-networking). Write `--` before the image if
+  root, networks need [passt](networks.md#userspace-networking), or [gvproxy](macos.md#networks) on a
+  Mac. Write `--` before the image if
   `--net` has no value: `kiln run --net -- nginx`.
 - **The program is not process 1.** An init process of Kiln starts it, and reaps orphaned processes.
 - **The program is the superuser of its own kernel** unless the image or `--user` selects another
@@ -202,7 +203,7 @@ snapshot before the fork.
 
 ## Kernel
 
-An image contains no kernel. A release of Kiln contains one, `vmlinux`, and `kiln doctor` shows
+An image contains no kernel. The archives of Kiln contain one, `vmlinux`, and `kiln doctor` shows
 whether it is installed. `--kernel` selects another kernel for one VM, and the environment variable
 `KILN_KERNEL` one for all. It must contain these drivers, and not as modules:
 

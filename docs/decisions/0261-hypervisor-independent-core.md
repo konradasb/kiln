@@ -65,6 +65,7 @@ separate.
 | Userspace networks | `kiln-user-network` | passt | gvproxy ([0264](0264-userspace-networking-on-macos.md)) |
 | Disk I/O | `kiln-block` | `io_uring`, or a worker for each queue | a worker for each queue ([0128](0128-disk-io-without-io_uring.md)) |
 | Shared directories | `kiln-file-server` | `O_PATH`, Landlock | names with inodes, a sandbox profile ([0265](0265-shared-directories-on-macos.md)) |
+| Container images | `kiln-image-store` | `memfd`, pidfd, Landlock | shared memory, `kqueue`, a sandbox profile ([0266](0266-container-images-on-macos.md)) |
 | Confinement | `kiln-confinement` | seccomp, Landlock, capabilities | a sandbox profile for the process |
 
 An event must wake its worker for each signal, although no task reads its `eventfd`. A `kqueue`
@@ -104,6 +105,10 @@ VMs and the API of each VM. The following fail with an error:
 - shared directories, PCI devices of the host, `userfaultfd`, huge pages, CPU pinning, the jail and
   container images;
 - SVE and nested virtualization.
+
+Later decisions added networks ([0264](0264-userspace-networking-on-macos.md)), shared directories
+([0265](0265-shared-directories-on-macos.md)) and container images
+([0266](0266-container-images-on-macos.md)).
 
 **Confinement on macOS.** The control thread installs a sandbox profile with `sandbox_init` once all
 files are open, before the guest runs. The profile denies everything except the removal of the VM's
