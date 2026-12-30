@@ -53,7 +53,7 @@ fn time_of(clock: libc::clockid_t) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use std::hint::spin_loop;
-    use std::sync::mpsc::channel;
+    use std::sync::mpsc::{TryRecvError, channel};
     use std::thread::spawn;
 
     use super::*;
@@ -62,8 +62,10 @@ mod tests {
     fn a_waiting_thread_uses_no_cpu_time() {
         let (stop, stopped) = channel::<()>();
         let idle = spawn(move || stopped.recv());
-        let busy = spawn(|| {
-            loop {
+        let (end, ended) = channel::<()>();
+        // The thread also ends if the test fails.
+        let busy = spawn(move || {
+            while ended.try_recv() == Err(TryRecvError::Empty) {
                 spin_loop();
             }
         });
@@ -71,6 +73,8 @@ mod tests {
         while processor_time_of_thread(&busy).unwrap() < long {}
         assert!(processor_time_of_thread(&idle).unwrap() < long / 2);
         assert!(processor_time_of_process().unwrap() >= long);
+        drop(end);
+        busy.join().unwrap();
         drop(stop);
         while !idle.is_finished() {}
         assert_eq!(processor_time_of_thread(&idle), None);
