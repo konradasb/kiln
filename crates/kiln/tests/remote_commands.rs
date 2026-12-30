@@ -167,6 +167,20 @@ fn commands_change_the_state_of_a_remote_vm() {
 }
 
 #[test]
+fn an_unknown_device_does_not_affect_the_others() {
+    let vm = RemoteVm::start();
+    let output = vm.run(&["device", "rm", "VM", "first", "data", "last"]);
+    assert!(!output.status.success());
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(message.matches("error: ").count(), 2, "{message}");
+    vm.output_of(&["stop", "VM"]);
+    assert!(
+        vm.output_of(&["events", "VM"])
+            .contains("released the disk `data`")
+    );
+}
+
+#[test]
 fn an_incomplete_snapshot_of_a_remote_vm_is_detected() {
     let vm = RemoteVm::start();
     // The stream of the simulated VM has no last record.

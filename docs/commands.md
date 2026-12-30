@@ -509,7 +509,7 @@ kiln device rm web disk1 net1 --timeout 60
 
 Unmount the file systems of a disk, a shared directory and a pmem device in the guest first. The
 command requests the guest to release the devices, and waits until it has done so. After the time
-limit, the request stays in effect.
+limit, the request stays in effect. A failure for one device does not affect the others.
 
 ## kiln console
 

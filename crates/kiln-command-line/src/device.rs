@@ -4,7 +4,7 @@
 mod add;
 
 use std::io::Write;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
 use kiln_error_codes::ErrorCode;
@@ -73,7 +73,7 @@ Examples:
 
 Unmount the file systems of a disk, a shared directory and a pmem device in the guest first. The
 command requests the guest to release the devices, and waits until it has done so. After the time
-limit, the request stays in effect.")]
+limit, the request stays in effect. A failure for one device does not affect the others.")]
 struct Remove {
     /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
@@ -87,28 +87,33 @@ struct Remove {
 }
 
 impl Remove {
-    /// Requests the removal of all devices, and waits for the guest.
+    /// Requests the removal of all devices, and waits for the guest. A failure for one device does
+    /// not affect the others.
     fn run(&self) -> Result<(), Error> {
         let vm = NamedVm::find(&self.name)?;
         let spec = vm.vm()?.spec;
+        let mut failures = Vec::new();
+        let mut requested = Vec::new();
         for id in &self.ids {
-            vm.client().request_removal(id, &spec)?;
-        }
-        let timeout = Duration::from_secs(self.timeout.into());
-        let mut released = Ok(());
-        for id in &self.ids {
-            released = vm.client().wait_for_removal(id, &spec, timeout);
-            if released.is_err() {
-                break;
+            match vm.client().request_removal(id, &spec) {
+                Ok(()) => requested.push(id),
+                Err(failure) => failures.push(failure),
             }
         }
-        if let NamedVm::Background(vm) = &vm {
-            vm.record_devices()?;
+        let started = Instant::now();
+        let timeout = Duration::from_secs(self.timeout.into());
+        for id in requested {
+            let rest = timeout.saturating_sub(started.elapsed());
+            let released = vm.client().wait_for_removal(id, &spec, rest);
+            failures.extend(released.err().map(|error| match error {
+                ClientError::TimedOut => not_released(vm.label(), id, self.timeout),
+                error => vm.client().failure(error),
+            }));
         }
-        released.map_err(|(id, error)| match error {
-            ClientError::TimedOut => not_released(vm.label(), &id, self.timeout).into(),
-            error => vm.client().failure(error).into(),
-        })
+        if let NamedVm::Background(vm) = &vm {
+            failures.extend(vm.record_devices().err());
+        }
+        Error::unless_empty(failures)
     }
 }
 

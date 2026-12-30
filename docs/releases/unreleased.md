@@ -585,3 +585,6 @@ the release page on GitHub shows this text.
 - `kiln stop` gives each guest its whole time for the shutdown, even if the process of the VM is busy,
   for example with a snapshot, when the command starts. Previously, this time counted, and the
   command could kill the guest immediately after its request.
+- `kiln device rm` with several devices continues after a failure, and reports the failures of all
+  devices. Previously, an unknown ID ended the command after it had requested the removal of the
+  devices before it.

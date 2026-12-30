@@ -138,21 +138,19 @@ impl VmClient {
         removed.map(drop)
     }
 
-    /// Waits until the guest has released a device. `spec` is the one before the request. The error
-    /// contains the ID.
+    /// Waits until the guest has released a device. `spec` is the one before the request.
     pub(crate) fn wait_for_removal(
         &self,
         id: &str,
         spec: &VmSpec,
         timeout: Duration,
-    ) -> Result<(), (String, ClientError)> {
+    ) -> Result<(), ClientError> {
         let client = self.quick();
-        let released = if is_share(id, spec) {
+        if is_share(id, spec) {
             client.wait_for_share_removal(&self.name, id, timeout)
         } else {
             client.wait_for_removal(&self.name, id, timeout)
-        };
-        released.map_err(|error| (id.to_owned(), error))
+        }
     }
 
     /// Reclaims the free memory of the guest, and returns its size.
