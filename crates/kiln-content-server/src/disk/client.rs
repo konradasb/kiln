@@ -88,7 +88,9 @@ impl Client {
         self.report(piece, Some(text.unwrap_or(Cow::Borrowed(OMITTED_TEXT))));
     }
 
-    /// Adds a report. Adjacent pieces with the same result become one report.
+    /// Adds a report. Adjacent pieces with the same result become one report, which raises the
+    /// signal once: a new VM receives a report of each piece that is ready, possibly of millions.
+    /// The thread of the connection never waits while a report is unsent.
     fn report(&mut self, piece: u64, failure: Option<Cow<'static, str>>) {
         if let Some(waiting) = self.waiting_mut(piece) {
             *waiting = false;
@@ -98,12 +100,14 @@ impl Client {
             Some(last) if last.pieces.end == piece && last.failure == failure => {
                 last.pieces.end = end;
             }
-            _ => self.reports.push_back(Report {
-                pieces: piece..end,
-                failure,
-            }),
+            _ => {
+                self.reports.push_back(Report {
+                    pieces: piece..end,
+                    failure,
+                });
+                self.signal.raise();
+            }
         }
-        self.signal.raise();
     }
 
     /// Removes the next report, and returns its message.
@@ -130,8 +134,21 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use std::iter::from_fn;
+    use std::os::fd::AsFd;
 
     use super::*;
+
+    #[test]
+    fn a_report_raises_the_signal_once() {
+        let signal = Arc::new(Signal::new().unwrap());
+        let mut client = Client::new(10, Arc::clone(&signal));
+        for piece in [0, 1, 2, 5, 6] {
+            client.report_ready(piece);
+        }
+        let mut count = [0; 8];
+        assert_eq!(rustix::io::read(signal.as_fd(), &mut count), Ok(8));
+        assert_eq!(u64::from_ne_bytes(count), 2);
+    }
 
     #[test]
     fn unsent_failures_use_limited_memory() {
