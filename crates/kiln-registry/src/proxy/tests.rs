@@ -108,6 +108,10 @@ fn some_servers_are_reached_directly() {
         ("10.1.2.3", "https://10.1.2.3/"),
         ("fd00::/8", "https://[fd12::1]/"),
         ("0.0.0.0/0", "https://10.1.2.3/"),
+        ("10.1.2.3:5000", "https://10.1.2.3:5000/"),
+        ("fd12::1", "https://[fd12:0::1]/"),
+        ("[fd12::1]", "https://[fd12::1]:5000/"),
+        ("[fd12::1]:5000", "https://[fd12::1]:5000/"),
     ];
     for (exceptions, url) in direct {
         assert!(is_direct(exceptions, url), "{exceptions}: {url}");
@@ -121,6 +125,9 @@ fn some_servers_are_reached_directly() {
         ("10.0.0.0/8", "https://11.1.2.3/"),
         ("10.1.2.3", "https://10.1.2.4/"),
         ("0.0.0.0/0", "https://[fd12::1]/"),
+        ("10.1.2.3:5000", "https://10.1.2.3/"),
+        ("[fd12::1]:5000", "https://[fd12::1]/"),
+        ("[fd12::1]:5000", "https://[fd12::2]:5000/"),
     ];
     for (exceptions, url) in through_the_proxy {
         assert!(!is_direct(exceptions, url), "{exceptions}: {url}");

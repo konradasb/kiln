@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use std::net::IpAddr;
 
 use crate::authorization::Authorization;
-use crate::url::{Origin, Scheme, Url};
+use crate::url::{Origin, Scheme, Url, split_port};
 
 /// The variables with the proxy, in the order of their use.
 const PROXY_VARIABLES: [&str; 4] = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"];
@@ -57,6 +57,8 @@ enum Exception {
         address: IpAddr,
         /// The number of equal bits at the start of all addresses.
         prefix_length: u8,
+        /// The port, unless the exception is for all ports.
+        port: Option<u16>,
     },
 }
 
@@ -166,42 +168,50 @@ impl Exception {
         if entry == "*" {
             return Some(Self::All);
         }
-        let network = match entry.split_once('/') {
-            Some((address, length)) => address.parse().ok().zip(length.parse().ok()),
-            None => entry.parse().ok().map(|address: IpAddr| (address, 128)),
-        };
-        if let Some((address, prefix_length)) = network {
-            return Some(Self::Network {
-                address,
-                prefix_length,
-            });
-        }
-        let (name, port) = match entry.rsplit_once(':') {
-            Some((name, port)) => (name, Some(port.parse().ok()?)),
-            None => (entry, None),
-        };
-        let name = name.trim_start_matches("*.").trim_start_matches('.');
-        (!name.is_empty()).then(|| Self::Domain {
-            name: name.to_ascii_lowercase(),
+        let network = |address, prefix_length, port| Self::Network {
+            address,
+            prefix_length,
             port,
+        };
+        if let Some((address, length)) = entry.split_once('/') {
+            return Some(network(address.parse().ok()?, length.parse().ok()?, None));
+        }
+        // An IPv6 address without a port can lack its brackets.
+        if let Ok(address) = entry.parse() {
+            return Some(network(address, 128, None));
+        }
+        let name = entry.trim_start_matches("*.").trim_start_matches('.');
+        let (name, port) = split_port(name)?;
+        let port = match port {
+            Some(port) => Some(port.parse().ok()?),
+            None => None,
+        };
+        Some(match name.parse() {
+            Ok(address) => network(address, 128, port),
+            Err(_) => Self::Domain {
+                name: name.to_ascii_lowercase(),
+                port,
+            },
         })
     }
 
     /// Returns whether a server is one of these.
     fn contains(&self, server: &Origin) -> bool {
+        let has_port = |port: &Option<u16>| port.is_none_or(|port| port == server.port);
         match self {
             Self::All => true,
             Self::Domain { name, port } => {
                 let subdomain = server.host.strip_suffix(name.as_str());
                 let is_same = subdomain.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
-                is_same && port.is_none_or(|port| port == server.port)
+                is_same && has_port(port)
             }
             Self::Network {
                 address,
                 prefix_length,
+                port,
             } => {
-                let server = server.host.parse::<IpAddr>();
-                server.is_ok_and(|server| has_prefix(server, *address, *prefix_length))
+                let host = server.host.parse::<IpAddr>();
+                host.is_ok_and(|host| has_prefix(host, *address, *prefix_length)) && has_port(port)
             }
         }
     }

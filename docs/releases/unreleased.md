@@ -576,3 +576,6 @@ the release page on GitHub shows this text.
   within the events. Previously, the sequence ended as if the VM no longer existed.
 - In the Go SDK, `diskserver.Server.Log` receives the panics of `Source.Fetch`. Previously, only
   `slog.Default` received them.
+- Empty credentials for a registry, such as those of a script with unset variables, no longer prevent
+  the download of public images.
+- `NO_PROXY` can contain an IPv6 address with brackets and a port, such as `[fd00::1]:5000`.
