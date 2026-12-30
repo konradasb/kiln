@@ -51,6 +51,8 @@ fn a_successor_can_use_an_image_like_its_predecessor() {
     writer.unlock_for_successor().unwrap();
     drop(scratch.open(ImageAccess::ReadWrite).unwrap());
     writer.lock_again().unwrap();
+    let refused = scratch.open(ImageAccess::ReadOnly).unwrap_err();
+    assert!(matches!(refused, ImageError::InUse), "{refused}");
     drop(writer);
     // A fork of the predecessor still reads the image.
     let reader = scratch.open(ImageAccess::ReadOnly).unwrap();
@@ -73,6 +75,46 @@ fn a_shared_image_stays_locked_until_the_last_user_closes_it() {
     assert!(scratch.open(ImageAccess::ReadWrite).is_err());
     drop(shared);
     scratch.open(ImageAccess::ReadWrite).unwrap();
+}
+
+/// Another process can replace the file between the two opens.
+#[test]
+fn a_replaced_file_is_not_the_same() {
+    let scratch = Scratch::new();
+    let [one, other] = [(); 2].map(|()| File::open(&scratch.0).unwrap());
+    check_same(&one, &other).unwrap();
+    fs::remove_file(&scratch.0).unwrap();
+    fs::write(&scratch.0, [7; 4096]).unwrap();
+    let new = File::open(&scratch.0).unwrap();
+    let refused = check_same(&one, &new).unwrap_err();
+    assert!(matches!(refused, ImageError::InUse), "{refused}");
+}
+
+/// The claim of a block device is an open file. A locked file shows whether it is still open.
+#[test]
+fn a_claim_ends_with_the_image_unless_it_is_kept() {
+    let (scratch, device) = (Scratch::new(), Scratch::new());
+    let is_claimed = || File::open(&device.0).unwrap().try_lock().is_err();
+    let claimed = || {
+        let claim = File::open(&device.0).unwrap();
+        claim.try_lock().unwrap();
+        let mut image = scratch.open(ImageAccess::ReadWrite).unwrap();
+        image.claim = Some(claim);
+        assert!(is_claimed());
+        image
+    };
+    drop(claimed());
+    assert!(!is_claimed());
+
+    let mut image = claimed();
+    image.release_claim();
+    assert!(!is_claimed());
+    drop(image);
+
+    let mut image = claimed();
+    image.keep_claimed();
+    drop(image);
+    assert!(is_claimed());
 }
 
 #[test]
@@ -133,6 +175,15 @@ fn the_access_mode_of_a_passed_file_is_checked() {
         ),
     ] {
         let refused = open(&mut options, access).unwrap_err();
+        assert!(matches!(refused, ImageError::WrongAccess), "{refused}");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // `OpenOptions` would ignore `O_PATH`, because `O_ACCMODE` of musl contains it.
+        let location = rustix::fs::open(&scratch.0, OFlags::PATH, rustix::fs::Mode::empty());
+        let location = File::from(location.unwrap());
+        let refused = Image::from_file(location, ImageAccess::ReadOnly, WhenInUse::Refuse);
+        let refused = refused.unwrap_err();
         assert!(matches!(refused, ImageError::WrongAccess), "{refused}");
     }
     drop(open(&mut read.clone(), ImageAccess::ReadOnly).unwrap());
