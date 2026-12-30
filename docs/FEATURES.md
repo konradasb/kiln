@@ -104,7 +104,7 @@ The Kiln column has one of these values:
 | Jail in a root populated by the caller | yes | no | works | Existing contents are kept, and links do not lead elsewhere | Intel |
 | A cgroup for each thread type | one for the process | no (#9340) | deferred | | |
 | Physical KASLR for the guest | no (#6590) | no | deferred | | |
-| Proofs that guest-chosen ranges stay in bounds | some, with Kani (#6521) | no | planned | | |
+| Proofs that guest-chosen ranges stay in bounds | some, with Kani (#6521) | no | works | Proofs with Kani for guest memory, virtqueues, PCI registers and configuration spaces, disk sectors and overlays ([0223](decisions/0223-proofs-with-kani.md)) | any |
 | Deadlock-free crash handling | no (#6416 to #6419, #6462) | handles only SIGINT and SIGTERM | works | Fatal signals at random moments, stack overflows, panics and failed allocations end the process with a report | Intel |
 | SEV-SNP with measured boot and IGVM | no | yes | deferred | | |
 | vTPM | no | yes | deferred | | |
@@ -177,7 +177,7 @@ The Kiln column has one of these values:
 | Guest-host streams (vsock) | yes | yes | works | The host runs commands in Linux; a driver that sends arbitrary data | Intel |
 | Vsock connections to the guest over the API, also from another host | no | no | works | Commands and copies of 8 MiB through `kiln expose` with a Linux guest, from the command line and all SDKs | Intel |
 | Reason for a refused vsock connection | no | no | works | Unit tests | Intel |
-| Vsock connections survive a pause | yes | yes | partial | Paused 20 times with data in flight | Intel |
+| Vsock connections survive a pause | yes | yes | works | Paused 20 times with data in flight | Intel |
 | Random numbers (virtio-rng) | yes | yes | works | Linux requests and receives them; a driver that breaks the rules | Intel |
 | Packed virtqueues | no | no (#2836) | deferred | | |
 | In-order completion for network and disks | vsock only | vsock only | deferred | | |

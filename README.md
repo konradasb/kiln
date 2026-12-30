@@ -330,10 +330,10 @@ lists the tests behind each of Kiln's features.
 | Host checks for cross-VM information leaks: vulnerabilities, SMT, merged memory | ✓ | a script in its repository, `devtool checkenv` | — |
 | Built-in jailer | ✓ | separate program | — |
 | Jail in a root populated by the caller | ✓ | ✓ | — |
+| Proofs that guest-chosen ranges stay in bounds | ✓ | some, with Kani (#6521) | — |
 | Deadlock-free crash handling | ✓ | — | handles only SIGINT and SIGTERM |
 | A cgroup for each thread type | on&nbsp;request | one for the process | — |
 | Physical KASLR for the guest | on&nbsp;request | — | — |
-| Proofs that guest-chosen ranges stay in bounds | planned | some, with Kani (#6521) | — |
 | SEV-SNP with measured boot and IGVM | on&nbsp;request | — | ✓ |
 | vTPM | on&nbsp;request | — | ✓ |
 | TDX | — | — | removed (#9112) |
@@ -405,6 +405,7 @@ lists the tests behind each of Kiln's features.
 | Guest-host streams (vsock) | ✓ | ✓ | ✓ |
 | Vsock connections to the guest over the API, also from another host | ✓ | — | — |
 | Reason for a refused vsock connection | ✓ | — | — |
+| Vsock connections survive a pause | ✓ | ✓ | ✓ |
 | Random numbers (virtio-rng) | ✓ | ✓ | ✓ |
 | [A device framework, with an example](docs/writing-a-device.md) | ✓ | — | — |
 | Rate limiters | ✓ | ✓ | ✓ |
@@ -416,7 +417,6 @@ lists the tests behind each of Kiln's features.
 | [PCI device hotplug](docs/hotplug.md) | ✓ | ✓ | ✓ |
 | [Host directories added to a running VM](docs/hotplug.md#adding-a-shared-directory) | ✓ | — | with `virtiofsd` |
 | [PCI passthrough (VFIO)](docs/pci-passthrough.md) | ✓ | developer preview | ✓ |
-| Vsock connections survive a pause | partial | ✓ | ✓ |
 | Packed virtqueues | on&nbsp;request | — | — |
 | In-order completion for network and disks | on&nbsp;request | vsock only | vsock only |
 | Polling of the avail ring | on&nbsp;request | — | — |
