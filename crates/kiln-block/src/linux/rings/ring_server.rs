@@ -378,7 +378,7 @@ impl Server {
             (Message::Socket(name), Some(answer)) => {
                 if let Some(directory) = files.next() {
                     let connect = kiln_message_socket::connect_now;
-                    socket_connection::answer(&answer, &directory, &name, &self.root, connect);
+                    socket_connection::answer(answer, &directory, &name, &self.root, connect);
                 }
             }
             (Message::StreamSocket(name), Some(answer))
@@ -386,7 +386,7 @@ impl Server {
             {
                 if let Some(directory) = files.next() {
                     let connect = kiln_unix_socket::connect_now;
-                    socket_connection::answer(&answer, &directory, &name, &self.root, connect);
+                    socket_connection::answer(answer, &directory, &name, &self.root, connect);
                 }
             }
             _ => log::debug!("the ring server ignores an invalid message"),

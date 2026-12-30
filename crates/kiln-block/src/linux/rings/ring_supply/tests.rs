@@ -15,6 +15,7 @@ use vmm_sys_util::signal::{Killable, SIGRTMIN};
 use super::super::entry::Entry;
 use super::*;
 use crate::disk_file::DiskFile;
+use socket_connection::SocketName;
 
 /// The number of entries of the rings.
 const SIZE: u16 = 8;
@@ -233,6 +234,26 @@ fn only_a_server_for_back_ends_connects_to_streams() {
             missing.unwrap_err();
         });
     }
+    listener.set_nonblocking(true).unwrap();
+    listener.accept().unwrap();
+    let error = listener.accept().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+}
+
+#[test]
+fn the_server_does_not_connect_for_a_thread_that_has_given_up() {
+    let directory = ServerDirectory(TestDirectory::new("given-up"));
+    let listener = UnixListener::bind(directory.0.join("socket")).unwrap();
+    let opened = directory.open();
+    let supply = supply_with_types(SocketTypes::MessagesAndStreams);
+    let name = OsStr::new("socket");
+    let (answer, sender) = UnixStream::pair().unwrap();
+    drop(answer);
+    let message = Message::StreamSocket(SocketName::new(name).unwrap());
+    let files = [sender.as_fd(), opened.as_fd()];
+    send(supply.server.as_ref().unwrap(), message, &files).unwrap();
+    // The server handles the messages in order.
+    let _connection = supply.connect_to_stream(opened.as_fd(), name).unwrap();
     listener.set_nonblocking(true).unwrap();
     listener.accept().unwrap();
     let error = listener.accept().unwrap_err();

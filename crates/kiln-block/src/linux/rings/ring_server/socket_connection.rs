@@ -19,7 +19,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use kiln_unix_socket::receive_with_files;
+use kiln_unix_socket::{has_hung_up, receive_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
@@ -101,19 +101,28 @@ pub(crate) fn request(
 
 /// Connects to a socket in a directory with the function `connect`, and sends the result to the VM.
 /// `root` is the working directory of the server.
+///
+/// On a busy host, the VM can have given up before the server handles its request. The server then
+/// does not connect: the VM requests another connection, and a program that serves only one would
+/// have ended after the first.
 pub(super) fn answer(
-    answer: &OwnedFd,
+    answer: OwnedFd,
     directory: &OwnedFd,
     name: &SocketName,
     root: &OwnedFd,
     connect: fn(&Path) -> io::Result<OwnedFd>,
 ) {
+    let answer = UnixStream::from(answer);
+    if has_hung_up(&answer) {
+        log::debug!("a VM no longer waits for its connection");
+        return;
+    }
     let result = connect_in(directory, name, root, connect);
     let error = result.as_ref().err().map_or(0, |error| {
         error.raw_os_error().unwrap_or(Errno::INVAL.raw_os_error())
     });
     let socket = result.as_ref().ok().map(AsFd::as_fd);
-    if let Err(error) = send_result(answer, error, socket.as_slice()) {
+    if let Err(error) = send_result(&answer, error, socket.as_slice()) {
         log::debug!("cannot answer a request for a connection: {error}");
     }
 }
@@ -139,7 +148,7 @@ fn connect_in(
 
 /// Sends the result to a VM. The socket belongs to the VM, so the server does not wait for space in
 /// it.
-fn send_result(answer: &OwnedFd, error: i32, sockets: &[BorrowedFd<'_>]) -> io::Result<()> {
+fn send_result(answer: &UnixStream, error: i32, sockets: &[BorrowedFd<'_>]) -> io::Result<()> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut messages = SendAncillaryBuffer::new(&mut space);
     if !sockets.is_empty() && !messages.push(SendAncillaryMessage::ScmRights(sockets)) {
