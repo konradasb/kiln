@@ -47,6 +47,7 @@ impl MachineError {
             Self::NoNestedVirtualization => ErrorCode::NestedVirtualizationNotOffered,
             #[cfg(target_arch = "aarch64")]
             Self::NotOnAarch64 { .. } => ErrorCode::InvalidValue,
+            Self::NotOnThisSystem { .. } => ErrorCode::InvalidValue,
             #[cfg(target_arch = "aarch64")]
             Self::InterruptController(_) => ErrorCode::StateNotRestorable,
             Self::OpenBootFile { .. } | Self::BootFilesGone => ErrorCode::KernelNotRead,

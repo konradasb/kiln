@@ -17,8 +17,13 @@ pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
 pub(crate) use placement::Placement;
 
+use crate::machine::HostFeature;
+
 /// The hypervisor of this system.
 pub(crate) type HostHypervisor = Kvm;
+
+/// The features that this system lacks.
+pub(crate) const MISSING_FEATURES: &[HostFeature] = &[];
 
 /// The flags of a file that bypasses the page cache.
 ///

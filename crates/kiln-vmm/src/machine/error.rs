@@ -24,6 +24,7 @@ use kiln_virtio::TransportError;
 use kiln_vsock::{InvalidGuestCid, ListenError};
 use thiserror::Error;
 
+use super::host_support::HostFeature;
 use super::pmem_files::PmemError;
 use crate::VcpuThreadError;
 
@@ -63,6 +64,12 @@ pub enum MachineError {
     NotOnAarch64 {
         /// The feature.
         feature: &'static str,
+    },
+    /// The operating system of this host lacks a feature.
+    #[error("{feature} require Linux")]
+    NotOnThisSystem {
+        /// The feature.
+        feature: HostFeature,
     },
     /// The saved state of the interrupt controller is invalid, or this host does not support it.
     #[cfg(target_arch = "aarch64")]

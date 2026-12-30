@@ -14,6 +14,7 @@ impl ScratchFile {
     }
 
     /// Returns such a path on persistent storage.
+    #[cfg(target_os = "linux")]
     pub(crate) fn on_storage(name: &str) -> Self {
         Self(Path::new("/var/tmp").join(format!("kiln-{name}-{}", process::id())))
     }

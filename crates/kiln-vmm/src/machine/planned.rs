@@ -36,7 +36,7 @@ use super::restored_memory::NOT_RESTORED;
 use super::vcpu_threads::new_vcpu_threads;
 use super::virtio_devices::generate_mac_addresses;
 use super::working_set::EarlyUse;
-use super::{MachineError, PausedMachine, shares};
+use super::{MachineError, PausedMachine, host_support, shares};
 use crate::events::{EventSender, MachineEvents};
 use crate::open_files::make_room_for_open_files;
 
@@ -79,6 +79,7 @@ impl PlannedMachine {
         provisions: impl Into<Provisions>,
     ) -> Result<Self, MachineError> {
         spec.validate()?;
+        host_support::check_spec(spec)?;
         let Provisions {
             terminal,
             groundwork,

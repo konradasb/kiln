@@ -10,12 +10,20 @@ const EXPECTED: [&str; 3] = [
     "SLEPT 0",
 ];
 
+/// The part of the kernel log about the receiver of interrupt messages on KVM.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+const MESSAGE_CONTROLLER: &str = "ITS@0x0000000008080000";
+
+/// The part of the kernel log about the receiver of interrupt messages on macOS.
+#[cfg(target_os = "macos")]
+const MESSAGE_CONTROLLER: &str = "GICv2m: range[mem 0x08080000-0x08080fff], SPI[64:1018]";
+
 /// The parts of the kernel log that prove the use of the tables.
 #[cfg(target_arch = "aarch64")]
 const EXPECTED: [&str; 7] = [
     "efi: EFI v2.10 by Kiln",
     "ACPI: Using GIC for interrupt routing",
-    "ITS@0x0000000008080000",
+    MESSAGE_CONTROLLER,
     "psci: PSCIv1.",
     "SMP: Total of 2 processors activated",
     "rtc-efi rtc-efi.0: setting system clock to ",

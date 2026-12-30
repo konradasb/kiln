@@ -379,6 +379,8 @@ fn a_planned_vm_is_assembled_later() {
     vm.act(Action::Start).unwrap();
     wait_for_more(output, 0);
     vm.kill();
+    // macOS allows only one VM in a process.
+    drop(vm);
 
     // A start does not require the preparation.
     let length = fs::metadata(output).unwrap().len();
@@ -386,6 +388,7 @@ fn a_planned_vm_is_assembled_later() {
     vm.act(Action::Start).unwrap();
     wait_for_more(output, length);
     vm.kill();
+    drop(vm);
 
     // An invalid kernel is detected before the assembly.
     let mut spec = endless(output);

@@ -17,8 +17,26 @@ pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
 pub(crate) use placement::Placement;
 
+use crate::machine::HostFeature;
+
 /// The hypervisor of this system.
 pub(crate) type HostHypervisor = HypervisorFramework;
+
+/// The features that this system lacks. Hypervisor.framework does not reveal the state of the
+/// interrupt controller in the format of a snapshot, and does not record changed memory. All other
+/// features depend on facilities of Linux.
+pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
+    HostFeature::NetworkCards,
+    HostFeature::SharedDirectories,
+    HostFeature::VhostUserDevices,
+    HostFeature::HostDevices,
+    HostFeature::DiskServers,
+    HostFeature::DirectIo,
+    HostFeature::ReservedHugePages,
+    HostFeature::ChangedMemory,
+    HostFeature::Forks,
+    HostFeature::Snapshots,
+];
 
 /// `O_RESOLVE_BENEATH`: no part of the path can lead out of the directory.
 const RESOLVE_BENEATH: OFlags = OFlags::from_bits_retain(0x1000);

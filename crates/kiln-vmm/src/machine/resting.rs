@@ -20,6 +20,7 @@ use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
 use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::hotplug::EjectedDisks;
+use super::host_support::HostFeature;
 use super::loader::{BootFiles, LateFiles, Loader, Start};
 use super::memory_changes::MemoryChanges;
 use super::memory_layout::{GrownMemory, MemoryLayout};
@@ -118,6 +119,7 @@ impl RestingMachine {
         clock: SavedClock,
         provisions: impl Into<Provisions>,
     ) -> Result<Self, MachineError> {
+        HostFeature::Snapshots.require()?;
         state.spec.validate()?;
         let Provisions {
             terminal,
