@@ -707,3 +707,4 @@ the release page on GitHub shows this text.
   of messages.
 - In the TypeScript SDK, `abort(null)` ends a connection attempt to a remote host and a request for
   a port of a guest. Previously, both waited forever.
+- `Agent.copyOut` of the TypeScript SDK keeps only one directory of the copy open.

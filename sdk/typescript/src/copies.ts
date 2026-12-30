@@ -273,18 +273,22 @@ class Destination {
     }
     const directories: string[] = [this.#name, ...names];
     const name = directories.pop() as string;
-    const opened: OpenDirectory[] = [];
     let parent = this.#parent;
+    // The guest determines the depth, so only one of these directories stays open.
+    const leave = async (directory: OpenDirectory) => {
+      if (directory !== this.#parent) {
+        await directory.close();
+      }
+    };
     try {
       for (const directory of directories) {
-        parent = await parent.enter(directory);
-        opened.push(parent);
+        const above = parent;
+        parent = await above.enter(directory);
+        await leave(above);
       }
       await this.#create(parent, name, { mode: (mode as number) & PERMISSIONS, kind, target });
     } finally {
-      for (const directory of opened) {
-        await directory.close();
-      }
+      await leave(parent);
     }
   }
 

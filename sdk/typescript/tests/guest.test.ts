@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { existsSync } from "node:fs";
 import {
   chmod,
   lstat,
@@ -19,6 +20,7 @@ import { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { describe, type TestContext, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { connectToSocket } from "../src/connection.js";
 import { writeFile as writeGuestFile } from "../src/copies.js";
 import { connectToPort } from "../src/guest.js";
@@ -556,6 +558,33 @@ describe("copies", () => {
     const directory = await newDirectory(t);
     await assert.rejects(agent.copyOut("/srv/site", directory), AgentError);
     assert.deepEqual(await readdir(directory), []);
+  });
+
+  test("a deep tree needs few open files", async (t) => {
+    const depth = 50;
+    const directory = await newDirectory(t);
+    const page = join(directory, "d", ...Array(depth).fill("d"), "page");
+    const highest = async () => Math.max(...(await readdir("/dev/fd")).map(Number));
+    let opened = 0;
+    const agent = await fakeAgent(t, async (guest) => {
+      await guest.expect(Request, { read_files: { path: "/d" } });
+      const before = await highest();
+      const path: string[] = [];
+      for (let level = 0; level <= depth; level++) {
+        await guest.say(Entry, { path, kind: "directory", mode: 0o755 });
+        path.push("d");
+      }
+      path.pop();
+      await guest.say(Entry, { path: [...path, "page"], kind: "file", mode: 0o644 });
+      while (!existsSync(page)) {
+        await sleep(1);
+      }
+      // The page is open, and has the first descriptor that was unused.
+      opened = (await highest()) - before;
+      await guest.say(Ended, { exited: 0 });
+    });
+    await agent.copyOut("/d", directory);
+    assert(opened < depth / 2, `${opened} files`);
   });
 
   test("the size of a copy is limited", async (t) => {
