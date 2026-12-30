@@ -190,6 +190,11 @@ fn a_modified_stream_is_rejected() {
         ),
         (
             "\"position\":0,\"bytes\":12288",
+            "\"position\":18446744073709551615,\"bytes\":12288",
+            "out of place",
+        ),
+        (
+            "\"position\":0,\"bytes\":12288",
             "\"position\":0,\"bytes\":12287",
             "record",
         ),

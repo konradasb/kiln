@@ -223,6 +223,8 @@ mod tests {
         for page in [0, 3, 8, 11, 12, u64::MAX] {
             pages.insert(page);
         }
+        // The page in this bitmap has no number, and does not become page 1.
+        pages.insert_bitmap(u64::MAX - 1, &[0b1000]);
         assert_eq!(pages.to_bytes(), [0b1001, 0b1001]);
     }
 
