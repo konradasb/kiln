@@ -160,6 +160,21 @@ No code of these projects is used.
   in the kernel. Neither causes an exit.
 - Pages of 4 KiB can be mapped after `hv_vm_config_set_ipa_granule`. Without it, the framework
   refuses them.
+- `hv_vcpus_exit` does not stop a vCPU whose instructions all cause other exits, for example with
+  exception vectors at an address without memory. The backend therefore also reads a flag after each
+  exit.
+
+The unit of 4 KiB makes memory accesses of the guest slower. A guest with one vCPU read 256 MiB: in
+random order, where each address depends on the previous read, and in sequence. The table has the
+medians of 40 VMs for each cell, in random order. The Mac was also busy with other work. The last
+column has the 95% confidence interval of the change.
+
+| Access | Pages of the guest | Unit of 16 KiB | Unit of 4 KiB | Change |
+|---|---|---:|---:|---:|
+| Random, time per read | 2 MiB | 103 ns | 109 ns | +5.5% (+2.9% to +9.2%) |
+| Random, time per read | 4 KiB | 113 ns | 121 ns | +7.4% (+1.2% to +9.8%) |
+| Sequential, GB/s | 2 MiB | 67.0 | 65.0 | -2.9% (-5.2% to 0.0%) |
+| Sequential, GB/s | 4 KiB | 62.8 | 60.2 | -4.2% (-7.2% to -0.7%) |
 
 **Known limits.**
 
@@ -167,7 +182,8 @@ No code of these projects is used.
   vCPU.
 - The host has pages of 16 KiB. The balloon returns memory only if all four guest pages of a host
   page are free.
-- The effect of the 4 KiB unit on the speed of memory accesses in the guest is not measured yet.
+- Guest memory in units of 4 KiB is slower than in units of 16 KiB, as measured above. The
+  framework has one unit for the whole VM, so RAM cannot have the larger one.
 - The redistributors of the interrupt controller occupy 32 MiB of guest addresses for any number of
   vCPUs. The address map of Kiln has room for them.
 - The counter of the guest stops while the Mac sleeps, so its wall clock is late afterwards.

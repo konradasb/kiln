@@ -337,8 +337,10 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 | `kiln-passthrough` | Gives a guest control of a PCI device of the host, with VFIO and the IOMMU |
 | `kiln-trace-exporter` | OTLP exporter for trace spans, in a confined process |
 | `kiln-user-network` | Starts passt, which serves a network without privileges |
+| `kiln-event` | Events between threads, on Linux and macOS |
 | `kiln-event-loop` | The epoll loop of the workers and the control thread |
 | `kiln-hypervisor` | The traits for a VM and its vCPUs, and the KVM backend |
+| `kiln-hypervisor-framework` | The backend for Hypervisor.framework of macOS, which `kiln` does not use yet |
 | `kiln-memory` | Guest RAM |
 | `kiln-spec` | The document that describes a VM |
 | `kiln-error-codes` | Stable error codes and their explanations |
@@ -352,10 +354,10 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 is `fuzz/`, which has a target for everything that a guest or a client can reach (decision 0025).
 The modules `proofs` contain proofs with Kani (decision 0223), and are not compiled otherwise.
 
-Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`, `kiln-block` (disk
-I/O), `kiln-tap` and `kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors),
-`kiln-passthrough` (VFIO), `kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a thread enters a
-new network), `kiln-fork`, `kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter` and
-`kiln-image-store` (forks), `kiln-crash-report` (signal handlers), `kiln-jailer`,
-`kiln-program-memory`, `kiln-thread` and `kiln` (the allocator). Every other crate of the program
-forbids it.
+Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`,
+`kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-tap` and
+`kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors), `kiln-passthrough` (VFIO),
+`kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a thread enters a new network), `kiln-fork`,
+`kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter` and `kiln-image-store` (forks),
+`kiln-crash-report` (signal handlers), `kiln-jailer`, `kiln-program-memory`, `kiln-thread` and
+`kiln` (the allocator). Every other crate of the program forbids it.

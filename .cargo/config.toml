@@ -13,6 +13,10 @@ linker = "rust-lld"
 # `pause` 27% (decision 0206).
 rustflags = ["-Cllvm-args=-enable-machine-outliner=never"]
 
+# Signs the tests that create VMs on macOS.
+[target.aarch64-apple-darwin]
+runner = "lab/mac-hypervisor/run-signed"
+
 # The cryptography of TLS is in part C and assembly, which clang compiles for any target. It
 # needs no headers of a C library. Apple's clang looks for some if it hears of musl. Set
 # `AR_...` to another archiver that can handle files of the target if there is no `llvm-ar`.

@@ -1,0 +1,132 @@
+# kiln-hypervisor-framework
+
+Backend of `kiln-hypervisor` for Hypervisor.framework of macOS.
+
+**Runs in** the VM process, mainly on the vCPU threads · **Works on** macOS 26, Apple silicon ·
+**Uses `unsafe`** for the calls of the framework, and for the memory of the guest
+
+This crate is not connected to `kiln-vmm` yet. `kiln run` on a Mac still needs another host.
+
+## The problem
+
+A Mac has no KVM. macOS offers the virtualization support of its processor through a library,
+Hypervisor.framework. The library does less than KVM, and has other rules. This crate hides the
+differences behind the traits of [`kiln-hypervisor`](../kiln-hypervisor/README.md), so the devices
+and the machine of Kiln do not have to know which hypervisor runs them.
+
+A read from a device costs the guest 1.3 µs on an Apple M4, from the instruction until the guest
+continues, without the time in the device.
+
+## Background: Hypervisor.framework
+
+| | KVM | Hypervisor.framework |
+|---|---|---|
+| Interface | files and `ioctl` | functions of a library |
+| VMs per process | any number | one |
+| vCPU | any thread can create it | belongs to the thread that creates it |
+| Interrupt controller | GICv3 with an ITS | GICv3 with a GICv2m frame |
+| Virtual timer, idle vCPU | in the kernel | in the kernel |
+| Start of vCPUs, power-off (PSCI) | in the kernel | left to the VMM |
+| Failed access that the processor does not describe | an exit on request | an exit |
+| Unknown system register | exception in the guest | mostly an exception in the guest, sometimes an exit |
+| Guest pages | the page size of the host | 16 KiB, or 4 KiB from macOS 26 |
+| Permission | access to `/dev/kvm` | a signature with an entitlement |
+
+*PSCI* is the firmware interface through which a guest starts its vCPUs and powers off. A *GICv2m
+frame* is a register that turns a message of a PCI device into a shared interrupt. The content of
+the message is the number of the interrupt. An *ITS* does the same with tables in guest memory.
+
+## How it works
+
+```text
+   control thread                     vCPU thread
+   ──────────────                     ───────────
+   create_vm           hv_vm_create
+   add_memory          hv_vm_map
+   create_vcpu         (nothing)
+   set_register        (stored)
+   start_interrupt_
+     controller        hv_gic_create
+                                      attach_to_thread   hv_vcpu_create, all registers
+                                      run ─┬─ hv_vcpu_run ◄──────────────┐
+                                           ├─ device: DeviceAccess ──────┤
+                                           ├─ PSCI: psci::execute ───────┤
+                                           ├─ else: exception in guest ──┘
+                                           └─ stop, reset or power-off: return
+```
+
+- **Creation of a vCPU.** The framework needs the thread of the vCPU, and an interrupt controller
+  that exists already. KVM needs all vCPUs before the interrupt controller starts. `create_vcpu`
+  therefore only stores the registers, and `attach_to_thread` creates the vCPU. This order satisfies
+  both.
+- **PSCI.** [`psci.rs`](src/psci.rs) implements version 1.0. The vCPUs of a VM share a table of
+  their states ([`vcpu_states.rs`](src/vcpu_states.rs)). A vCPU that is off waits for a change of
+  this table, and not in the guest. A start resets all registers.
+- **Interruption.** `hv_vcpus_exit` stops a vCPU, but an exit for any other reason takes precedence.
+  A guest whose instructions all cause exits would never stop. The vCPU therefore also reads a flag
+  after each exit.
+- **Counter.** Each vCPU has an offset between the counter of the host and its own. All vCPUs of a
+  VM receive the same value when they start to run.
+- **Features.** The processor has the generic model of Apple. The guest does not see SME.
+- **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
+  A program with this crate therefore also starts on older versions of macOS.
+
+## How it fails
+
+- **The guest is hostile.** An access that the processor does not describe, such as `ldp` from a
+  device, causes an external abort in the guest. An unknown call of the firmware returns an error,
+  and an unknown system register is an undefined instruction. None of them ends the VM.
+- **Lost memory.** If the host cannot provide RAM, for example because a file has become shorter,
+  the access causes an exit although the address has memory. The guest repeats it once, because
+  another thread may have added the memory meanwhile. After the second exit, `run` returns
+  `MemoryFault`.
+- **Missing parts.** Doorbells, interrupts from events, devices of the host and the record of
+  written pages do not exist, and their methods return `None`. Saving a vCPU and debugging the guest
+  return `MissingCapability`.
+- **A missing entitlement** is an error of `create_vm`, which names it.
+- **A vCPU in another thread.** The end of the thread destroys the vCPU. Later requests fail.
+
+## Compared with other projects
+
+Firecracker and Cloud Hypervisor do not run on macOS. Decision
+[0261](../../docs/decisions/0261-hypervisor-independent-core.md) compares this backend with QEMU and
+libkrun.
+
+## Code map
+
+| File | Content |
+|---|---|
+| [`src/hypervisor.rs`](src/hypervisor.rs) | `HypervisorFramework`: opens the framework, and reports the features of the host |
+| [`src/vm.rs`](src/vm.rs) | the VM, with memory and interrupts |
+| [`src/vcpu.rs`](src/vcpu.rs) | the vCPU, its registers and its clock |
+| [`src/exits.rs`](src/exits.rs) | the action for each exit |
+| [`src/syndrome.rs`](src/syndrome.rs) | decodes the description of an exit |
+| [`src/exception.rs`](src/exception.rs) | exceptions that Kiln causes in the guest |
+| [`src/registers.rs`](src/registers.rs) | the numbers of the registers, and their values after a reset |
+| [`src/psci.rs`](src/psci.rs) | the firmware interface |
+| [`src/vcpu_states.rs`](src/vcpu_states.rs) | the start and the interruption of vCPUs |
+| [`src/interrupt_controller.rs`](src/interrupt_controller.rs) | the numbers of interrupts |
+| [`src/guest_mappings.rs`](src/guest_mappings.rs) | the memory of the guest, with its owners |
+| [`src/framework.rs`](src/framework.rs), [`src/framework/`](src/framework) | all calls of the framework |
+
+## Tests
+
+```bash
+cargo test -p kiln-hypervisor-framework                # without VMs
+cargo test -p kiln-hypervisor-framework -- --ignored   # with VMs, on a Mac with macOS 26
+```
+
+- The unit tests cover the decoder, the exceptions, PSCI and the states of the vCPUs. Property tests
+  pass arbitrary syndromes and firmware calls.
+- [`tests/guests`](tests/guests) runs guests of a few instructions with 1 MiB of RAM.
+  [`hostile_guests.rs`](tests/guests/hostile_guests.rs) contains those that try to end or block the
+  VMM. Each test ends after 30 s at the latest.
+
+macOS allows only signed programs to create a VM. `.cargo/config.toml` names
+[`run-signed`](../../lab/mac-hypervisor/run-signed) as the runner of Cargo, which signs these tests
+locally.
+
+## Decisions
+
+[0261](../../docs/decisions/0261-hypervisor-independent-core.md): the boundary between Kiln and the
+hypervisor, the oldest version of macOS, and the measurements.

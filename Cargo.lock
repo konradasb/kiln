@@ -1083,6 +1083,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-hypervisor-framework"
+version = "1.0.1"
+dependencies = [
+ "kiln-hypervisor",
+ "kiln-memory",
+ "kiln-units",
+ "libc",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "kiln-identity"
 version = "1.0.1"
 dependencies = [

@@ -1,0 +1,126 @@
+//! Registers and the counter, before and after the vCPU belongs to a thread.
+
+use std::time::Duration;
+
+use kiln_hypervisor::{
+    FeatureRegister, FloatingPointRegister, HostFeatures, RegisterId, VcpuClock, VcpuStart,
+    counter_frequency,
+};
+use kiln_hypervisor_framework::HypervisorFramework;
+
+use crate::guest::{DEVICE, Guest, RAM, guest_code, power_off, write};
+
+guest_code! {
+    /// Reports registers that the test has set, and changes them.
+    fn report_registers() {
+        "mov x9, #0x20000000"
+        "str x5, [x9]"
+        "mov x1, #0x300000"
+        "msr cpacr_el1, x1"
+        "isb"
+        "mrs x1, fpcr"
+        "str x1, [x9]"
+        "umov x1, v3.d[1]"
+        "str x1, [x9]"
+        "mrs x1, tpidr_el1"
+        "str x1, [x9]"
+        "mrs x1, id_aa64pfr1_el1"
+        "str x1, [x9]"
+        "mrs x1, midr_el1"
+        "str x1, [x9]"
+        "mov x5, #6"
+        "movi v3.16b, #1"
+    }
+
+    /// Reports the virtual counter.
+    fn report_counter() {
+        "mov x9, #0x20000000"
+        "isb"
+        "mrs x0, cntvct_el0"
+        "str x0, [x9]"
+    }
+}
+
+/// The second feature register of the processor, which declares SME.
+const FEATURES: FeatureRegister = FeatureRegister::new(4, 1);
+
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn registers_are_the_same_before_and_after_the_start() {
+    let mut guest = Guest::new(&[report_registers(), power_off()]);
+    let x5 = RegisterId::general(5).unwrap();
+    let (vector, control) = (
+        FloatingPointRegister::Vector(3),
+        FloatingPointRegister::Control,
+    );
+    let ids = [FEATURES.into(), RegisterId::MAIN_ID];
+    let features = HypervisorFramework::open().unwrap().vcpu_features(&ids);
+    let [(_, processor), (_, model)] = features.unwrap().registers[..] else {
+        panic!("a register is missing");
+    };
+    let vcpu = guest.vcpu();
+    vcpu.set_register(x5, 5).unwrap();
+    vcpu.set_register(RegisterId::KERNEL_THREAD_POINTER, 9)
+        .unwrap();
+    vcpu.set_floating_point_register(vector, 8 << 64).unwrap();
+    vcpu.set_floating_point_register(control, 1 << 22).unwrap();
+    assert_eq!(vcpu.register(x5).unwrap(), 5);
+    assert_eq!(vcpu.floating_point_register(vector).unwrap(), 8 << 64);
+    assert_eq!(vcpu.register(FEATURES.into()).unwrap(), processor);
+    assert_eq!(processor >> 24 & 0xf, 0, "the guest has SME");
+
+    let reported = [5, 1 << 22, 8, 9, processor, model];
+    assert_eq!(guest.run(), reported.map(|value| write(DEVICE, value)));
+    let vcpu = guest.vcpu();
+    assert_eq!(vcpu.register(x5).unwrap(), 6);
+    let ones = u128::from_le_bytes([1; 16]);
+    assert_eq!(vcpu.floating_point_register(vector).unwrap(), ones);
+    assert_eq!(vcpu.floating_point_register(control).unwrap(), 1 << 22);
+
+    vcpu.initialise(VcpuStart::Running).unwrap();
+    assert_eq!(vcpu.register(x5).unwrap(), 0);
+    assert_eq!(vcpu.floating_point_register(vector).unwrap(), 0);
+    assert_eq!(vcpu.register(RegisterId::PROCESSOR_STATE).unwrap(), 0x3c5);
+}
+
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn constant_registers_cannot_change() {
+    let mut guest = Guest::new(&[power_off()]);
+    let vcpu = guest.vcpu();
+    for id in [FEATURES.into(), RegisterId::AFFINITY, RegisterId::MAIN_ID] {
+        let value = vcpu.register(id).unwrap();
+        vcpu.set_register(id, value).unwrap();
+        assert!(vcpu.set_register(id, value ^ 1).is_err());
+    }
+    assert!(vcpu.set_register(RegisterId::VIRTUAL_COUNTER, 0).is_err());
+}
+
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn the_counter_continues_from_its_saved_value() {
+    let mut guest = Guest::new(&[report_counter(), power_off()]);
+    let at = guest.vm.clock().unwrap();
+    let clock = VcpuClock {
+        virtual_counter: 1 << 40,
+        physical_counter: None,
+    };
+    let vcpu = guest.vcpu();
+    vcpu.set_clock(&clock, &at).unwrap();
+    assert!(vcpu.clock(&at).unwrap().virtual_counter.abs_diff(1 << 40) < 1000);
+
+    std::thread::sleep(Duration::from_millis(20));
+    let accesses = guest.run();
+    let elapsed = guest.vm.clock().unwrap().host_counter - at.host_counter;
+    let [crate::guest::Access::Write(DEVICE, value)] = &accesses[..] else {
+        panic!("{accesses:?}");
+    };
+    let counter = u64::from_le_bytes(value.as_slice().try_into().unwrap());
+    let ticks = counter - (1 << 40);
+    assert!(ticks >= counter_frequency() / 50, "{ticks} ticks");
+    assert!(ticks <= elapsed + 1000, "{ticks} of {elapsed} ticks");
+    assert_eq!(
+        guest.vcpu().register(RegisterId::PROGRAM_COUNTER).unwrap() & !0xfff,
+        RAM
+    );
+}
