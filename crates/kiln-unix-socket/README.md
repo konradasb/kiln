@@ -85,7 +85,7 @@ files. Linux limits a message to 253 files.
 | `messages.rs` | `receive_message`: messages of a fixed size with files, for the servers that all VMs of a family share |
 | `own_descriptors.rs` | access to inherited file descriptors by number |
 | `guest_descriptors.rs` | the file descriptors that a guest can occupy |
-| `peer.rs` | whether the program at the other end has finished or closed the connection, and its process ID |
+| `peer.rs` | whether the program at the other end has finished or closed the connection, and its process ID; the end of a connection in both directions |
 | `linux.rs`, `macos.rs` | the system calls that differ between the two systems |
 
 ## Tests

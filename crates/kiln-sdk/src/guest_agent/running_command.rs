@@ -1,11 +1,10 @@
 //! A running command in a guest: its events, input and signals.
 
-use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_agent_protocol::{Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError};
-use kiln_unix_socket::BlockingReader;
+use kiln_unix_socket::{BlockingReader, end_connection};
 
 use super::AgentError;
 use crate::timed_stream::is_closed_by_peer;
@@ -84,7 +83,7 @@ impl RunningCommand {
     /// is killed, as on drop.
     pub fn close(&self) {
         // The connection may be closed already.
-        let _ = self.connection.shutdown(Shutdown::Both);
+        let _ = end_connection(&self.connection);
     }
 
     /// Sends a message, unless the command has ended.

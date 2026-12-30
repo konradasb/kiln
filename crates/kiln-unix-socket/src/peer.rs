@@ -1,5 +1,7 @@
 //! The state of the program at the other end of a Unix socket.
 
+use std::io::{self, ErrorKind};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -21,6 +23,21 @@ pub fn has_hung_up(stream: &UnixStream) -> bool {
     system::has_hung_up(stream)
 }
 
+/// Ends both directions of a connection, also for other threads that use it.
+///
+/// macOS refuses to end both directions together if the other program has already ended its own.
+/// This function then ends the remaining one.
+///
+/// # Errors
+///
+/// Fails if both directions have already ended.
+pub fn end_connection(stream: &UnixStream) -> io::Result<()> {
+    match stream.shutdown(Shutdown::Both) {
+        Err(error) if error.kind() == ErrorKind::NotConnected => stream.shutdown(Shutdown::Write),
+        result => result,
+    }
+}
+
 /// Returns the process that has created the other end, or `None` if the system does not know it.
 /// For a connection to a listening socket, it is the process that listened first.
 #[must_use]
@@ -39,9 +56,20 @@ pub(crate) fn has_event(stream: &UnixStream, requested: PollFlags, expected: Pol
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
-    use std::net::Shutdown;
 
     use super::*;
+
+    #[test]
+    fn a_connection_ends_after_the_other_program_has_ended_its_direction() {
+        for has_ended_before in [false, true] {
+            let (here, there) = UnixStream::pair().unwrap();
+            if has_ended_before {
+                there.shutdown(Shutdown::Write).unwrap();
+            }
+            end_connection(&here).unwrap();
+            assert!(has_finished(&there));
+        }
+    }
 
     #[test]
     fn the_end_of_one_direction_differs_from_the_end_of_both() {

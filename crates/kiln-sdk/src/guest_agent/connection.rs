@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use kiln_agent_protocol::{
     FromGuest, FromHost, MAX_CONTENT_SIZE, MessageReader, PORT, ProtocolError, Reason, Request,
 };
-use kiln_unix_socket::BlockingReader;
+use kiln_unix_socket::{BlockingReader, end_connection};
 
 use super::{AgentError, GuestAgent};
 use crate::timed_stream::{Limits, TimedStream, deadline_after};
@@ -181,7 +181,7 @@ impl GuestConnection {
     ///
     /// Fails if the connection has already ended.
     pub fn abort(&self) -> io::Result<()> {
-        self.stream.shutdown(Shutdown::Both)
+        end_connection(&self.stream)
     }
 
     /// Sets the time limit for each read, or removes it. After the limit, a read fails with
