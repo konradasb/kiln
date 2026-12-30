@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -451,6 +452,30 @@ func TestATreeIsCopiedOut(t *testing.T) {
 	}
 	if target, _ := os.Readlink(filepath.Join(site, "link")); target != "/etc" {
 		t.Error(target)
+	}
+}
+
+func TestACopyWithoutAnAgentClosesItsDirectory(t *testing.T) {
+	// The garbage collector would close the directory later.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	unused := func() int {
+		descriptor, err := syscall.Open("/dev/null", syscall.O_RDONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer syscall.Close(descriptor)
+		return descriptor
+	}
+	agent := NewAgent(filepath.Join(scratch(t), "nothing"))
+	const attempts = 20
+	before := unused()
+	for range attempts {
+		if err := agent.CopyOut(t.Context(), "/etc", t.TempDir()); !errors.Is(err, ErrNotConnected) {
+			t.Error(err)
+		}
+	}
+	if after := unused(); after >= before+attempts {
+		t.Errorf("%d files are still open", after-before)
 	}
 }
 

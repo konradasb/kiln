@@ -90,14 +90,17 @@ func (a *Agent) CopyOut(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	return a.converse(ctx, func(conn net.Conn) error {
+	err = a.converse(ctx, func(conn net.Conn) error {
 		request := agentRequest{ReadFiles: &readFiles{Path: from}}
-		err := writeDocument(conn, messageRequest, request)
-		if err == nil {
-			err = receiveTree(conn, destination)
+		if err := writeDocument(conn, messageRequest, request); err != nil {
+			return err
 		}
-		return errors.Join(err, destination.close())
+		return receiveTree(conn, destination)
 	})
+	if closed := destination.close(); err == nil {
+		err = closed
+	}
+	return err
 }
 
 // converse connects to the agent, and closes the connection when the context

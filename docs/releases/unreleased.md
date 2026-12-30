@@ -695,3 +695,5 @@ the release page on GitHub shows this text.
 - The end of the context ends `Client.StreamSnapshot` of the Go SDK for a VM on another host, also
   if the output is the standard output and its reader has stopped. Previously, the call blocked
   until the reader continued.
+- `Agent.CopyOut` of the Go SDK closes the destination directory if the agent does not answer.
+  Previously, the directory stayed open until the next garbage collection.
