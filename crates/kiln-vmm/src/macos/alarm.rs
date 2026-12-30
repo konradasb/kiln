@@ -8,16 +8,22 @@ use std::time::Duration;
 
 use rustix::event::kqueue::kqueue;
 use rustix::io::{FdFlags, fcntl_setfd};
-use rustix::time::{ClockId, clock_gettime};
 
 /// The longest time of a timer, about 146 years.
 const MAX_NANOSECONDS: i64 = i64::MAX / 2;
 
+unsafe extern "C" {
+    /// Returns the time of a clock in nanoseconds.
+    safe fn clock_gettime_nsec_np(clock: libc::clockid_t) -> u64;
+}
+
 /// Returns the time since the boot of the host, including the time during which it was suspended.
+///
+/// The clock is that of the timer. `CLOCK_MONOTONIC` also includes a suspension, but follows the
+/// adjustments of the wall clock. The timer could then expire before the deadline, and the control
+/// thread would not sleep until the deadline.
 pub(crate) fn time_since_boot() -> Duration {
-    // On this system, only this clock includes a suspension. The kernel never returns a negative
-    // time for it.
-    Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap_or_default()
+    Duration::from_nanos(clock_gettime_nsec_np(libc::CLOCK_MONOTONIC_RAW))
 }
 
 /// Returns a file that is readable from this time after the boot on.
@@ -52,4 +58,23 @@ pub(crate) fn alarm_at(time: Duration) -> io::Result<OwnedFd> {
         return Err(io::Error::last_os_error());
     }
     Ok(queue)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe extern "C" {
+        /// Returns the clock of the timer in units of the processor counter.
+        safe fn mach_continuous_time() -> u64;
+    }
+
+    #[test]
+    fn the_time_is_that_of_the_timer() {
+        let ticks = u128::from(mach_continuous_time());
+        let frequency = u128::from(kiln_hypervisor::counter_frequency());
+        let nanoseconds = ticks * 1_000_000_000 / frequency;
+        let timer = Duration::from_nanos(nanoseconds.try_into().unwrap());
+        assert!(time_since_boot().abs_diff(timer) < Duration::from_secs(1));
+    }
 }

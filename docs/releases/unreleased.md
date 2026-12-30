@@ -744,3 +744,5 @@ the release page on GitHub shows this text.
 - On macOS, the report of a crash in a library of the system names the library and the offset in it.
   Previously, it contained a wrong offset in Kiln. A nearly full pipe as standard error no longer
   keeps a crashed process from its end.
+- On macOS, the timer for `lifecycle.deadline` uses the same clock as the deadline. Previously, an
+  adjustment of the wall clock could make the process of the VM busy shortly before the deadline.
