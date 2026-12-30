@@ -124,8 +124,8 @@ pub fn add_file<T, E: From<FileError>>(
 ) -> Result<T, E> {
     let path = directory.join(name);
     let unfinished = directory.join(format!("{name}.unfinished"));
-    // An interrupted attempt leaves its file behind. The name can also be a link in a directory from
-    // elsewhere, whose target must not change, so the file is always a new one.
+    // An interrupted attempt leaves its file behind. The name can also be a link in a directory
+    // from elsewhere, whose target must not change, so the file is always a new one.
     match fs::remove_file(&unfinished) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
             return Err(of_file(&unfinished)(error).into());

@@ -315,8 +315,8 @@ impl Server {
         Ok(())
     }
 
-    /// Receives a system call, and closes a listener that fails. On a host without `io_uring`, no VM
-    /// has sent one, so the server accepts any file as a listener. The other VMs still need the
+    /// Receives a system call, and closes a listener that fails. On a host without `io_uring`, no
+    /// VM has sent one, so the server accepts any file as a listener. The other VMs still need the
     /// server for connections.
     fn receive_call(&mut self) -> Option<TrappedCall> {
         let received = self.listener.as_ref()?.receive();
