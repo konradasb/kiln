@@ -618,3 +618,5 @@ the release page on GitHub shows this text.
 - A guest that changes its hotplug memory during a migration, or reboots, can be migrated. The guest
   changes its memory only after the migration. Previously, the migration failed at its end with
   `KILN-E0520`.
+- `kiln reclaim` also succeeds if the guest has unplugged a part of the reported memory in the
+  meantime. Previously, the command failed, and the host regained only a part of the memory.

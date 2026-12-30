@@ -45,6 +45,43 @@ impl HintedMemory {
         }
         Self(pages)
     }
+
+    /// Discards the reported pages except for the `written` ones, and returns the size of their
+    /// resident part. The guest can have unplugged a part of the reported memory since then.
+    fn discard(self, memory: &GuestMemory, written: &PageSet) -> Result<ByteSize, MachineError> {
+        let Self(mut free) = self;
+        free.remove_all(written);
+        free.remove_all(&unplugged_pages(memory));
+        let mut discarded = ByteSize::ZERO;
+        for pages in free.ranges() {
+            let bytes = pages.start.saturating_mul(PAGE_SIZE)..pages.end.saturating_mul(PAGE_SIZE);
+            for part in memory.parts_of_whole_file(bytes) {
+                let resident = memory.resident_size(part)?;
+                memory.forget(part)?;
+                discarded = discarded.checked_add(resident).unwrap_or(discarded);
+            }
+        }
+        Ok(discarded)
+    }
+}
+
+/// Returns the pages of the pluggable memory that are not plugged.
+fn unplugged_pages(memory: &GuestMemory) -> PageSet {
+    let page_count = memory.whole_file_size() / PAGE_SIZE;
+    let mut unplugged = PageSet::new(page_count);
+    if memory.pluggable().is_none() {
+        return unplugged;
+    }
+    let mut usable = PageSet::new(page_count);
+    for range in memory.usable_ranges() {
+        if let Some(start) = memory.position_in_whole_file(range.start) {
+            let end = start.saturating_add(range.size.as_u64());
+            usable.insert_range(start / PAGE_SIZE..end / PAGE_SIZE);
+        }
+    }
+    unplugged.insert_range(0..page_count);
+    unplugged.remove_all(&usable);
+    unplugged
 }
 
 impl RunningMachine {
@@ -80,20 +117,8 @@ impl RestingMachine {
     /// Fails if the host cannot report the written pages or the resident pages.
     pub(crate) fn discard(&mut self, hinted: HintedMemory) -> Result<ByteSize, MachineError> {
         let parts = &mut self.parts;
-        let memory = parts.board.memory().clone();
         let written = parts.take_logged_pages()?;
-        let HintedMemory(mut free) = hinted;
-        free.remove_all(&written);
-        let mut discarded = ByteSize::ZERO;
-        for pages in free.ranges() {
-            let bytes = pages.start.saturating_mul(PAGE_SIZE)..pages.end.saturating_mul(PAGE_SIZE);
-            for part in memory.parts_of_whole_file(bytes) {
-                let resident = memory.resident_size(part)?;
-                memory.forget(part)?;
-                discarded = discarded.checked_add(resident).unwrap_or(discarded);
-            }
-        }
-        Ok(discarded)
+        hinted.discard(parts.board.memory(), &written)
     }
 }
 
@@ -162,5 +187,41 @@ impl Parts {
     /// Returns whether the hypervisor logs the writes of the guest.
     pub(crate) fn has_write_log(&self) -> bool {
         take_written_pages(&*self.board.vm, self.board.memory()).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_memory::{Backing, pluggable_range, x86_64_layout};
+
+    use super::*;
+
+    #[test]
+    fn unplugged_memory_does_not_prevent_the_discard_of_the_rest() {
+        let size = ByteSize::from_mib(2);
+        let boot = x86_64_layout(size);
+        let more = pluggable_range(&boot, ByteSize::from_mib(6), size).unwrap();
+        let memory = GuestMemory::with_pluggable(&boot, Some(more), Backing::Private).unwrap();
+        let block = |number: u32| {
+            let start = more.range.start.checked_add(ByteSize::from_mib(2 * number));
+            let start = start.unwrap();
+            RamRange { start, size }
+        };
+        for number in 0..3 {
+            memory.plug(block(number)).unwrap();
+            memory.write(block(number).start, &7_u64).unwrap();
+        }
+        let hint = RamRange {
+            start: more.range.start,
+            size: ByteSize::from_mib(6),
+        };
+        let hinted = HintedMemory::new(&memory, vec![hint]);
+        memory.unplug(block(1)).unwrap();
+        let written = PageSet::new(memory.whole_file_size() / PAGE_SIZE);
+        let discarded = hinted.discard(&memory, &written).unwrap();
+        assert!(discarded >= ByteSize::from_bytes(2 * PAGE_SIZE));
+        for number in [0, 2] {
+            assert_eq!(memory.read::<u64>(block(number).start).unwrap(), 0);
+        }
     }
 }
