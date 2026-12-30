@@ -40,7 +40,11 @@ impl Membership {
         let mut fields = fields.split(' ').skip(1);
         let state = fields.next()?;
         let _parent = fields.next()?;
-        let mut id = || Pid::from_raw(fields.next()?.parse().ok()?);
+        // An ID is 0 for the kernel, and can be -1 for a process that is exiting.
+        let mut id = || {
+            let id = fields.next()?.parse().ok()?;
+            (id > 0).then(|| Pid::from_raw(id)).flatten()
+        };
         let (group, session) = (id()?, id()?);
         (!["Z", "X"].contains(&state)).then_some(Self { group, session })
     }
@@ -60,6 +64,8 @@ mod tests {
         assert_eq!(ids(b"7 (a) R 1 2 3) S 1 5 4 0 -1"), Some((5, 4)));
         assert_eq!(ids(b"7 (\xff) S 1 5 4"), Some((5, 4)));
         assert_eq!(ids(b"7 (sh) Z 1 5 4 0 -1"), None);
+        assert_eq!(ids(b"7 (sh) X 0 -1 -1 0 -1"), None);
+        assert_eq!(ids(b"7 (sh) S 0 -1 -1 0 -1"), None);
         assert_eq!(ids(b"2 (kthreadd) S 0 0 0 0 -1"), None);
         assert_eq!(ids(b""), None);
     }
