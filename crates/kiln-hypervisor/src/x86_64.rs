@@ -6,7 +6,9 @@
 
 mod clocks;
 mod hyper_v;
+mod pending_events;
 mod registers;
+pub mod vcpu_state;
 
 use std::time::Duration;
 

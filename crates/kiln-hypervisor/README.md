@@ -215,8 +215,8 @@ The traits of Cloud Hypervisor cover more: three processor architectures, and co
 | `hypervisor.rs`, `vm.rs`, `vcpu.rs` | the main traits |
 | `doorbell_controller.rs`, `interrupt_controller.rs`, `signals.rs` | doorbells and interrupts |
 | `pluggable_memory_controller.rs`, `read_only_memory_controller.rs` | memory hotplug and read-only memory |
-| `x86_64.rs`, `x86_64/` | the traits and types for x86-64: `cpuid`, registers and clocks |
-| `aarch64.rs`, `aarch64/` | the traits and types for aarch64: registers, counters and the addresses of the GIC |
+| `x86_64.rs`, `x86_64/` | the traits and types for x86-64: `cpuid`, registers, clocks and the state of a vCPU |
+| `aarch64.rs`, `aarch64/` | the traits and types for aarch64: registers, counters, and the states of a vCPU and of the GIC |
 | `kvm.rs` | opening KVM, and its required capabilities |
 | `kvm/vm.rs`, `kvm/memory_slots.rs` | the VM and its memory slots |
 | `kvm/vcpu.rs`, `kvm/interruption.rs` | the run loop, and the signal |
@@ -224,14 +224,14 @@ The traits of Cloud Hypervisor cover more: three processor architectures, and co
 | `statistics.rs`, `kvm/statistics.rs` | the statistics that KVM collects for a vCPU |
 | `kvm/x86_64.rs` | `cpuid`, model-specific registers and the preparation of a VM |
 | `kvm/x86_64/vcpu.rs`, `kvm/x86_64/registers.rs` | the registers of a vCPU |
-| `kvm/x86_64/vcpu_state.rs`, `kvm/x86_64/vcpu_state/` | the complete state of a vCPU |
+| `kvm/x86_64/vcpu_state.rs`, `kvm/x86_64/vcpu_state/` | access to the complete state of a vCPU |
 | `kvm/x86_64/hyper_v.rs`, `x86_64/hyper_v.rs` | the Hyper-V interface, for Windows |
 | `kvm/x86_64/vcpu_clock.rs`, `kvm/x86_64/vm_clock.rs` | the clocks |
 | `kvm/aarch64.rs` | the preparation of a VM: processor type, features and address size |
 | `kvm/aarch64/interrupt_controller.rs` | the GICv3 and the ITS |
 | `kvm/aarch64/interrupt_controller_state.rs` | the save, the restore and the reset of the GICv3 and the ITS |
 | `kvm/aarch64/device.rs` | the attributes of a device in KVM |
-| `kvm/aarch64/vcpu.rs`, `kvm/aarch64/vcpu_state.rs` | the registers and the complete state of a vCPU |
+| `kvm/aarch64/vcpu.rs`, `kvm/aarch64/vcpu_state.rs` | access to the registers and the complete state of a vCPU |
 | `kvm/aarch64/external_abort.rs` | external aborts for accesses that KVM cannot decode |
 | `kvm/aarch64/writable_features.rs` | the feature registers that a VMM can limit |
 | `kvm/aarch64/vcpu_clock.rs` | the counters |

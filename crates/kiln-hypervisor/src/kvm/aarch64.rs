@@ -25,14 +25,12 @@ use super::vm::KvmVm;
 use super::{Kvm, refused};
 use crate::aarch64::host_counter;
 use crate::{
-    ClockReading, GicAddresses, HostFeatures, HypervisorError, INTERRUPT_PINS, VmArchitecture,
+    ClockReading, GicAddresses, HostFeatures, HypervisorError, INTERRUPT_PINS,
+    InterruptControllerState, VmArchitecture, WritableFeatures,
 };
 pub(super) use debugging::{set_debugging, trap};
 use interrupt_controller::Gic;
-pub use interrupt_controller_state::InterruptControllerState;
 pub(super) use vcpu::{VcpuDetails, report_pause};
-pub use vcpu_state::VcpuState;
-pub use writable_features::WritableFeatures;
 
 /// The KVM capabilities that only aarch64 requires, with their names for error messages. The
 /// creation of a VM checks for the interrupt controller. KVM supports doorbells for any value, but
@@ -168,6 +166,6 @@ impl VmArchitecture for KvmVm {
     }
 
     fn writable_features(&self) -> Result<WritableFeatures, HypervisorError> {
-        WritableFeatures::read(&self.machine.file)
+        writable_features::read(&self.machine.file)
     }
 }

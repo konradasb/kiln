@@ -30,7 +30,9 @@ mod x86_64;
 pub use aarch64::{
     ClockReading, FeatureRegister, FloatingPointRegister, GicAddresses, HostFeatures,
     INTERRUPT_PINS, RegisterId, VcpuClock, VcpuRegisters, VcpuStart, VmArchitecture,
-    counter_frequency, vcpu_affinity,
+    WritableFeatures, counter_frequency, interrupt_controller_state,
+    interrupt_controller_state::InterruptControllerState, vcpu_affinity, vcpu_state,
+    vcpu_state::VcpuState,
 };
 pub use debugging::Debugging;
 pub use device_memory_controller::DeviceMemoryController;
@@ -38,21 +40,19 @@ pub use doorbell_controller::DoorbellController;
 pub use error::HypervisorError;
 pub use hypervisor::Hypervisor;
 pub use interrupt_controller::InterruptController;
-#[cfg(target_arch = "aarch64")]
-pub use kvm::{InterruptControllerState, WritableFeatures};
-pub use kvm::{Kvm, VcpuInterrupter, VcpuState};
+pub use kvm::Kvm;
 pub use pluggable_memory_controller::PluggableMemoryController;
 pub use read_only_memory_controller::ReadOnlyMemoryController;
 pub use signals::{
     Doorbell, DoorbellAddress, DoorbellValue, Gsi, InterruptMessage, InterruptRoute,
 };
 pub use statistics::{Statistic, StatisticValue, StatisticsSource};
-pub use vcpu::{DeviceAccess, Vcpu, VcpuAvailability, VcpuStop};
+pub use vcpu::{DeviceAccess, Vcpu, VcpuAvailability, VcpuInterrupter, VcpuStop};
 pub use vm::Vm;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     ARCH_CAPABILITIES, ClockReading, CpuidLeaf, DescriptorTable, ExtendedRegisters,
     GeneralRegisters, HYPER_V_INTERFACE, HYPER_V_SIGNATURE, HostFeatures, INTERRUPT_PINS,
     MICROCODE_REVISION, ModelRegister, Segment, SystemRegisters, VcpuClock, VcpuRegisters,
-    VmArchitecture, declares_hyper_v,
+    VmArchitecture, declares_hyper_v, vcpu_state, vcpu_state::VcpuState,
 };

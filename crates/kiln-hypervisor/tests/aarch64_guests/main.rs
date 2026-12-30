@@ -87,7 +87,7 @@ fn the_host_has_guest_addresses_of_at_most_40_bits() {
 type RunningVcpu = JoinHandle<(Box<dyn Vcpu>, VcpuStop, Vec<Access>)>;
 
 /// Runs a vCPU on a thread of its own.
-fn run_on_thread(mut vcpu: Box<dyn Vcpu>) -> (RunningVcpu, VcpuInterrupter) {
+fn run_on_thread(mut vcpu: Box<dyn Vcpu>) -> (RunningVcpu, Box<dyn VcpuInterrupter>) {
     let (sender, interrupter) = channel();
     let thread = thread::spawn(move || {
         sender.send(vcpu.attach_to_thread().unwrap()).unwrap();

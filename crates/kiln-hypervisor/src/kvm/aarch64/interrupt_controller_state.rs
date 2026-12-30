@@ -1,4 +1,4 @@
-//! The state of the interrupt controller, for snapshots and for a reset.
+//! Access to the state of the interrupt controller, for snapshots and for a reset.
 //!
 //! The state consists of registers and of tables in the guest memory. The guest has reserved memory
 //! for these tables, and KVM writes them there only on request. Each list of registers has the
@@ -10,12 +10,12 @@ use kvm_bindings::{
     KVM_DEV_ARM_VGIC_GRP_ITS_REGS, KVM_DEV_ARM_VGIC_GRP_REDIST_REGS,
     KVM_DEV_ARM_VGIC_SAVE_PENDING_TABLES,
 };
-use serde::{Deserialize, Serialize};
 
 use super::super::refused;
 use super::device::{Attribute, Device};
 use super::interrupt_controller::{Gic, PRIVATE_INTERRUPTS};
-use crate::{HypervisorError, INTERRUPT_PINS, vcpu_affinity};
+use crate::interrupt_controller_state::{RegisterValue, VcpuInterruptState};
+use crate::{HypervisorError, INTERRUPT_PINS, InterruptControllerState, vcpu_affinity};
 
 /// The offsets of the registers of the distributor. A register with an array has an element for
 /// each interrupt.
@@ -114,35 +114,6 @@ mod translation_service {
         [VERSION, COMMAND_QUEUE, 0x90, 0x88, 0x100, 0x108, CONTROL];
 }
 
-/// The state of the interrupt controller, except its tables in the guest memory.
-///
-/// The state can be from an untrusted source. KVM rejects or ignores unknown registers and
-/// impossible values. All other invalid states affect only the guest.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct InterruptControllerState {
-    /// The registers of the distributor.
-    distributor: Vec<RegisterValue>,
-    /// The registers for each vCPU, by index.
-    vcpus: Vec<VcpuInterruptState>,
-    /// The registers of the ITS.
-    translation_service: Vec<RegisterValue>,
-}
-
-/// The part of the interrupt controller that belongs to a vCPU.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-struct VcpuInterruptState {
-    /// The registers of the redistributor.
-    redistributor: Vec<RegisterValue>,
-    /// The system registers of the vCPU interface.
-    interface: Vec<RegisterValue>,
-}
-
-/// The offset or the encoding of a register, and its value.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct RegisterValue(u32, u64);
-
 /// A group of registers in one of the devices of KVM.
 #[derive(Clone, Copy, Debug)]
 struct RegisterGroup<'a> {
@@ -202,7 +173,7 @@ impl Gic {
                 .perform(control(operation))
                 .map_err(refused("write the interrupt tables to the guest memory"))?;
         }
-        Ok(self.read_registers()?.without_unknown_active_priorities())
+        Ok(without_unknown_active_priorities(self.read_registers()?))
     }
 
     /// Sets the state. The guest memory must contain the tables. No vCPU may run.
@@ -239,7 +210,7 @@ impl Gic {
 
     /// Resets the interrupt controller to the state after its start. No vCPU may run.
     pub(super) fn reset(&self) -> Result<(), HypervisorError> {
-        self.restore(&self.read_registers()?.after_reset())
+        self.restore(&after_reset(self.read_registers()?))
     }
 
     /// Returns the state without writing the tables.
@@ -340,79 +311,79 @@ impl Gic {
     }
 }
 
-impl InterruptControllerState {
-    /// Returns the state without active priorities that belong to no active interrupt.
-    ///
-    /// A vCPU that handles a message-signalled interrupt has an active priority, which masks other
-    /// interrupts until the vCPU signals the end of the interrupt. The architecture has no active
-    /// state for this type of interrupt, so a restored interrupt controller does not know the
-    /// interrupt. Not every host then clears the priority at the end of the interrupt: a host that
-    /// is a VM on an Apple M4 does not. The vCPU would never receive an interrupt again. Without
-    /// the priority, the end of the interrupt has no effect.
-    fn without_unknown_active_priorities(mut self) -> Self {
-        let active_pins = value_of(&self.distributor, shared_register(distributor::ACTIVE));
-        let targets = |affinity: u32| {
-            let pins = (0..INTERRUPT_PINS).filter(|pin| active_pins >> pin & 1 != 0);
-            let mut registers = pins.map(|pin| {
-                let interrupt = PRIVATE_INTERRUPTS.saturating_add(pin);
-                distributor::TARGETS.saturating_add(interrupt.saturating_mul(8))
-            });
-            registers.any(|register| value_of(&self.distributor, register) == u64::from(affinity))
-        };
-        let private = redistributor::PRIVATE | distributor::ACTIVE;
-        for (index, vcpu) in (0..).zip(&mut self.vcpus) {
-            if value_of(&vcpu.redistributor, private) != 0 || targets(vcpu_affinity(index)) {
-                continue;
-            }
-            for RegisterValue(register, value) in &mut vcpu.interface {
-                let is_priority = |first| (first..=first | 0b11).contains(register);
-                if vcpu_interface::ACTIVE_PRIORITIES
-                    .into_iter()
-                    .any(is_priority)
-                {
-                    *value = 0;
-                }
+/// Returns the state without active priorities that belong to no active interrupt.
+///
+/// A vCPU that handles a message-signalled interrupt has an active priority, which masks other
+/// interrupts until the vCPU signals the end of the interrupt. The architecture has no active
+/// state for this type of interrupt, so a restored interrupt controller does not know the
+/// interrupt. Not every host then clears the priority at the end of the interrupt: a host that
+/// is a VM on an Apple M4 does not. The vCPU would never receive an interrupt again. Without
+/// the priority, the end of the interrupt has no effect.
+fn without_unknown_active_priorities(
+    mut state: InterruptControllerState,
+) -> InterruptControllerState {
+    let active_pins = value_of(&state.distributor, shared_register(distributor::ACTIVE));
+    let targets = |affinity: u32| {
+        let pins = (0..INTERRUPT_PINS).filter(|pin| active_pins >> pin & 1 != 0);
+        let mut registers = pins.map(|pin| {
+            let interrupt = PRIVATE_INTERRUPTS.saturating_add(pin);
+            distributor::TARGETS.saturating_add(interrupt.saturating_mul(8))
+        });
+        registers.any(|register| value_of(&state.distributor, register) == u64::from(affinity))
+    };
+    let private = redistributor::PRIVATE | distributor::ACTIVE;
+    for (index, vcpu) in (0..).zip(&mut state.vcpus) {
+        if value_of(&vcpu.redistributor, private) != 0 || targets(vcpu_affinity(index)) {
+            continue;
+        }
+        for RegisterValue(register, value) in &mut vcpu.interface {
+            let is_priority = |first| (first..=first | 0b11).contains(register);
+            if vcpu_interface::ACTIVE_PRIORITIES
+                .into_iter()
+                .any(is_priority)
+            {
+                *value = 0;
             }
         }
-        self
     }
+    state
+}
 
-    /// Returns the state after a reset of the same interrupt controller. Registers that describe
-    /// the interrupt controller keep their values. The state does not contain the addresses of the
-    /// tables, which have no specified value after a reset, and the registers of the ITS, which
-    /// [`Gic::clear`] resets.
-    fn after_reset(mut self) -> Self {
-        for RegisterValue(register, value) in &mut self.distributor {
-            match *register {
-                distributor::VERSION | distributor::FEATURES => {}
-                // Without a security extension, all interrupts are in group 1.
-                distributor::GROUPS..distributor::ENABLED => *value = u32::MAX.into(),
-                // KVM starts with edge detection for all shared interrupts.
-                distributor::DETECTION..distributor::TARGETS => *value = 0xaaaa_aaaa,
-                _ => *value = 0,
-            }
+/// Returns the state after a reset of the same interrupt controller. Registers that describe
+/// the interrupt controller keep their values. The state does not contain the addresses of the
+/// tables, which have no specified value after a reset, and the registers of the ITS, which
+/// [`Gic::clear`] resets.
+fn after_reset(mut state: InterruptControllerState) -> InterruptControllerState {
+    for RegisterValue(register, value) in &mut state.distributor {
+        match *register {
+            distributor::VERSION | distributor::FEATURES => {}
+            // Without a security extension, all interrupts are in group 1.
+            distributor::GROUPS..distributor::ENABLED => *value = u32::MAX.into(),
+            // KVM starts with edge detection for all shared interrupts.
+            distributor::DETECTION..distributor::TARGETS => *value = 0xaaaa_aaaa,
+            _ => *value = 0,
         }
-        for vcpu in &mut self.vcpus {
-            vcpu.redistributor
-                .retain(|RegisterValue(register, _)| !redistributor::TABLES.contains(register));
-            for RegisterValue(register, value) in &mut vcpu.redistributor {
-                *value = match register.checked_sub(redistributor::PRIVATE) {
-                    Some(distributor::GROUPS) => u32::MAX.into(),
-                    // KVM enables the 16 software-generated interrupts.
-                    Some(distributor::ENABLED) => u16::MAX.into(),
-                    _ => 0,
-                };
-            }
-            for RegisterValue(register, value) in &mut vcpu.interface {
-                *value = match *register {
-                    vcpu_interface::CONTROL => *value & !vcpu_interface::CONTROL_WRITABLE,
-                    _ => 0,
-                };
-            }
-        }
-        self.translation_service.clear();
-        self
     }
+    for vcpu in &mut state.vcpus {
+        vcpu.redistributor
+            .retain(|RegisterValue(register, _)| !redistributor::TABLES.contains(register));
+        for RegisterValue(register, value) in &mut vcpu.redistributor {
+            *value = match register.checked_sub(redistributor::PRIVATE) {
+                Some(distributor::GROUPS) => u32::MAX.into(),
+                // KVM enables the 16 software-generated interrupts.
+                Some(distributor::ENABLED) => u16::MAX.into(),
+                _ => 0,
+            };
+        }
+        for RegisterValue(register, value) in &mut vcpu.interface {
+            *value = match *register {
+                vcpu_interface::CONTROL => *value & !vcpu_interface::CONTROL_WRITABLE,
+                _ => 0,
+            };
+        }
+    }
+    state.translation_service.clear();
+    state
 }
 
 /// Returns the value of a register in a list, or 0 if the list does not contain the register.
@@ -538,7 +509,7 @@ mod tests {
                 vcpus: vec![vcpu.clone(), vcpu],
                 translation_service: Vec::new(),
             };
-            let state = state.without_unknown_active_priorities();
+            let state = without_unknown_active_priorities(state);
             let vcpus = state.vcpus.iter();
             let saved: Vec<_> = vcpus
                 .map(|vcpu| value_of(&vcpu.interface, priority))

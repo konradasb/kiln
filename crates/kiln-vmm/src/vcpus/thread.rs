@@ -63,9 +63,9 @@ pub(super) struct VcpuThread {
     /// [`Request::Visit`].
     responses: Receiver<Response>,
     /// Receives the interrupter when the thread is ready. It is `None` afterwards.
-    ready: Option<Receiver<Result<VcpuInterrupter, VcpuThreadError>>>,
+    ready: Option<Receiver<Result<Box<dyn VcpuInterrupter>, VcpuThreadError>>>,
     /// Interrupts the vCPU. It is `None` until the thread is ready.
-    interrupter: Option<VcpuInterrupter>,
+    interrupter: Option<Box<dyn VcpuInterrupter>>,
     /// Disconnected when the thread has read the initial state of the vCPU, and waits for requests.
     /// It is `None` after the first wait.
     started: Option<Receiver<Infallible>>,
@@ -432,7 +432,7 @@ impl VcpuThread {
     fn interrupt(&self) -> Result<(), HypervisorError> {
         self.interrupter
             .as_ref()
-            .map_or(Ok(()), VcpuInterrupter::interrupt)
+            .map_or(Ok(()), |interrupter| interrupter.interrupt())
     }
 
     /// Returns the error for a thread that does not respond.

@@ -23,10 +23,6 @@ use kvm_ioctls::{Cap, VmFd};
 
 #[cfg(target_arch = "aarch64")]
 use self::aarch64 as architecture;
-pub use self::architecture::VcpuState;
-#[cfg(target_arch = "aarch64")]
-pub use self::architecture::{InterruptControllerState, WritableFeatures};
-pub use self::interruption::VcpuInterrupter;
 use self::vm::KvmVm;
 #[cfg(target_arch = "x86_64")]
 use self::x86_64 as architecture;

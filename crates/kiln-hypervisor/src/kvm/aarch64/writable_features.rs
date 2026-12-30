@@ -14,7 +14,7 @@ use vmm_sys_util::errno;
 use vmm_sys_util::ioctl::ioctl_with_mut_ref;
 
 use super::super::refused;
-use crate::{FeatureRegister, HypervisorError};
+use crate::{HypervisorError, WritableFeatures};
 
 /// The request `KVM_ARM_GET_REG_WRITABLE_MASKS`.
 const GET_WRITABLE_MASKS: c_ulong = 0x8040_aeb6;
@@ -22,33 +22,15 @@ const GET_WRITABLE_MASKS: c_ulong = 0x8040_aeb6;
 /// The number of registers in the reply: `KVM_ARM_FEATURE_ID_RANGE_SIZE`.
 const REGISTERS: usize = 192;
 
-/// The writable bits of the feature registers.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WritableFeatures([u64; REGISTERS]);
-
-impl WritableFeatures {
-    /// Returns the masks of a kernel that does not let the VMM limit any feature.
-    #[must_use]
-    pub const fn none() -> Self {
-        Self([0; REGISTERS])
+/// Asks KVM for the writable bits. Before Linux 6.7, no bit is writable.
+pub(super) fn read(vm: &VmFd) -> Result<WritableFeatures, HypervisorError> {
+    let mut masks = [0; REGISTERS];
+    // The capability is a set of ranges.
+    let ranges = vm.check_extension_raw(KVM_CAP_ARM_SUPPORTED_REG_MASK_RANGES.into());
+    if ranges & 1 << KVM_ARM_FEATURE_ID_RANGE != 0 {
+        read_masks(vm, &mut masks).map_err(refused("list the writable feature registers"))?;
     }
-
-    /// Asks KVM for the writable bits. Before Linux 6.7, no bit is writable.
-    pub(super) fn read(vm: &VmFd) -> Result<Self, HypervisorError> {
-        let mut masks = Self::none();
-        // The capability is a set of ranges.
-        let ranges = vm.check_extension_raw(KVM_CAP_ARM_SUPPORTED_REG_MASK_RANGES.into());
-        if ranges & 1 << KVM_ARM_FEATURE_ID_RANGE != 0 {
-            read_masks(vm, &mut masks.0).map_err(refused("list the writable feature registers"))?;
-        }
-        Ok(masks)
-    }
-
-    /// Returns the writable bits of a register.
-    #[must_use]
-    pub fn bits(&self, register: FeatureRegister) -> u64 {
-        self.0.get(register.index()).copied().unwrap_or(0)
-    }
+    Ok(WritableFeatures::new(masks))
 }
 
 /// Reads the masks of all registers.

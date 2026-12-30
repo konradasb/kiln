@@ -13,12 +13,12 @@ use kvm_bindings::{
 use kvm_ioctls::{VcpuExit, VcpuFd};
 
 use super::architecture::{self, VcpuDetails};
-use super::interruption::{self, VcpuInterrupter};
+use super::interruption::{self, TimerInterrupter};
 use super::statistics::StatisticsFile;
 use super::vm::Machine;
 use crate::{
     ClockReading, Debugging, DeviceAccess, HypervisorError, StatisticsSource, Vcpu,
-    VcpuAvailability, VcpuClock, VcpuState, VcpuStop,
+    VcpuAvailability, VcpuClock, VcpuInterrupter, VcpuState, VcpuStop,
 };
 
 /// A KVM vCPU.
@@ -217,9 +217,9 @@ fn interrupted(error: io::Error) -> Result<Next, HypervisorError> {
 }
 
 impl Vcpu for KvmVcpu {
-    fn attach_to_thread(&mut self) -> Result<VcpuInterrupter, HypervisorError> {
+    fn attach_to_thread(&mut self) -> Result<Box<dyn VcpuInterrupter>, HypervisorError> {
         interruption::allow(&self.file)?;
-        VcpuInterrupter::of_current_thread()
+        Ok(Box::new(TimerInterrupter::of_current_thread()?))
     }
 
     fn run(&mut self, devices: &dyn DeviceAccess) -> Result<VcpuStop, HypervisorError> {

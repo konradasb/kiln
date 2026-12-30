@@ -10,10 +10,10 @@ use super::super::vcpu::KvmVcpu;
 use super::hyper_v;
 use super::registers;
 use super::vcpu_clock::{self, CounterScale};
-use super::vcpu_state::{self, VcpuState};
+use super::vcpu_state;
 use crate::{
     ClockReading, CpuidLeaf, ExtendedRegisters, GeneralRegisters, HypervisorError, ModelRegister,
-    SystemRegisters, VcpuAvailability, VcpuClock, VcpuRegisters, declares_hyper_v,
+    SystemRegisters, VcpuAvailability, VcpuClock, VcpuRegisters, VcpuState, declares_hyper_v,
 };
 
 /// The part of a KVM vCPU that depends on the architecture.
@@ -47,15 +47,15 @@ impl KvmVcpu {
     pub(in crate::kvm) fn read_state(&self) -> Result<VcpuState, HypervisorError> {
         let listed = &self.machine.details.model_register_indexes;
         if self.details.has_hyper_v.get() {
-            VcpuState::read(&self.file, &hyper_v::with_unlisted_registers(listed))
+            vcpu_state::read(&self.file, &hyper_v::with_unlisted_registers(listed))
         } else {
-            VcpuState::read(&self.file, listed)
+            vcpu_state::read(&self.file, listed)
         }
     }
 
     /// Writes a state to the vCPU.
     pub(in crate::kvm) fn write_state(&self, state: &VcpuState) -> Result<(), HypervisorError> {
-        state.write(&self.file)
+        vcpu_state::write(&self.file, state)
     }
 
     /// Withholds the vCPU from the guest, which needs no action, or lets it wait for a start by the

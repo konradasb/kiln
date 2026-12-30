@@ -6,8 +6,7 @@ use kiln_debugger::Trap;
 use kiln_units::GuestAddress;
 
 use crate::{
-    ClockReading, Debugging, HypervisorError, StatisticsSource, VcpuClock, VcpuInterrupter,
-    VcpuRegisters, VcpuState,
+    ClockReading, Debugging, HypervisorError, StatisticsSource, VcpuClock, VcpuRegisters, VcpuState,
 };
 
 /// A virtual processor. The thread that runs the vCPU owns it.
@@ -18,7 +17,7 @@ pub trait Vcpu: VcpuRegisters + Debug + Send {
     /// # Errors
     ///
     /// Fails if the hypervisor rejects the request.
-    fn attach_to_thread(&mut self) -> Result<VcpuInterrupter, HypervisorError>;
+    fn attach_to_thread(&mut self) -> Result<Box<dyn VcpuInterrupter>, HypervisorError>;
 
     /// Runs the guest until it is interrupted or resets. Device accesses are forwarded to
     /// `devices`, and the guest then continues.
@@ -94,6 +93,20 @@ pub trait Vcpu: VcpuRegisters + Debug + Send {
     /// Informs the guest that the vCPU was paused, if the guest uses the paravirtual clock. The
     /// watchdogs of the guest then ignore the pause.
     fn report_pause(&self);
+}
+
+/// Interrupts one vCPU. Any thread of the process can use it.
+///
+/// A drop can cancel an interruption that has not arrived yet, so the interrupter must exist until
+/// the vCPU has stopped.
+pub trait VcpuInterrupter: Debug + Send + Sync {
+    /// Stops the vCPU, possibly shortly after this function returns. If the thread of the vCPU is
+    /// not in the guest at that time, the next run stops immediately.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host rejects the request.
+    fn interrupt(&self) -> Result<(), HypervisorError>;
 }
 
 /// Whether the guest can use a vCPU.

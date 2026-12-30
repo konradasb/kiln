@@ -7,16 +7,21 @@
 
 mod clocks;
 mod interrupt_controller;
+pub mod interrupt_controller_state;
 mod register_id;
 mod vcpu_affinity;
+pub mod vcpu_state;
+mod writable_features;
 
 pub(crate) use clocks::host_counter;
 pub use clocks::{ClockReading, VcpuClock, counter_frequency};
 pub use interrupt_controller::GicAddresses;
 pub use register_id::{FeatureRegister, RegisterId};
 pub use vcpu_affinity::vcpu_affinity;
+pub use writable_features::WritableFeatures;
 
-use crate::{HypervisorError, InterruptControllerState, WritableFeatures};
+use self::interrupt_controller_state::InterruptControllerState;
+use crate::HypervisorError;
 
 /// The number of interrupt lines, from line 0, that belong to the pins of the interrupt controller.
 /// On aarch64, line 0 is the first shared peripheral interrupt (SPI), whose interrupt ID is 32. A

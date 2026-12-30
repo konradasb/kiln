@@ -21,7 +21,7 @@ use kvm_ioctls::VcpuFd;
 use libc::{c_int, itimerspec, sigevent, sigset_t, timespec};
 use rustix::thread::gettid;
 
-use crate::HypervisorError;
+use crate::{HypervisorError, VcpuInterrupter};
 
 /// The request `KVM_SET_SIGNAL_MASK`, which `kvm-ioctls` does not support.
 const KVM_SET_SIGNAL_MASK: libc::Ioctl = 0x4004_ae8b;
@@ -35,18 +35,14 @@ struct SignalMask {
     blocked: u64,
 }
 
-/// Interrupts the vCPU of one thread. Any thread of the process can use it.
-///
-/// It has no effect after the thread of the vCPU has ended.
-/// A drop cancels an interruption that has not arrived yet, so the interrupter must exist until the
-/// vCPU has stopped.
+/// Interrupts the vCPU of one thread. It has no effect after the thread has ended.
 #[derive(Debug)]
-pub struct VcpuInterrupter {
+pub(super) struct TimerInterrupter {
     /// The ID of the timer, which belongs to the process.
     timer: c_int,
 }
 
-impl VcpuInterrupter {
+impl TimerInterrupter {
     /// Creates an interrupter for the current thread, in which the signal must be blocked.
     pub(super) fn of_current_thread() -> Result<Self, HypervisorError> {
         // SAFETY: zeros are valid for all fields, which are integers and an unused pointer.
@@ -69,14 +65,11 @@ impl VcpuInterrupter {
         }
         Ok(Self { timer })
     }
+}
 
-    /// Stops the vCPU. The signal can arrive shortly after this function returns. If the thread is
-    /// not in the guest at that time, the next run of the vCPU stops immediately.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the kernel rejects the request.
-    pub fn interrupt(&self) -> Result<(), HypervisorError> {
+impl VcpuInterrupter for TimerInterrupter {
+    /// Lets the timer expire. The signal can arrive shortly after this function returns.
+    fn interrupt(&self) -> Result<(), HypervisorError> {
         let never = timespec {
             tv_sec: 0,
             tv_nsec: 0,
@@ -108,7 +101,7 @@ impl VcpuInterrupter {
     }
 }
 
-impl Drop for VcpuInterrupter {
+impl Drop for TimerInterrupter {
     fn drop(&mut self) {
         // SAFETY: the call has no pointers, and no other value has the ID of this timer. It cannot
         // fail, because the timer exists.

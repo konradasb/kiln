@@ -24,7 +24,6 @@ use crate::{
 };
 pub(super) use debugging::{set_debugging, trap};
 pub(super) use vcpu::{VcpuDetails, report_pause};
-pub use vcpu_state::VcpuState;
 
 /// The KVM capabilities that only x86-64 requires, with their names for error messages.
 pub(super) const REQUIRED_CAPABILITIES: &[(Cap, &str)] = &[
