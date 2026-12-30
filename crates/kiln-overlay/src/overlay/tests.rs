@@ -59,6 +59,10 @@ fn an_overlay_has_what_was_committed() {
     assert_eq!(overlay.run(6..7), run(Place::Overlay, 7));
     assert_eq!(overlay.run(9..COUNT), run(Place::Base, COUNT - 1));
     assert_eq!(overlay.run(COUNT - 1..COUNT), run(Place::Overlay, COUNT));
+    assert_eq!(overlay.next_own(0..COUNT), Some(5..9));
+    assert_eq!(overlay.next_own(6..8), Some(6..8));
+    assert_eq!(overlay.next_own(9..COUNT), Some(COUNT - 1..COUNT));
+    assert_eq!(overlay.next_own(9..COUNT - 1), None);
     // An empty file is a new overlay.
     file.set_len(0).unwrap();
     assert!(matches!(open(&file), Err(OverlayError::Empty)));

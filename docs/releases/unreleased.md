@@ -548,3 +548,5 @@ the release page on GitHub shows this text.
   copies the overlay of such a disk succeeds.
 - A guest that releases several busy devices at once no longer keeps the VM from answering requests
   for several seconds.
+- A discard on a disk with an overlay takes the same time if the layers below are very fragmented.
+  Previously, such discards could delay a snapshot until it failed with `KILN-E0903`.

@@ -193,6 +193,20 @@ impl Overlay {
         self.layers.run(sectors.start..own.end)
     }
 
+    /// Returns the first consecutive sectors in the range that the overlay itself contains. This
+    /// method does not search the layers, whose content can alternate with each sector.
+    #[must_use]
+    pub fn next_own(&self, sectors: Range<u64>) -> Option<Range<u64>> {
+        let first = self.map.stretch(sectors.clone());
+        let start = if first.is_present {
+            sectors.start
+        } else {
+            first.end
+        };
+        let own = start..sectors.end;
+        (!own.is_empty()).then(|| start..self.map.stretch(own).end)
+    }
+
     /// Returns the layers between the overlay and the base.
     #[must_use]
     pub fn layers(&self) -> &Layers {

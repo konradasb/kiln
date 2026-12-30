@@ -3,6 +3,7 @@
 use std::num::NonZero;
 use std::os::unix::fs::MetadataExt;
 
+use kiln_overlay::{Layers, Overlay, WhenNew};
 use kiln_rate_limit::{Rate, RateLimit};
 
 use super::*;
@@ -130,6 +131,37 @@ fn a_discard_frees_only_sectors_of_the_overlay() {
     // The other sectors still come from the base, and the overlay does not contain them.
     assert!(overlays::read_all(&mut guest) == content_without(64..80));
     assert!(fs::read(&image.0).unwrap() == content());
+}
+
+#[test]
+fn the_time_of_a_discard_does_not_depend_on_the_layers() {
+    let count = u64::from(MAX_CLEARED_SECTORS);
+    let image = Image::new();
+    let base = File::options().write(true).open(&image.0).unwrap();
+    base.set_len(count * 512).unwrap();
+    // The layer contains every second sector.
+    let mut options = File::options();
+    let options = options.read(true).write(true).create_new(true);
+    let file = options.open(image.overlay()).unwrap();
+    let mut layer = Overlay::open(&file, count, Layers::none(count), WhenNew::Create).unwrap();
+    for sector in (0..count).step_by(2) {
+        layer.insert(sector..sector + 1);
+    }
+    layer.begin_freeze(&file).unwrap();
+    layer.finish_freeze(&file).unwrap();
+    drop((layer, file));
+    let own = image.new_overlay("child");
+    let disk = image.open(ImageAccess::ReadOnly).unwrap();
+    let disk = disk.with_overlay(&own, &[image.overlay().into()], WhenNew::Create);
+    let mut guest = forks::start(disk.unwrap());
+    overlays::write(&mut guest, count - 1, 0xaa);
+
+    let started = Instant::now();
+    for _ in 0..16 {
+        let whole = usize::try_from(count).unwrap();
+        assert_eq!(clear(&mut guest, DISCARD, 0, whole, 0), DONE);
+    }
+    assert!(started.elapsed() < Duration::from_secs(1));
 }
 
 #[test]

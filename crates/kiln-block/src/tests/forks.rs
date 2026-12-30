@@ -18,7 +18,7 @@ pub(super) fn content_with(changes: &[(usize, u8)]) -> Vec<u8> {
     content
 }
 
-fn start(disk: Disk) -> Guest {
+pub(super) fn start(disk: Disk) -> Guest {
     let worker = Arc::new(Worker::start("test").unwrap());
     Guest::start(
         Block::new(

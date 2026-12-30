@@ -249,7 +249,11 @@ impl Request {
         bytes_left: &mut ByteSize,
     ) -> Result<Located, QueueError> {
         loop {
-            let size = match self.locate_part(overlay) {
+            let part = match (overlay, self.action) {
+                (Some(overlay), Action::Discard(range)) => self.locate_own(overlay, range),
+                _ => self.locate_part(overlay),
+            };
+            let size = match part {
                 Part::InFile => return Ok(Located::InFile),
                 Part::Kept(size) => size,
                 Part::Zeros(size) => {
@@ -269,15 +273,43 @@ impl Request {
         }
     }
 
+    /// Determines the next part of a discard, which applies only to data in the overlay itself. The
+    /// overlay is locked meanwhile, so the time must not depend on the content of the layers.
+    fn locate_own(&mut self, overlay: &Overlay, range: DataRange) -> Part {
+        let rest = self.rest_of(range);
+        let Some(own) = overlay.next_own(rest.sectors()) else {
+            return Part::Kept(rest.size);
+        };
+        let start = own.start.saturating_mul(SECTOR_SIZE).max(rest.position);
+        if start > rest.position {
+            return Part::Kept(ByteSize::from_bytes(start.saturating_sub(rest.position)));
+        }
+        let end = own.end.saturating_mul(SECTOR_SIZE);
+        let size = ByteSize::from_bytes(end.saturating_sub(start)).min(rest.size);
+        match (DataRange { size, ..rest }).in_place(overlay, Place::Overlay) {
+            Some(located) => {
+                self.part = located;
+                Part::InFile
+            }
+            // The overlay has a position for each of its sectors.
+            None => Part::Kept(size),
+        }
+    }
+
+    /// Returns the part of a range that is not complete.
+    fn rest_of(&self, range: DataRange) -> DataRange {
+        DataRange {
+            position: range.position.saturating_add(self.done.as_u64()),
+            size: range.size.checked_sub(self.done).unwrap_or(ByteSize::ZERO),
+        }
+    }
+
     /// Determines the location of the next part.
     fn locate_part(&mut self, overlay: Option<&Overlay>) -> Part {
         let Some(range) = self.action.range() else {
             return Part::InFile;
         };
-        let rest = DataRange {
-            position: range.position.saturating_add(self.done.as_u64()),
-            size: range.size.checked_sub(self.done).unwrap_or(ByteSize::ZERO),
-        };
+        let rest = self.rest_of(range);
         let (part, place) = match (overlay, self.action) {
             (None, _) => (rest, Place::Base),
             (Some(_), Action::Write { .. } | Action::WriteZeroes(..)) => (rest, Place::Overlay),
@@ -292,10 +324,6 @@ impl Request {
                 (first, run.place)
             }
         };
-        if matches!(self.action, Action::Discard(_)) && overlay.is_some() && place != Place::Overlay
-        {
-            return Part::Kept(part.size);
-        }
         let located = match overlay {
             None => Some(part.in_file(DiskFile::Base)),
             Some(overlay) => part.in_place(overlay, place),
