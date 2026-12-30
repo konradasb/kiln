@@ -12,6 +12,7 @@ A snapshot is a directory containing these files:
 | `memory` | Guest memory, page by page. Sparse |
 | `changed-pages` | Bitmap of the pages present in `memory`. Incremental snapshots only |
 | `disk-ID` | Guest writes to the disk with that ID. Only for disks included in the snapshot |
+| `working-set` | Pages that the guest needs first. Only after `kiln snapshot record` |
 | `initramfs` | Guest agent and configuration of a VM from a [container image](oci-images.md). `kiln snapshot create` adds this file, and `kiln snapshot restore` copies it for the next start of the VM |
 
 Later versions may add other files, which only Kiln uses. Copy the whole directory.
@@ -152,8 +153,9 @@ restored lazily from them or uses disks from them.
 
 A snapshot can also be a stream, for pipes and sockets. `kiln snapshot create web -` writes one, and
 `kiln snapshot receive DIRECTORY` stores it as a directory. The stream contains the files of the
-directory except `working-set`, as a sequence of records. Each record is a line of JSON shorter than
-4 KiB, and a `data` record is followed by `bytes` raw bytes, without a line ending after them:
+directory except `working-set` and `initramfs`, as a sequence of records. Each record is a line of
+JSON shorter than 4 KiB, and a `data` record is followed by `bytes` raw bytes, without a line ending
+after them:
 
 ```
 {"kiln_snapshot_stream":1}
