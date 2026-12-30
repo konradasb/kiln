@@ -60,7 +60,6 @@ flowchart LR
   closes its ports with a short delay. After that, the error contains the message of passt.
 - **No program listens on `socket`,** or the VM process may not write to it: the VM is not created.
 - **passt crashes:** the guest has no network until the VM is restarted.
-
 - **passt is older than May 2026:** uploads stall for about 0.6 s, and `kiln doctor` reports it.
 
 **Limitations.** passt must be a version of February 2024 or later. Only IPv4 is supported. Decision

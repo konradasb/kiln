@@ -101,7 +101,6 @@ fn requests_in_flight_can_exceed_the_socket_buffer() {
     const SIZE: u64 = 0x1_0000;
     let (mut guest, mut server) = shared_directory();
     for unique in 0..COUNT {
-        guest.write(DATA, &request(unique, 40));
         // Each request has a different header and the same content.
         guest.write(DATA + 0x1000 + unique * 40, &request(unique, 40));
         let header = DATA + 0x1000 + unique * 40;

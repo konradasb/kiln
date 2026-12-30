@@ -12,7 +12,7 @@ of distributions load the driver from an initramfs. Rocky Linux 9, Alpine Linux 
 Linux 2023 then ignored the argument and asked for an address by DHCP. They had no network, because
 no server answered.
 
-This crate answers. It consists of about 380 lines without the tests, including comments.
+This crate answers. It consists of about 330 lines without the tests, including comments.
 
 ## Background: DHCP
 
