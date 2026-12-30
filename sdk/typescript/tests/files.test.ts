@@ -582,6 +582,21 @@ describe("forks", () => {
     assert.deepEqual(await names(directory), []);
   });
 
+  test("a fork refuses an overlay for an unknown disk", async (t) => {
+    const directory = await newDirectory(t);
+    const vm = vmDocument([{ id: "plain", path: "/data" }]);
+    const { client, requests } = await fakeKiln(t, () => [200, vm]);
+    for (const disk of ["disk9", "plain"]) {
+      const disks = { [disk]: { path: join(directory, "o") } };
+      const child: Child = { name: "a", socket: join(directory, "a.s"), disks };
+      const expected = new RegExp(`no disk ${disk} with an overlay`);
+      await assert.rejects(client.fork("web", [child]), expected);
+      await assert.rejects(client.fork("web", [], { overlays: disks }), expected);
+    }
+    assert.deepEqual(await names(directory), []);
+    assert.deepEqual(new Set(requests.map(({ line }) => line)), new Set(["GET /v1/vms/web"]));
+  });
+
   test("a child without a process has an error", async (t) => {
     const { client, path } = await forkable(t, (vm) => [201, { vm, children: [{ name: "a" }] }]);
     const child: Child = { name: "a", socket: path("a.s") };

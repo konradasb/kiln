@@ -239,3 +239,29 @@ func TestAForkNeedsAPlaceForTheOverlayOfAPassedOne(t *testing.T) {
 		}
 	}
 }
+
+func TestAForkRefusesAnOverlayForAnUnknownDisk(t *testing.T) {
+	directory := scratch(t)
+	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
+		return 200, vmDocument(`[{"id":"plain","path":"/data"}]`)
+	})
+	for _, disk := range []string{"disk9", "plain"} {
+		overlays := map[string]NewOverlay{disk: {Path: filepath.Join(directory, "o")}}
+		child := Child{Name: "a", Socket: filepath.Join(directory, "a.sock"), Disks: overlays}
+		_, ofChild := client.Fork(t.Context(), "web", []Child{child})
+		_, ofParent := client.Fork(t.Context(), "web", nil, WithNewOverlays(overlays))
+		for _, err := range []error{ofChild, ofParent} {
+			if err == nil || !strings.Contains(err.Error(), "no disk "+disk+" with an overlay") {
+				t.Errorf("got %v", err)
+			}
+		}
+	}
+	if names := directoryNames(t, directory); names != "" {
+		t.Error(names)
+	}
+	for _, request := range requests() {
+		if request.line != "GET /v1/vms/web" {
+			t.Errorf("sent %s", request.line)
+		}
+	}
+}

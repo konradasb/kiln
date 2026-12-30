@@ -52,7 +52,7 @@ class Forking:
         self.files: list[int] = []
         """The files that are sent with the request."""
         # The VM and each child get two files for each overlay.
-        with_overlay = [disk for disk in vm.spec.disks if disk.overlay or disk.temporary_overlay]
+        with_overlay = [disk for disk in vm.spec.disks if _has_overlay(disk)]
         check_file_count(2 * len(with_overlay) * (1 + len(children)))
         try:
             self.request = models.CreateForks(
@@ -211,9 +211,13 @@ class Forking:
 
     def _overlays(self, chosen: Mapping[str, Overlay]) -> dict[str, models.NewOverlay]:
         """Creates a new overlay for each disk with an overlay, as specified or of the same kind."""
+        with_overlay = {disk.id for disk in self._vm.spec.disks if _has_overlay(disk)}
+        for disk_id in chosen:
+            if disk_id not in with_overlay:
+                raise ValueError(f"the VM has no disk {disk_id} with an overlay")
         overlays = {}
         for disk in self._vm.spec.disks:
-            if disk.id is None or not (disk.overlay or disk.temporary_overlay):
+            if disk.id is None or not _has_overlay(disk):
                 continue
             if disk.id in chosen:
                 overlays[disk.id] = self._overlay(disk, chosen[disk.id])
@@ -265,6 +269,11 @@ class Forking:
         return models.NewOverlay(
             writable=self._pass(writable), readable=self._pass(self._opened[-1]), **place
         )
+
+
+def _has_overlay(disk: models.DiskSpec) -> bool:
+    """Returns whether the writes of the guest go to an overlay."""
+    return bool(disk.overlay or disk.temporary_overlay)
 
 
 def _has_content(path: str) -> bool:

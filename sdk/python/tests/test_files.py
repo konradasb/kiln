@@ -597,6 +597,17 @@ class ForkTest(FakeTest):
                 self.forkable(b"").fork("web", [kiln.Child("a", self.path("a.s"))])
             self.assertEqual(self.names(), ["web.o.1"])
 
+    def test_a_fork_refuses_an_overlay_for_an_unknown_disk(self) -> None:
+        self.vm = vm_document([{"id": "plain", "path": "/data"}])
+        overlay = kiln.Overlay(path=self.path("o"))
+        for disk in ("disk9", "plain"):
+            child = kiln.Child("a", self.path("a.s"), disks={disk: overlay})
+            for children, overlays in (([child], {}), ([], {disk: overlay})):
+                with self.assertRaisesRegex(ValueError, f"no disk {disk} with an overlay"):
+                    self.forkable(b"").fork("web", children, overlays=overlays)
+        self.assertEqual(self.names(), ["web.o.1"])
+        self.assertEqual({request.line for request in self.requests}, {"GET /v1/vms/web"})
+
     def test_a_child_has_a_process_or_an_error(self) -> None:
         client = self.forkable((201, {"vm": self.vm, "children": [{"name": "a"}]}))
         with self.assertRaises(kiln.InvalidResponseError):

@@ -13,6 +13,7 @@ import type { Client } from "./client.js";
 import type {
   Forks as Answer,
   CreateForks,
+  DiskSpec,
   NetworkSpec,
   NewChild,
   NewNetwork,
@@ -58,10 +59,7 @@ export class Forking {
   /** Creates the files for a fork. */
   static async prepare(plan: ForkPlan): Promise<Forking> {
     // The VM and each child get two files for each overlay.
-    const withOverlay = (plan.vm.spec.disks ?? []).filter(
-      ({ overlay, temporary_overlay }) => overlay || temporary_overlay,
-    );
-    checkFileCount(2 * withOverlay.length * (1 + plan.children.length));
+    checkFileCount(2 * withOverlay(plan.vm).length * (1 + plan.children.length));
     const forking = new Forking(plan);
     try {
       const disks = await forking.#newOverlays(plan.overlays);
@@ -259,11 +257,17 @@ export class Forking {
 
   /** Creates an overlay for each disk that has one: the given one, or one of the same kind. */
   async #newOverlays(given: Record<string, Overlay>): Promise<Record<string, NewOverlay>> {
+    const disks = withOverlay(this.#plan.vm);
+    for (const id of Object.keys(given)) {
+      if (!disks.some((disk) => disk.id === id)) {
+        throw new TypeError(`the VM has no disk ${id} with an overlay`);
+      }
+    }
     const overlays: [string, NewOverlay][] = [];
-    for (const disk of this.#plan.vm.spec.disks ?? []) {
+    for (const disk of disks) {
       const { id, overlay, temporary_overlay } = disk;
       const flag = directFlag(disk);
-      if (!id || !(overlay || temporary_overlay)) {
+      if (!id) {
         continue;
       }
       if (Object.hasOwn(given, id)) {
@@ -327,6 +331,13 @@ export class Forking {
     this.#handles.push(handle);
     return this.#pass({ descriptor: handle.fd });
   }
+}
+
+/** Returns the disks for which the writes of the guest go to an overlay. */
+function withOverlay(vm: Vm): DiskSpec[] {
+  return (vm.spec.disks ?? []).filter(
+    ({ overlay, temporary_overlay }) => overlay || temporary_overlay,
+  );
 }
 
 function overlaysOf(vm: Vm): Set<string> {

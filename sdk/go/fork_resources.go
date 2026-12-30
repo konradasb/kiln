@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -231,6 +232,11 @@ func countOverlayFiles(disks []Disk, children int) int {
 func (r *resources) overlays(
 	disks []Disk, chosen map[string]NewOverlay,
 ) (map[string]sentOverlay, error) {
+	for id := range chosen {
+		if !slices.ContainsFunc(disks, func(disk Disk) bool { return disk.ID == id && disk.hasOverlay() }) {
+			return nil, fmt.Errorf("the VM has no disk %s with an overlay", id)
+		}
+	}
 	sent := make(map[string]sentOverlay)
 	for _, disk := range disks {
 		if !disk.hasOverlay() {

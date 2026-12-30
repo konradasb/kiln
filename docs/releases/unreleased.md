@@ -686,3 +686,5 @@ the release page on GitHub shows this text.
   was a lost connection in many of these cases.
 - The SDKs for Go and Python encode the IDs of devices and the tags of shares in the path of a
   request. Previously, a request for an ID with a character such as `/` or `?` had another path.
+- A fork with a new overlay for a disk that the VM does not have fails in the SDKs for Go, Python
+  and TypeScript, as in the Rust SDK. Previously, the overlay was ignored.
