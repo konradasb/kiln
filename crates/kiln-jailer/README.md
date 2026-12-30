@@ -2,8 +2,8 @@
 
 Jail for a VM process: namespaces, control group, root directory and user.
 
-**Used by** `kiln-command-line`, for `kiln jail` · **Linux only** · **`unsafe`** in
-`inherited_files.rs`, for one system call
+**Used by** `kiln-command-line`, for `kiln jail` · **Works on** Linux; on
+macOS, `kiln jail` fails with an error · **`unsafe`** in `inherited_files.rs`, for one system call
 
 ## The problem
 
@@ -147,7 +147,8 @@ model](../../docs/threat-model.md) covers side channels.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `Jail` with its settings, and the order of the steps |
+| `lib.rs` | `Jail` with its settings |
+| `execution.rs` | the order of the steps. `execution/absent.rs` replaces it on macOS |
 | `control_group.rs` | the control group and its limits |
 | `namespaces.rs` | the namespaces |
 | `root_directory.rs` | the new root, the device nodes and the writable directory |

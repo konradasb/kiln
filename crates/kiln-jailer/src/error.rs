@@ -73,6 +73,7 @@ impl JailError {
     }
 
     /// Returns the error for a program that cannot be executed.
+    #[cfg(target_os = "linux")]
     pub(crate) fn execution(source: io::Error) -> Self {
         Self::Privileges {
             action: "execute Kiln in the jail",

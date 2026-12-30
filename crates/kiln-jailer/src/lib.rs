@@ -6,32 +6,35 @@
 //!
 //! The process jails itself and then executes the same program again. It therefore keeps the
 //! process ID that the caller knows, and nothing that it had in memory as root remains.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only a jail joins its control group")
+)]
 mod control_group;
 mod error;
+#[cfg_attr(not(target_os = "linux"), path = "execution/absent.rs")]
+mod execution;
+#[cfg(target_os = "linux")]
 mod inherited_files;
+#[cfg(target_os = "linux")]
 mod namespaces;
+#[cfg(target_os = "linux")]
 mod pci_devices;
+#[cfg(target_os = "linux")]
 mod privileges;
+#[cfg(target_os = "linux")]
 mod root_directory;
 
 use std::convert::Infallible;
 use std::ffi::CString;
-use std::fs::File;
 use std::path::PathBuf;
 
 use kiln_units::{ByteSize, PciAddress};
-use nix::fcntl::AtFlags;
-use nix::unistd::execveat;
 
 pub use control_group::{ControlGroup, ControlGroupLimit, InvalidControlGroup};
 pub use error::JailError;
-
-use pci_devices::PciDevices;
-
-/// This program.
-const OWN_PROGRAM: &str = "/proc/self/exe";
 
 /// The settings of a jail.
 #[derive(Clone, Debug)]
@@ -96,35 +99,6 @@ impl Jail {
         arguments: &[CString],
         environment: &[CString],
     ) -> Result<Infallible, JailError> {
-        if !rustix::process::geteuid().is_root() {
-            return Err(JailError::NotRoot);
-        }
-        // The program and the device nodes of the host are not accessible from within the jail.
-        let program = File::open(OWN_PROGRAM).map_err(JailError::execution)?;
-        let devices = root_directory::host_devices();
-        let pci_devices = PciDevices::find(&self.pci_devices)?;
-        if let Some(control_group) = &self.control_group {
-            control_group.join()?;
-        }
-        namespaces::enter(&self.network)?;
-        root_directory::enter(&self.root)?;
-        // From here on, no path leads out of the jail, whatever the directory contains.
-        root_directory::fill(&devices, &self.writable_directory, self.user)?;
-        root_directory::mount_processes()?;
-        pci_devices.add(self.user)?;
-        inherited_files::close_on_execution()?;
-        privileges::limit(self.limits)?;
-        if !self.pci_devices.is_empty() {
-            privileges::allow_locked_memory()?;
-        }
-        privileges::drop_all(self.user)?;
-        execveat(
-            &program,
-            c"",
-            arguments,
-            environment,
-            AtFlags::AT_EMPTY_PATH,
-        )
-        .map_err(|error| JailError::execution(error.into()))
+        execution::execute(self, arguments, environment)
     }
 }
