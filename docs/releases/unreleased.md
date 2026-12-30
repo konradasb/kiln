@@ -690,3 +690,5 @@ the release page on GitHub shows this text.
   and TypeScript, as in the Rust SDK. Previously, the overlay was ignored.
 - The SDKs for Go, Python and TypeScript refuse a snapshot stream from a remote host whose state
   begins with a line of more than 4 KiB, as Kiln does.
+- `Client.CreateDump` of the Go SDK reads only the parts of a crash dump from a remote host that it
+  needs.

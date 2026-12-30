@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"bytes"
+	"compress/zlib"
 	"debug/elf"
 	"encoding/binary"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 )
@@ -118,6 +120,40 @@ func TestTheNotesOfADumpAreReadOnce(t *testing.T) {
 	}
 	if file.count > 20*size {
 		t.Errorf("%d bytes were read from a file of %d bytes", file.count, size)
+	}
+}
+
+func TestTheSectionsOfADumpAreNotRead(t *testing.T) {
+	const size = 64 << 20
+	var compressed bytes.Buffer
+	writer := zlib.NewWriter(&compressed)
+	_, _ = writer.Write(make([]byte, size))
+	_ = writer.Close()
+	content := coreFile()
+	// The package debug/elf decompresses the names of the sections, which need 64 MiB.
+	namesPosition := uint64(len(content))
+	names := elf.Section64{
+		Type: uint32(elf.SHT_STRTAB), Flags: uint64(elf.SHF_COMPRESSED), Off: namesPosition,
+		Size: uint64(compressed.Len()) + 24,
+	}
+	header := elf.Chdr64{Type: uint32(elf.COMPRESS_ZLIB), Size: size, Addralign: 1}
+	for _, part := range []any{header, compressed.Bytes(), names, names} {
+		content, _ = binary.Append(content, binary.LittleEndian, part)
+	}
+	binary.LittleEndian.PutUint64(content[40:], namesPosition+names.Size)
+	copy(content[58:], []byte{64, 0, 2, 0, 1, 0})
+	// The memory of the guest extends to the end of the file.
+	binary.LittleEndian.PutUint64(content[64+56+32:], uint64(len(content)-4096))
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	dump, err := readDump(bytes.NewReader(content), int64(len(content)))
+	runtime.ReadMemStats(&after)
+	if err != nil || dump.Kernel != "6.18.53" {
+		t.Errorf("got %+v, %v", dump, err)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > size/16 {
+		t.Errorf("a dump of %d bytes used %d bytes of memory", len(content), used)
 	}
 }
 

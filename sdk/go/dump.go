@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"debug/elf"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -111,21 +112,37 @@ const maxNotesSize = 16 << 20
 
 // readDump verifies that a stored dump has this size. An interrupted connection
 // looks like the end of the dump, but the start of the dump contains its size.
+//
+// The package debug/elf is not meant for hostile files. It would for example
+// decompress sections of any size, so this reads only the program headers, which
+// follow the header in the dumps of Kiln.
 func readDump(file io.ReaderAt, size int64) (*Dump, error) {
-	// A hostile sender could otherwise have the same notes read thousands of times.
-	unread := uint64(maxNotesSize)
-	core, err := elf.NewFile(file)
-	if err != nil {
+	content := io.NewSectionReader(file, 0, size)
+	var header elf.Header64
+	if err := binary.Read(content, binary.LittleEndian, &header); err != nil {
 		return nil, err
 	}
+	if !bytes.HasPrefix(header.Ident[:], []byte(elf.ELFMAG)) {
+		return nil, errors.New("the file is not in the ELF format")
+	}
+	segments := make([]elf.Prog64, header.Phnum)
+	if err := binary.Read(content, binary.LittleEndian, segments); err != nil {
+		return nil, err
+	}
+	// A hostile sender could otherwise have the same notes read thousands of times.
+	unread := uint64(maxNotesSize)
 	var end uint64
 	dump := &Dump{}
-	for _, segment := range core.Progs {
+	for _, segment := range segments {
+		if segment.Off > uint64(size) || segment.Filesz > uint64(size)-segment.Off {
+			return nil, fmt.Errorf("a segment is not within the %d bytes", size)
+		}
 		end = max(end, segment.Off+segment.Filesz)
-		if segment.Type == elf.PT_NOTE && segment.Filesz <= unread {
+		if elf.ProgType(segment.Type) == elf.PT_NOTE && segment.Filesz <= unread {
 			unread -= segment.Filesz
-			notes, err := io.ReadAll(segment.Open())
-			if err != nil {
+			notes := make([]byte, segment.Filesz)
+			place := io.NewSectionReader(file, int64(segment.Off), int64(segment.Filesz))
+			if _, err := io.ReadFull(place, notes); err != nil {
 				return nil, err
 			}
 			dump.Kernel = kernelRelease(notes)
