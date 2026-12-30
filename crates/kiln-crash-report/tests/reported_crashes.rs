@@ -8,7 +8,6 @@
 #![expect(unsafe_code, reason = "crashes are not safe")]
 
 use std::alloc::System;
-use std::fs::{File, remove_file};
 use std::hint::black_box;
 use std::io::{self, Read, Write, pipe};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -20,6 +19,7 @@ use std::{env, ptr, thread};
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_crash_report::{ReportingAllocator, report_crashes};
+use kiln_test_files::unlinked_file;
 use rustix::fs::{OFlags, fcntl_setfl};
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -84,7 +84,7 @@ fn the_action_of_another_process() {
         "be busy" => be_busy,
         other => panic!("there is no action {other}"),
     };
-    EMPTY_FILE.set(empty_file()).unwrap();
+    EMPTY_FILE.set(unlinked_file(&[]).into()).unwrap();
     let confinement = Confinement::new(ThreadKind::Worker).unwrap();
     let thread = thread::Builder::new().name("worker".to_owned());
     let thread = thread.spawn(move || {
@@ -92,19 +92,6 @@ fn the_action_of_another_process() {
         action();
     });
     thread.unwrap().join().unwrap();
-}
-
-/// Returns a file without content and without a name.
-fn empty_file() -> OwnedFd {
-    let path = env::temp_dir().join(format!("kiln-crash-{}", std::process::id()));
-    let file = File::options()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .unwrap();
-    remove_file(path).unwrap();
-    file.into()
 }
 
 fn read_nothing() {

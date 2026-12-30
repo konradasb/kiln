@@ -75,19 +75,17 @@ fn advance(position: u64, count: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use kiln_test_files::unlinked_file;
 
     use super::*;
 
     #[test]
     fn both_ways_copy_the_same() {
         let content: Vec<u8> = (0..=u8::MAX).cycle().take(3 * BUFFER_SIZE / 2).collect();
-        let mut from = tempfile();
-        from.write_all(&content).unwrap();
+        let from = unlinked_file(&content);
         let end = u64::try_from(content.len()).unwrap();
         for copy in [copy_range, copy_through_memory] {
-            let to = tempfile();
+            let to = unlinked_file(&[]);
             copy(&from, &to, 7..end, 5).unwrap();
             let mut copied = vec![0xff; content.len() - 2];
             to.read_exact_at(&mut copied, 0).unwrap();
@@ -96,17 +94,5 @@ mod tests {
             let error = copy(&from, &to, 7..end + 1, 5).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
         }
-    }
-
-    /// Returns a file without a name.
-    fn tempfile() -> File {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-copying-{}-{number}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        let mut options = File::options();
-        let file = options.read(true).write(true).create_new(true).open(&path);
-        std::fs::remove_file(&path).unwrap();
-        file.unwrap()
     }
 }

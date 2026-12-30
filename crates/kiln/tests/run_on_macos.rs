@@ -10,14 +10,16 @@
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_lab_files::{lab_kernel, lab_root_disk};
+use kiln_test_files::TestDirectory;
 
 /// The maximum time to wait for a guest.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -34,7 +36,7 @@ const ENTITLEMENTS: &str = concat!(
 /// A directory with a signed program and the files of its VMs. The tests run one after the other,
 /// so that only one guest uses memory at a time.
 struct Host {
-    directory: PathBuf,
+    directory: TestDirectory,
     _turn: MutexGuard<'static, ()>,
 }
 
@@ -43,8 +45,7 @@ impl Host {
         static TURN: Mutex<()> = Mutex::new(());
         let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         // The path of a socket has at most 104 bytes on macOS.
-        let directory = env::temp_dir().join(format!("kiln-{}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("run");
         let program = directory.join("kiln");
         fs::copy(env!("CARGO_BIN_EXE_kiln"), &program).unwrap();
         let mut sign = Command::new("codesign");
@@ -59,7 +60,7 @@ impl Host {
 
     fn kiln(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(self.directory.join("kiln"));
-        command.args(arguments).current_dir(&self.directory);
+        command.args(arguments).current_dir(&*self.directory);
         command.env("XDG_RUNTIME_DIR", self.directory.join("run"));
         command.env("KILN_IMAGES", self.directory.join("images"));
         command.stdin(Stdio::null());
@@ -88,7 +89,6 @@ impl Drop for Host {
     fn drop(&mut self) {
         // A failed test can leave a background VM.
         let _ = self.kiln(&["rm", "--force", "web"]).output();
-        let _ = fs::remove_dir_all(&self.directory);
     }
 }
 
@@ -219,6 +219,37 @@ fn a_vm_runs_in_the_background() {
 
     host.output_of(&["rm", "--force", "web"]);
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
+}
+
+/// Returns whether the process of a VM listens on a socket.
+fn is_served(socket: &Path) -> bool {
+    UnixStream::connect(socket).is_ok()
+}
+
+/// Waits until the process of a VM listens on its socket, or has ended.
+fn wait_until_served(socket: &Path, expected: bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while is_served(socket) != expected {
+        assert!(Instant::now() < deadline, "not {expected} in time");
+        thread::sleep(INTERVAL);
+    }
+}
+
+#[test]
+fn a_process_ends_with_the_command_that_has_started_it() {
+    for variable in ["KILN_CREATOR", "KILN_PARENT"] {
+        let directory = TestDirectory::new("parent");
+        let socket = directory.join("socket");
+        let script = format!("{variable}=$$ \"$0\" serve --socket \"$1\" & wait");
+        let mut parent = Command::new("sh");
+        parent.args(["-c", &script, env!("CARGO_BIN_EXE_kiln")]);
+        let parent = parent.arg(&socket).stdin(Stdio::null());
+        let mut parent = parent.stderr(Stdio::null()).spawn().unwrap();
+        wait_until_served(&socket, true);
+        parent.kill().unwrap();
+        parent.wait().unwrap();
+        wait_until_served(&socket, false);
+    }
 }
 
 #[test]

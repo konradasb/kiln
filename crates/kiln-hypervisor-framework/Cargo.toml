@@ -17,6 +17,7 @@ libc.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dev-dependencies]
+kiln-test-files.workspace = true
 proptest.workspace = true
 
 [lints]

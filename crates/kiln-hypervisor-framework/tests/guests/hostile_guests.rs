@@ -1,9 +1,8 @@
 //! Guests that do what no operating system does. None of them can end or block the VMM.
 
-use std::fs::{self, File};
-
 use kiln_hypervisor::{HypervisorError, RegisterId, VcpuStop};
 use kiln_memory::Backing;
+use kiln_test_files::unlinked_file;
 use kiln_units::GuestAddress;
 
 use crate::guest::{Access, DEVICE, Guest, RAM, Recorder, exception, guest_code, power_off, write};
@@ -162,14 +161,7 @@ fn a_guest_without_a_valid_handler_can_be_stopped() {
 #[test]
 #[ignore = "needs Hypervisor.framework"]
 fn lost_memory_is_an_error() {
-    let path = std::env::temp_dir().join(format!("kiln-lost-memory-{}", std::process::id()));
-    let file = File::options()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .unwrap();
-    fs::remove_file(&path).unwrap();
+    let file = unlinked_file(&[]);
     file.set_len(1 << 20).unwrap();
     let backing = Backing::File(file.try_clone().unwrap());
     let mut guest = Guest::with_backing(backing, &[read_far_page(), power_off()]);
