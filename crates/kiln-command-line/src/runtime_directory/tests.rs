@@ -140,10 +140,13 @@ fn a_waiting_process_is_found_by_name_but_is_no_vm() {
     let socket = claim.directory().api_socket();
     assert!(Claim::inherited(&socket).unwrap().is_none());
 
+    // The VM counts even if the mark cannot be removed.
     claim.directory().write_vm(&vm("web")).unwrap();
-    claim.directory().unmark_as_waiting().unwrap();
-    assert_eq!(scratch.names(), ["web"]);
-    assert!(!scratch.0.find("web").unwrap().is_waiting());
+    for _ in 0..2 {
+        assert_eq!(scratch.names(), ["web"]);
+        assert!(!scratch.0.find("web").unwrap().is_waiting());
+        claim.directory().unmark_as_waiting();
+    }
 }
 
 #[test]

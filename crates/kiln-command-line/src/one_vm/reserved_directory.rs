@@ -47,7 +47,7 @@ pub(super) fn record(reserved: Option<&Claim>, vm: &Vm) -> Result<Option<PathBuf
         return Ok(None);
     };
     let path = claim.directory().write_background_vm(&document(vm))?;
-    claim.directory().unmark_as_waiting()?;
+    claim.directory().unmark_as_waiting();
     Ok(path)
 }
 

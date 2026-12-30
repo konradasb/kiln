@@ -221,10 +221,14 @@ impl VmDirectory {
         fs::write(&path, "").map_err(|error| not_usable(&path, &error))
     }
 
-    /// Records that the VM has arrived.
-    pub(crate) fn unmark_as_waiting(&self) -> Result<(), Failure> {
+    /// Removes the record that the process waits, after [`Self::write_vm`] or
+    /// [`Self::write_background_vm`]. A failure is only logged, because the record has no effect in
+    /// a directory with a VM.
+    pub(crate) fn unmark_as_waiting(&self) {
         let path = self.path.join(WAITING);
-        fs::remove_file(&path).map_err(|error| not_usable(&path, &error))
+        if let Err(error) = fs::remove_file(&path) {
+            log::warn!("cannot remove {}: {error}", path.display());
+        }
     }
 
     /// Opens a log file for appending.
