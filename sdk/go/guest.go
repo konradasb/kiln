@@ -66,12 +66,14 @@ func (v guestVsock) dial(ctx context.Context, port uint32) (net.Conn, error) {
 	for {
 		conn, err := v.dialOnce(ctx, port)
 		switch {
+		case err == nil:
+			return conn, nil
 		case errors.Is(err, ErrPortClosed):
 			isClosed = true
 		case isClosed && ctx.Err() != nil:
 			return nil, fmt.Errorf("%w: %d: %w", ErrPortClosed, port, context.Cause(ctx))
 		default:
-			return conn, err
+			return nil, err
 		}
 		select {
 		case <-ctx.Done():

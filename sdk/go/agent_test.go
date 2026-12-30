@@ -10,10 +10,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -61,6 +63,51 @@ func TestDialGuestSaysWhyItGaveUp(t *testing.T) {
 	}
 }
 
+// endedContext ends when a connection is established. It has no channel, so
+// that nothing but [context.Context.Err] shows it.
+type endedContext struct {
+	context.Context
+	isConnected *bool
+}
+
+func (c endedContext) Done() <-chan struct{} { return nil }
+
+func (c endedContext) Err() error {
+	if *c.isConnected {
+		return context.Canceled
+	}
+	return nil
+}
+
+// answeringConn is a connection to a guest that sends an answer.
+type answeringConn struct {
+	net.Conn
+	answer      *strings.Reader
+	isConnected *bool
+}
+
+func (c answeringConn) Write(data []byte) (int, error) { return len(data), nil }
+func (c answeringConn) Close() error                   { return nil }
+
+func (c answeringConn) Read(data []byte) (int, error) {
+	*c.isConnected = c.answer.Size() == int64(len("connected\n")) && c.answer.Len() == 1
+	return c.answer.Read(data)
+}
+
+func TestAConnectionIsNotLostAtTheEndOfTheContext(t *testing.T) {
+	isConnected := false
+	answers := []string{"refused port-closed\n", "connected\n"}
+	vsock := guestVsock{interval: time.Millisecond, open: func(context.Context) (net.Conn, error) {
+		answer := strings.NewReader(answers[0])
+		answers = answers[1:]
+		return answeringConn{answer: answer, isConnected: &isConnected}, nil
+	}}
+	conn, err := vsock.dial(endedContext{t.Context(), &isConnected}, 80)
+	if conn == nil || err != nil {
+		t.Errorf("got %v, %v", conn, err)
+	}
+}
+
 func TestACommandHasItsInputAndOutput(t *testing.T) {
 	agent := fakeAgent(t, func(guest fakeGuest) {
 		guest.expect(messageRequest, `{"run":{"program":"sort","arguments":["-r"],`+
@@ -85,6 +132,45 @@ func TestACommandHasItsInputAndOutput(t *testing.T) {
 	}
 	if err := command.Run(t.Context()); err == nil {
 		t.Error("the command ran twice")
+	}
+}
+
+func TestAFailureOfTheInputIsReported(t *testing.T) {
+	broken := errors.New("the disk is broken")
+	for _, test := range []struct {
+		ending   string
+		expected error
+	}{{`{"exited":0}`, broken}, {`{"exited":3}`, &ExitError{Code: 3}}} {
+		agent := fakeAgent(t, func(guest fakeGuest) {
+			guest.expect(messageRequest, `{"run":{"program":"cat"}}`)
+			guest.expect(messageInput, "half")
+			guest.expect(messageInput, "")
+			guest.say(messageEnded, test.ending)
+		})
+		command := agent.Command("cat")
+		command.Stdin = io.MultiReader(strings.NewReader("half"), iotest.ErrReader(broken))
+		if err := command.Run(t.Context()); !reflect.DeepEqual(err, test.expected) && !errors.Is(err, test.expected) {
+			t.Errorf("%s: got %v", test.ending, err)
+		}
+	}
+}
+
+func TestACommandEndsWithoutItsInput(t *testing.T) {
+	ended := make(chan struct{})
+	agent := fakeAgent(t, func(guest fakeGuest) {
+		guest.expect(messageRequest, `{"run":{"program":"true"}}`)
+		guest.say(messageEnded, `{"exited":0}`)
+		// The input stays unread.
+		<-ended
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	command := agent.Command("true")
+	command.Stdin = bytes.NewReader(make([]byte, 16<<20))
+	err := command.Run(ctx)
+	close(ended)
+	if err != nil {
+		t.Error(err)
 	}
 }
 
@@ -221,6 +307,47 @@ func TestATreeIsCopiedIn(t *testing.T) {
 		guest.say(messageEnded, `{"exited":0}`)
 	})
 	if err := agent.CopyIn(t.Context(), directory, "/srv"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestALinkWithAnInvalidTargetIsNotCopied(t *testing.T) {
+	directory := filepath.Join(scratch(t), "site")
+	os.Mkdir(directory, 0o755)
+	if err := os.Symlink("caf\xe9", filepath.Join(directory, "link")); err != nil {
+		t.Skip("this file system permits only UTF-8: ", err)
+	}
+	agent := fakeAgent(t, func(guest fakeGuest) {
+		guest.expect(messageRequest, `{"write_files":{"path":"/srv","name":"site"}}`)
+		if _, content, err := readMessage(guest.conn); err != nil || !strings.Contains(string(content), "directory") {
+			t.Errorf("got %q, %v", content, err)
+		}
+		if _, content, err := readMessage(guest.conn); err == nil {
+			t.Errorf("got %q", content)
+		}
+	})
+	if err := agent.CopyIn(t.Context(), directory, "/srv"); err == nil {
+		t.Error("the copy has another target")
+	}
+}
+
+func TestTheNamesAboveACopyAreIrrelevant(t *testing.T) {
+	directory := filepath.Join(scratch(t), "caf\xe9")
+	if err := os.Mkdir(directory, 0o755); err != nil {
+		t.Skip("this file system permits only UTF-8: ", err)
+	}
+	file := filepath.Join(directory, "page")
+	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agent := fakeAgent(t, func(guest fakeGuest) {
+		guest.expect(messageRequest, `{"write_files":{"path":"/srv","name":"page"}}`)
+		guest.expect(messageEntry, `{"path":[],"kind":"file","mode":384}`)
+		guest.expect(messageInput, "hello")
+		guest.expect(messageInput, "")
+		guest.say(messageEnded, `{"exited":0}`)
+	})
+	if err := agent.CopyIn(t.Context(), file, "/srv"); err != nil {
 		t.Error(err)
 	}
 }

@@ -42,12 +42,14 @@ func (a *Agent) Dial(ctx context.Context, port uint16) (*GuestConn, error) {
 	for {
 		conn, err := a.dialOnce(ctx, port)
 		switch {
+		case err == nil:
+			return conn, nil
 		case errors.Is(err, ErrPortClosed) && errors.As(err, new(*AgentError)):
 			isClosed = true
 		case isClosed && ctx.Err() != nil:
 			return nil, fmt.Errorf("%w: TCP port %d: %w", ErrPortClosed, port, context.Cause(ctx))
 		default:
-			return conn, err
+			return nil, err
 		}
 		select {
 		case <-ctx.Done():
