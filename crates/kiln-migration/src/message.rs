@@ -6,10 +6,10 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 /// The maximum size of an outline. It contains the spec of the VM, which the API limits as well.
-pub const MAX_OUTLINE_BYTES: u64 = 4 << 20;
+pub(crate) const MAX_OUTLINE_BYTES: u64 = 4 << 20;
 
 /// The maximum size of the machine state.
-pub const MAX_STATE_BYTES: u64 = 256 << 20;
+pub(crate) const MAX_STATE_BYTES: u64 = 256 << 20;
 
 /// The first message of the source. Later versions may add fields to it, which earlier versions
 /// ignore.

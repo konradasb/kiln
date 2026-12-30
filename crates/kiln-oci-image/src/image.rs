@@ -130,7 +130,7 @@ impl Image {
     ///
     /// Fails if the index does not lead to an image for the architecture, or if a document is
     /// invalid or missing.
-    pub fn from_index(
+    pub(crate) fn from_index(
         index: &[u8],
         source: &impl BlobSource,
         selection: &Selection,

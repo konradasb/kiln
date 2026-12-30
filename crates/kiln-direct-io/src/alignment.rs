@@ -129,7 +129,7 @@ impl Alignment {
 
     /// Returns the alignment of the address of a buffer.
     #[must_use]
-    pub fn of_memory(self) -> u16 {
+    pub(crate) fn of_memory(self) -> u16 {
         self.memory
     }
 

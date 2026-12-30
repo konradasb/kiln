@@ -5,11 +5,10 @@ use std::ops::Range;
 
 use kiln_snapshot::{RecordReader, RecordWriter};
 
-use crate::message::{GuestState, Hello, Message, Offer, Part, Reply};
-use crate::{
-    MAX_OUTLINE_BYTES, MAX_PARTS, MAX_SECTORS, MAX_STATE_BYTES, MIGRATION_PROTOCOL, MigrationError,
-    Refusal, SECTOR_BYTES,
+use crate::message::{
+    GuestState, Hello, MAX_OUTLINE_BYTES, MAX_STATE_BYTES, Message, Offer, Part, Reply,
 };
+use crate::{MAX_PARTS, MAX_SECTORS, MigrationError, PROTOCOL_VERSION, Refusal, SECTOR_BYTES};
 
 /// The maximum number of bytes passed to a sink at once.
 const PIECE_BYTES: usize = 1 << 20;
@@ -128,7 +127,7 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
             MigrationError::Damaged(problem) => MigrationError::NotAMigration(problem),
             error => error,
         })?;
-        if hello.protocol > MIGRATION_PROTOCOL {
+        if hello.protocol > PROTOCOL_VERSION {
             return Err(MigrationError::TooNew(hello.protocol));
         }
         match vm.messages.read_record()? {

@@ -6,7 +6,7 @@ use std::ops::Range;
 use kiln_snapshot::{RecordReader, RecordWriter, Run, runs};
 
 use crate::message::{GuestState, Hello, Message, Offer, Part, Reply};
-use crate::{MIGRATION_PROTOCOL, MigrationError, Refusal};
+use crate::{MigrationError, PROTOCOL_VERSION, Refusal};
 
 /// A VM that the destination has accepted. The guest may run.
 #[derive(Debug)]
@@ -57,7 +57,7 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     /// Sends the first messages.
     fn send_offer(&mut self, offer: &Offer) -> io::Result<()> {
         self.messages.write_record(&Hello {
-            protocol: MIGRATION_PROTOCOL,
+            protocol: PROTOCOL_VERSION,
             counter_hz: offer.counter_hz,
         })?;
         let bytes = size_of(&offer.outline);

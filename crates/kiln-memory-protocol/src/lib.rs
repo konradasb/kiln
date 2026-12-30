@@ -24,7 +24,7 @@ pub const RECONNECTION_VERSION: u32 = 2;
 pub const VERSIONS: [u32; 2] = [FIRST_VERSION, RECONNECTION_VERSION];
 
 /// The maximum size of the identity of a memory, in bytes.
-pub const MAX_IDENTITY_SIZE: usize = 256;
+pub(crate) const MAX_IDENTITY_SIZE: usize = 256;
 
 /// The unit of positions and sizes, in bytes.
 pub const PAGE_SIZE: u64 = 4096;

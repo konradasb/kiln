@@ -39,7 +39,7 @@ pub use documents::{
     Change, CreateVm, Event, HostProcess, MemoryState, SavedVm, SnapshotFormats, Stop, StopReason,
     Version, Vm, VmCpu, VmDeadline, VmDisk, VmList, VmMemory, VmOrigin, VmState,
 };
-pub use dumps::{CreateDump, DUMP_CONTENT_TYPE, Dump, DumpTarget, StreamedDump};
+pub use dumps::{CreateDump, Dump, DumpTarget, StreamedDump};
 pub use event_log::EventLog;
 pub use features::Feature;
 pub use forks::{CreateForks, ForkedChild, Forks, NewChild, NewNetwork, NewOverlay, NewVsock};

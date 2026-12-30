@@ -55,7 +55,7 @@ impl FeatureSet {
     /// report the absence of a vulnerability, or offer a mitigation. A guest must see these
     /// features if any host in its fleet has them.
     #[must_use]
-    pub fn vulnerabilities() -> Self {
+    pub(crate) fn vulnerabilities() -> Self {
         Self::named(["rsba", "rrsba"])
     }
 

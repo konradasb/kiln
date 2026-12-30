@@ -45,7 +45,7 @@ pub use guest_memory::{
     AttachedFile, FileAccess, FilePlace, FileToAttach, GuestMemory, MemoryState, PageRun, Repair,
     WrittenRange,
 };
-pub use host_range::{HostRange, WritableHostRange};
+pub use host_range::HostRange;
 pub use io_buffers::IoBuffers;
 pub use joined_parts::fill_small_gaps;
 #[cfg(target_os = "linux")]

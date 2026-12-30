@@ -53,7 +53,7 @@ impl<'a> HostRange<'a> {
 /// on drop, and not earlier: a migration that copied a page before the data arrived must copy it
 /// again.
 #[derive(Debug)]
-pub struct WritableHostRange<'a> {
+pub(crate) struct WritableHostRange<'a> {
     /// The range.
     range: HostRange<'a>,
     /// The offset of the range in its region.

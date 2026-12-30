@@ -15,7 +15,7 @@ use crate::{FormatError, qcow2, vhd, vhdx, vmdk};
 pub const SECTOR_SIZE: u64 = 512;
 
 /// The maximum number of files of an image, including the image itself.
-pub const MAX_FILES: usize = 64;
+pub(crate) const MAX_FILES: usize = 64;
 
 /// The location of each sector of a disk in the files of its image.
 #[derive(Debug, Default, Eq, PartialEq)]

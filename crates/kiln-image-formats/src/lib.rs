@@ -29,7 +29,7 @@ pub use block_cache::BlockCache;
 pub use conversion::{ConversionError, convert_to_raw};
 pub use error::{FormatError, Unsupported};
 pub use format::{ImageFormat, ImageOutline};
-pub use image_map::{ImageMap, MAX_FILES, Place, Run, SECTOR_SIZE};
+pub use image_map::{ImageMap, Place, Run, SECTOR_SIZE};
 pub use references::ReferencedFile;
 
 #[cfg(test)]

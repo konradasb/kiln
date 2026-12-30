@@ -443,7 +443,7 @@ impl GuestMemory {
     /// # Errors
     ///
     /// Fails if the range is not entirely in RAM.
-    pub fn writable_host_range(
+    pub(crate) fn writable_host_range(
         &self,
         address: GuestAddress,
         size: ByteSize,

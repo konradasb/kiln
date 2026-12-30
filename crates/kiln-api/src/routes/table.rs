@@ -3,13 +3,14 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 
 use super::{Answer, Device, Operation, Route, SchemaOf};
+use crate::dumps::DUMP_CONTENT_TYPE;
 use crate::snapshots::STREAM_CONTENT_TYPE;
 use crate::upgraded_connection::Protocol;
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, BalloonStatus,
-    CreateDump, CreateForks, CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks,
-    LayerCounts, MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet,
-    Snapshot, UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
+    CreateDump, CreateForks, CreateSnapshot, CreateVm, Dump, Event, Forks, LayerCounts,
+    MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet, Snapshot,
+    UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
 };
 
 /// All operations of the API.

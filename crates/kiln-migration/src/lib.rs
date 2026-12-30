@@ -30,14 +30,11 @@ use kiln_snapshot::RecordError;
 use thiserror::Error;
 
 pub use destination::{ArrivingVm, MigrationSink, TakenVm};
-pub use message::{
-    GuestState, MAX_OUTLINE_BYTES, MAX_PARTS, MAX_SECTORS, MAX_STATE_BYTES, Offer, Refusal,
-    SECTOR_BYTES,
-};
+pub use message::{GuestState, MAX_PARTS, MAX_SECTORS, Offer, Refusal, SECTOR_BYTES};
 pub use source::{DepartingVm, Handover, SentVm};
 
 /// The version of the protocol that this crate speaks.
-pub const MIGRATION_PROTOCOL: u32 = 1;
+const PROTOCOL_VERSION: u32 = 1;
 
 /// Reasons why a migration fails.
 #[derive(Debug, Error)]
@@ -52,7 +49,7 @@ pub enum MigrationError {
     /// The source has a later version of Kiln.
     #[error(
         "the source uses migration protocol {0}, but this version supports only \
-         {MIGRATION_PROTOCOL}"
+         {PROTOCOL_VERSION}"
     )]
     TooNew(u32),
     /// The other side has violated the protocol, or the connection ended early.
