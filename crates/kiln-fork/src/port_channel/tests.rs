@@ -32,7 +32,7 @@ fn fork_alone_with(child: impl FnOnce(RightReceiver) -> u8) -> (RightSender, Pip
         })
     }
     .unwrap();
-    (handover.connect().unwrap(), reader)
+    (handover.end().unwrap(), reader)
 }
 
 /// Returns the byte that a child has sent.
@@ -44,7 +44,7 @@ fn result_of(mut reader: PipeReader) -> u8 {
 
 #[test]
 fn a_child_receives_rights_and_can_use_them() {
-    let (sender, result) = fork_with(|receiver| {
+    let (mut sender, result) = fork_with(|receiver| {
         let rights = receiver.receive(LONG).unwrap();
         // A message to the port of the parent shows that the right works.
         send(rights[1].name(), Vec::new()).unwrap();
@@ -71,7 +71,7 @@ fn a_child_can_have_a_child_with_a_channel() {
 
 #[test]
 fn the_end_of_the_receiver_is_an_error() {
-    let (sender, result) = fork_with(|_| 0);
+    let (mut sender, result) = fork_with(|_| 0);
     assert_eq!(result_of(result), 0);
     let port = ReceiveRight::new().unwrap();
     // The kernel destroys the port shortly after the end of the pipe.

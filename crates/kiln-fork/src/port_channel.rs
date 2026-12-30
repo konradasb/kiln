@@ -213,7 +213,7 @@ pub struct Handover {
 
 impl Handover {
     /// Prepares a channel. The next fork of this process inherits its other end. No other thread
-    /// may prepare a channel until the call of [`Self::connect`].
+    /// may prepare a channel until the call of [`Self::end`].
     ///
     /// # Errors
     ///
@@ -228,38 +228,47 @@ impl Handover {
         })
     }
 
-    /// Connects this process, after the fork. Waits for the child, which must call
-    /// [`RightReceiver::connect`].
+    /// Ends the preparation, after the fork. The child must call [`RightReceiver::connect`], for
+    /// which this method does not wait.
     ///
     /// # Errors
     ///
-    /// Fails if the child has not done so within ten seconds.
-    pub fn connect(self) -> io::Result<RightSender> {
+    /// Fails if the kernel refuses the change.
+    pub fn end(self) -> io::Result<RightSender> {
         register(0)?;
-        let mut rights = receive(self.port.0, PATIENCE)?.into_iter();
-        let sender = rights.next().ok_or(io::ErrorKind::InvalidData)?;
-        Ok(RightSender(sender))
-    }
-}
-
-impl Drop for Handover {
-    fn drop(&mut self) {
-        let _ = register(0);
+        Ok(RightSender {
+            port: self.port,
+            peer: None,
+        })
     }
 }
 
 /// The end of a channel that sends rights.
 #[derive(Debug)]
-pub struct RightSender(SendRight);
+pub struct RightSender {
+    /// The port to which the child sends the right to its own port.
+    port: ReceiveRight,
+    /// The right to send to the port of the child, once it has arrived.
+    peer: Option<SendRight>,
+}
 
 impl RightSender {
-    /// Sends rights in one message. The receiver owns them afterwards.
+    /// Sends rights in one message. The receiver owns them afterwards. The first call waits until
+    /// the child is connected.
     ///
     /// # Errors
     ///
-    /// Fails if there are more than [`MAX_RIGHTS`], or if the receiver has ended.
-    pub fn send(&self, rights: Vec<SendRight>) -> io::Result<()> {
-        send(self.0.name(), rights)
+    /// Fails if there are more than [`MAX_RIGHTS`], if the receiver has ended, or if the child does
+    /// not connect within ten seconds.
+    pub fn send(&mut self, rights: Vec<SendRight>) -> io::Result<()> {
+        let peer = if let Some(peer) = &self.peer {
+            peer
+        } else {
+            let mut arrived = receive(self.port.0, PATIENCE)?.into_iter();
+            let peer = arrived.next().ok_or(io::ErrorKind::InvalidData)?;
+            self.peer.insert(peer)
+        };
+        send(peer.name(), rights)
     }
 }
 

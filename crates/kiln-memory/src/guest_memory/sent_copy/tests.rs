@@ -89,7 +89,7 @@ fn the_children_of_another_process_inherit_the_copies() {
     // SAFETY: the child uses only the memory of this thread and the pipe.
     unsafe { fork(&kept, child) }.unwrap();
     writer.flush().unwrap();
-    let sender = handover.connect().unwrap();
+    let mut sender = handover.end().unwrap();
     write(&memory, [1, 2]);
     let sent = memory.copies_to_send().unwrap();
     write(&memory, [3, 4]);
