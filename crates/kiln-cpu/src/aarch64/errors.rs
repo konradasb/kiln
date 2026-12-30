@@ -23,8 +23,8 @@ pub enum ProfileMismatch {
     /// The host lacks features of the profile.
     #[error("the host's processor or KVM lacks CPU features of the profile: {0}")]
     Lacks(ArmFeatureSet),
-    /// The host has features that are not in the profile, and that KVM cannot hide.
-    #[error("KVM on this host cannot hide CPU features that the profile excludes: {0}")]
+    /// The host has features that are not in the profile, and that the hypervisor cannot hide.
+    #[error("the hypervisor of this host cannot hide CPU features that the profile excludes: {0}")]
     NotHidden(ArmFeatureSet),
     /// The physical addresses of the host are shorter than those of the profile.
     #[error(

@@ -21,7 +21,7 @@ pub(super) fn finding(result: Result<(), HypervisorError>) -> Finding {
         Err(error) => error,
     };
     let (code, fix) = match &error {
-        HypervisorError::Open { source } => match source.kind() {
+        HypervisorError::Open { source, .. } => match source.kind() {
             io::ErrorKind::PermissionDenied => (
                 ErrorCode::KvmNotAllowed,
                 "sudo usermod -aG kvm $USER, and log in again",

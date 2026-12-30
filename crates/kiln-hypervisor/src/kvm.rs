@@ -54,6 +54,7 @@ impl Kvm {
     pub fn open() -> Result<Self, HypervisorError> {
         check_page_size(ByteSize::from_usize(rustix::param::page_size()))?;
         let device = kvm_ioctls::Kvm::new().map_err(|error| HypervisorError::Open {
+            interface: "/dev/kvm",
             source: error.into(),
         })?;
         let required = REQUIRED_CAPABILITIES

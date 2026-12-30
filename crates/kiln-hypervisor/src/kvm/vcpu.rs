@@ -209,6 +209,9 @@ fn interrupted(error: io::Error) -> Result<Next, HypervisorError> {
         // KVM returns this error if a vCPU that waits for its start by another vCPU wakes up
         // without a start.
         io::ErrorKind::WouldBlock => Ok(Next::Continue),
+        _ if error.raw_os_error() == Some(libc::EFAULT) => {
+            Err(HypervisorError::UnreadableMemory { source: error })
+        }
         _ => Err(HypervisorError::Refused {
             action: "run a vCPU",
             source: error,
@@ -264,5 +267,20 @@ impl Vcpu for KvmVcpu {
 
     fn report_pause(&self) {
         architecture::report_pause(&self.file);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lost_guest_memory_differs_from_a_refused_request() {
+        let is_lost = |number| {
+            let error = interrupted(io::Error::from_raw_os_error(number)).err();
+            error.unwrap().is_unreadable_memory()
+        };
+        assert!(is_lost(libc::EFAULT));
+        assert!(!is_lost(libc::EINVAL));
     }
 }

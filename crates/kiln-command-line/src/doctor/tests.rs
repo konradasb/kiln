@@ -141,6 +141,7 @@ fn side_channels_between_vms_are_reported() {
 #[test]
 fn every_kvm_failure_has_a_separate_code() {
     let open = |kind: io::ErrorKind| HypervisorError::Open {
+        interface: "/dev/kvm",
         source: kind.into(),
     };
     for (error, code) in [
@@ -206,6 +207,7 @@ fn an_old_kernel_limits_the_operations_on_guest_memory() {
 #[test]
 fn the_json_output_contains_the_code() {
     let missing = HypervisorError::Open {
+        interface: "/dev/kvm",
         source: io::ErrorKind::NotFound.into(),
     };
     let json = serde_json::to_value(kvm::finding(Err(missing))).unwrap();

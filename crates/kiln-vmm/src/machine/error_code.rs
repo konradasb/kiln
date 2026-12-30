@@ -299,7 +299,7 @@ fn is_of_image(cause: &MemoryError) -> bool {
 /// Returns the code of a hypervisor error.
 fn of_hypervisor(error: &HypervisorError) -> ErrorCode {
     match error {
-        HypervisorError::Open { source } if source.kind() == ErrorKind::PermissionDenied => {
+        HypervisorError::Open { source, .. } if source.kind() == ErrorKind::PermissionDenied => {
             ErrorCode::KvmNotAllowed
         }
         HypervisorError::Open { .. } => ErrorCode::NoKvm,
@@ -307,7 +307,8 @@ fn of_hypervisor(error: &HypervisorError) -> ErrorCode {
         HypervisorError::PageSize { .. } => ErrorCode::HostPageSize,
         HypervisorError::Refused { .. }
         | HypervisorError::MemoryNotRestored { .. }
-        | HypervisorError::MemoryFault { .. } => ErrorCode::HostExhausted,
+        | HypervisorError::MemoryFault { .. }
+        | HypervisorError::UnreadableMemory { .. } => ErrorCode::HostExhausted,
         HypervisorError::EntryRefused { .. } | HypervisorError::NotEmulated { .. } => {
             ErrorCode::GuestStuck
         }
