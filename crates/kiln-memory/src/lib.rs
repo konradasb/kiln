@@ -16,6 +16,7 @@
 mod absent;
 mod address_range;
 mod backing;
+mod data_search;
 mod device_memory;
 mod error;
 #[cfg(target_os = "linux")]
@@ -43,6 +44,7 @@ mod written_pages;
 #[cfg(target_os = "macos")]
 pub use absent::{JointSync, PageUse, UsedPages, WithheldMemory, begin_write_back};
 pub use backing::{Backing, ReservedPageSize};
+pub use data_search::DataSearch;
 pub use device_memory::DeviceMemory;
 pub use error::MemoryError;
 pub use guest_memory::{

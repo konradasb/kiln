@@ -18,7 +18,7 @@ use rustix::io::Errno;
 
 use super::{GuestMemory, Region};
 use crate::address_range::address_range;
-use crate::{MemoryError, RamRange};
+use crate::{DataSearch, MemoryError, RamRange};
 pub use page_runs::PageRun;
 
 /// The granularity of holes.
@@ -76,7 +76,7 @@ impl GuestMemory {
         if let Some(file) = &self.shared.file {
             let mut positions = Vec::new();
             let all = 0..self.whole_file_size();
-            for_each_data(file, all, |data| {
+            for_each_data(&mut DataSearch::default(), file, all, |data| {
                 positions.push(data);
                 Ok(())
             })
@@ -177,21 +177,25 @@ impl GuestMemory {
         Ok(ControlFlow::Continue(()))
     }
 
-    /// Reads the content of the file at these positions. The memory must contain zeros there.
-    /// Memory without content in the file remains zero, so the caller has to check the size of the
-    /// file afterwards ([`Self::check_whole_file`]).
+    /// Reads the content of the memory from several files, each of which has the size of the whole
+    /// memory. The parts are the positions to read from each file, in ascending order. The files
+    /// must not change, and the memory must contain zeros at these positions. Memory without
+    /// content in its file remains zero, so the caller has to check the sizes of the files
+    /// afterwards ([`Self::check_whole_file`]).
     ///
     /// # Errors
     ///
-    /// Fails if the file cannot be read.
-    pub fn read_data_of_whole_file(
+    /// Fails if a file cannot be read.
+    pub fn read_data_of_whole_files<'files>(
         &self,
-        file: &File,
-        positions: Range<u64>,
+        parts: impl IntoIterator<Item = (&'files File, Range<u64>)>,
     ) -> Result<(), MemoryError> {
-        for part in self.parts_in_regions(positions) {
-            let read = part.region.read_data(file, &part);
-            read.map_err(|source| not_read(part.region.range, source))?;
+        let mut search = DataSearch::default();
+        for (file, positions) in parts {
+            for part in self.parts_in_regions(positions) {
+                let read = part.region.read_data(&mut search, file, &part);
+                read.map_err(|source| not_read(part.region.range, source))?;
+            }
         }
         Ok(())
     }
@@ -443,14 +447,19 @@ impl Region {
     }
 
     /// Reads the content of a file for a part of the region, and skips the holes.
-    fn read_data(&self, file: &File, part: &RegionPart<'_>) -> io::Result<()> {
+    fn read_data<'files>(
+        &self,
+        search: &mut DataSearch<'files>,
+        file: &'files File,
+        part: &RegionPart<'_>,
+    ) -> io::Result<()> {
         let position_of = |offset: usize| {
             let offset = u64::try_from(offset).ok();
             let position = offset.and_then(|offset| part.region_position.checked_add(offset));
             position.ok_or(io::ErrorKind::InvalidInput)
         };
         let positions = position_of(part.offsets.start)?..position_of(part.offsets.end)?;
-        for_each_data(file, positions, |data| {
+        for_each_data(search, file, positions, |data| {
             let offset = usize::try_from(data.start.abs_diff(part.region_position));
             let length = usize::try_from(data.end.abs_diff(data.start));
             let (Ok(offset), Ok(length)) = (offset, length) else {
@@ -466,21 +475,16 @@ impl Region {
 }
 
 /// Calls a function for each range of these positions that is not a hole of the file.
-fn for_each_data(
-    file: &File,
+fn for_each_data<'files>(
+    search: &mut DataSearch<'files>,
+    file: &'files File,
     positions: Range<u64>,
     mut call: impl FnMut(Range<u64>) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut position = positions.start;
-    while position < positions.end {
-        let data = match seek(file, SeekFrom::Data(position)) {
-            Ok(data) if data < positions.end => data,
-            // The rest of the positions or of the file is a hole.
-            Ok(_) | Err(Errno::NXIO) => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
-        let end = seek(file, SeekFrom::Hole(data))?.min(positions.end);
-        call(data..end)?;
+    while let Some(data) = search.next_data(file, position..positions.end)? {
+        let end = data.end;
+        call(data)?;
         // The file may be truncated concurrently, which would otherwise cause an endless loop.
         position = end.max(position.saturating_add(1));
     }

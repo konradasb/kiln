@@ -1,6 +1,7 @@
 //! Tests with synthetic chains, in which all bytes of a page are equal, and the state describes no
 //! real machine. The tests in `tests/linux_guests` restore guests from merged snapshots.
 
+use std::array;
 use std::fs;
 use std::os::unix::fs::{FileExt, MetadataExt};
 
@@ -27,11 +28,16 @@ impl Snapshots {
 
     /// Creates a snapshot with this number and these pages. `None` is an unchanged page of an
     /// incremental snapshot.
-    fn save(&self, number: u8, parent: Option<u8>, pages: [Option<u8>; PAGES]) -> PathBuf {
+    fn save<const COUNT: usize>(
+        &self,
+        number: u8,
+        parent: Option<u8>,
+        pages: [Option<u8>; COUNT],
+    ) -> PathBuf {
         let path = self.path(&number.to_string());
         fs::create_dir(&path).unwrap();
         let memory = File::create(path.join(MEMORY_FILE)).unwrap();
-        let memory_bytes = PAGE_SIZE * u64::try_from(PAGES).unwrap();
+        let memory_bytes = PAGE_SIZE * u64::try_from(COUNT).unwrap();
         memory.set_len(memory_bytes).unwrap();
         let mut changed = PageSet::new(memory_bytes / PAGE_SIZE);
         for (page, value) in (0..).zip(pages) {
@@ -126,6 +132,33 @@ fn a_merged_snapshot_contains_the_newest_version_of_each_page() {
     let again = snapshots.path("again");
     merge_snapshots(&changes, &[full], None, &again, || true).unwrap();
     assert_eq!(pages(&again), pages(&all));
+}
+
+#[test]
+fn a_merge_supports_all_combinations_of_changes_holes_and_data() {
+    // Each page has one of the combinations, in an order with runs of different lengths.
+    const COUNT: usize = 180;
+    let combination = |page: usize| (page * page / 7) % 18;
+    let version = |number: u8, choice: usize| [None, Some(0), Some(number)][choice % 3];
+    let full: [_; COUNT] = array::from_fn(|page| Some(u8::from(combination(page) < 9)));
+    let first: [_; COUNT] = array::from_fn(|page| version(2, combination(page)));
+    let second: [_; COUNT] = array::from_fn(|page| version(3, combination(page) / 3));
+    let expected = (0..COUNT).map(|page| second[page].or(first[page]).or(full[page]).unwrap());
+
+    let snapshots = Snapshots::new("combinations");
+    let parents = [
+        snapshots.save(1, None, full),
+        snapshots.save(2, Some(1), first),
+    ];
+    let newest = snapshots.save(3, Some(2), second);
+    let all = snapshots.path("all");
+    merge_snapshots(&newest, &parents, None, &all, || true).unwrap();
+    assert_eq!(pages(&all), expected.collect::<Vec<_>>());
+
+    let merged = snapshots.path("changes");
+    merge_snapshots(&newest, &parents, Some(id(1)), &merged, || true).unwrap();
+    let expected = (0..COUNT).map(|page| second[page].or(first[page]).unwrap_or(0));
+    assert_eq!(pages(&merged), expected.collect::<Vec<_>>());
 }
 
 #[test]

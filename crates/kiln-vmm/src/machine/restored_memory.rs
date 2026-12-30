@@ -204,9 +204,7 @@ fn track_uses(snapshot: SnapshotId, memory: &GuestMemory) -> EarlyUse {
 
 /// Reads the whole memory from the files.
 fn read_all(memory: &GuestMemory, files: &MemoryChain) -> Result<(), MemoryError> {
-    for (file, positions) in files.parts(0..memory.whole_file_size()) {
-        memory.read_data_of_whole_file(file, positions)?;
-    }
+    memory.read_data_of_whole_files(files.parts(0..memory.whole_file_size()))?;
     files
         .files()
         .try_for_each(|file| memory.check_whole_file(file))

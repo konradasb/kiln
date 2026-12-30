@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 
 use kiln_block::{DiskError, write_merged_layers};
 use kiln_error_codes::ErrorCode;
+use kiln_memory::DataSearch;
 use kiln_snapshot::{
     CHANGED_PAGES_FILE, Checksum, Description, DiskContents, FileError, MEMORY_FILE, MemoryChain,
     PageSet, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE, WorkingSet,
     WriteError, read_state, write_state,
 };
-use rustix::io::Errno;
 use serde_json::value::RawValue;
 use thiserror::Error;
 
@@ -229,9 +229,12 @@ impl Contents {
         is_wanted: impl Fn() -> bool,
     ) -> io::Result<()> {
         target.set_len(size)?;
-        let copy = |positions| {
+        let mut search = DataSearch::default();
+        let mut copy = |positions| {
             let mut parts = self.memory.parts(positions);
-            parts.try_for_each(|(source, part)| copy_data(source, target, part, &is_wanted))
+            parts.try_for_each(|(source, part)| {
+                copy_data(&mut search, source, target, part, &is_wanted)
+            })
         };
         match &self.changed_pages {
             Some(pages) => pages.ranges().map(positions_of).try_for_each(copy),
@@ -283,8 +286,9 @@ fn write_disk(
 /// Copies a range to the same position in another file, which has a hole there. Holes are
 /// preserved. The host kernel copies the data directly if possible. The copy fails once `is_wanted`
 /// returns false.
-fn copy_data(
-    mut from: &File,
+fn copy_data<'files>(
+    search: &mut DataSearch<'files>,
+    mut from: &'files File,
     mut to: &File,
     part: Range<u64>,
     is_wanted: impl Fn() -> bool,
@@ -294,17 +298,13 @@ fn copy_data(
         if !is_wanted() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let data = match rustix::fs::seek(from, rustix::fs::SeekFrom::Data(next)) {
-            Ok(data) if data < part.end => data,
-            // The rest of the range or of the file is a hole.
-            Ok(_) | Err(Errno::NXIO) => return Ok(()),
-            Err(error) => return Err(error.into()),
+        let Some(data) = search.next_data(from, next..part.end)? else {
+            return Ok(());
         };
-        let end = rustix::fs::seek(from, rustix::fs::SeekFrom::Hole(data))?.min(part.end);
-        let end = end.min(data.saturating_add(COPIED_AT_ONCE));
-        let size = end.saturating_sub(data);
+        let end = data.end.min(data.start.saturating_add(COPIED_AT_ONCE));
+        let size = end.saturating_sub(data.start);
         for mut file in [from, to] {
-            file.seek(SeekFrom::Start(data))?;
+            file.seek(SeekFrom::Start(data.start))?;
         }
         if size == 0 || io::copy(&mut Read::by_ref(&mut from).take(size), &mut to)? != size {
             // The file was truncated during the copy.

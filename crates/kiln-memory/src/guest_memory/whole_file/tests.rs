@@ -1,6 +1,6 @@
 //! Tests of the memory as a file.
 
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 
 use kiln_units::GuestAddress;
 use proptest::prelude::*;
@@ -51,7 +51,7 @@ fn copy(memory: &GuestMemory) -> (GuestMemory, File) {
     assert_eq!(outcome, ControlFlow::Continue(()));
     assert_eq!(file.metadata().unwrap().len(), PAGES * 4096);
     let copy = self::memory();
-    copy.read_data_of_whole_file(&file, 0..copy.whole_file_size())
+    copy.read_data_of_whole_files([(&file, 0..copy.whole_file_size())])
         .unwrap();
     (copy, file)
 }
@@ -172,7 +172,7 @@ fn a_write_error_is_reported() {
 fn a_short_file_leaves_zeros() {
     let file = file();
     file.set_len(4096).unwrap();
-    let read = memory().read_data_of_whole_file(&file, 0..PAGES * 4096);
+    let read = memory().read_data_of_whole_files([(&file, 0..PAGES * 4096)]);
     read.unwrap();
 }
 
@@ -199,7 +199,7 @@ proptest! {
 
         let copy = self::memory();
         copy.track_written_pages();
-        copy.read_data_of_whole_file(&file, read * 4096..(read + count) * 4096)?;
+        copy.read_data_of_whole_files([(&file, read * 4096..(read + count) * 4096)])?;
         for page in 0..PAGES {
             let is_there = written.contains(&page) && (read..read + count).contains(&page);
             let expected = if is_there { page + 1 } else { 0 };
@@ -209,6 +209,43 @@ proptest! {
         let marked: u32 = marked.flat_map(|range| range.pages).map(u64::count_ones).sum();
         let expected = written.range(read..read + count).count();
         prop_assert_eq!(usize::try_from(marked)?, expected);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn each_part_is_read_from_its_file(
+        // For each page, the number of its file, and whether each file has data there.
+        pages in prop::collection::vec(
+            (0..3_usize, any::<[bool; 3]>()), usize::try_from(PAGES).unwrap()),
+    ) {
+        let files = [(); 3].map(|()| file());
+        for (number, file) in (1_u8..).zip(&files) {
+            file.set_len(PAGES * 4096)?;
+            for (page, (_, has_data)) in (0..).zip(&pages) {
+                if has_data[usize::from(number) - 1] {
+                    file.write_all_at(&[number; 4096], page * 4096)?;
+                }
+            }
+        }
+        let mut parts: Vec<(usize, Range<u64>)> = Vec::new();
+        for (page, (number, _)) in (0..).zip(&pages) {
+            let positions = page * 4096..(page + 1) * 4096;
+            match parts.last_mut().filter(|(last, _)| last == number) {
+                Some((_, last)) => last.end = positions.end,
+                None => parts.push((*number, positions)),
+            }
+        }
+        let memory = memory();
+        memory.read_data_of_whole_files(
+            parts.into_iter().map(|(number, positions)| (&files[number], positions)),
+        )?;
+        for (page, (number, has_data)) in (0..).zip(&pages) {
+            let expected = if has_data[*number] { u8::try_from(number + 1)? } else { 0 };
+            prop_assert_eq!(memory.read::<[u8; 4096]>(address(page))?, [expected; 4096]);
+        }
     }
 }
 
