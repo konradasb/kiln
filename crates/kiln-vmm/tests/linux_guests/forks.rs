@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::fs::File;
 use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, pipe};
+use std::ops::Range;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -83,11 +84,13 @@ impl Console {
 
     /// Checks that a guest continues at approximately this number, and counts without gaps.
     fn goes_on_from(&mut self, count: u32) {
+        self.goes_on_within(count..count + 100);
+    }
+
+    /// Checks that a guest continues at a number in this range, and counts without gaps.
+    fn goes_on_within(&mut self, counts: Range<u32>) {
         let first = self.count();
-        assert!(
-            (count..count + 100).contains(&first),
-            "{first} after {count}"
-        );
+        assert!(counts.contains(&first), "{first} is not in {counts:?}");
         for expected in first + 1..first + 20 {
             assert_eq!(self.count(), expected);
         }
@@ -330,19 +333,20 @@ fn a_snapshot_of_a_child_is_complete() {
     end(children, end_writer);
     let mut output = String::new();
     console.0.read_to_string(&mut output).unwrap();
-    let mut counts = output.lines().rev().filter_map(|line| {
+    let counts = output.lines().filter_map(|line| {
         let count = line.strip_prefix("COUNT ")?;
         count.parse::<u32>().ok()
     });
-    // The last line can be incomplete.
-    let count = counts.nth(1).unwrap_or(printed);
+    // The child has continued during the snapshot and after it. Its last line can be incomplete,
+    // and then contains a smaller number.
+    let last = counts.max().unwrap_or(printed);
 
     let (mut console, files) = Console::new();
     let saved = SavedVm::open(&directory.0).unwrap();
     let vm = saved.restore(&MemoryLoad::Eager.into(), SavedClock::CatchUp, Some(files));
     let mut vm = vm.unwrap();
     vm.act(Action::Resume).unwrap();
-    console.goes_on_from(count);
+    console.goes_on_within(printed..last + 2);
 }
 
 #[test]
