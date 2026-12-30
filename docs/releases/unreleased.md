@@ -466,8 +466,8 @@ the release page on GitHub shows this text.
 - A snapshot of a running VM and a migration contain all writes of a vhost-user back end that did
   not respond in time and was replaced by a new one. Previously, writes shortly before the end of
   the old back end could be missing.
-- An open file in a shared directory survives a restore if the guest had removed only one of its hard
-  links before the snapshot. Previously, access to the file could fail with `ESTALE`.
+- An open file in a shared directory survives a restore if the guest had removed only one of its
+  hard links before the snapshot. Previously, access to the file could fail with `ESTALE`.
 - A VM that was restored and then stayed paused for more than an hour can still reach the addresses
   of permitted names that it had looked up before the snapshot. Previously, it had to look up the
   names again. An address that has expired before a pause is no longer permitted after the pause.

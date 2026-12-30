@@ -111,7 +111,7 @@ impl Parts {
         memory.track_written_pages();
         let _ = memory.take_written_pages();
         let tracked = vm.track_written_pages();
-        Ok(tracked.inspect_err(|_| self.io_devices.end_write_logs())?)
+        Ok(tracked.inspect_err(|_| self.end_write_log())?)
     }
 
     /// Allows the guest to use the reported memory again, and stops the log unless a snapshot needs
