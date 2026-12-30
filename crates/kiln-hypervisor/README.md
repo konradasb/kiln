@@ -245,6 +245,7 @@ The traits of Cloud Hypervisor cover more: three processor architectures, and co
 | `kvm/aarch64.rs` | the preparation of a VM: processor type, features and address size |
 | `kvm/aarch64/interrupt_controller.rs` | the GICv3 and the ITS |
 | `kvm/aarch64/interrupt_controller_state.rs` | the save, the restore and the reset of the GICv3 and the ITS |
+| `kvm/aarch64/interrupt_controller_registers.rs` | the registers in this state, in the order of a restore |
 | `kvm/aarch64/device.rs` | the attributes of a device in KVM |
 | `kvm/aarch64/vcpu.rs`, `kvm/aarch64/vcpu_state.rs` | access to the registers and the complete state of a vCPU |
 | `kvm/aarch64/external_abort.rs` | external aborts for accesses that KVM cannot decode |

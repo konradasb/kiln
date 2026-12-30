@@ -5,6 +5,7 @@ mod debugging;
 mod device;
 mod external_abort;
 mod interrupt_controller;
+mod interrupt_controller_registers;
 mod interrupt_controller_state;
 mod vcpu;
 mod vcpu_clock;
