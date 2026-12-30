@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { rmSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { createServer, type Socket } from "node:net";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
 import type { TLSSocket } from "node:tls";
@@ -17,6 +18,8 @@ import {
   NotPossibleRemotelyError,
   ProblemError,
 } from "../src/index.js";
+import { connectToDestination } from "../src/migration.js";
+import { readRemoteHost } from "../src/remote.js";
 import { storeSnapshot } from "../src/snapshot-stream.js";
 import { createCertificates, credentials, removeCertificates, serveRemotely } from "./encrypted.js";
 import {
@@ -244,6 +247,45 @@ describe("Client.remote", () => {
     ]) {
       await assert.rejects(Client.remote("host:1", invalid), KilnError);
     }
+  });
+
+  test("a destination that disappears ends its connection", { timeout: 20_000 }, async (t) => {
+    let hasAnswered = false;
+    const host = await serveRemotely(t, (connection) => {
+      connection.once("data", () => {
+        hasAnswered = true;
+        connection.write(
+          "HTTP/1.1 101 X\r\nConnection: upgrade\r\nUpgrade: kiln-migration\r\n\r\n",
+        );
+      });
+    });
+    // This network resets the connection right after the response.
+    const network = createServer((near) => {
+      const far = connect(Number(host.split(":")[1]), "127.0.0.1");
+      near.on("error", () => {}).on("close", () => far.destroy());
+      near.pipe(far);
+      far.on("data", (content) => {
+        near.write(content, () => hasAnswered && setImmediate(() => near.resetAndDestroy()));
+      });
+    });
+    await once(network.listen(0, "127.0.0.1"), "listening");
+    t.after(() => network.close());
+    const { port } = network.address() as AddressInfo;
+    const server = await readRemoteHost(`127.0.0.1:${port}`, credentials());
+    let established = 0;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      hasAnswered = false;
+      try {
+        const connection = await connectToDestination({ server, command: ["kiln"] }, {});
+        established += 1;
+        connection.on("error", () => {}).resume();
+        await once(connection, "close");
+      } catch (error) {
+        // The reset can also overtake the response.
+        assert(error instanceof ConnectionLostError, String(error));
+      }
+    }
+    assert.notEqual(established, 0);
   });
 
   test("a silent host does not exceed the time limit", { timeout: 10_000 }, async (t) => {

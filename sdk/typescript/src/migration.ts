@@ -29,8 +29,14 @@ export async function connectToDestination(
 
 /** Returns a Unix socket that stands for a TLS connection. Each of the two ends with the other. */
 async function relayConnection(encrypted: Socket): Promise<Socket> {
+  // The host can disappear at any time. An error without a listener would end this program.
+  encrypted.on("error", () => {});
   try {
     const [user, relayEnd] = await socketPair();
+    if (encrypted.destroyed) {
+      relayEnd.destroy();
+      return user;
+    }
     encrypted.pipe(relayEnd).pipe(encrypted);
     encrypted.on("error", () => relayEnd.destroy()).on("close", () => relayEnd.destroySoon());
     relayEnd.on("error", () => encrypted.destroy()).on("close", () => encrypted.destroySoon());
