@@ -72,6 +72,10 @@ impl Fixture {
 
     /// Returns the next connection that the VM gets.
     fn accept(&self) -> UnixStream {
+        let mut files = [PollFd::new(&self.vm, PollFlags::IN)];
+        let patience = Timespec::try_from(PATIENCE).unwrap();
+        let ready = poll(&mut files, Some(&patience)).unwrap();
+        assert_eq!(ready, 1, "the gateway has not connected to the VM");
         let (stream, _) = self.vm.accept().unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
         stream
