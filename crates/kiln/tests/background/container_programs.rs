@@ -245,9 +245,7 @@ fn start(user: &User, flags: &[&str], script: &str) -> (Child, BufReader<ChildSt
     (kiln, output)
 }
 
-/// Each process of the script starts others without end, up to the limit of processes. On two CPUs,
-/// others replace those that are killed one after the other, so only a signal to all at once ends
-/// them.
+/// Each process of the script starts others without end, up to the limit of processes.
 #[test]
 #[ignore = "needs a lab host"]
 fn a_guest_with_a_fork_bomb_powers_off() {

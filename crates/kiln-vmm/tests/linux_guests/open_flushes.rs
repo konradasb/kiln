@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
+use kiln_error_codes::ErrorCode;
 use kiln_spec::DiskSpec;
 use kiln_units::ByteSize;
 use kiln_vmm::{Child, ChildVsock, NewOverlay, Vm};
@@ -272,5 +273,70 @@ fn a_vm_answers_while_the_overlay_of_an_ejected_disk_is_written() {
     vm.call(move |vm| vm.add_disk(disk, opened)).unwrap();
     let read = "busybox dd if=/dev/vdb bs=512 skip=8 count=1 2>/dev/null | busybox head -c 4";
     wait_for(&socket, read, "LAST");
+    drop(vm);
+}
+
+/// The storage of the first overlay does not respond when the guest releases the second disk, so
+/// the VM learns of the second disk only after it has written the first overlay.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_fork_waits_for_the_overlays_of_all_released_disks() {
+    /// The time for the fork to begin its wait for the first overlay.
+    const START: Duration = Duration::from_millis(500);
+    if has_run_alone() {
+        return;
+    }
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(SIZE, SIZE);
+    let mounted = Mounted::new("both-released-storage");
+    let base = empty_disk("both-released-base");
+    let directory = Directory::new("both-released");
+    let at = |name: &str| directory.0.join(name);
+    let socket = at("socket");
+    let mut spec = serving(base.path(), &mounted.0.0.join("overlay"), &socket);
+    spec.disks.push(DiskSpec {
+        overlay: Some(at("third")),
+        ..DiskSpec::new(base.path())
+    });
+    spec.lifecycle.forkable = true;
+    spec.lifecycle.hotplug = true;
+    let vm = ConfinedVm::new(start(spec), ThreadKind::ForkingControl);
+    change(&socket, "earlier");
+    mounted.sync();
+    // Both overlays lack a sector until a flush, and the guest does not flush the disks.
+    for disk in ["vdb", "vdc"] {
+        let write = format!("echo LAST | busybox dd of=/dev/{disk} bs=512 conv=sync oflag=direct");
+        ask(&socket, &write);
+    }
+
+    let overlays = ["of-second", "of-third"].map(|name| NewOverlay::create(&at(name)).unwrap());
+    let refused = thread::scope(|scope| {
+        let (locked, is_stuck) = channel();
+        let (begin, has_begun) = channel::<()>();
+        // No thread may end during a fork, so this one ends after the call.
+        let (end, is_over) = channel::<()>();
+        let served = &served;
+        scope.spawn(move || {
+            let stuck = served.lock().unwrap();
+            locked.send(()).unwrap();
+            let _ = has_begun.recv_timeout(DEADLINE / 6);
+            thread::sleep(START);
+            drop(stuck);
+            let _ = is_over.recv();
+        });
+        is_stuck.recv().unwrap();
+        for eject in [EJECT.to_owned(), EJECT.replace("vdb", "vdc")] {
+            assert_eq!(ask(&socket, &eject), "\nexit 0\n");
+        }
+        let refused = vm.call(move |vm| {
+            begin.send(()).unwrap();
+            fork(vm, Vec::new(), overlays.into()).map_err(|error| error.code())
+        });
+        drop(end);
+        refused
+    });
+    // The VM no longer has any disk with an overlay.
+    assert_eq!(refused.unwrap_err(), ErrorCode::InvalidValue);
+    assert_eq!(vm.disks(), ["disk0"]);
     drop(vm);
 }
