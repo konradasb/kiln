@@ -35,21 +35,18 @@ impl Event {
     }
 
     /// Signals the event. Has no effect if it is already signalled.
-    ///
-    /// # Errors
-    ///
-    /// Fails only if the file descriptor does not belong to an event.
-    pub fn signal(&self) -> io::Result<()> {
-        system::signal(self.0.as_fd())
+    pub fn signal(&self) {
+        signal_descriptor(self.0.as_fd());
     }
 
     /// Resets the event, and returns whether it was signalled. Never waits.
-    ///
-    /// # Errors
-    ///
-    /// Fails only if the file descriptor does not belong to an event.
-    pub fn take(&self) -> io::Result<bool> {
-        system::take(self.0.as_fd())
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "some callers only reset the event"
+    )]
+    pub fn take(&self) -> bool {
+        // As in `signal_descriptor`, only another kind of file causes an error.
+        system::take(self.0.as_fd()).unwrap_or(false)
     }
 
     /// Returns another file descriptor of the same event.
@@ -63,13 +60,11 @@ impl Event {
 }
 
 /// Signals the event with this file descriptor. This is for a signal handler, which cannot hold a
-/// reference to an [`Event`]. It is async-signal-safe.
-///
-/// # Errors
-///
-/// Fails only if the file descriptor does not belong to an event.
-pub fn signal_descriptor(event: BorrowedFd<'_>) -> io::Result<()> {
-    system::signal(event)
+/// reference to an [`Event`]. It is async-signal-safe, and has no effect on other kinds of files.
+pub fn signal_descriptor(event: BorrowedFd<'_>) {
+    // The descriptor of an event is open and does not block, and an event that is already signalled
+    // is not an error. The call therefore fails only for another kind of file.
+    let _ = system::signal(event);
 }
 
 impl AsFd for Event {
@@ -93,11 +88,11 @@ mod tests {
     #[test]
     fn an_event_is_taken_once() {
         let event = Event::new().unwrap();
-        assert!(!event.take().unwrap());
-        event.signal().unwrap();
-        event.signal().unwrap();
-        assert!(event.take().unwrap());
-        assert!(!event.take().unwrap());
+        assert!(!event.take());
+        event.signal();
+        event.signal();
+        assert!(event.take());
+        assert!(!event.take());
     }
 
     #[test]
@@ -106,9 +101,9 @@ mod tests {
         let clone = event.try_clone().unwrap();
         drop(event);
         let other = clone.try_clone().unwrap();
-        other.signal().unwrap();
-        assert!(clone.take().unwrap());
-        assert!(!other.take().unwrap());
+        other.signal();
+        assert!(clone.take());
+        assert!(!other.take());
     }
 
     #[test]
@@ -116,9 +111,9 @@ mod tests {
         let event = Event::new().unwrap();
         for _ in 0..1000 {
             thread::scope(|scope| {
-                scope.spawn(|| event.signal().unwrap());
+                scope.spawn(|| event.signal());
             });
-            assert!(event.take().unwrap());
+            assert!(event.take());
         }
     }
 }

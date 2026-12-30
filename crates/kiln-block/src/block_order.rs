@@ -70,8 +70,7 @@ impl QueueClaims {
         let waiting = self.shared.claims.release(claim).into_iter();
         for index in waiting.filter(|index| *index != self.index) {
             if let Some(wakeup) = self.shared.wakeups.get(index) {
-                // `signal` cannot fail for an event.
-                let _ = wakeup.signal();
+                wakeup.signal();
             }
         }
     }

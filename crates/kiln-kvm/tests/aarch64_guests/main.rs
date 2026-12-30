@@ -186,7 +186,7 @@ fn a_doorbell_signals_only_its_event() {
         controller.add_doorbell(doorbell, event).unwrap();
     }
     assert_eq!(guest.run(), [Access::Write(DEVICE, vec![2, 0])]);
-    assert_eq!(events.map(|event| event.take().unwrap()), [true; 2]);
+    assert_eq!(events.map(|event| event.take()), [true; 2]);
 }
 
 #[test]

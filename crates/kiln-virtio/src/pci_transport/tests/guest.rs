@@ -112,10 +112,7 @@ impl TestDevice {
     /// Returns whether the driver has notified a queue since the last call.
     pub(super) fn was_notified(&self, queue: usize) -> bool {
         let session = self.session.lock().unwrap();
-        session.as_ref().unwrap().queues[queue]
-            .notifications
-            .take()
-            .unwrap()
+        session.as_ref().unwrap().queues[queue].notifications.take()
     }
 }
 

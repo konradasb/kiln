@@ -46,8 +46,7 @@ impl Arrivals {
         }
         waiting.push(stream);
         drop(waiting);
-        // `signal` cannot fail for an event.
-        let _ = self.event.signal();
+        self.event.signal();
     }
 
     /// Removes and returns all connections.

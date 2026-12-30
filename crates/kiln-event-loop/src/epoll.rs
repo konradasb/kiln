@@ -109,7 +109,7 @@ impl Poller {
         self.0.ctl(ControlOperation::Modify, file, event)
     }
 
-    /// Stops to watch a file or an event with this data.
+    /// Stops watching a file or an event with this data.
     ///
     /// # Errors
     ///

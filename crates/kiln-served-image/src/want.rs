@@ -83,8 +83,7 @@ impl Wants {
             };
             // Only this method sets the outcome, and only once.
             let _ = want.outcome.set(outcome);
-            // `signal` cannot fail for an event.
-            let _ = want.event.signal();
+            want.event.signal();
             false
         });
     }

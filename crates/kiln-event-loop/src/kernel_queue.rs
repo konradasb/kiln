@@ -159,7 +159,7 @@ impl Poller {
         Ok(())
     }
 
-    /// Stops to watch a file or an event with this data. Later signals remain in the event.
+    /// Stops watching a file or an event with this data. Later signals remain in the event.
     ///
     /// # Errors
     ///
@@ -203,21 +203,21 @@ impl Poller {
             )
         };
         reports.count = usize::try_from(count).map_err(|_| io::Error::last_os_error())?;
-        self.take_events(reports)
+        self.take_events(reports);
+        Ok(())
     }
 
     /// Takes the signals of the reported events.
-    fn take_events(&self, reports: &Reports) -> io::Result<()> {
+    fn take_events(&self, reports: &Reports) {
         if reports.count == 0 {
-            return Ok(());
+            return;
         }
         let events = self.events();
         for source in reports.sources() {
             for (_, event) in events.range((source, RawFd::MIN)..=(source, RawFd::MAX)) {
-                event.take()?;
+                event.take();
             }
         }
-        Ok(())
     }
 
     /// Removes a filter of a file, if the queue has it.
@@ -306,14 +306,14 @@ mod tests {
         let queue = Poller::new().unwrap();
         let (first, second) = (Event::new().unwrap(), Event::new().unwrap());
         // A signal before the registration counts.
-        first.signal().unwrap();
+        first.signal();
         queue.add_event(&first, 1).unwrap();
         queue.add_event(&second, u64::MAX).unwrap();
         assert_eq!(reported_now(&queue), [1]);
         for _ in 0..3 {
             assert_eq!(reported_now(&queue), []);
-            second.signal().unwrap();
-            second.signal().unwrap();
+            second.signal();
+            second.signal();
             assert_eq!(reported_now(&queue), [u64::MAX]);
         }
     }
@@ -328,7 +328,7 @@ mod tests {
         queue.remove(events[1].as_raw_fd(), 1).unwrap();
         for _ in 0..3 {
             for (event, reports) in events.iter().zip([1, 0, 1]) {
-                event.signal().unwrap();
+                event.signal();
                 assert_eq!(reported_now(&queue), vec![1; reports]);
                 assert_eq!(reported_now(&queue), []);
             }
@@ -341,10 +341,10 @@ mod tests {
         let event = Event::new().unwrap();
         queue.add_event(&event, 1).unwrap();
         queue.remove(event.as_raw_fd(), 1).unwrap();
-        event.signal().unwrap();
+        event.signal();
         assert_eq!(reported_now(&queue), []);
-        assert!(event.take().unwrap());
-        event.signal().unwrap();
+        assert!(event.take());
+        event.signal();
         queue.add_event(&event, 2).unwrap();
         assert_eq!(reported_now(&queue), [2]);
     }
@@ -361,7 +361,7 @@ mod tests {
             scope.spawn(|| {
                 for _ in 0..SIGNALS {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    event.signal().unwrap();
+                    event.signal();
                 }
             });
             // As a task does, the loop looks for work only after a report.

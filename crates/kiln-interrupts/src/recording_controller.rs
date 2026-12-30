@@ -39,10 +39,7 @@ impl RecordingController {
     pub fn take_interrupts(&self) -> Vec<InterruptMessage> {
         let mut recorded = self.recorded();
         let mut messages = mem::take(&mut recorded.messages);
-        let signalled = recorded
-            .events
-            .iter()
-            .filter(|(_, event)| event.take().unwrap_or(false));
+        let signalled = recorded.events.iter().filter(|(_, event)| event.take());
         messages.extend(signalled.filter_map(|(gsi, _)| recorded.routes.get(gsi).copied()));
         messages
     }

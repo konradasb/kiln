@@ -49,8 +49,7 @@ struct LineEvent {
 impl LineEvent {
     /// Signals the event.
     fn signal(&self) {
-        // `signal` cannot fail for an event.
-        let _ = self.event.signal();
+        self.event.signal();
     }
 }
 
@@ -146,7 +145,7 @@ impl Line {
             return;
         }
         self.router.release_line(event.gsi);
-        state.is_pending = event.event.take().unwrap_or(false);
+        state.is_pending = event.event.take();
         self.deliver_pending(&mut state);
     }
 
@@ -182,7 +181,7 @@ impl Line {
         let state = self.state();
         match &state.event {
             // KVM consumes the signals of a connected event, so this function must not read them.
-            Some(event) if event.is_connected || !event.event.take().unwrap_or(false) => false,
+            Some(event) if event.is_connected || !event.event.take() => false,
             Some(event) => {
                 event.signal();
                 true
@@ -198,8 +197,7 @@ impl Line {
         if let Some(event) = &state.event
             && !event.is_connected
         {
-            // The read fails if no interrupt is pending, and there is nothing to discard then.
-            let _ = event.event.take();
+            event.event.take();
         }
     }
 

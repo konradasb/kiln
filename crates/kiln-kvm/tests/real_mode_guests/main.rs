@@ -205,7 +205,7 @@ fn a_doorbell_signals_only_its_event() {
 
     let not_rung = Access::MemoryWrite(DEVICE.into(), vec![2, 0]);
     assert_eq!(guest.run(), [not_rung]);
-    let signalled = events.each_ref().map(|event| event.take().unwrap());
+    let signalled = events.each_ref().map(Event::take);
     assert_eq!(signalled, [true, false, true]);
     for (doorbell, event) in doorbells.into_iter().zip(&events) {
         controller.remove_doorbell(doorbell, event).unwrap();
@@ -267,7 +267,7 @@ fn a_signalled_event_interrupts_the_guest() {
         });
         // An interrupt is lost if it arrives before the guest has enabled the APIC.
         while !running.is_finished() {
-            event.signal().unwrap();
+            event.signal();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         running.join().unwrap()

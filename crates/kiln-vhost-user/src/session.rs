@@ -237,11 +237,10 @@ impl SessionTask {
         self.phase = Phase::Serving;
         for queue in served {
             // The queue may contain chains whose notification an earlier back end has received.
-            // The writes fail only if 2^64 - 1 events are pending.
-            let _ = queue.notifications.signal();
+            queue.notifications.signal();
             if is_continued {
                 // The previous back end may have returned chains without an interrupt.
-                let _ = queue.interrupt.signal();
+                queue.interrupt.signal();
             }
         }
         self.watch()

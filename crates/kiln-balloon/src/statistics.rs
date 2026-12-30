@@ -134,8 +134,7 @@ impl StatisticsRequests {
         let responses = self.responses();
         let before = responses.count;
         self.is_requested.store(true, Ordering::Release);
-        // `signal` cannot fail for an event.
-        let _ = self.event.signal();
+        self.event.signal();
         let is_waiting = |responses: &mut Responses| responses.count == before;
         let waited = self
             .has_responded

@@ -138,8 +138,8 @@ impl Pager {
     /// Reports that the vCPUs are about to run. The caller must check for a loss of memory after
     /// this call, and must not run the vCPUs if there is one.
     pub(super) fn guest_will_run(&self) {
-        // The guest may not have been paused. An event cannot fail.
-        let _ = self.signals.guest_halted.take();
+        // The guest may not have been paused.
+        self.signals.guest_halted.take();
     }
 }
 
@@ -156,8 +156,7 @@ impl Drop for Pager {
 
 /// Makes a signal readable.
 fn raise(signal: &Event) {
-    // An event cannot fail.
-    let _ = signal.signal();
+    signal.signal();
 }
 
 /// Loads memory until none is missing, or until nothing uses the memory any more.

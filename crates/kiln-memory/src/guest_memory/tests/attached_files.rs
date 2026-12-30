@@ -228,7 +228,7 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
         unreachable!("the loss is not reported");
     };
     assert!(matches!(*cause, MemoryError::AttachedFileLost));
-    assert!(signal.take().unwrap());
+    assert!(signal.take());
 
     // A file that is attached later reports its loss in the same way.
     memory.detach_file(&memory.attached_files()[0]);
@@ -238,7 +238,7 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
     file.set_len(0x1000).unwrap();
     assert_eq!(read(&memory, FIRST + 0x1000).unwrap(), [0; 4]);
     assert!(memory.check_content().is_err());
-    assert!(signal.take().unwrap());
+    assert!(signal.take());
 }
 
 #[test]

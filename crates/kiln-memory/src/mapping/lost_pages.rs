@@ -227,8 +227,7 @@ fn replace_lost_page(entry: &Entry, address: usize) -> bool {
     if signal != NO_SIGNAL {
         // SAFETY: the owner of the event keeps it open for as long as the range is watched.
         let signal = unsafe { BorrowedFd::borrow_raw(signal) };
-        // This cannot fail for an event.
-        let _ = signal_descriptor(signal);
+        signal_descriptor(signal);
     }
     mapped.is_ok()
 }

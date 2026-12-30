@@ -188,7 +188,7 @@ impl<File: AsRawFd> Deref for Source<File> {
 impl<File: AsRawFd> Drop for Source<File> {
     fn drop(&mut self) {
         if let Err(error) = self.poller.remove(self.file.as_raw_fd(), self.data) {
-            log::error!("a worker cannot stop to watch a file: {error}");
+            log::error!("a worker cannot stop watching a file: {error}");
         }
     }
 }

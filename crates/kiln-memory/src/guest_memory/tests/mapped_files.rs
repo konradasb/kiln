@@ -78,13 +78,13 @@ fn a_truncated_file_is_a_loss_and_not_a_crash() {
     file.set_len(0x2000).unwrap();
     assert_eq!(read(&memory, 0), 7);
     assert!(memory.check_content().is_ok());
-    assert!(!signal.take().unwrap());
+    assert!(!signal.take());
     assert_eq!(read(&memory, 0x4000), 0);
     assert!(matches!(
         memory.check_content(),
         Err(MemoryError::Lost { .. })
     ));
-    assert!(signal.take().unwrap());
+    assert!(signal.take());
     // The loss does not affect another guest.
     assert!(other.check_content().is_ok());
     assert_eq!(read(&other, 0x4000), 0x4007);

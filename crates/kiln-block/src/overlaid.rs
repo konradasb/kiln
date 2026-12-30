@@ -186,8 +186,7 @@ impl SharedOverlay {
     fn wake_others(&self, index: usize) {
         let wakeups = self.wakeups.iter().enumerate();
         for (_, wakeup) in wakeups.filter(|(other, _)| *other != index) {
-            // `signal` cannot fail for an event.
-            let _ = wakeup.signal();
+            wakeup.signal();
         }
     }
 }

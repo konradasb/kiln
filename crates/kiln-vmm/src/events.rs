@@ -205,8 +205,7 @@ impl EventSender {
             return;
         }
         if self.sender.send(event).is_ok() {
-            // `signal` cannot fail for an event.
-            let _ = self.signal.signal();
+            self.signal.signal();
         }
     }
 
@@ -224,7 +223,7 @@ impl MachineEvents {
         if event.is_none() {
             // A later event signals the file again. An event that arrived in the meantime is
             // returned by the next call, because callers repeat the call until it returns `None`.
-            let _ = self.signal.take();
+            self.signal.take();
             return self
                 .receiver
                 .try_recv()

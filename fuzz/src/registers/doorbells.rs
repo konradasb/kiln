@@ -15,7 +15,7 @@ impl Doorbells {
     /// Signals the event of the doorbell at this address, if any.
     pub(super) fn ring(&self, address: u64) {
         if let Some(event) = self.lock().get(&address) {
-            event.signal().unwrap();
+            event.signal();
         }
     }
 

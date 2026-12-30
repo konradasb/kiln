@@ -183,10 +183,10 @@ fn a_read_waits_until_its_pieces_are_ready() {
     assert_eq!(lab.wanted(), part(2..4));
     lab.say(&ServerMessage::Ready(part(2..3)));
     assert_eq!(want.outcome(), None);
-    assert!(!event.take().unwrap());
+    assert!(!event.take());
     lab.say(&ServerMessage::Ready(part(3..4)));
     assert_eq!(want.outcome(), Some(Outcome::Ready));
-    assert!(event.take().unwrap());
+    assert!(event.take());
 }
 
 #[test]

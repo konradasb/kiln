@@ -90,7 +90,7 @@ impl KernelService {
 
     /// Returns whether the kernel has reported a protocol violation since the last call.
     pub(crate) fn has_failed(&self) -> bool {
-        self.errors.take().unwrap_or(false)
+        self.errors.take()
     }
 
     /// Returns whether the kernel may serve the pair.

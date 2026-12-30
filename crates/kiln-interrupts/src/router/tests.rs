@@ -69,7 +69,7 @@ fn an_interrupt_keeps_its_state_when_it_gets_an_event() {
     assert_eq!(controller.take_interrupts(), []);
     assert!(interrupts[2].is_pending());
     // The event and the signal raise the same interrupt.
-    signals[0].event().unwrap().signal().unwrap();
+    signals[0].event().unwrap().signal();
     signals[1].raise();
     assert_eq!(controller.take_interrupts(), [message(1), message(2)]);
     interrupts[2].connect(message(3)).unwrap();
@@ -78,7 +78,7 @@ fn an_interrupt_keeps_its_state_when_it_gets_an_event() {
     let event = signals[0].event().unwrap();
     InterruptSignal::use_events(&signals).unwrap();
     assert_eq!(controller.route_changes(), 2);
-    event.signal().unwrap();
+    event.signal();
     assert_eq!(controller.take_interrupts(), [message(1)]);
 }
 

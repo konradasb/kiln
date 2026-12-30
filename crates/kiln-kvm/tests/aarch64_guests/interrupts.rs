@@ -120,7 +120,7 @@ fn guest_with_writes(writes: &[(u64, u64)], code: &[u32]) -> Guest {
 
 /// Runs the guest, signals the event when the guest is ready, and returns the ID of the interrupt.
 fn interrupt_id(guest: Guest, event: &Event) -> u64 {
-    raised_interrupt(guest, |_| event.signal().unwrap())
+    raised_interrupt(guest, |_| event.signal())
 }
 
 /// Runs the guest, calls `raise` when the guest is ready, and returns the ID of the interrupt.
@@ -273,7 +273,7 @@ fn an_event_raises_the_message_signalled_interrupt_of_a_device() {
         .unwrap()
         .connect_interrupt(routes[1].gsi, &event)
         .unwrap();
-    unknown.signal().unwrap();
+    unknown.signal();
     assert_eq!(interrupt_id(guest, &event), 8193);
 }
 
@@ -362,7 +362,7 @@ fn a_pending_interrupt_is_part_of_the_state() {
             .unwrap()
             .connect_interrupt(Gsi(gsi), &event)
             .unwrap();
-        event.signal().unwrap();
+        event.signal();
         // KVM can raise the interrupt in another thread. The disconnection waits for this thread.
         guest
             .vm
@@ -437,7 +437,7 @@ fn a_message_signalled_interrupt_can_end_after_a_restore() {
     // The guest acknowledges the interrupt, and stops before its end.
     let devices = Signal {
         accesses: Recorder::default(),
-        raise: &|| event.signal().unwrap(),
+        raise: &|| event.signal(),
     };
     assert_eq!(guest.vcpu.run(&devices).unwrap(), VcpuStop::PowerOff);
     let state = guest

@@ -156,8 +156,7 @@ impl GuestSide {
 
     /// Wakes up the task.
     fn wake(&self) {
-        // `signal` cannot fail for an event.
-        let _ = self.event.signal();
+        self.event.signal();
     }
 }
 
@@ -398,8 +397,7 @@ impl Task for ConsoleTask {
     fn finish(mut self) {
         self.write_last_output();
         if let Some(written) = self.written {
-            // `signal` cannot fail for an event.
-            let _ = written.signal();
+            written.signal();
         }
     }
 }

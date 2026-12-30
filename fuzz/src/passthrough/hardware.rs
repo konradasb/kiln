@@ -119,7 +119,7 @@ impl Hardware {
     /// Signals an interrupt, if it is enabled.
     pub(super) fn signal(&self, vector: usize) {
         if let Some((_, events)) = &*self.events.lock().unwrap() {
-            events[vector % events.len()].signal().unwrap();
+            events[vector % events.len()].signal();
         }
     }
 }

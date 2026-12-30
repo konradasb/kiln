@@ -143,7 +143,7 @@ impl<D: Device> DeviceUnderTest<D> {
     ///
     /// Panics if the queue does not exist.
     pub fn notify(&self, queue: usize) {
-        self.notifications.get(queue).unwrap().signal().unwrap();
+        self.notifications.get(queue).unwrap().signal();
     }
 
     /// Waits for `count` used chains. Returns the head and the number of written bytes of each.

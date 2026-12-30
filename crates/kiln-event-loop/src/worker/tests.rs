@@ -91,16 +91,16 @@ fn a_task_is_told_which_source_is_ready() {
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     // The task never takes the events, and each signal is still reported once.
     for _ in 0..3 {
-        events[1].signal().unwrap();
+        events[1].signal();
         let expected = Wakeup::Ready(Token(1));
         assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     }
-    events[0].signal().unwrap();
+    events[0].signal();
     let expected = Wakeup::Ready(Token(0));
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     assert_eq!(task.stop().recv_timeout(DEADLINE), Ok("finished"));
     // The finished task has removed its sources, although the events still exist.
-    events[0].signal().unwrap();
+    events[0].signal();
     assert!(reports.recv_timeout(DEADLINE).is_err());
 }
 
@@ -113,7 +113,7 @@ fn a_busy_task_lets_others_run() {
     for _ in 0..3 {
         assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     }
-    events[0].signal().unwrap();
+    events[0].signal();
     let expected = Wakeup::Ready(Token(0));
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     assert_eq!(busy.stop().recv_timeout(DEADLINE), Ok("finished"));
@@ -163,7 +163,7 @@ fn a_task_goes_on_when_its_pause_is_over() {
     let event = self::event();
     let (_task, reports) = run(&event, DEADLINE * 100);
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
-    event.signal().unwrap();
+    event.signal();
     let expected = Wakeup::Ready(Token(7));
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     let (_other, reports) = run(&self::event(), Duration::from_millis(1));
@@ -198,7 +198,7 @@ fn a_task_stops_once_nothing_is_in_flight() {
     let output = task.stop();
     for _ in 0..2 {
         assert!(output.recv_timeout(Duration::from_millis(20)).is_err());
-        events[0].signal().unwrap();
+        events[0].signal();
         assert!(reports.recv_timeout(DEADLINE).is_ok());
     }
     assert_eq!(output.recv_timeout(DEADLINE), Ok("finished"));
@@ -221,7 +221,7 @@ fn a_task_can_go_on_until_it_has_stopped() {
     // An event has no effect if it arrives before the command to stop.
     let interval = Duration::from_millis(5);
     while reports.recv_timeout(interval) != Err(RecvTimeoutError::Disconnected) {
-        events[0].signal().unwrap();
+        events[0].signal();
     }
     let output = stopping.go_on(output).unwrap_err();
     assert_eq!(output.try_recv(), Ok("finished"));
@@ -267,7 +267,7 @@ fn a_worker_without_a_thread_waits_for_its_steps() {
     // One step starts the task, and two run it.
     assert_eq!(steps().count(), 3);
     assert_eq!(wakeups.try_iter().count(), 2);
-    event.signal().unwrap();
+    event.signal();
     assert_eq!(steps().count(), 1);
     assert_eq!(
         wakeups.try_iter().collect::<Vec<_>>(),

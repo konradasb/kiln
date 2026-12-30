@@ -114,8 +114,7 @@ impl CopyGuard {
     fn release(&self, mut progress: MutexGuard<'_, Progress>) {
         if progress.has_held_writes {
             progress.has_held_writes = false;
-            // `signal` cannot fail for an event.
-            let _ = self.0.release.signal();
+            self.0.release.signal();
         }
     }
 

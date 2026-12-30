@@ -235,10 +235,9 @@ impl VhostNet {
             .attach(TRANSMIT, tap.as_raw_fd())
             .map_err(|error| self.error_after(&[RECEIVE], error))?;
         // The queues may contain chains without a pending notification.
-        let notified = receive_notifications.signal();
-        notified
-            .and_then(|()| transmit_notifications.signal())
-            .map_err(|error| self.error_after(&[RECEIVE, TRANSMIT], error))
+        receive_notifications.signal();
+        transmit_notifications.signal();
+        Ok(())
     }
 
     /// Returns the error for a start that failed with `source`, after an attempt to detach the

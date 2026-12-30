@@ -90,8 +90,7 @@ impl Commands {
     /// Sends a command. It has no effect if the thread has ended.
     fn send(&self, command: Command) {
         if self.sender.send(command).is_ok() {
-            // `signal` cannot fail for an event.
-            let _ = self.event.signal();
+            self.event.signal();
         }
     }
 }
