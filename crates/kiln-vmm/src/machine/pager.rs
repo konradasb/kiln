@@ -32,6 +32,7 @@ use kiln_memory::{GuestMemory, MemoryError};
 use kiln_paging::Progress;
 use kiln_thread::thread;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+use rustix::io::retry_on_intr;
 use thiserror::Error;
 
 use super::MachineError;
@@ -175,7 +176,8 @@ fn wait_until_halted(signals: &Signals) {
     // The time limit is a small number of seconds.
     let patience = Timespec::try_from(FAILURE_PATIENCE).unwrap_or_default();
     let mut files = [PollFd::new(&signals.guest_halted, PollFlags::IN)];
-    if poll(&mut files, Some(&patience)) == Ok(0) {
+    // A signal must not end the wait early.
+    if retry_on_intr(|| poll(&mut files, Some(&patience))) == Ok(0) {
         log::error!(
             "the guest was not stopped in time after a loss of memory, and may now read zeros"
         );
@@ -198,19 +200,46 @@ fn confine(memory: &MissingMemory) -> Result<(), MachineError> {
 #[cfg(test)]
 mod tests {
     use std::thread;
+    use std::time::Instant;
 
     use kiln_error_codes::ErrorCode;
     use kiln_memory::{Backing, MemoryState, RamRange};
     use kiln_memory_protocol::Client;
     use kiln_paging::{ServedMemory, ServerSocket};
     use kiln_units::{ByteSize, GuestAddress};
+    use libc::{SIGUSR1, c_int, c_void, siginfo_t};
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+    use vmm_sys_util::signal::{Killable, register_signal_handler};
 
     use super::*;
     use crate::events::machine_events;
 
     /// The time limit of the server, which the test does not reach.
     const TIMEOUT: Duration = Duration::from_secs(60);
+
+    /// A signal handler without effect.
+    extern "C" fn ignore(_signal: c_int, _info: *mut siginfo_t, _context: *mut c_void) {}
+
+    #[test]
+    fn a_signal_does_not_end_the_wait_for_the_vcpus() {
+        register_signal_handler(SIGUSR1, ignore).unwrap();
+        let signal = || eventfd(0, EventfdFlags::CLOEXEC).unwrap();
+        let signals = Arc::new(Signals {
+            guest_halted: signal(),
+            memory_unused: signal(),
+        });
+        let waiting = {
+            let signals = Arc::clone(&signals);
+            thread::spawn(move || wait_until_halted(&signals))
+        };
+        let end = Instant::now() + Duration::from_millis(200);
+        while Instant::now() < end {
+            assert!(!waiting.is_finished());
+            waiting.kill(SIGUSR1).unwrap();
+        }
+        raise(&signals.guest_halted);
+        waiting.join().unwrap();
+    }
 
     #[test]
     #[ignore = "needs a lab host"]
