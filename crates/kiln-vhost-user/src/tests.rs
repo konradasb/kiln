@@ -14,8 +14,10 @@ use std::process;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kiln_event_loop::{Step, Worker};
 use kiln_virtio::{Device, DeviceKind, DeviceUnderTest, features};
 
+use crate::back_end_socket::BackEndSocket;
 use crate::message::{HAS_PROTOCOL_FEATURES, protocol};
 use crate::test_back_end::{Service, TestBackEnd};
 use crate::{BackEndError, VhostUser, VhostUserSettings, default_queue_count};
@@ -105,6 +107,24 @@ fn a_back_end_serves_a_disk() {
 }
 
 #[test]
+fn the_worker_is_idle_while_a_back_end_serves_the_queues() {
+    let path = socket("idle");
+    let _back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let back_ends = BackEndSocket::at(path.clone());
+    let connection = back_ends.connect().unwrap();
+    let settings = settings(path, DeviceKind::Block);
+    let worker = Arc::new(Worker::stepped().unwrap());
+    let device =
+        VhostUser::with_connection(settings, back_ends, connection, || Ok(Arc::clone(&worker)));
+    let mut device = DeviceUnderTest::start(device.unwrap(), FEATURES);
+    let is_idle = |_| worker.step(Duration::ZERO) == Step::Idle;
+    assert!((0..1000).any(is_idle), "the worker is never idle");
+    read_sector(&mut device, 0, 1);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+}
+
+#[test]
 fn a_back_end_without_results_is_supported() {
     let path = socket("no-results");
     let missing = protocol::ALL & !protocol::CONFIGURATION;
@@ -166,8 +186,9 @@ fn a_back_end_with_too_few_queues_is_refused() {
 fn only_supported_features_are_offered() {
     /// `VIRTIO_BLK_F_RO`, which the guest must see.
     const READ_ONLY: u64 = 1 << 5;
-    /// `VIRTIO_BLK_F_CONFIG_WCE` and `VIRTIO_F_RING_PACKED`.
-    const UNSUPPORTED: u64 = 1 << 11 | 1 << 34;
+    /// The legacy features `VIRTIO_BLK_F_BARRIER` and `VIRTIO_BLK_F_SCSI`, then
+    /// `VIRTIO_BLK_F_CONFIG_WCE`, `VIRTIO_BLK_F_ZONED` and `VIRTIO_F_RING_PACKED`.
+    const UNSUPPORTED: u64 = 1 << 0 | 1 << 7 | 1 << 11 | 1 << 17 | 1 << 34;
     let path = socket("features");
     let offered = FEATURES | READ_ONLY | UNSUPPORTED;
     let _back_end = TestBackEnd::start(&path, disk(), offered);

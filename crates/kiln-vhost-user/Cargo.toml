@@ -26,6 +26,7 @@ thiserror.workspace = true
 zerocopy.workspace = true
 
 [dev-dependencies]
+kiln-event-loop = { workspace = true, features = ["stepped"] }
 kiln-virtio = { workspace = true, features = ["driver"] }
 
 [lints]

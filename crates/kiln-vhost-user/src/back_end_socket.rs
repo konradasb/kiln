@@ -105,11 +105,6 @@ impl BackEndSocket {
         Ok((Self { path, detour }, connection))
     }
 
-    /// Returns whether the calling thread itself must be permitted to connect.
-    pub(crate) fn is_direct(&self) -> bool {
-        self.detour.is_none()
-    }
-
     /// Connects to the back end that listens now.
     pub(crate) fn connect(&self) -> Result<Connection, BackEndError> {
         let Some(Detour {

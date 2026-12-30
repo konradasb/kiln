@@ -94,6 +94,7 @@ fn a_device_continues_after_a_failed_transfer() {
             StateFault::OwnFile | StateFault::Stalled => {
                 matches!(error, BackEndError::StateTransfer { .. })
             }
+            StateFault::Silent => unreachable!("a late reply ends the connection"),
         };
         assert!(is_expected, "{fault:?}: {error}");
         back_end.set_state_fault(None);
@@ -111,6 +112,26 @@ fn a_device_continues_after_a_failed_transfer() {
     print(&mut device, b"e");
     assert_eq!(*text.lock().unwrap(), b"abcdddde");
     assert_eq!(back_end.connection_count(), 1);
+}
+
+#[test]
+fn a_late_reply_is_not_mistaken_for_another() {
+    let path = socket("late-reply");
+    let (service, _) = console(b"");
+    let back_end = TestBackEnd::start(&path, service, FEATURES);
+    let mut device = start(path, DeviceKind::Console);
+    let queues = device.stop();
+    back_end.set_state_fault(Some(StateFault::Silent));
+    let deadline = Instant::now() + Duration::from_millis(100);
+    let error = device.device.save_state(MAX_SIZE, deadline).unwrap_err();
+    assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
+    back_end.set_state_fault(None);
+    let error = device.device.save_state(MAX_SIZE, later()).unwrap_err();
+    assert!(matches!(error, BackEndError::Closed), "{error}");
+    // The device continues over a new connection.
+    device.resume(queues);
+    print(&mut device, b"abc");
+    assert_eq!(back_end.connection_count(), 2);
 }
 
 #[test]

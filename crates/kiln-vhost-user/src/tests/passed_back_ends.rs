@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::{io, thread};
 
+use kiln_confinement::ThreadKind;
+
 use super::*;
 use crate::{BackEndConnector, PassedBackEnd};
 
@@ -65,6 +67,27 @@ fn a_passed_back_end_can_be_replaced() {
     read_sector(&mut device, 1, 4);
     device.answers(0, 1);
     assert_sector(&device, 1, 4);
+}
+
+#[test]
+fn the_limit_of_the_handshake_does_not_apply_later() {
+    let path = socket("handshake-limit");
+    let back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let back_ends = BackEndSocket::at(path.clone());
+    let mut connection = back_ends.connect().unwrap();
+    let limit = Duration::from_secs(2);
+    connection.finish_by(Instant::now().checked_add(limit));
+    let settings = settings(path, DeviceKind::Block);
+    let device = VhostUser::with_connection(settings, back_ends, connection, || {
+        Worker::start_with_host_sockets(ThreadKind::DeviceClient, "test").map(Arc::new)
+    });
+    thread::sleep(limit);
+    let mut device = DeviceUnderTest::start(device.unwrap(), FEATURES);
+    read_sector(&mut device, 0, 1);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+    // The device did not have to connect again.
+    assert_eq!(back_end.connection_count(), 1);
 }
 
 #[test]

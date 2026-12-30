@@ -30,6 +30,9 @@ use crate::session::SessionTask;
 /// adds the device also serves other clients.
 const LIMIT_WHILE_RUNNING: Duration = Duration::from_secs(5);
 
+/// The name of the thread of a device.
+const THREAD_NAME: &str = "vhost-user";
+
 /// The settings of a device.
 #[derive(Clone, Debug)]
 pub struct VhostUserSettings {
@@ -125,7 +128,9 @@ impl VhostUser {
     pub fn connect(settings: VhostUserSettings) -> Result<Self, BackEndError> {
         let socket = BackEndSocket::at(settings.socket.clone());
         let connection = socket.connect()?;
-        Self::with_connection(settings, socket, connection)
+        Self::with_connection(settings, socket, connection, || {
+            Worker::start_with_host_sockets(ThreadKind::DeviceClient, THREAD_NAME).map(Arc::new)
+        })
     }
 
     /// Uses a back end to which a client has connected, for a VM that is already confined. The
@@ -141,14 +146,18 @@ impl VhostUser {
     ) -> Result<Self, BackEndError> {
         let (socket, mut connection) = BackEndSocket::passed(settings.socket.clone(), back_end)?;
         connection.finish_by(Instant::now().checked_add(LIMIT_WHILE_RUNNING));
-        Self::with_connection(settings, socket, connection)
+        Self::with_connection(settings, socket, connection, || {
+            Worker::start_as(ThreadKind::DeviceClient, THREAD_NAME).map(Arc::new)
+        })
     }
 
-    /// Performs the handshake over a new connection, and starts a worker for the device.
-    fn with_connection(
+    /// Performs the handshake over a new connection, and starts a worker for the device. A time
+    /// limit of the connection applies only to the handshake.
+    pub(crate) fn with_connection(
         settings: VhostUserSettings,
         socket: BackEndSocket,
         connection: Connection,
+        start_worker: impl FnOnce() -> io::Result<Arc<Worker>>,
     ) -> Result<Self, BackEndError> {
         let mut back_end = BackEnd::negotiate(connection)?;
         check(&back_end, &settings)?;
@@ -166,16 +175,8 @@ impl VhostUser {
         let queue_count = usize::from(settings.queue_count);
         let has_control_queue = of_pairs & CONTROL_QUEUE != 0;
         let queue_count = queue_count.saturating_add(has_control_queue.into());
-        let resources = || {
-            let (kind, name) = (ThreadKind::DeviceClient, "vhost-user");
-            let worker = if socket.is_direct() {
-                Worker::start_with_host_sockets(kind, name)?
-            } else {
-                Worker::start_as(kind, name)?
-            };
-            Ok::<_, io::Error>((worker, Arc::new(Event::new()?)))
-        };
-        let (worker, no_interrupt) = resources().map_err(BackEndError::Host)?;
+        let worker = start_worker().map_err(BackEndError::Host)?;
+        let no_interrupt = Arc::new(Event::new().map_err(BackEndError::Host)?);
         Ok(Self {
             queue_sizes: vec![settings.queue_size; queue_count],
             shared: Arc::new(Shared {
@@ -194,7 +195,7 @@ impl VhostUser {
                 is_abandoned: AtomicBool::new(false),
                 no_interrupt,
             }),
-            runner: SessionRunner::new(Arc::new(worker)),
+            runner: SessionRunner::new(worker),
         })
     }
 

@@ -72,6 +72,9 @@ fn a_large_reply_is_refused() {
         let error = error_after(reply(size).as_bytes());
         assert!(matches!(error, BackEndError::Protocol { .. }), "{error}");
     }
+    // The front end waits for the payload of the largest reply.
+    let error = error_after(reply(1024).as_bytes());
+    assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
 }
 
 #[test]
