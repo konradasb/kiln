@@ -512,6 +512,17 @@ describe("copies", () => {
     await assert.rejects(agent.copyIn(site, "/srv"), /target of .*link is not valid UTF-8/);
   });
 
+  // macOS does not permit such a name.
+  test("a name that is not UTF-8 is not copied", {
+    skip: process.platform !== "linux",
+  }, async (t) => {
+    const site = join(await newDirectory(t), "site");
+    await mkdir(site);
+    await writeFile(Buffer.concat([Buffer.from(join(site, "a")), Buffer.from([0xff])]), "");
+    const agent = await fakeAgent(t, (guest) => guest.untilItLeaves());
+    await assert.rejects(agent.copyIn(site, "/srv"), /name of .*a\ufffd is not valid UTF-8/);
+  });
+
   test("a file is written", async (t) => {
     const agent = await fakeAgent(t, async (guest) => {
       await guest.expect(Request, { write_files: { path: "/srv/job", name: "" } });

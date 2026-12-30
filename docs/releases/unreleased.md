@@ -726,3 +726,5 @@ the release page on GitHub shows this text.
 - Each disk server and memory server of the Go SDK logs the panics of its own functions. Previously,
   with several servers in a process, the panics of one could be missing from its log and counted in
   that of another.
+- `Agent.copyIn` of the TypeScript SDK names the file if its name is not valid UTF-8. Previously, the
+  error was a missing file.

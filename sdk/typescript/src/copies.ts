@@ -151,7 +151,12 @@ async function sendTree(
   const entry = { path: names, mode: status.mode & PERMISSIONS };
   if (status.isDirectory()) {
     await connection.send(MessageKind.Entry, { ...entry, kind: "directory" });
-    for (const child of (await readdir(path)).sort()) {
+    const children = await readdir(path, { encoding: "buffer" });
+    const notText = children.find((child) => !isUtf8(child));
+    if (notText !== undefined) {
+      throw new TypeError(`the name of ${join(path, notText.toString())} is not valid UTF-8`);
+    }
+    for (const child of children.map(String).sort()) {
       await sendTree(connection, [...names, child], join(path, child));
     }
   } else if (status.isSymbolicLink()) {
