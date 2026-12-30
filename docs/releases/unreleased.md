@@ -769,3 +769,5 @@ the release page on GitHub shows this text.
   start`.
 - The Go and Python SDKs wait for up to 500 ms for a tap device in use, like Kiln. Previously, they
   waited only 100 ms.
+- `kiln forward` also ends after the end of the VM if clients connect again and again, such as a health
+  check. Previously, it noticed the end only after 2 s without a new client.

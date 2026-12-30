@@ -5,7 +5,7 @@ mod forwarded_client;
 use std::io::{ErrorKind, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::Args;
 use kiln_error_codes::ErrorCode;
@@ -18,7 +18,7 @@ use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
 use crate::signals::{EndSignals, wait};
 
-/// The interval between two checks whether the VM has stopped.
+/// The interval between two checks whether the VM has stopped. New clients do not delay them.
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
 /// The maximum number of simultaneous connections. The guest agent has the same limit.
@@ -97,19 +97,8 @@ impl Forward {
             agent,
             connections: Vec::new(),
         };
-        while signals.next().is_none() {
-            let sources = listeners.iter().map(|(listener, _)| listener);
-            let mut files: Vec<_> = sources
-                .map(|file| PollFd::new(file, PollFlags::IN))
-                .collect();
-            files.push(PollFd::new(&signals, PollFlags::IN));
-            if !wait(&mut files, Some(CHECK_INTERVAL))? && vm.has_stopped() {
-                tell(format_args!("`{}` has stopped", vm.label()));
-                break;
-            }
-            for (listener, port) in &listeners {
-                forwarder.accept(listener, port.guest);
-            }
+        if forwarder.run(&listeners, &signals, || vm.has_stopped())? == End::VmStopped {
+            tell(format_args!("`{}` has stopped", vm.label()));
         }
         // The end of this process resets the remaining connections.
         Ok(())
@@ -132,6 +121,15 @@ fn listen(port: ForwardedPort) -> Result<(TcpListener, ForwardedPort), Failure> 
     Ok((listener, port))
 }
 
+/// Why the command ends.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum End {
+    /// The VM has stopped.
+    VmStopped,
+    /// A signal has arrived.
+    Signal,
+}
+
 /// Connects the clients of this host to the guest.
 struct Forwarder {
     /// The guest agent.
@@ -141,6 +139,37 @@ struct Forwarder {
 }
 
 impl Forwarder {
+    /// Accepts clients until the VM stops or a signal arrives.
+    fn run(
+        &mut self,
+        listeners: &[(TcpListener, ForwardedPort)],
+        signals: &EndSignals,
+        has_vm_stopped: impl Fn() -> bool,
+    ) -> Result<End, Failure> {
+        let mut checked = Instant::now();
+        while signals.next().is_none() {
+            let sources = listeners.iter().map(|(listener, _)| listener);
+            let mut files: Vec<_> = sources
+                .map(|file| PollFd::new(file, PollFlags::IN))
+                .collect();
+            files.push(PollFd::new(signals, PollFlags::IN));
+            wait(
+                &mut files,
+                Some(CHECK_INTERVAL.saturating_sub(checked.elapsed())),
+            )?;
+            if checked.elapsed() >= CHECK_INTERVAL {
+                if has_vm_stopped() {
+                    return Ok(End::VmStopped);
+                }
+                checked = Instant::now();
+            }
+            for (listener, port) in listeners {
+                self.accept(listener, port.guest);
+            }
+        }
+        Ok(End::Signal)
+    }
+
     /// Accepts all waiting clients of a listener.
     ///
     /// The host can lack open files or memory for another client. The existing connections
@@ -190,7 +219,7 @@ mod tests {
     use std::net::UdpSocket;
     use std::os::fd::OwnedFd;
     use std::path::Path;
-    use std::time::Instant;
+    use std::sync::mpsc::channel;
 
     use super::*;
 
@@ -207,6 +236,32 @@ mod tests {
         forwarder.accept(&listener, 80);
         assert!(started.elapsed() >= PAUSE);
         assert!(forwarder.connections.is_empty());
+    }
+
+    #[test]
+    fn new_clients_do_not_hide_the_end_of_the_vm() {
+        let (listener, port) = listen(ForwardedPort { host: 0, guest: 80 }).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (end, received) = channel();
+        // The signals are blocked only in this thread.
+        thread::spawn(move || {
+            let signals = EndSignals::block().unwrap();
+            let mut forwarder = Forwarder {
+                agent: GuestAgent::new(Path::new("/absent")),
+                connections: Vec::new(),
+            };
+            let _ = end.send(forwarder.run(&[(listener, port)], &signals, || true));
+        });
+        // A health check, for example, connects again and again.
+        let started = Instant::now();
+        let end = loop {
+            let _ = TcpStream::connect(address);
+            if let Ok(end) = received.recv_timeout(Duration::from_millis(100)) {
+                break end;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30));
+        };
+        assert_eq!(end.unwrap(), End::VmStopped);
     }
 
     #[test]
