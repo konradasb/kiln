@@ -380,8 +380,8 @@ pub(crate) fn is_gone(error: &ClientError) -> bool {
     )
 }
 
-/// Returns whether the VM certainly has no use for the new files in a failed request: it has refused
-/// the request, or it has no process. After any other error, the VM may use the files.
+/// Returns whether the VM certainly has no use for the new files in a failed request: it has
+/// refused the request, or it has no process. After any other error, the VM may use the files.
 #[cfg(target_os = "linux")]
 pub(crate) fn leaves_files_unused(error: &ClientError) -> bool {
     matches!(error, ClientError::Problem(_)) || is_gone(error)
