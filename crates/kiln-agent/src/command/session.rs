@@ -82,6 +82,8 @@ pub(crate) struct Session {
     streams: Streams,
     /// Input that the command has not read yet.
     waiting: Vec<u8>,
+    /// The last byte of the input from the host.
+    last_input: Option<u8>,
     /// The state of the input.
     input: InputState,
 }
@@ -131,6 +133,7 @@ impl Session {
             process,
             streams,
             waiting: Vec::new(),
+            last_input: None,
             input: InputState::Open,
         })
     }
@@ -236,10 +239,15 @@ impl Session {
             Some(FromHost::Input(bytes)) if bytes.is_empty() => {
                 if self.streams.terminal.is_some() {
                     self.waiting.push(END_OF_INPUT);
+                    // After an incomplete line, the first one only passes the line to the command.
+                    if !matches!(self.last_input, None | Some(b'\n' | b'\r' | END_OF_INPUT)) {
+                        self.waiting.push(END_OF_INPUT);
+                    }
                 }
                 self.end_input();
             }
             Some(FromHost::Input(bytes)) => {
+                self.last_input = bytes.last().copied();
                 self.waiting.extend(bytes);
                 self.feed();
             }

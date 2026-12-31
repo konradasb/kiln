@@ -115,3 +115,25 @@ fn a_slow_program_receives_all_input_of_a_client_that_has_left() {
     let script = "sleep 0.5; test $(wc -c) = 120000";
     expect_the_input_of_a_client_that_has_left(&[part.as_slice(); 3], script);
 }
+
+#[test]
+fn the_end_of_the_input_ends_a_command_with_a_terminal() {
+    for text in ["", "one line\n", "an incomplete line"] {
+        let size = TerminalSize {
+            rows: 24,
+            columns: 80,
+        };
+        // The time limit ends a command that still waits for input.
+        let mut shell = process::Command::new("setsid");
+        shell.args(["timeout", "10", "cat"]);
+        let session = Session::of_process(shell, Some(size), Role::Requested).unwrap();
+        let (host, guest) = UnixStream::pair().unwrap();
+        if !text.is_empty() {
+            let input = FromHost::Input(text.as_bytes().to_vec());
+            input.write(&mut &host).unwrap();
+        }
+        FromHost::Input(Vec::new()).write(&mut &host).unwrap();
+        let ending = session.serve(&File::from(OwnedFd::from(guest))).unwrap();
+        assert_eq!(ending, Ending::Exited(0), "{text:?}");
+    }
+}

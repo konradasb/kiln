@@ -1083,3 +1083,5 @@ the release page on GitHub shows this text.
 - Ctrl-C in GDB and `kiln pause` stop a guest that reaches one of its own breakpoint instructions at the
   same moment. Before, the guest continued.
 - An error message from a guest is always printed as one line.
+- `kiln exec --terminal=always` and the SDKs end a command with a terminal when its input ends without
+  a line feed. Before, a command such as `cat` waited forever. This requires the new guest agent.

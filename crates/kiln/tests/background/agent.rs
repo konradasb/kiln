@@ -236,3 +236,12 @@ fn a_missing_agent_is_reported() {
     user.expect_failure(&["exec", "alone", "--", "true"], 125, "--vsock");
     user.expect_failure(&["exec", "nobody", "--", "true"], 125, "KILN-E03");
 }
+
+#[test]
+#[ignore = "needs a lab host"]
+fn input_without_a_line_feed_ends_a_command_with_a_terminal() {
+    let user = user_with_agent();
+    let command = user.command(&["exec", "--terminal=always", "web", "--", "cat"]);
+    let output = with_input(command, b"incomplete");
+    assert!(output.starts_with(b"incomplete"), "{output:?}");
+}
