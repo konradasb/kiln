@@ -1064,3 +1064,5 @@ the release page on GitHub shows this text.
 - Go, Python and TypeScript SDKs: The PCI address of a device of the host can have uppercase digits or a
   domain with leading zeros, such as `00000000:01:00.0`, as in the API. Before, the SDKs did not find the
   device.
+- Python SDK: An exception from a signal handler during `create_networks()`, such as Ctrl-C, removes the
+  new networks. Before, they could exist until the end of the program.

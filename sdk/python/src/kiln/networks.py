@@ -52,6 +52,22 @@ def create_networks(
     """
     document = to_json(card).decode()
     arguments = [*command, "network", "create", "--count", str(count), document]
+    files: list[int] = []
+    try:
+        data = _run(arguments, files)
+        try:
+            networks = [from_plain(NewNetwork, network) for network in json.loads(data)]
+            return [_with_files(network, files) for network in networks]
+        except (ValueError, IndexError) as error:
+            raise InvalidResponseError(f"the networks are invalid: {error}") from error
+    except BaseException:
+        for file in files:
+            os.close(file)
+        raise
+
+
+def _run(arguments: Sequence[str], files: list[int]) -> bytes:
+    """Runs the program, and returns its output. Adds the files that it sends to ``files``."""
     near, far = socket.socketpair()
     # A pipe for the messages could fill while this function waits for the networks.
     with near, tempfile.TemporaryFile() as log:
@@ -65,21 +81,12 @@ def create_networks(
             # The program has a copy. Without this, the read would not end.
             far.close()
         with process:
-            data, files = _receive(near)
+            data = _receive(near, files)
         log.seek(0)
         messages = log.read()
-    try:
-        if process.returncode != 0:
-            raise NetworkError(messages.decode(errors="replace").strip())
-        try:
-            networks = [from_plain(NewNetwork, network) for network in json.loads(data)]
-            return [_with_files(network, files) for network in networks]
-        except (ValueError, IndexError) as error:
-            raise InvalidResponseError(f"the networks are invalid: {error}") from error
-    except BaseException:
-        for file in files:
-            os.close(file)
-        raise
+    if process.returncode != 0:
+        raise NetworkError(messages.decode(errors="replace").strip())
+    return data
 
 
 def _with_files(network: NewNetwork, files: Sequence[int]) -> ChildNetwork:
@@ -96,19 +103,23 @@ def _with_files(network: NewNetwork, files: Sequence[int]) -> ChildNetwork:
     )
 
 
-def _receive(connection: socket.socket) -> tuple[bytes, list[int]]:
-    """Reads until the end of the connection. Returns the data and the attached files."""
-    data, files = b"", array.array("i")
-    room = socket.CMSG_SPACE(_MAX_FILES * files.itemsize)
+def _receive(connection: socket.socket, files: list[int]) -> bytes:
+    """Reads until the end of the connection, and returns the data.
+
+    Adds the attached files to ``files`` at once, so that the caller can close them also after an
+    interruption, such as Ctrl-C.
+    """
+    data, size = b"", array.array("i").itemsize
+    room = socket.CMSG_SPACE(_MAX_FILES * size)
     flags = getattr(socket, "MSG_CMSG_CLOEXEC", 0)
     while True:
         piece, messages, _, _ = connection.recvmsg(_PIECE_SIZE, room, flags)
         for level, kind, content in messages:
             if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
-                files.frombytes(content[: len(content) - len(content) % files.itemsize])
+                files.extend(array.array("i", content[: len(content) - len(content) % size]))
         if not piece:
             # Only Linux supports MSG_CMSG_CLOEXEC.
             for file in files:
                 os.set_inheritable(file, False)
-            return data, files.tolist()
+            return data
         data += piece

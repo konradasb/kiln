@@ -1,6 +1,7 @@
 """Tests of new networks with a fake program."""
 
 import os
+import signal
 import sys
 import unittest
 
@@ -27,6 +28,16 @@ with socket.socket(fileno=1) as output:
     output.sendall(line[9:])
 """
 
+INTERRUPTING_PROGRAM = """
+import os, signal, socket, time
+with socket.socket(fileno=1) as output:
+    socket.send_fds(output, [b"["], [0])
+    # The buffer is smaller, so the caller has received the file afterwards.
+    output.sendall(b" " * 1_000_000)
+    os.kill(os.getppid(), signal.SIGUSR1)
+    time.sleep(0.5)
+"""
+
 CARD = kiln.NetworkSpec(id="net0", backend=kiln.NetworkBackend.AUTOMATIC, queues=2)
 
 
@@ -47,6 +58,20 @@ class NetworkTest(unittest.TestCase):
             assert file is not None
             with self.assertRaises(OSError):
                 os.fstat(file)
+
+    def test_an_interruption_closes_the_files(self) -> None:
+        class Interruption(BaseException):
+            pass
+
+        def interrupt(*_: object) -> None:
+            raise Interruption
+
+        previous = signal.signal(signal.SIGUSR1, interrupt)
+        self.addCleanup(signal.signal, signal.SIGUSR1, previous)
+        open_files = os.listdir("/dev/fd")
+        with self.assertRaises(Interruption):
+            kiln.create_networks(CARD, command=[sys.executable, "-c", INTERRUPTING_PROGRAM])
+        self.assertEqual(os.listdir("/dev/fd"), open_files)
 
     def test_a_failure_is_reported(self) -> None:
         for command, reason in [
