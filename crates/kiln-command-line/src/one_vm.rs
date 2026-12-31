@@ -152,6 +152,9 @@ impl OneVm {
         let was_memory_restored = vm.is_memory_restored();
         let passed_deadline_count = vm.passed_deadline_count();
         let result = change(vm);
+        // A VM whose deadline passes during a brief pause does not resume. The deadline is the
+        // cause of the pause, so its event comes first.
+        vm.meet_deadline();
         if vm.is_memory_restored() && !was_memory_restored {
             events.record(Change::MemoryRestored);
         }

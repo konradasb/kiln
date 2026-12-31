@@ -125,7 +125,7 @@ impl Vm {
     }
 
     /// Halts the VM if its deadline has passed since the last call.
-    pub(super) fn meet_deadline(&mut self) {
+    pub fn meet_deadline(&mut self) {
         if !self.has_passed_deadline() {
             return;
         }
