@@ -805,6 +805,8 @@ the release page on GitHub shows this text.
 - The overlay of a VM contains all writes of the guest even if the VM ends because a resume, a reboot
   or a pause for a snapshot has failed on the host. Previously, it lacked the writes since the last
   flush of the guest.
+- The file of merged layers exists after a crash of the host as soon as `kiln disk merge` has ended.
+  Previously, the directory could lack the new file, although the original layers were removed.
 - `kiln fork` fails before it changes the VM if the disk with the image store is full. Previously,
   the record of the VM on this disk could keep its old overlays.
 - A snapshot or a fork directly after `kiln reclaim` no longer keeps the free memory of the guest

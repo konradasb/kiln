@@ -1,7 +1,6 @@
 //! Conversion of an image to a raw file, which requires no VM.
 
 use std::fs::{self, OpenOptions};
-use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +8,7 @@ use kiln_image::{Image, ImageAccess};
 use kiln_image_formats::{ImageFormat, convert_to_raw};
 
 use crate::DiskError;
-use crate::directory_sync::{is_unsupported, sync_directory_of};
+use crate::directory_sync::sync_directory_if_possible;
 use crate::formatted_image::FormattedImage;
 use crate::overlay_file::MODE;
 
@@ -40,14 +39,7 @@ pub fn convert_image(
     };
     let file = options.open(raw).map_err(not_created)?;
     // The conversion can take minutes, so an error of the directory precedes it.
-    // A user can have the right to create a file in a directory, but not to open the directory.
-    let is_optional = |error: &io::Error| {
-        is_unsupported(error) || error.kind() == io::ErrorKind::PermissionDenied
-    };
-    let synced = match sync_directory_of(raw) {
-        Err(error) if !is_optional(&error) => Err(not_created(error)),
-        _ => Ok(()),
-    };
+    let synced = sync_directory_if_possible(raw).map_err(not_created);
     let files = formatted.files(&image);
     let converted =
         synced.and_then(|()| Ok(convert_to_raw(formatted.map(), &files, &file, is_wanted)?));

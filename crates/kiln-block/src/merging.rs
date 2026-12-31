@@ -17,6 +17,7 @@ use kiln_image::PageCache;
 use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
+use crate::directory_sync::sync_directory_if_possible;
 use crate::layer_files::{LayerFile, open_complete_layers};
 use crate::overlay_file::MODE;
 use crate::{Block, DiskError};
@@ -38,11 +39,17 @@ pub fn merge_layers(
 ) -> Result<(), DiskError> {
     let mut options = OpenOptions::new();
     let options = options.write(true).create_new(true).mode(MODE);
-    let file = options.open(merged).map_err(|source| DiskError::Create {
+    let not_created = |source| DiskError::Create {
         path: merged.to_owned(),
         source,
-    })?;
-    write_merged_layers(layers, &file, is_wanted).inspect_err(|_| {
+    };
+    let file = options.open(merged).map_err(not_created)?;
+    // The spec of a VM can name the file after this function has returned, and its user can then
+    // remove the original layers. The merge can take minutes, so an error of the directory precedes
+    // it.
+    let synced = sync_directory_if_possible(merged).map_err(not_created);
+    let written = synced.and_then(|()| write_merged_layers(layers, &file, is_wanted));
+    written.inspect_err(|_| {
         let _ = fs::remove_file(merged);
     })
 }

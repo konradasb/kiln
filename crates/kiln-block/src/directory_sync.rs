@@ -2,7 +2,7 @@
 //! of the directory, the file can be missing after a crash of the host.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use rustix::io::Errno;
@@ -12,7 +12,7 @@ use rustix::io::Errno;
 /// # Errors
 ///
 /// Fails if this process cannot read the directory, if the sync fails, or if the file system does
-/// not support the sync of a directory, see [`is_unsupported`].
+/// not support the sync of a directory.
 pub(crate) fn sync_directory_of(path: &Path) -> io::Result<()> {
     let directory = match path.parent() {
         Some(directory) if directory != Path::new("") => directory,
@@ -21,9 +21,20 @@ pub(crate) fn sync_directory_of(path: &Path) -> io::Result<()> {
     File::open(directory)?.sync_all()
 }
 
+/// Like [`sync_directory_of`], but succeeds if the file system cannot sync directories, or if this
+/// process may not open the directory. A user can still have the right to create files in it.
+pub(crate) fn sync_directory_if_possible(path: &Path) -> io::Result<()> {
+    match sync_directory_of(path) {
+        Err(error) if is_unsupported(&error) || error.kind() == ErrorKind::PermissionDenied => {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
 /// Returns whether the error means that the file system cannot sync directories. Some network and
 /// FUSE file systems cannot. The durability of a name then depends only on the file system.
-pub(crate) fn is_unsupported(error: &io::Error) -> bool {
+fn is_unsupported(error: &io::Error) -> bool {
     let unsupported = [Errno::INVAL, Errno::NOTSUP].map(Errno::raw_os_error);
     error
         .raw_os_error()
@@ -43,7 +54,8 @@ mod tests {
         // The working directory.
         sync_directory_of(Path::new("new")).unwrap();
         let error = sync_directory_of(&directory.join("missing/new")).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert!(sync_directory_if_possible(&directory.join("missing/new")).is_err());
         assert!(!is_unsupported(&error));
     }
 
@@ -52,5 +64,6 @@ mod tests {
     fn a_file_system_without_the_sync_of_directories_is_recognised() {
         let error = sync_directory_of(Path::new("/proc/new")).unwrap_err();
         assert!(is_unsupported(&error), "{error}");
+        sync_directory_if_possible(Path::new("/proc/new")).unwrap();
     }
 }
