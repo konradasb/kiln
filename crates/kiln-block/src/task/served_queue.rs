@@ -2,17 +2,18 @@
 
 use std::io;
 use std::mem;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Instant;
 
-use kiln_event_loop::Progress;
+use kiln_event_loop::{Progress, Source};
 use kiln_overlay::{Step, StepOutcome};
 use kiln_rate_limit::RateLimits;
 use kiln_served_image::Outcome;
 use kiln_units::ByteSize;
 use kiln_virtio::{ActiveQueue, AdaptivePolling, Coalescing, Hold, QueueError};
 
-use super::QueueSources;
+use super::queue_sources::QueueSources;
 use crate::activity::DiskCounters;
 use crate::disk::Disk;
 use crate::disk_file::DiskFile;
@@ -49,8 +50,10 @@ pub(super) struct ServedQueue {
     pub(super) bytes_left: ByteSize,
     /// The requests that continue in the next turn, because of this limit.
     pub(super) postponed: Vec<Request>,
-    /// The event sources of the task.
+    /// The event sources of the task, except the ring.
     pub(super) _sources: QueueSources,
+    /// The kernel has completed requests in the ring.
+    pub(super) _completions: Option<Source<OwnedFd>>,
 }
 
 /// The time at which the kernel has completed operations.

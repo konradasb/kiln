@@ -312,7 +312,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `lib.rs` | The device: its queues, registers, rate limits and size |
 | `device_overlay.rs` | The overlay of the device in forks, snapshots and migrations |
 | `configuration.rs` | The features and the configuration registers |
-| `task.rs`, `task/served_queue.rs` | The task that serves a queue, and the queue with its requests in flight |
+| `task.rs`, `task/served_queue.rs`, `task/queue_sources.rs` | The task that serves a queue, the queue with its requests in flight, and the events that wake up the task |
 | `fetching.rs` | Reads that wait for a disk server |
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |

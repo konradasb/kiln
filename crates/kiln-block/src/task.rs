@@ -5,8 +5,7 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Instant;
 
-use kiln_event::Event;
-use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
+use kiln_event_loop::{Progress, Source, Sources, Task, Wakeup};
 use kiln_memory::GuestMemory;
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
@@ -22,31 +21,15 @@ use crate::formatted_reads::FormattedReads;
 use crate::overlaid::Overlaid;
 use crate::ring::Ring;
 use crate::storage::Storage;
+use queue_sources::{COMPLETION, QueueSources};
 use served_queue::{ServedQueue, Timing, Work, outcome_of};
 
+mod queue_sources;
 mod served_queue;
 
 /// The maximum number of bytes that the worker itself writes to buffers in one turn: zeros, and the
 /// content of compressed clusters. More would delay its other tasks.
 const WRITTEN_AT_ONCE: ByteSize = ByteSize::from_mib(4);
-
-/// The driver has new requests.
-const NOTIFICATION: Token = Token(0);
-
-/// The kernel has completed requests.
-const COMPLETION: Token = Token(1);
-
-/// The layer below the overlay is durable, or never will be.
-const SETTLEMENT: Token = Token(2);
-
-/// A snapshot has copied sectors that held writes wait for.
-const COPY_PROGRESS: Token = Token(3);
-
-/// The task of another queue has ended a commit, or a write to a block that this queue waits for.
-const COMMIT: Token = Token(4);
-
-/// A read from a disk server can continue.
-const FETCHED: Token = Token(5);
 
 /// The state of a queue that the device provides.
 pub(crate) struct QueueResources {
@@ -90,22 +73,6 @@ enum Phase {
     Broken,
 }
 
-/// The registrations of the event sources, which end with this value.
-struct QueueSources {
-    /// The driver has new requests.
-    _notifications: Source<Arc<Event>>,
-    /// The kernel has completed requests.
-    _completions: Option<Source<OwnedFd>>,
-    /// The layer below the overlay is durable, or never will be.
-    _settlement: Option<Source<OwnedFd>>,
-    /// A snapshot has copied sectors that held writes wait for.
-    _copy_progress: Option<Source<Event>>,
-    /// The task of another queue has ended a commit, or a write that this queue waits for.
-    _commits: Option<Source<Arc<Event>>>,
-    /// A read from a disk server can continue.
-    _fetched: Option<Source<Arc<Event>>>,
-}
-
 impl BlockTask {
     /// Returns a task that serves the queue of this session.
     pub(crate) fn new(
@@ -117,6 +84,7 @@ impl BlockTask {
     ) -> io::Result<Self> {
         let active = session.queues.into_iter().next();
         let active = active.ok_or_else(|| io::Error::other("the session has no queue"))?;
+        let queue_sources = QueueSources::register(&active, &resources, sources)?;
         let QueueResources {
             overlaid,
             claims,
@@ -124,38 +92,12 @@ impl BlockTask {
             fetching,
             counters,
         } = resources;
-        let shared = overlaid.as_ref();
-        let settlement = shared.map(Overlaid::settlement).transpose()?.flatten();
-        let settlement = settlement
-            .map(|below| sources.add(below, SETTLEMENT))
-            .transpose()?;
-        let copy_progress = shared.map(Overlaid::copy_progress).transpose()?.flatten();
-        let copy_progress = copy_progress
-            .map(|event| sources.add_event(event, COPY_PROGRESS))
-            .transpose()?;
-        // Both refer to the same event of the queue.
-        let commits = shared.and_then(Overlaid::wakeup);
-        let commits = commits.or_else(|| claims.as_ref()?.wakeup());
-        let commits = commits
-            .map(|event| sources.add_event(event, COMMIT))
-            .transpose()?;
-        let fetched = fetching.as_ref().map(Fetching::event);
-        let fetched = fetched
-            .map(|event| sources.add_event(event, FETCHED))
-            .transpose()?;
-        let notifications = sources.add_event(Arc::clone(&active.notifications), NOTIFICATION)?;
         let memory = active.queue.memory();
+        // This is the last step that can fail, because only `take_ring` puts the ring back.
         let (ring, completions) = take_ring(&storage, memory, claims, sources)?;
-        let sources = QueueSources {
-            _notifications: notifications,
-            _completions: completions,
-            _settlement: settlement,
-            _copy_progress: copy_progress,
-            _commits: commits,
-            _fetched: fetched,
-        };
         let queue = ServedQueue {
-            _sources: sources,
+            _sources: queue_sources,
+            _completions: completions,
             active,
             ring,
             counters,
