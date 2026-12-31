@@ -1133,3 +1133,6 @@ the release page on GitHub shows this text.
   Before, the next batch continued the incomplete line.
 - A running VM stays reachable over TLS if the host lacks resources, such as open files, at the moment
   when Kiln checks whether the process of the VM still runs. Before, this ended the remote access.
+- A restored VM whose memory cannot be loaded, for example because its memory server has ended, stops
+  at once also if this happens while it resumes. Before, it stopped after 10 s, and the guest could
+  read zeros shortly before that.

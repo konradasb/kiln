@@ -239,6 +239,22 @@ impl PausedVcpus {
         withhold_except(&mut self.threads, is_available)
     }
 
+    /// Waits until the vCPUs can run. [`Self::resume`] does the same.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a thread cannot be started or confined, or if a thread has ended.
+    pub(crate) fn wait_until_ready(&mut self) -> Result<(), VcpuThreadError> {
+        // All threads are started before the first wait, so they start in parallel.
+        self.start_threads()?;
+        let mut threads = self.threads.iter_mut();
+        threads.try_for_each(VcpuThread::wait_until_ready)?;
+        // The first vCPU can start the others, whose threads must have read their initial state by
+        // then. Otherwise, they would start again at each reboot, in the middle of the new guest.
+        let mut others = self.threads.iter_mut().skip(1);
+        others.try_for_each(VcpuThread::wait_until_started)
+    }
+
     /// Resumes all vCPUs.
     ///
     /// # Errors
@@ -259,14 +275,7 @@ impl PausedVcpus {
         mut self,
         is_usable: impl Fn(usize) -> bool,
     ) -> Result<RunningVcpus, VcpuThreadError> {
-        // All threads are started before the first wait, so they start in parallel.
-        self.start_threads()?;
-        let mut threads = self.threads.iter_mut();
-        threads.try_for_each(VcpuThread::wait_until_ready)?;
-        // The first vCPU can start the others, whose threads must have read their initial state by
-        // then. Otherwise, they would start again at each reboot, in the middle of the new guest.
-        let mut others = self.threads.iter_mut().skip(1);
-        others.try_for_each(VcpuThread::wait_until_started)?;
+        self.wait_until_ready()?;
         let mut vcpus = RunningVcpus {
             threads: self.threads,
             pause_begun: None,

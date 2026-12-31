@@ -188,11 +188,15 @@ impl Parts {
         self.serving_pager().map(Pager::timeout)
     }
 
+    /// Returns whether some of the guest memory is missing.
+    fn is_restoring(&self) -> bool {
+        matches!(self.board.memory().state(), MemoryState::Restoring { .. })
+    }
+
     /// Returns the pager, while some of the guest memory is missing and a memory server provides
     /// it.
     fn serving_pager(&self) -> Option<&Pager> {
-        let is_restoring = matches!(self.board.memory().state(), MemoryState::Restoring { .. });
-        let pager = self.pager.as_ref().filter(|_| is_restoring);
+        let pager = self.pager.as_ref().filter(|_| self.is_restoring());
         pager.filter(|pager| !pager.timeout().is_zero())
     }
 
@@ -336,13 +340,6 @@ impl Parts {
         vcpus.start_threads()?;
         self.loader.wait_until_confined()?;
         self.board.grant_memory()?;
-        if let Some(pager) = &self.pager {
-            pager.guest_will_run();
-        }
-        if let Err(error) = self.board.memory().check_content() {
-            self.report_halt();
-            return Err(error.into());
-        }
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         let mut vcpus = match self.stopped_clocks.take() {
             Some(clocks) => {
@@ -360,6 +357,21 @@ impl Parts {
             self.loader.read_ahead(read_ahead);
         }
         vcpus.withhold_except(self.vcpus_of_guest())?;
+        vcpus.wait_until_ready()?;
+        if self.is_restoring() {
+            // KVM waits for all running vCPUs here, which can wait for missing memory. After a loss
+            // of the memory, this thread could then not stop them.
+            self.board.place_doorbells();
+        }
+        // The steps above can wait for missing memory. The pager releases it after a loss, but only
+        // until this signal.
+        if let Some(pager) = &self.pager {
+            pager.guest_will_run();
+        }
+        if let Err(error) = self.board.memory().check_content() {
+            self.report_halt();
+            return Err(error.into());
+        }
         let vcpus = vcpus.resume_only(self.usable_vcpus())?;
         // KVM needs about 0.1 ms for each doorbell, and the guest does not need to wait for them.
         self.board.place_doorbells();

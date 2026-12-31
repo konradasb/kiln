@@ -31,6 +31,10 @@ const ABSENCE: Duration = Duration::from_millis(300);
 /// The time between two servers that exceeds the usual time limit for a pause of the vCPUs, 5 s.
 const LONG_ABSENCE: Duration = Duration::from_secs(7);
 
+/// The time limit for the stop of a VM after a loss of memory. The pager waits longer, and then the
+/// guest could read zeros.
+const STOP_LIMIT: Duration = Duration::from_secs(8);
+
 /// The time limit for a server where no test expects it to expire.
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -402,10 +406,12 @@ fn a_restarted_server_must_return_in_time_with_the_same_memory() {
         });
         let origin = from_server(saved.memory_socket.path(), MemoryLoad::Lazy);
         let mut vm = restore(&saved.directory, origin);
+        let started = Instant::now();
         // The VM can stop before the guest runs, because devices also access the memory.
         if vm.act(Action::Resume).is_ok() {
             wait_until_stopped(&mut vm);
         }
+        assert!(started.elapsed() < STOP_LIMIT, "{:?}", started.elapsed());
         let stop = vm.stop_cause().unwrap();
         assert_eq!(stop.reason, StopReason::Failed);
         let error = stop.error.as_ref().unwrap();
