@@ -1,7 +1,6 @@
 //! Tests of the record of written pages: incremental snapshots, and the reclaim of free memory.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 
 use kiln_lab_files::{run_program, wait_until};
 use kiln_units::ByteSize;
@@ -116,11 +115,16 @@ fn use_and_free(number: u32) -> (String, String) {
     (command, format!("freed {number}"))
 }
 
-/// Takes a snapshot, and returns the size of its memory without holes.
+/// Takes a snapshot, and returns the size of its memory without pages of zeros. The allocated size
+/// of the file is not suitable: APFS sometimes allocates 20 MiB more than the content.
 fn saved_size(host: &Host, name: &str, snapshot: &str) -> ByteSize {
     host.output_of(&["snapshot", "create", name, snapshot]);
-    let memory = host.directory.join(snapshot).join("memory");
-    ByteSize::from_bytes(fs::metadata(memory).unwrap().blocks() * 512)
+    let memory = fs::read(host.directory.join(snapshot).join("memory")).unwrap();
+    let pages = memory.chunks(4096);
+    let used = pages
+        .filter(|page| page.iter().any(|byte| *byte != 0))
+        .count();
+    ByteSize::from_kib(u32::try_from(used).unwrap() * 4)
 }
 
 /// The memory that a guest frees is reclaimed at once, also while it writes to other memory. It is
