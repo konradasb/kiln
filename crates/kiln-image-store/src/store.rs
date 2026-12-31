@@ -220,8 +220,7 @@ impl ImageStore {
         write_document(&name.record(&self.directory), &record)?;
         let disk = name.disk(&self.directory);
         partial.rename(&disk).map_err(StoreError::about(&disk))?;
-        let directory = File::open(&self.directory).and_then(|directory| directory.sync_all());
-        directory.map_err(StoreError::about(&self.directory))
+        sync_directory(&self.directory).map_err(StoreError::about(&self.directory))
     }
 
     /// Returns all images, sorted by their names. Images without a name come last.
@@ -470,8 +469,13 @@ fn remove_file(path: &Path) -> Result<(), StoreError> {
     }
 }
 
-/// Replaces a JSON document. A reader finds the old or the new one, and never a part of one. The
-/// caller has locked the store.
+/// Makes the names of new files in a directory durable.
+fn sync_directory(directory: &Path) -> io::Result<()> {
+    File::open(directory)?.sync_all()
+}
+
+/// Replaces a JSON document in the store. A reader finds the old or the new one, and never a part
+/// of one, also after a crash of the host. The caller has locked the store.
 fn write_document(path: &Path, document: &impl serde::Serialize) -> Result<(), StoreError> {
     let unfinished = path.with_extension(UNFINISHED);
     let write = || {
@@ -479,7 +483,8 @@ fn write_document(path: &Path, document: &impl serde::Serialize) -> Result<(), S
         content.extend(iter::once(b'\n'));
         fs::write(&unfinished, content)?;
         File::open(&unfinished)?.sync_all()?;
-        fs::rename(&unfinished, path)
+        fs::rename(&unfinished, path)?;
+        path.parent().map_or(Ok(()), sync_directory)
     };
     write().map_err(|error| {
         // Otherwise, the next import removes the file.
