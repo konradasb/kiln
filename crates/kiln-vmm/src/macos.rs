@@ -23,7 +23,7 @@ use rustix::termios::ttyname;
 
 pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
-pub(crate) use passed_file::type_and_size;
+pub(crate) use passed_file::{path_of, type_and_size};
 pub(crate) use placement::Placement;
 
 use crate::machine::HostFeature;
@@ -126,11 +126,6 @@ pub(crate) fn wait_for_input(files: &[BorrowedFd<'_>]) -> io::Result<Vec<bool>> 
 pub(crate) fn path_of_terminal(terminal: &File) -> io::Result<PathBuf> {
     let name = ttyname(terminal, Vec::new())?;
     Ok(OsStr::from_bytes(name.as_bytes()).into())
-}
-
-/// Returns the path with which this process can open a file again.
-pub(crate) fn path_of(file: BorrowedFd<'_>) -> PathBuf {
-    format!("/dev/fd/{}", file.as_raw_fd()).into()
 }
 
 /// Frees the storage of a range of a file, which then contains zeros.

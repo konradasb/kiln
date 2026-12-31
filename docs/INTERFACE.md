@@ -480,12 +480,15 @@ names each file by a number:
 - **The files of a snapshot** can also be open files, each with its own number
   ([restores from open files](snapshots.md#restores-from-open-files)).
 - **A layer** or a file of a snapshot must be a regular file that is open for reading only.
-- **The files of a disk with [`direct_io`](disks.md#direct-io)** are opened again through `/proc`
-  too. The flags of the client's own descriptors never change. If the user of the VM process cannot
-  open an image or a layer, the client must open it with `O_DIRECT`.
-- **An overlay or the directory of a `temporary_overlay`** is opened again through `/proc`. The user
-  of the VM process therefore needs read and write access to the file or directory itself, but not
-  to its path. All other files need no permissions.
+- **The files of a disk with [`direct_io`](disks.md#direct-io)** are opened again too. The flags
+  of the client's own descriptors never change. If the user of the VM process cannot open an image or
+  a layer, the client must open it with `O_DIRECT`.
+- **An image** is opened again, if the user of the VM process can open it. Otherwise, Kiln uses the
+  descriptor itself. Its lock then belongs to all processes with this descriptor, so a client must not
+  pass the same writable descriptor to two VMs.
+- **An overlay or the directory of a `temporary_overlay`** is opened again, through `/proc` on Linux.
+  The user of the VM process therefore needs read and write access to the file or directory itself,
+  but not to its path. All other files need no permissions.
 - **`referenced_files` and the socket of a disk server** accept only paths.
 - **A tap device** must have the flags `IFF_TAP`, `IFF_NO_PI` and `IFF_VNET_HDR`. Kiln cannot detect
   that `IFF_NO_PI` is missing, because Linux does not report it reliably. The guest then has no

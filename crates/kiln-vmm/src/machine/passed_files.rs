@@ -3,8 +3,8 @@
 //! Most resources need only one descriptor, so the machine duplicates the passed one. This also
 //! works for sockets, for tap devices, and for files that this process has no permission to open.
 //!
-//! Disks and overlays are opened twice, so they are opened again through `/proc/self/fd`. The new
-//! open file description also has its own lock, offset and flags, which the sender of the
+//! Disks and overlays are opened twice, so they are opened again, on Linux through `/proc/self/fd`.
+//! The new open file description also has its own lock, offset and flags, which the sender of the
 //! descriptor does not share. This process may be unable to open an image or a layer again, for
 //! example in a jail. It then uses the passed descriptor itself.
 //!
@@ -108,16 +108,29 @@ impl PassedFiles {
     ///
     /// # Errors
     ///
-    /// Fails if the descriptor was not passed, or if its access mode does not allow this use. The
-    /// check is necessary because this process may have more permissions than the caller intended
-    /// to grant with the descriptor.
+    /// Fails if the descriptor was not passed, if its access mode does not allow this use, or if
+    /// the file has no path.
     pub(super) fn reopenable<'path>(
         &self,
         path: &'path Path,
         purpose: Use,
     ) -> io::Result<Cow<'path, Path>> {
+        Ok(match self.find_for(path, purpose)? {
+            Some(file) => Cow::Owned(system::path_of(file)?),
+            None => Cow::Borrowed(path),
+        })
+    }
+
+    /// Returns the descriptor that `path` refers to, or `None` for an ordinary path.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the descriptor was not passed, or if its access mode does not allow this use. The
+    /// check is necessary because this process may have more permissions than the caller intended
+    /// to grant with the descriptor.
+    pub(super) fn find_for(&self, path: &Path, purpose: Use) -> io::Result<Option<BorrowedFd<'_>>> {
         let Some(file) = self.find(path)? else {
-            return Ok(Cow::Borrowed(path));
+            return Ok(None);
         };
         let mode = fcntl_getfl(file)? & OFlags::ACCMODE;
         let problem = match purpose {
@@ -130,7 +143,7 @@ impl PassedFiles {
         if let Some(problem) = problem {
             return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
         }
-        Ok(Cow::Owned(system::path_of(file)))
+        Ok(Some(file))
     }
 
     /// Returns the layer of a disk that `path` refers to: an ordinary path, a passed file, or a
@@ -199,7 +212,7 @@ fn open_unchanging(file: BorrowedFd<'_>, page_cache: PageCache) -> io::Result<Fi
         let problem = "the descriptor of a layer or a snapshot file must be open for reading only";
         return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
     }
-    match open_regular(&system::path_of(file), page_cache) {
+    match system::path_of(file).and_then(|path| open_regular(&path, page_cache)) {
         Err(error) if is_out_of_reach(&error) && !system::is_only_a_path(flags) => {
             Ok(file.try_clone_to_owned()?.into())
         }
@@ -230,6 +243,8 @@ mod tests {
     use std::io::Read;
     use std::{env, fs, process};
 
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     /// Passes a file as number 5.
@@ -250,6 +265,32 @@ mod tests {
         let path = files.reopenable(five, Use::Read).unwrap();
         assert!(path.starts_with("/proc/self/fd"), "{path:?}");
         File::open(path).unwrap();
+    }
+
+    /// Otherwise, two VMs that receive the same descriptor could write to the same image.
+    #[test]
+    fn a_passed_file_is_opened_again_with_its_own_lock_and_mode() {
+        let directory = TestDirectory::new("opened-again");
+        let mut options = File::options();
+        let options = options.read(true).write(true).create(true);
+        let file = options.open(directory.join("image")).unwrap();
+        let files = passed(file.try_clone().unwrap());
+        let path = files.reopenable(Path::new("/dev/fd/5"), Use::Write);
+        let again = File::open(path.unwrap()).unwrap();
+        let mode = fcntl_getfl(&again).unwrap() & OFlags::ACCMODE;
+        assert_eq!(mode, OFlags::RDONLY);
+        file.try_lock().unwrap();
+        again.try_lock().unwrap_err();
+    }
+
+    #[test]
+    fn a_file_can_be_created_in_a_passed_directory() {
+        let directory = TestDirectory::new("created-in-passed");
+        let files = passed(File::open(directory.join("")).unwrap());
+        let path = files.directory(Path::new("/dev/fd/5")).unwrap();
+        fs::write(path.join("new"), "content").unwrap();
+        let content = fs::read_to_string(directory.join("new"));
+        assert_eq!(content.unwrap(), "content");
     }
 
     #[test]

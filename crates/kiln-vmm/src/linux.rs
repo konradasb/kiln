@@ -92,14 +92,15 @@ pub(crate) fn wait_for_input(files: &[BorrowedFd<'_>]) -> io::Result<Vec<bool>> 
 }
 
 /// Returns the path with which this process can open a terminal again.
-#[expect(clippy::unnecessary_wraps, reason = "the call of macOS can fail")]
 pub(crate) fn path_of_terminal(terminal: &File) -> io::Result<PathBuf> {
-    Ok(path_of(terminal.as_fd()))
+    path_of(terminal.as_fd())
 }
 
-/// Returns the path with which this process can open a file again.
-pub(crate) fn path_of(file: BorrowedFd<'_>) -> PathBuf {
-    format!("/proc/self/fd/{}", file.as_raw_fd()).into()
+/// Returns the path with which this process can open a file again. The new open file has its own
+/// lock, offset and flags.
+#[expect(clippy::unnecessary_wraps, reason = "the calls of macOS can fail")]
+pub(crate) fn path_of(file: BorrowedFd<'_>) -> io::Result<PathBuf> {
+    Ok(format!("/proc/self/fd/{}", file.as_raw_fd()).into())
 }
 
 /// Frees the storage of a range of a file, which then contains zeros.

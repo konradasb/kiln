@@ -17,6 +17,7 @@ use super::MachineError;
 use super::host_files::DiskOrigin;
 use super::passed_files::{PassedFiles, Use, is_out_of_reach};
 use super::virtio_devices::{error_of_disk, error_of_overlay};
+use crate::system;
 
 /// The open files of a disk that is added to a running VM. The confined process of the VM cannot
 /// open files.
@@ -245,11 +246,14 @@ pub(super) fn open_or_adopt<T>(
         ImageAccess::ReadOnly => Use::Read,
         ImageAccess::ReadWrite => Use::Write,
     };
-    let openable = passed.reopenable(path, purpose);
-    match open(&openable.map_err(ImageError::Open)?) {
+    let file = passed.find_for(path, purpose).map_err(ImageError::Open)?;
+    let Some(file) = file else {
+        return open(path);
+    };
+    let path = system::path_of(file).map_err(ImageError::Open);
+    match path.and_then(|path| open(&path)) {
         Err(ImageError::Open(error)) if is_out_of_reach(&error) => {
-            let file = passed.duplicate(path).map_err(ImageError::Open)?;
-            adopt(file.ok_or(ImageError::Open(error))?.into())
+            adopt(file.try_clone_to_owned().map_err(ImageError::Open)?.into())
         }
         result => result,
     }
@@ -316,4 +320,38 @@ fn layer_file(
         path: path.to_owned(),
         source: Box::new(source.into()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::{TestDirectory, unlinked_file};
+
+    use super::*;
+
+    /// Opens a disk whose image is passed as number 5.
+    fn open_passed(spec: &DiskSpec, image: &File) -> Result<Disk, MachineError> {
+        let passed = [(5, image.try_clone().unwrap().into())];
+        open_base(spec, &passed.into_iter().collect())
+    }
+
+    #[test]
+    fn two_vms_cannot_write_to_the_same_passed_image() {
+        let directory = TestDirectory::new("passed-image");
+        let path = directory.join("image");
+        std::fs::write(&path, vec![0; 1 << 20]).unwrap();
+        let image = File::options().read(true).write(true).open(path);
+        let image = image.unwrap();
+        let spec = DiskSpec::new("/dev/fd/5");
+        let first = open_passed(&spec, &image).unwrap();
+        let refused = open_passed(&spec, &image).unwrap_err();
+        assert!(refused.to_string().contains("in use"), "{refused}");
+        drop(first);
+        open_passed(&spec, &image).unwrap();
+    }
+
+    #[test]
+    fn a_removed_image_can_be_passed() {
+        let image = unlinked_file(&vec![0; 1 << 20]);
+        open_passed(&DiskSpec::new("/dev/fd/5"), &image).unwrap();
+    }
 }

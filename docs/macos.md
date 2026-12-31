@@ -189,6 +189,8 @@ A command or a spec that needs one of these features fails with an error that na
 - network cards on tap devices, automatic networks (`--net` without a value), and network cards with
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
 - [some options of snapshots](#snapshots);
+- [open files of the caller](INTERFACE.md#file-descriptors-in-place-of-paths), such as `/dev/fd/5`, in
+  the commands of `kiln`. Clients of the API can send open files;
 - vhost-user devices, disk servers and PCI devices of the host;
 - disks with direct I/O, reserved huge pages, and jails;
 - [CPU profiles](cpu-profiles.md), [nested virtualization](nested-virtualization.md) and the
