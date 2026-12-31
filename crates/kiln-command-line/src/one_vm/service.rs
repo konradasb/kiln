@@ -153,15 +153,11 @@ impl VmService for OneVm {
     }
 
     fn remove_disk(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.named(name)?;
-        self.change_devices(|vm| vm.request_disk_removal(id))?;
-        self.named(name).map(document)
+        self.request_removal(name, |vm| vm.request_disk_removal(id))
     }
 
     fn remove_network(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.named(name)?;
-        self.change_devices(|vm| vm.request_network_removal(id))?;
-        self.named(name).map(document)
+        self.request_removal(name, |vm| vm.request_network_removal(id))
     }
 
     fn add_share(
@@ -173,9 +169,7 @@ impl VmService for OneVm {
     }
 
     fn remove_share(&mut self, name: &str, tag: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.named(name)?;
-        self.change_devices(|vm| vm.request_share_removal(tag))?;
-        self.named(name).map(document)
+        self.request_removal(name, |vm| vm.request_share_removal(tag))
     }
 
     fn add_vhost_user(
@@ -187,9 +181,7 @@ impl VmService for OneVm {
     }
 
     fn remove_vhost_user(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.named(name)?;
-        self.change_devices(|vm| vm.request_vhost_user_removal(id))?;
-        self.named(name).map(document)
+        self.request_removal(name, |vm| vm.request_vhost_user_removal(id))
     }
 
     fn add_pmem(&mut self, name: &str, device: AddPmem<OwnedFd>) -> Result<Creation, Box<Problem>> {
@@ -197,9 +189,7 @@ impl VmService for OneVm {
     }
 
     fn remove_pmem(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.named(name)?;
-        self.change_devices(|vm| vm.request_pmem_removal(id))?;
-        self.named(name).map(document)
+        self.request_removal(name, |vm| vm.request_pmem_removal(id))
     }
 
     fn add_host_device(
@@ -211,9 +201,7 @@ impl VmService for OneVm {
     }
 
     fn remove_host_device(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.named(name)?;
-        self.change_devices(|vm| vm.request_host_device_removal(id))?;
-        self.named(name).map(document)
+        self.request_removal(name, |vm| vm.request_host_device_removal(id))
     }
 
     fn metrics(&self) -> String {
@@ -242,18 +230,12 @@ impl VmService for OneVm {
         name: &str,
         client: UpgradedConnection,
     ) -> Result<(), Box<Problem>> {
-        self.named(name)?;
-        self.prepare_to_run()?;
-        self.take_machine_events();
         let client = DebuggerClient {
             stream: client.stream,
             greeting: client.greeting,
             input: client.input,
         };
-        let attached = self.change(|vm| vm.attach_debugger(client)).transpose();
-        attached
-            .map(drop)
-            .map_err(|error| Failure::from(error).into())
+        self.operate(name, |vm| vm.attach_debugger(client))
     }
 
     fn connect_to_guest(
@@ -279,13 +261,8 @@ impl VmService for OneVm {
     }
 
     fn save(&mut self, name: &str, target: kiln_api::SnapshotTarget) -> Result<(), Box<Problem>> {
-        self.named(name)?;
-        self.take_machine_events();
         let target = snapshot_target(target)?;
-        let result = self.change(|vm| vm.save(target)).transpose();
-        result
-            .map(drop)
-            .map_err(|error| Failure::from(error).into())
+        self.operate(name, |vm| vm.save(target))
     }
 
     fn migrate(
@@ -293,13 +270,8 @@ impl VmService for OneVm {
         name: &str,
         target: kiln_api::MigrationTarget,
     ) -> Result<(), Box<Problem>> {
-        self.named(name)?;
-        self.take_machine_events();
         let target = migration_target(target)?;
-        let result = self.change(|vm| vm.save(target)).transpose();
-        result
-            .map(drop)
-            .map_err(|error| Failure::from(error).into())
+        self.operate(name, |vm| vm.save(target))
     }
 
     fn receive(
@@ -311,12 +283,7 @@ impl VmService for OneVm {
     }
 
     fn dump(&mut self, name: &str, target: kiln_api::DumpTarget) -> Result<(), Box<Problem>> {
-        self.named(name)?;
-        self.take_machine_events();
-        let result = self.change(|vm| vm.save(dump_target(target))).transpose();
-        result
-            .map(drop)
-            .map_err(|error| Failure::from(error).into())
+        self.operate(name, |vm| vm.save(dump_target(target)))
     }
 
     fn take_snapshot(&mut self, name: &str) -> Option<Result<Saved, Box<Problem>>> {

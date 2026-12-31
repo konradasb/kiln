@@ -308,6 +308,23 @@ impl OneVm {
         }
     }
 
+    /// Applies an operation of a client to the VM with this name, after the events that are already
+    /// waiting.
+    fn operate<T, E>(
+        &mut self,
+        name: &str,
+        operation: impl FnOnce(&mut Vm) -> Result<T, E>,
+    ) -> Result<T, Box<Problem>>
+    where
+        Failure: From<E>,
+    {
+        self.named(name)?;
+        self.prepare_to_run()?;
+        self.take_machine_events();
+        let result = self.change(operation).transpose().map_err(Failure::from)?;
+        result.ok_or_else(|| Problem::no_vm(name))
+    }
+
     /// Requests a shutdown of the guest. The state of the VM does not change yet.
     fn ask_to_shut_down(&mut self) -> Result<(), Box<Problem>> {
         self.have(Action::ShutDown)?;

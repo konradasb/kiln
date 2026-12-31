@@ -8,6 +8,7 @@ use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, Change, Creation,
     NewNetwork, OverlayFiles, Problem, UseMergedLayer,
 };
+use kiln_spec::VmSpec;
 use kiln_vfio_files::HostDeviceFiles;
 use kiln_vmm::{
     BackEndFiles, DeviceChange, DeviceKind, DiskFiles, HotplugError, MergedLayer, PlugChange, Vm,
@@ -31,9 +32,8 @@ impl OneVm {
             server_directory,
             overlay,
         } = new;
-        let mut existing = self.named(name)?.spec().disks.iter();
-        if existing.any(|other| *other == disk) {
-            return Ok(Creation::Existing(self.named(name).map(document)?));
+        if let Some(existing) = self.existing(name, |spec| spec.disks.contains(&disk))? {
+            return Ok(existing);
         }
         let overlay = overlay.map(
             |OverlayFiles { writable, readable }| kiln_vmm::OverlayFiles { writable, readable },
@@ -43,8 +43,7 @@ impl OneVm {
             server_directory,
             overlay,
         };
-        self.change_devices(|vm| vm.add_disk(disk, files))?;
-        self.named(name).map(document).map(Creation::New)
+        self.add(name, |vm| vm.add_disk(disk, files))
     }
 
     /// Starts to merge the layers of a disk that the spec of the VM does not contain. The VM must
@@ -55,12 +54,7 @@ impl OneVm {
         id: &str,
         merged: File,
     ) -> Result<(), Box<Problem>> {
-        self.named(name)?;
-        self.prepare_to_run()?;
-        self.take_machine_events();
-        let begun = self.change(|vm| vm.merge_unlisted_layers(id, merged));
-        begun.transpose().map_err(Failure::from)?;
-        Ok(())
+        self.operate(name, |vm| vm.merge_unlisted_layers(id, merged))
     }
 
     /// Replaces the lowest layers of a disk of the VM, which must exist.
@@ -99,15 +93,16 @@ impl OneVm {
             address,
             vhost,
         } = new;
-        let mut existing = self.named(name)?.spec().networks.iter();
-        let is_same = existing.any(|other| {
-            // The VM has generated the MAC address if the client did not choose one.
-            let mut wanted = card.clone();
-            wanted.mac = wanted.mac.or(other.mac);
-            *other == wanted
-        });
-        if is_same {
-            return Ok(Creation::Existing(self.named(name).map(document)?));
+        let is_present = |spec: &VmSpec| {
+            spec.networks.iter().any(|other| {
+                // The VM has generated the MAC address if the client did not choose one.
+                let mut wanted = card.clone();
+                wanted.mac = wanted.mac.or(other.mac);
+                *other == wanted
+            })
+        };
+        if let Some(existing) = self.existing(name, is_present)? {
+            return Ok(existing);
         }
         let resources = NewNetwork {
             device,
@@ -121,8 +116,7 @@ impl OneVm {
         };
         let network = network(resources, card.backend);
         let network = network.map_err(|detail| Problem::invalid_value("/network", detail))?;
-        self.change_devices(|vm| vm.add_network(card, network))?;
-        self.named(name).map(document).map(Creation::New)
+        self.add(name, |vm| vm.add_network(card, network))
     }
 
     /// Adds a shared directory to the VM, which must exist.
@@ -132,12 +126,10 @@ impl OneVm {
         new: AddShare<OwnedFd>,
     ) -> Result<Creation, Box<Problem>> {
         let AddShare { share, directory } = new;
-        let mut existing = self.named(name)?.spec().shares.iter();
-        if existing.any(|other| *other == share) {
-            return Ok(Creation::Existing(self.named(name).map(document)?));
+        if let Some(existing) = self.existing(name, |spec| spec.shares.contains(&share))? {
+            return Ok(existing);
         }
-        self.change_devices(|vm| vm.add_share(share, &directory))?;
-        self.named(name).map(document).map(Creation::New)
+        self.add(name, |vm| vm.add_share(share, &directory))
     }
 
     /// Adds a vhost-user device to the VM, which must exist.
@@ -151,22 +143,22 @@ impl OneVm {
             connection,
             directory,
         } = new;
-        let mut existing = self.named(name)?.spec().vhost_user.iter();
-        let is_same = existing.any(|other| {
-            // The VM has generated the MAC address if the client did not choose one.
-            let mut wanted = vhost_user.clone();
-            wanted.mac = wanted.mac.or(other.mac);
-            *other == wanted
-        });
-        if is_same {
-            return Ok(Creation::Existing(self.named(name).map(document)?));
+        let is_present = |spec: &VmSpec| {
+            spec.vhost_user.iter().any(|other| {
+                // The VM has generated the MAC address if the client did not choose one.
+                let mut wanted = vhost_user.clone();
+                wanted.mac = wanted.mac.or(other.mac);
+                *other == wanted
+            })
+        };
+        if let Some(existing) = self.existing(name, is_present)? {
+            return Ok(existing);
         }
         let files = BackEndFiles {
             connection,
             directory,
         };
-        self.change_devices(|vm| vm.add_vhost_user(vhost_user, files))?;
-        self.named(name).map(document).map(Creation::New)
+        self.add(name, |vm| vm.add_vhost_user(vhost_user, files))
     }
 
     /// Adds a pmem device to the VM, which must exist.
@@ -176,11 +168,10 @@ impl OneVm {
         new: AddPmem<OwnedFd>,
     ) -> Result<Creation, Box<Problem>> {
         let AddPmem { pmem, image } = new;
-        if self.named(name)?.spec().pmem.contains(&pmem) {
-            return Ok(Creation::Existing(self.named(name).map(document)?));
+        if let Some(existing) = self.existing(name, |spec| spec.pmem.contains(&pmem))? {
+            return Ok(existing);
         }
-        self.change_devices(|vm| vm.add_pmem(pmem, image))?;
-        self.named(name).map(document).map(Creation::New)
+        self.add(name, |vm| vm.add_pmem(pmem, image))
     }
 
     /// Adds a PCI device of the host to the VM, which must exist.
@@ -195,9 +186,10 @@ impl OneVm {
             memory,
             group,
         } = new;
-        let mut existing = self.named(name)?.spec().host_devices.iter();
-        if existing.any(|other| *other == host_device) {
-            return Ok(Creation::Existing(self.named(name).map(document)?));
+        if let Some(existing) =
+            self.existing(name, |spec| spec.host_devices.contains(&host_device))?
+        {
+            return Ok(existing);
         }
         let files = HostDeviceFiles {
             address: host_device.address,
@@ -205,21 +197,37 @@ impl OneVm {
             memory: Arc::new(memory.into()),
             group,
         };
-        self.change_devices(|vm| vm.add_host_device(host_device, files))?;
+        self.add(name, |vm| vm.add_host_device(host_device, files))
+    }
+
+    /// Returns the response to the repeated request for a device that the VM already has.
+    fn existing(
+        &self,
+        name: &str,
+        is_present: impl FnOnce(&VmSpec) -> bool,
+    ) -> Result<Option<Creation>, Box<Problem>> {
+        let vm = self.named(name)?;
+        Ok(is_present(vm.spec()).then(|| Creation::Existing(document(vm))))
+    }
+
+    /// Adds a new device to the VM.
+    fn add(
+        &mut self,
+        name: &str,
+        plug: impl FnOnce(&mut Vm) -> Result<(), HotplugError>,
+    ) -> Result<Creation, Box<Problem>> {
+        self.operate(name, plug)?;
         self.named(name).map(document).map(Creation::New)
     }
 
-    /// Changes the devices of the VM, after the events that are already waiting.
-    pub(super) fn change_devices(
+    /// Requests that the guest releases a device.
+    pub(super) fn request_removal(
         &mut self,
-        change: impl FnOnce(&mut Vm) -> Result<(), HotplugError>,
-    ) -> Result<(), Box<Problem>> {
-        self.prepare_to_run()?;
-        self.take_machine_events();
-        let changed = self.change(change).transpose();
-        changed
-            .map(drop)
-            .map_err(|error| Failure::from(error).into())
+        name: &str,
+        request: impl FnOnce(&mut Vm) -> Result<(), HotplugError>,
+    ) -> Result<kiln_api::Vm, Box<Problem>> {
+        self.operate(name, request)?;
+        self.named(name).map(document)
     }
 }
 
