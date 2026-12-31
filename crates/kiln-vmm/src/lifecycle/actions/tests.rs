@@ -24,7 +24,8 @@ fn spec_with_overlay(base: &Path, overlay: &Path) -> VmSpec {
     spec.boot.kernel = Some(lab_kernel());
     let arguments = format!("root=/dev/vda ro init=/bin/sh -- -c \"{SCRIPT}\"");
     spec.boot.extra_arguments = Some(arguments);
-    spec.serial.output = SerialOutput::None;
+    spec.serial.output = SerialOutput::File;
+    spec.serial.path = Some(overlay.with_extension("console"));
     spec.disks.push(DiskSpec {
         read_only: true,
         ..DiskSpec::new(lab_root_disk())
@@ -48,19 +49,20 @@ fn machine_with_unwritten_data(spec: &VmSpec) -> PausedMachine {
     let mut vm = start(spec);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        assert!(Instant::now() < deadline, "the guest has written nothing");
-        thread::sleep(Duration::from_millis(50));
-        vm.act(Action::Pause).unwrap();
-        let Phase::Paused(machine) = vm.take_phase() else {
-            unreachable!("the VM is paused");
-        };
-        let disk = &machine.parts().io_devices().disks[1];
-        if disk.disk_writer().has_changes() {
-            return *machine;
+        let console = fs::read(spec.serial.path.as_ref().unwrap()).unwrap();
+        let console = String::from_utf8_lossy(&console);
+        // The last line of `dd`.
+        if console.contains("512 bytes") {
+            break;
         }
-        vm.phase = Phase::Paused(machine);
-        vm.act(Action::Resume).unwrap();
+        assert!(Instant::now() < deadline, "nothing is written: {console}");
+        thread::sleep(Duration::from_millis(10));
     }
+    vm.act(Action::Pause).unwrap();
+    let Phase::Paused(machine) = vm.take_phase() else {
+        unreachable!("the VM is paused");
+    };
+    *machine
 }
 
 #[test]
