@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -58,6 +58,8 @@ struct Controls {
     features: u64,
     /// The features of the protocol.
     protocol_features: u64,
+    /// The features that the front end has accepted.
+    accepted: AtomicU64,
     /// The configuration space.
     registers: Mutex<Vec<u8>>,
     /// Whether the configuration space has a change that the front end does not know.
@@ -131,6 +133,7 @@ impl TestBackEnd {
             service,
             features,
             protocol_features: protocol::ALL & !missing_protocol_features,
+            accepted: AtomicU64::new(0),
             registers: Mutex::new(registers),
             is_changed: AtomicBool::new(false),
             holds_requests: AtomicBool::new(false),
@@ -196,6 +199,12 @@ impl TestBackEnd {
     #[must_use]
     pub fn connection_count(&self) -> usize {
         self.controls.connection_count.load(Ordering::SeqCst)
+    }
+
+    /// Returns the features that the front end has accepted.
+    #[must_use]
+    pub fn accepted_features(&self) -> u64 {
+        self.controls.accepted.load(Ordering::SeqCst)
     }
 
     /// Waits until a front end has enabled exactly the first `count` queues.
@@ -406,6 +415,7 @@ impl<'a> FrontEnd<'a> {
             // Without this feature, the queues would run without a request to enable them.
             assert_ne!(features & HAS_PROTOCOL_FEATURES, 0);
             self.queues.features = features;
+            controls.accepted.store(features, Ordering::SeqCst);
         } else if is(Request::QueueSize) {
             self.queues.set_size(number(&payload));
         } else if is(Request::QueueAddresses) {

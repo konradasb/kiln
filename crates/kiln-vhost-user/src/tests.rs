@@ -207,6 +207,18 @@ fn only_supported_features_are_offered() {
 }
 
 #[test]
+fn a_back_end_uses_only_the_features_that_the_driver_accepted() {
+    let path = socket("accepted-features");
+    let back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let device = VhostUser::connect(settings(path, DeviceKind::Block)).unwrap();
+    // The driver does not accept `VIRTIO_F_EVENT_IDX`.
+    let _device = DeviceUnderTest::start(device, 0);
+    back_end.wait_for_queues(1);
+    let expected = HAS_PROTOCOL_FEATURES | features::VERSION_1;
+    assert_eq!(back_end.accepted_features(), expected);
+}
+
+#[test]
 fn a_network_card_offers_no_control_queue() {
     /// `VIRTIO_NET_F_CTRL_VQ`, its commands, and `VIRTIO_NET_F_MQ`.
     const CONTROL: u64 = 0b111_1111 << 17;

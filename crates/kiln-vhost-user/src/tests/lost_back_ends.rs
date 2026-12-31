@@ -246,6 +246,8 @@ fn a_cancelled_pause_keeps_the_requests_in_flight() {
     let _back_end = TestBackEnd::start(&path, service, FEATURES);
     device.answers(0, 1);
     assert_sector(&device, 0, 1);
+    // If the pause continued, the device would stop now.
+    std::thread::sleep(PATIENCE);
     read_sector(&mut device, 1, 2);
     device.answers(0, 1);
     assert_sector(&device, 1, 2);
@@ -256,6 +258,21 @@ fn a_reset_does_not_wait_for_a_back_end() {
     let (device, _, _) = disk_with_lost_request("reset");
     device.device.abandon_requests();
     assert_eq!(device.stop().len(), 1);
+}
+
+#[test]
+fn the_requests_of_the_previous_driver_are_not_repeated() {
+    let (device, service, path) = disk_with_lost_request("next-driver");
+    device.device.abandon_requests();
+    assert_eq!(device.stop().len(), 1);
+    let mut device = DeviceUnderTest::start(device.device, FEATURES);
+    let back_end = TestBackEnd::start(&path, service, FEATURES);
+    // A request before that could take the place of the old one.
+    back_end.wait_for_queues(1);
+    read_sector(&mut device, 1, 2);
+    assert_eq!(device.answers(0, 1).len(), 1);
+    assert_sector(&device, 1, 2);
+    assert_eq!(back_end.completed_count(), 1);
 }
 
 #[test]
