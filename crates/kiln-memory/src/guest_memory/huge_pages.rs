@@ -66,6 +66,10 @@ impl GuestMemory {
         let repair = self.access(range.start, range.size, |region, offset| {
             let addresses = region.mapping.splittable_addresses()?;
             let address = addresses.start.checked_add(u64::try_from(offset).ok()?)?;
+            // The memory after the region belongs to another part of this process.
+            if address.checked_add(HUGE_PAGE.as_u64())? > addresses.end {
+                return None;
+            }
             match self.shared.present.get()?.use_of(address)? {
                 PieceUse::Huge => Some(Repair::NotNeeded),
                 PieceUse::Shared => Some(Repair::NotYet),
