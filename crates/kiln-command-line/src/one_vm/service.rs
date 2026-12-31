@@ -365,6 +365,10 @@ impl VmService for OneVm {
         }
     }
 
+    fn is_released(&self, name: &str) -> bool {
+        self.named(name).is_ok_and(Vm::is_released)
+    }
+
     fn record_working_set(
         &mut self,
         name: &str,

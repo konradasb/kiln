@@ -279,6 +279,11 @@ pub trait VmService {
     /// Cancels a snapshot in progress, and resumes the VM.
     fn cancel_snapshot(&mut self, name: &str);
 
+    /// Returns whether a migration has released the VM to its destination.
+    /// [`Self::cancel_snapshot`] then has no effect, and [`Self::take_snapshot`] will return the
+    /// outcome of the migration.
+    fn is_released(&self, name: &str) -> bool;
+
     /// Starts the migration of a VM to another process. [`Self::take_snapshot`] returns the result,
     /// and [`Self::cancel_snapshot`] cancels the migration.
     ///

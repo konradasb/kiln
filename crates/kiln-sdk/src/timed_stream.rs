@@ -7,6 +7,7 @@
 //! so a cancellation takes effect at once.
 
 use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -172,6 +173,12 @@ impl TimedStream<UnixStream> {
         let stream = self.into_inner();
         stream.set_nonblocking(false)?;
         Ok(stream)
+    }
+
+    /// Ends the sending direction, and replaces the limits.
+    pub(crate) fn finish_sending(&mut self, limits: Limits) -> io::Result<()> {
+        self.limits = limits;
+        self.stream.shutdown(Shutdown::Write)
     }
 
     /// Sends bytes, and open files together with the first of them.

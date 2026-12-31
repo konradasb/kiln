@@ -5,6 +5,7 @@ use std::mem;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
+use kiln_error_codes::ErrorCode;
 use kiln_unix_socket::{
     MAX_PASSED_FILES, has_finished, has_hung_up, is_temporary, receive_with_files,
 };
@@ -154,7 +155,7 @@ impl Connection {
     }
 
     /// Sends the response to a snapshot request if the snapshot is complete, and cancels the
-    /// snapshot if the client has disconnected.
+    /// snapshot if the client wants this.
     pub(crate) fn answer_about_snapshot(&mut self, service: &mut dyn VmService) -> Liveness {
         let Some(awaited) = self.awaited_snapshot.take() else {
             return Liveness::Open;
@@ -172,6 +173,14 @@ impl Connection {
                 self.persistence = Persistence::Close;
                 return Liveness::Over;
             }
+            if let Err(problem) = &result
+                && self.has_left()
+            {
+                log::warn!(
+                    "a migration failed after its client left: {}",
+                    problem.detail
+                );
+            }
             let response = match result {
                 Ok(_) if awaited.response == SnapshotResponse::Vm => {
                     let vms = service.vms();
@@ -188,13 +197,26 @@ impl Connection {
             request_span::end(awaited.span, &response);
             return Liveness::Open;
         }
-        self.awaited_snapshot = Some(awaited);
+        // The outcome of a handover must be taken even if nobody reads it. It would otherwise
+        // prevent the next snapshot.
+        let is_cancelled = awaited.is_cancelled_by(&self.stream);
+        let is_too_late = is_cancelled && service.is_released(vm);
+        self.awaited_snapshot = Some(AwaitedSnapshot {
+            is_cancelled_too_late: is_too_late,
+            ..awaited
+        });
+        if !is_cancelled || is_too_late {
+            return Liveness::Open;
+        }
+        self.cancel_snapshot(service);
+        // Requests that the client sent before the cancellation are not executed.
+        self.persistence = Persistence::Close;
         if self.has_left() {
-            self.cancel_snapshot(service);
-            // Requests that the client sent before it left are not executed.
-            self.persistence = Persistence::Close;
             return Liveness::Over;
         }
+        let detail = "the client cancelled the migration, and the guest continues here";
+        let response = Response::problem(&Problem::new(ErrorCode::MigrationInterrupted, detail));
+        self.outgoing = response.to_bytes(self.persistence);
         Liveness::Open
     }
 
@@ -206,10 +228,11 @@ impl Connection {
         }
     }
 
-    /// Cancels the snapshot that the client waits for if the client has disconnected. The next
+    /// Cancels the snapshot that the client waits for if the client has cancelled it. The next
     /// [`Self::advance`] then ends the connection.
     pub(crate) fn cancel_abandoned_snapshot(&mut self, service: &mut dyn VmService) {
-        if self.awaits_snapshot() && self.has_left() {
+        let awaited = self.awaited_snapshot.as_ref();
+        if awaited.is_some_and(|awaited| awaited.is_cancelled_by(&self.stream)) {
             self.answer_about_snapshot(service);
         }
     }
@@ -230,6 +253,19 @@ impl Connection {
     /// reports the shutdown as `POLLHUP`.
     pub(crate) fn is_half_closed(&self) -> bool {
         self.awaits_snapshot() && has_finished(&self.stream) && !self.has_left()
+    }
+
+    /// Returns whether the connection waits for the outcome of a migration although the client has
+    /// cancelled it. `poll` may report the end of the client again and again.
+    pub(crate) fn is_cancelled_too_late(&self) -> bool {
+        let awaited = self.awaited_snapshot.as_ref();
+        awaited.is_some_and(|awaited| awaited.is_cancelled_too_late)
+    }
+
+    /// Returns whether the client waits for a VM that a migration has released.
+    pub(crate) fn awaits_released_vm(&self, service: &dyn VmService) -> bool {
+        let awaited = self.awaited_snapshot.as_ref();
+        awaited.is_some_and(|awaited| service.is_released(&awaited.vm))
     }
 
     /// Sends new events, if the client has requested an event stream.

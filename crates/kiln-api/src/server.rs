@@ -90,8 +90,8 @@ impl Server {
     }
 
     /// Returns the time after which [`Self::serve`] must be called even if no file is ready. There
-    /// is one while a request is postponed or a half-closed connection waits for a snapshot, and
-    /// after a failure to accept a client.
+    /// is one while a request is postponed, while a connection that the client has closed or half
+    /// closed waits for a snapshot, and after a failure to accept a client.
     #[must_use]
     pub fn time_to_repetition(&self) -> Option<Duration> {
         let needs_repetition = self.connections.iter().any(needs_repetition);
@@ -107,8 +107,8 @@ impl Server {
     }
 
     /// Handles all pending requests without blocking. Also repeats those that were postponed until
-    /// the guest is paused, and checks the half-closed connections. Neither are among
-    /// [`Self::files`].
+    /// the guest is paused, and checks the closed and half-closed connections. [`Self::files`]
+    /// contains none of them.
     pub fn serve(&mut self, service: &mut dyn VmService) {
         let mut index = 0;
         while index < self.connections.len() {
@@ -198,8 +198,9 @@ impl Server {
     /// The clients can connect again.
     fn disconnect_clients(&mut self, service: &mut dyn VmService) {
         self.connections.retain_mut(|connection| {
-            // The guest is halted for a postponed request, and continues only after it.
-            if connection.is_postponed() {
+            // The guest is halted for a postponed request, and continues only after it. The outcome
+            // of a handover must be taken, and a migration cannot be cancelled then.
+            if connection.is_postponed() || connection.awaits_released_vm(service) {
                 return true;
             }
             // No other connection can take the result, which would prevent the next snapshot.
@@ -211,7 +212,7 @@ impl Server {
 
 /// Returns whether a connection must be checked repeatedly, because no event reports its progress.
 fn needs_repetition(connection: &Connection) -> bool {
-    connection.is_postponed() || connection.is_half_closed()
+    connection.is_postponed() || connection.is_half_closed() || connection.is_cancelled_too_late()
 }
 
 #[cfg(test)]

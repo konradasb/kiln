@@ -8,12 +8,13 @@ mod body;
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read};
 use std::os::fd::BorrowedFd;
+use std::time::Duration;
 
 use kiln_api::STREAM_CONTENT_TYPE;
 
 use crate::Error;
 use crate::endpoint::{Connection, Endpoint};
-use crate::timed_stream::{Limits, is_closed_by_peer};
+use crate::timed_stream::{Limits, deadline_after, is_closed_by_peer};
 pub(crate) use body::{Body, Framing};
 
 /// Maximum size of the headers of a response in bytes.
@@ -21,6 +22,10 @@ const MAX_HEAD_SIZE: usize = 64 << 10;
 
 /// Maximum size of the body of a response in bytes.
 const MAX_RESPONSE_SIZE: u64 = 16 << 20;
+
+/// Maximum time between the cancellation of an operation and its outcome. A migration waits up to
+/// 10 s for the destination.
+const OUTCOME_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Maximum number of response headers.
 const MAX_HEADERS: usize = 64;
@@ -85,7 +90,43 @@ pub(crate) fn exchange(
     limits: Limits,
     request: &Request<'_>,
 ) -> Result<Response, Error> {
-    let mut connection = send(endpoint, limits, request)?;
+    receive(send(endpoint, limits, request)?, request)
+}
+
+/// Like [`exchange`], for a request that can be too late to cancel.
+///
+/// If the limits end the wait for the response, this function ends its sending direction. The
+/// server then cancels the operation if possible, and otherwise completes it. It responds in both
+/// cases. `was_cancelled` returns whether a response is that to a successful cancellation.
+pub(crate) fn exchange_to_outcome(
+    endpoint: &Endpoint,
+    limits: Limits,
+    request: &Request<'_>,
+    was_cancelled: impl Fn(&Response) -> bool,
+) -> Result<Response, Error> {
+    let connection = send(endpoint, limits, request)?;
+    let Err(end) = connection.wait_for_response() else {
+        return receive(connection, request);
+    };
+    // An earlier version of Kiln ignores the end of the sending direction. The end of the
+    // connection then cancels the operation.
+    outcome_of_cancelled(connection, request)
+        .ok()
+        .filter(|response| !was_cancelled(response))
+        .ok_or(end)
+}
+
+/// Ends the sending direction of a connection, and returns the response.
+fn outcome_of_cancelled(
+    mut connection: Connection,
+    request: &Request<'_>,
+) -> Result<Response, Error> {
+    connection.finish_sending(Limits::until(deadline_after(OUTCOME_TIMEOUT)))?;
+    receive(connection, request)
+}
+
+/// Receives the response to a request.
+fn receive(mut connection: Connection, request: &Request<'_>) -> Result<Response, Error> {
     let (head, start) = read_head(&mut connection, 16 << 10)?;
     head.check(request.expected)?;
     read_body(head, start.chain(connection))

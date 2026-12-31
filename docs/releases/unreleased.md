@@ -796,6 +796,12 @@ the release page on GitHub shows this text.
   a frequency exactly at the lower limit of the tolerance.
 - A snapshot or a fork of an x86-64 guest contains its memory type registers (MTRRs), and a reboot
   resets them. Previously, a restored guest found its memory types disabled.
+- If `kiln migrate` is interrupted with Ctrl-C after the source has released the VM, the command waits
+  for the outcome, normally for some milliseconds. Previously, it reported a cancelled migration and
+  left a stopped VM, although the guest ran at the destination. `kiln start` could then start a
+  second copy of the guest, and now refuses a VM that has migrated.
+- A VM whose migration failed after its client had left can be saved and migrated again.
+  Previously, `KILN-E0502` was the result until the next start of the VM.
 - A snapshot or a fork directly after `kiln reclaim` no longer keeps the free memory of the guest
   occupied until the next reclaim.
 - A snapshot or a fork of a guest that runs nested guests contains the correct address of a pending

@@ -48,6 +48,10 @@ impl Client {
     /// # Ok::<(), kiln_sdk::Error>(())
     /// ```
     ///
+    /// A [cancellation](Self::with_cancellation) or a time limit ends the migration only before the
+    /// source has released the VM. Afterwards, this method waits for the outcome, normally for some
+    /// milliseconds and at most for 15 s, and can still succeed.
+    ///
     /// # Errors
     ///
     /// Fails if the VM does not exist or cannot be migrated, if the destination has a VM or cannot
@@ -76,8 +80,11 @@ impl Client {
             copy_overlays: options.copy_overlays.clone(),
         })?;
         let path = format!("{}/migrations", path_of(name));
-        let files = [connection.as_fd()];
-        read(&self.send_with_files("POST", &path, &request, &files)?.body)
+        read(
+            &self
+                .send_migration(&path, &request, connection.as_fd())?
+                .body,
+        )
     }
 
     /// Prepares the process of this client for the arrival of a VM. Returns the connection for it.

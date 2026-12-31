@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "tls")]
 use std::sync::Arc;
 
+use rustix::event::PollFlags;
+
 use crate::Error;
 use crate::timed_stream::{Limits, TimedStream, is_cancellation};
 #[cfg(feature = "tls")]
@@ -117,6 +119,25 @@ impl Connection {
             Self::Remote(stream) => remote::send(stream, bytes),
         };
         sent.map_err(Error::of_connection)
+    }
+
+    /// Waits for the start of the response. On a connection to another host, only the read of the
+    /// response waits.
+    pub(crate) fn wait_for_response(&self) -> Result<(), Error> {
+        match self {
+            Self::Socket(stream) => stream.wait(PollFlags::IN).map_err(Error::of_connection),
+            #[cfg(feature = "tls")]
+            Self::Remote(_) => Ok(()),
+        }
+    }
+
+    /// Ends the sending direction of a connection on this host, and replaces its limits.
+    pub(crate) fn finish_sending(&mut self, limits: Limits) -> Result<(), Error> {
+        match self {
+            Self::Socket(stream) => stream.finish_sending(limits).map_err(Error::of_connection),
+            #[cfg(feature = "tls")]
+            Self::Remote(_) => Ok(()),
+        }
     }
 
     /// Removes the deadline, for a response that lasts for as long as the VM.

@@ -144,8 +144,10 @@ impl Vm {
     }
 
     /// Returns whether this VM was released to the destination of a migration, and has not been
-    /// taken back.
-    pub(super) fn is_released(&self) -> bool {
+    /// taken back. [`Self::cancel_snapshot`] then has no effect, and
+    /// [`Self::take_snapshot_outcome`] returns the outcome of the handover.
+    #[must_use]
+    pub fn is_released(&self) -> bool {
         matches!(&self.phase, Phase::Saving(saving) if saving.owner != Owner::Here)
     }
 }

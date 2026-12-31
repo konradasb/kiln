@@ -67,6 +67,12 @@ impl Served {
 
     /// Starts a server on which every snapshot reaches this state.
     fn with_snapshots(outcome: SavingState) -> Self {
+        Self::with(SimulatedService::default(), outcome)
+    }
+
+    /// Starts a server with this service, on which every snapshot reaches this state. The handover
+    /// of a migration takes some time.
+    fn with(mut service: SimulatedService, outcome: SavingState) -> Self {
         let socket = socket();
         let mut server = Server::bind(&socket, version()).unwrap();
         let is_over = Arc::new(AtomicBool::new(false));
@@ -74,13 +80,21 @@ impl Served {
         let is_saving = Arc::new(AtomicBool::new(false));
         let is_saving_there = Arc::clone(&is_saving);
         let thread = thread::spawn(move || {
-            let mut service = SimulatedService::default();
+            let mut handover_steps = 0;
             while !is_over_there.load(Ordering::Relaxed) {
                 server.serve(&mut service);
                 if service.saving == SavingState::Writing {
                     service.saving = outcome;
                 }
-                let is_saving = service.saving == SavingState::Writing;
+                if service.saving == SavingState::Released {
+                    thread::sleep(Duration::from_millis(1));
+                    handover_steps += 1;
+                    if handover_steps == 100 {
+                        service.saving = SavingState::Done;
+                    }
+                }
+                let is_saving =
+                    matches!(service.saving, SavingState::Writing | SavingState::Released);
                 is_saving_there.store(is_saving, Ordering::Relaxed);
                 thread::sleep(Duration::from_micros(100));
             }

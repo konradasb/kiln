@@ -107,3 +107,63 @@ fn answer_to(
     }
     String::from_utf8(answer).unwrap()
 }
+
+/// Sends a request for a migration. Returns the connection, and the destination's end of the other.
+fn ask_to_migrate(directory: &Directory) -> (UnixStream, UnixStream) {
+    let client = UnixStream::connect(directory.socket()).unwrap();
+    let (connection, destination) = UnixStream::pair().unwrap();
+    let body = r#"{"connection":{"fd":0}}"#;
+    let length = body.len();
+    let request = format!(
+        "POST /v1/vms/web/migrations HTTP/1.1\r\nConnection: close\r\n\
+         Content-Length: {length}\r\n\r\n{body}"
+    );
+    send_with_files(&client, request.as_bytes(), &[connection.as_fd()]).unwrap();
+    (client, destination)
+}
+
+#[test]
+fn a_client_learns_whether_its_cancellation_was_in_time() {
+    let directory = Directory::new();
+    let mut server = Server::bind(&directory.socket(), version()).unwrap();
+    for (state, expected) in [
+        (SavingState::Writing, "HTTP/1.1 422 "),
+        (SavingState::Released, "HTTP/1.1 200 "),
+    ] {
+        let service = &mut service_with_vm();
+        service.migrating = Some(state);
+        let (client, _destination) = ask_to_migrate(&directory);
+        server.serve(service);
+        assert_eq!(service.saving, state);
+        client.shutdown(Shutdown::Write).unwrap();
+        server.serve(service);
+        if state == SavingState::Released {
+            assert_eq!(service.saving, SavingState::Released);
+            assert!(server.time_to_repetition().is_some());
+            service.saving = SavingState::Done;
+        }
+        let answer = answer_to(&mut server, service, client);
+        assert!(answer.starts_with(expected), "{answer}");
+        assert_eq!(service.saving, SavingState::Idle);
+    }
+}
+
+#[test]
+fn the_outcome_of_an_abandoned_handover_is_taken() {
+    let directory = Directory::new();
+    let mut server = Server::bind(&directory.socket(), version()).unwrap();
+    let service = &mut service_with_vm();
+    service.migrating = Some(SavingState::Released);
+    let (client, _destination) = ask_to_migrate(&directory);
+    server.serve(service);
+    drop(client);
+    server.serve(service);
+    assert_eq!(service.saving, SavingState::Released);
+    // The closed connection does not wake the server again and again.
+    assert_eq!(server.files().count(), 1);
+    assert!(server.time_to_repetition().is_some());
+    service.saving = SavingState::Done;
+    server.serve(service);
+    assert_eq!(service.saving, SavingState::Idle);
+    assert!(server.time_to_repetition().is_none());
+}

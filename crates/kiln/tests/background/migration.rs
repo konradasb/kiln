@@ -224,6 +224,25 @@ fn a_vm_moves_with_a_copy_of_its_overlay() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_vm_that_has_migrated_does_not_start_again() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    let source = Client::new(user.directory.join("kiln").join("web").join("api.sock"));
+    let (mut destination, socket) = serve(&user, "second");
+    // Another program than `kiln migrate` may leave the stopped VM.
+    let options = MigrationOptions::default();
+    let destination_client = Client::new(socket);
+    source
+        .migrate("web", &destination_client, &options)
+        .unwrap();
+    user.expect_failure(&["start", "web"], 5, "KILN-E0301");
+    user.kiln(&["rm", "web"]);
+    destination_client.delete("web").unwrap();
+    assert!(end_of(&mut destination).unwrap().success());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_change_that_the_destination_would_miss_is_refused() {
     let user = User::new();
     user.run_script(&["run", "--detach"], "web", COUNT);

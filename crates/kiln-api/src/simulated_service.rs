@@ -32,6 +32,8 @@ pub struct SimulatedService {
     pub events: EventLog,
     /// The progress of a snapshot. The snapshot is written once this is [`SavingState::Done`].
     pub saving: SavingState,
+    /// The progress of a migration directly after its request, or `None` if it is then complete.
+    pub migrating: Option<SavingState>,
     /// The result of the operation in progress, if it is a merge of layers and not a snapshot.
     pub merged: Option<LayerCounts>,
     /// The number of further checks after which a pause of the guest no longer waits.
@@ -48,6 +50,8 @@ pub enum SavingState {
     Idle,
     /// The snapshot is in progress.
     Writing,
+    /// A migration has released the VM, and the outcome is not known yet.
+    Released,
     /// The snapshot is complete.
     Done,
 }
@@ -439,7 +443,7 @@ impl VmService for SimulatedService {
         for disk in target.copy_overlays {
             let _ = write!(target.connection, " {disk}");
         }
-        self.saving = SavingState::Done;
+        self.saving = self.migrating.unwrap_or(SavingState::Done);
         Ok(())
     }
 
@@ -468,7 +472,13 @@ impl VmService for SimulatedService {
     }
 
     fn cancel_snapshot(&mut self, _name: &str) {
-        self.saving = SavingState::Idle;
+        if self.saving != SavingState::Released {
+            self.saving = SavingState::Idle;
+        }
+    }
+
+    fn is_released(&self, _name: &str) -> bool {
+        self.saving == SavingState::Released
     }
 
     /// Writes the ID of the snapshot into the file.

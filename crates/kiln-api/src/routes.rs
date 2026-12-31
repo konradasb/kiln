@@ -7,9 +7,11 @@ mod operations;
 mod table;
 
 use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 
 use kiln_error_codes::ErrorCode;
 use kiln_trace::Span;
+use kiln_unix_socket::{has_finished, has_hung_up};
 use schemars::{Schema, SchemaGenerator};
 
 use crate::event_stream::{self, EventStream};
@@ -211,16 +213,27 @@ pub(crate) struct AwaitedSnapshot {
     pub(crate) vm: String,
     /// The kind of the response.
     pub(crate) response: SnapshotResponse,
+    /// Whether the client has cancelled a migration after the release of the VM. The connection
+    /// then exists until the outcome is known.
+    pub(crate) is_cancelled_too_late: bool,
     /// The span of the request, which ends with the response.
     pub(crate) span: Span,
 }
 
 impl AwaitedSnapshot {
+    /// Returns whether the client on this connection has cancelled the snapshot, by closing the
+    /// connection. For a migration, the end of the sending direction is sufficient, so that the
+    /// client learns whether the cancellation was in time.
+    pub(crate) fn is_cancelled_by(&self, client: &UnixStream) -> bool {
+        has_hung_up(client) || self.response == SnapshotResponse::Vm && has_finished(client)
+    }
+
     /// Returns the outcome of a request whose response follows after the snapshot.
     fn outcome(vm: &str, response: SnapshotResponse) -> Outcome {
         Outcome::AwaitingSnapshot(Self {
             vm: vm.to_owned(),
             response,
+            is_cancelled_too_late: false,
             span: Span::none(),
         })
     }

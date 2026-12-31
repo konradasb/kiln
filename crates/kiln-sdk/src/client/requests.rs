@@ -4,6 +4,7 @@ use std::fmt::Write;
 use std::os::fd::BorrowedFd;
 
 use kiln_api::Vm;
+use kiln_error_codes::ErrorCode;
 use kiln_spec::UnknownFields;
 use kiln_unix_socket::MAX_PASSED_FILES;
 use serde::Serialize;
@@ -12,7 +13,9 @@ use serde::de::DeserializeOwned;
 use super::Client;
 use crate::Error;
 use crate::endpoint::Connection;
-use crate::exchange::{Body, CLOSE, Content, Request, Response, exchange, open_stream};
+use crate::exchange::{
+    Body, CLOSE, Content, Request, Response, exchange, exchange_to_outcome, open_stream,
+};
 use crate::timed_stream::{Limits, deadline_after};
 
 impl Client {
@@ -114,10 +117,40 @@ impl Client {
             files,
             expected: Content::Document,
         };
-        let response = exchange(&self.endpoint, self.limits(), &request)?;
-        if (200..300).contains(&response.status) {
-            return Ok(response);
-        }
+        success(exchange(&self.endpoint, self.limits(), &request)?)
+    }
+
+    /// Requests a migration over this connection. If the client cancels the request, or if its time
+    /// limit ends, the result is still that of the migration once the VM has been released.
+    pub(super) fn send_migration(
+        &self,
+        path: &str,
+        body: &[u8],
+        connection: BorrowedFd<'_>,
+    ) -> Result<Response, Error> {
+        let request = Request {
+            method: "POST",
+            path,
+            headers: &format!("{CLOSE}{}", self.trace_header),
+            body,
+            files: &[connection],
+            expected: Content::Document,
+        };
+        let was_cancelled = |response: &Response| {
+            response.status >= 300
+                && error_in(response).code() == Some(ErrorCode::MigrationInterrupted)
+        };
+        let limits = self.limits();
+        let response = exchange_to_outcome(&self.endpoint, limits, &request, was_cancelled)?;
+        success(response)
+    }
+}
+
+/// Returns a response unless it is a problem.
+fn success(response: Response) -> Result<Response, Error> {
+    if (200..300).contains(&response.status) {
+        Ok(response)
+    } else {
         Err(error_in(&response))
     }
 }

@@ -379,8 +379,12 @@ impl BackgroundVm {
             directory: self.directory.clone(),
             lifetime: self.lifetime,
         };
-        match vm.vm()?.state {
-            VmState::Stopped => vm.make_again(&change)?,
+        let current = vm.vm()?;
+        match current.state {
+            VmState::Stopped => {
+                check_not_migrated(name, current.stop.as_ref())?;
+                vm.make_again(&change)?;
+            }
             VmState::Paused => {
                 return Err(Failure {
                     code: ErrorCode::StateNotAllowed,
@@ -425,6 +429,19 @@ impl BackgroundVm {
             Err(failure) => failure.code == ErrorCode::RuntimeDirectoryNotUsable,
         }
     }
+}
+
+/// Checks that a stopped VM may start again. After a migration, a second copy of the guest would
+/// change the same disks, or continue with outdated ones.
+fn check_not_migrated(name: &str, stop: Option<&Stop>) -> Result<(), Failure> {
+    if stop.is_none_or(|stop| stop.reason != StopReason::Migrated) {
+        return Ok(());
+    }
+    Err(Failure {
+        code: ErrorCode::StateNotAllowed,
+        detail: format!("`{name}` has migrated, and its guest runs at the destination"),
+        fix: Some(format!("remove the remainder with `kiln rm {name}`")),
+    })
 }
 
 /// Returns the end of a process's log as an error text.

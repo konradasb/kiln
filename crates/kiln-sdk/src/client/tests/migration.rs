@@ -33,3 +33,33 @@ fn a_vm_moves_to_another_process() {
     let occupied = source.migrate("web", destination, &MigrationOptions::default());
     assert_eq!(occupied.unwrap_err().code(), Some(ErrorCode::VmExists));
 }
+
+/// Cancels a migration in this state, and returns its result.
+fn cancel_in(state: SavingState) -> Result<Vm, Error> {
+    let service = SimulatedService {
+        migrating: Some(state),
+        ..SimulatedService::default()
+    };
+    let source = Served::with(service, SavingState::Writing);
+    let destination = Served::start();
+    let vm = request("/vmlinux").started();
+    source.client.create(&vm).unwrap();
+    let (cancellation, trigger) = io::pipe().unwrap();
+    let client = source.client.clone().with_cancellation(cancellation);
+    let result = thread::scope(|scope| {
+        let migrating = scope.spawn(|| client.migrate("web", &destination.client, &renamed("a")));
+        source.wait_for_snapshot(true);
+        drop(trigger);
+        migrating.join().unwrap()
+    });
+    source.wait_for_snapshot(false);
+    result
+}
+
+#[test]
+fn a_migration_is_cancelled_only_before_the_release_of_the_vm() {
+    let cancelled = cancel_in(SavingState::Writing);
+    assert!(matches!(cancelled, Err(Error::Cancelled)), "{cancelled:?}");
+    let migrated = cancel_in(SavingState::Released);
+    assert_eq!(migrated.unwrap().state, VmState::Stopped);
+}

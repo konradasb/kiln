@@ -166,7 +166,9 @@ impl Client {
     /// and never reads from it.
     ///
     /// A cancelled snapshot leaves no files, and the VM resumes at once if it was paused for the
-    /// snapshot. The effect of other requests is unknown, as after a timeout.
+    /// snapshot. A cancelled migration leaves the VM at the source. [`Self::migrate`] returns
+    /// another result if the cancellation was too late. The effect of other requests is unknown, as
+    /// after a timeout.
     ///
     /// ```no_run
     /// use std::io::pipe;
