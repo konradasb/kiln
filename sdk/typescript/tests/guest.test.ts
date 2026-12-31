@@ -590,6 +590,35 @@ describe("copies", () => {
     assert.equal(await readlink(join(directory, "site/link")), "/etc");
   });
 
+  test("a path can end with a slash", async (t) => {
+    const directory = await newDirectory(t);
+    const agent = await sending(t, '{"path":[],"kind":"file","mode":420}', "x");
+    for (const [index, ending] of ["", "/", "//", "/.", "/./"].entries()) {
+      const copy = join(directory, `copy-${index}`);
+      await agent.copyOut("/srv/site", copy + ending);
+      assert.equal(await readFile(copy, "utf8"), "x");
+    }
+    const silent = await fakeAgent(t, async () => {});
+    for (const name of ["/", ".", "/srv/..", "/srv/../"]) {
+      await assert.rejects(silent.copyOut(name, directory), /valid name for a copy/, name);
+    }
+  });
+
+  test("a copy without a file is an error", async (t) => {
+    const agent = await sending(t);
+    const target = join(await newDirectory(t), "copy");
+    await assert.rejects(agent.copyOut("/srv/site", target), /sent no file/);
+  });
+
+  test("an early success does not hide that content is missing", async (t) => {
+    const success = Buffer.from('?????{"exited":0}');
+    success.writeUInt8(Ended, 0);
+    success.writeUInt32LE(success.length - 5, 1);
+    const connection = new AgentConnection(await connectToClosed(t, success));
+    const written = writeGuestFile(connection, "/etc/x", Buffer.from("content"), 0o644);
+    await assert.rejects(written, AgentError);
+  });
+
   test("an invalid target of a link is an error of the agent", async (t) => {
     const link = JSON.stringify({ path: ["l"], kind: "link", mode: 0o777, target: "a\0b" });
     const agent = await sending(t, ROOT, link);

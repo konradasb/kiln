@@ -387,7 +387,7 @@ impl GuestAgent {
             match FromGuest::read(&mut connection)? {
                 Some(FromGuest::Entry(entry)) => destination.add(&entry)?,
                 Some(FromGuest::Output(content)) => destination.write(&content)?,
-                Some(FromGuest::Ended(_)) => return Ok(()),
+                Some(FromGuest::Ended(_)) => return Ok(destination.finish()?),
                 Some(FromGuest::Refused(refusal)) => return Err(AgentError::Refused(refusal)),
                 _ => return Err(AgentError::UnexpectedMessage),
             }

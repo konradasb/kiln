@@ -15,9 +15,10 @@ impl From<CopyError> for ServiceError {
     fn from(error: CopyError) -> Self {
         let reason = match &error {
             CopyError::Refused { source, .. } => reason_of(source),
-            CopyError::InvalidName(_) | CopyError::LinkAsCopy(_) | CopyError::StrayContent => {
-                Reason::InvalidRequest
-            }
+            CopyError::InvalidName(_)
+            | CopyError::LinkAsCopy(_)
+            | CopyError::NothingSent(_)
+            | CopyError::StrayContent => Reason::InvalidRequest,
             _ => Reason::Failed,
         };
         Self::new(reason, error.to_string())
@@ -34,7 +35,10 @@ pub(crate) fn receive(
     loop {
         match FromHost::read(&mut connection)? {
             Some(FromHost::Entry(entry)) => destination.add(&entry)?,
-            Some(FromHost::Input(content)) if content.is_empty() => return Ok(COPIED),
+            Some(FromHost::Input(content)) if content.is_empty() => {
+                destination.finish()?;
+                return Ok(COPIED);
+            }
             Some(FromHost::Input(content)) => destination.write(&content)?,
             Some(_) => {
                 let message = "unexpected message during a file copy";

@@ -20,6 +20,8 @@ type copyDestination struct {
 	name   string
 	// copied is the copy itself, once it is a directory.
 	copied *os.Root
+	// hasStarted is whether the guest has sent a file.
+	hasStarted bool
 	// file receives the next content.
 	file *os.File
 	// size limits the content of all files and the number of entries.
@@ -36,10 +38,10 @@ const copiedEntrySize = 4 * KiB
 func newCopyDestination(path, name string, maxSize ByteSize) (*copyDestination, error) {
 	directory := path
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
-		directory, name = filepath.Dir(path), filepath.Base(path)
-	}
-	if _, err := copyName(name); err != nil {
-		return nil, err
+		if name, err = copyName(path); err != nil {
+			return nil, err
+		}
+		directory = filepath.Dir(withoutEnding(path))
 	}
 	parent, err := os.OpenRoot(directory)
 	if err != nil {
@@ -72,6 +74,7 @@ func (d *copyDestination) add(entry copiedEntry) error {
 	if err := d.make(root, path, entry); err != nil {
 		return fmt.Errorf("kiln: cannot copy to %s: %w", filepath.Join(root.Name(), path), err)
 	}
+	d.hasStarted = true
 	return nil
 }
 

@@ -2,7 +2,7 @@
 
 File and directory copies between host and guest, with an untrusted sender.
 
-**Used by** `kiln-sdk` (host), `kiln-agent` (guest) · **Linux and macOS** · **No `unsafe`**
+**Used by** `kiln-sdk` (host), `kiln-agent` (guest) · **Linux and macOS** · **One `unsafe` call, in `closing.rs`**
 
 ## The problem
 
@@ -82,6 +82,7 @@ run an SSH server in the guest.
 |---|---|
 | `source.rs` | `send`, which reads files |
 | `destination.rs` | `Destination`, which creates files |
+| `closing.rs` | the end of the writes to a file, with its error |
 | `lib.rs` | the errors |
 
 [`kiln-agent-protocol`](../kiln-agent-protocol) defines the messages. The Go, Python and TypeScript

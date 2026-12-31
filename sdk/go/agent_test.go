@@ -455,6 +455,34 @@ func TestATreeIsCopiedOut(t *testing.T) {
 	}
 }
 
+func TestAPathCanEndWithASlash(t *testing.T) {
+	agent := fakeAgent(t, send(`{"path":[],"kind":"file","mode":420}`, "x"))
+	for _, ending := range []string{"", "/", "//", "/.", "/./"} {
+		target := filepath.Join(scratch(t), "copy")
+		if err := agent.CopyOut(t.Context(), "/srv/site", target+ending); err != nil {
+			t.Errorf("%q: %v", ending, err)
+		}
+		if content, err := os.ReadFile(target); err != nil || string(content) != "x" {
+			t.Errorf("%q: got %q, %v", ending, content, err)
+		}
+	}
+	for path, expected := range map[string]string{
+		"/srv/site/.": "site", "site//": "site", "/": "", ".": "", "/srv/..": "", "/srv/../": "",
+	} {
+		if name, err := copyName(path); name != expected || (err == nil) != (expected != "") {
+			t.Errorf("%q: got %q, %v", path, name, err)
+		}
+	}
+}
+
+func TestACopyWithoutAFileIsAnError(t *testing.T) {
+	target := filepath.Join(scratch(t), "copy")
+	err := fakeAgent(t, send()).CopyOut(t.Context(), "/srv/site", target)
+	if !errors.Is(err, ErrAgentProtocol) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestACopyWithoutAnAgentClosesItsDirectory(t *testing.T) {
 	// The garbage collector would close the directory later.
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))

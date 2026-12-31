@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -19,7 +18,7 @@ import (
 // directory, the copy is created in it, as with cp. Links in a directory are
 // copied as links. After an error, a part of the copy may exist.
 func (a *Agent) CopyIn(ctx context.Context, from, to string) error {
-	name, err := copyName(filepath.Base(from))
+	name, err := copyName(from)
 	if err != nil {
 		return err
 	}
@@ -83,7 +82,7 @@ func (a *Agent) sendFiles(
 // directory are copied as links, whose targets can be any path. CopyOut itself
 // does not follow links out of the copied directory.
 func (a *Agent) CopyOut(ctx context.Context, from, to string) error {
-	name, err := copyName(path.Base(from))
+	name, err := copyName(from)
 	if err != nil {
 		return err
 	}
@@ -121,12 +120,24 @@ func (a *Agent) converse(ctx context.Context, speak func(net.Conn) error) error 
 	return err
 }
 
-// copyName returns the name of a copy, if it is valid.
-func copyName(name string) (string, error) {
+// copyName returns the last name of a path, which must be valid for a copy.
+func copyName(path string) (string, error) {
+	name := filepath.Base(withoutEnding(path))
 	if !isEntryName(name) {
-		return "", fmt.Errorf("kiln: %q is not a valid name for a copy", name)
+		return "", fmt.Errorf("kiln: %q does not end with a valid name for a copy", path)
 	}
 	return name, nil
+}
+
+// withoutEnding removes a final "/" or "/." from a path.
+func withoutEnding(path string) string {
+	for {
+		shorter := strings.TrimSuffix(strings.TrimRight(path, "/"), "/.")
+		if shorter == path || shorter == "" {
+			return path
+		}
+		path = shorter
+	}
 }
 
 // isEntryName returns whether a name is valid for an entry in a directory. Such
@@ -235,6 +246,9 @@ func receiveTree(conn net.Conn, destination *copyDestination) error {
 		case messageOutput:
 			err = destination.write(content)
 		case messageEnded:
+			if !destination.hasStarted {
+				return fmt.Errorf("%w: copy without a file", ErrAgentProtocol)
+			}
 			return nil
 		case messageRefused:
 			return refusalOf(content)

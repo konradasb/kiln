@@ -4,8 +4,9 @@
 //! [`Destination`]. Host and guest use the same code, because both can be the sender. The receiver
 //! does not trust the sender: a malicious guest must not write outside the destination that the
 //! user has specified.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
+mod closing;
 mod destination;
 mod source;
 
@@ -44,6 +45,9 @@ pub enum CopyError {
     /// The sender sent a symbolic link as the copy itself.
     #[error("the sender sent a symbolic link in place of {}", .0.display())]
     LinkAsCopy(PathBuf),
+    /// The sender sent nothing.
+    #[error("the sender sent no file for {}", .0.display())]
+    NothingSent(PathBuf),
     /// The sender sent content without a file.
     #[error("the sender sent content that does not belong to a file")]
     StrayContent,

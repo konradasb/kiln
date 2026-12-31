@@ -113,7 +113,7 @@ $ kiln cp --max-size=100MiB web:/srv/out .
 
 The size includes the content of all files, and 4 KiB for each file, directory and link in a copied
 directory. If the guest sends more, the copy stops with the error
-[`KILN-E0910`](errors.md#kiln-e0910), and the part up to the limit remains.
+[`KILN-E0910`](errors.md#kiln-e0910), and most of the content up to the limit remains.
 
 The SDKs have the same limit, and one for the output of commands:
 

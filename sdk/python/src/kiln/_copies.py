@@ -6,7 +6,7 @@ therefore cannot send a link first, and then a file through the link to another 
 
 import contextlib
 import os
-import posixpath
+import re
 import stat
 from collections.abc import Callable, Iterator
 from typing import Any, TypeGuard
@@ -37,7 +37,7 @@ _NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 
 def copy_in(connection: Connection, source: str, target: str) -> None:
     """Sends a file or directory to the guest."""
-    name = _checked_name(os.path.basename(os.path.normpath(source)))
+    name = _split(source)[1]
 
     def send_all() -> None:
         for entry, path in _tree(source):
@@ -81,7 +81,7 @@ def _send_files(
 
 def copy_out(connection: Connection, source: str, target: str, max_size: int | None) -> None:
     """Receives a file or directory from the guest."""
-    name = _checked_name(posixpath.basename(posixpath.normpath(source)))
+    _, name = _split(source)
     with contextlib.closing(_Destination(target, name, max_size)) as destination:
         send_request(connection, {"read_files": {"path": source}})
         while True:
@@ -91,15 +91,18 @@ def copy_out(connection: Connection, source: str, target: str, max_size: int | N
             elif kind == Kind.OUTPUT:
                 destination.write(content)
             elif kind == Kind.ENDED:
+                destination.finish()
                 return
             else:
                 fail(kind, content)
 
 
-def _checked_name(name: str) -> str:
+def _split(path: str) -> tuple[str, str]:
+    """Returns the directory of a path and the name in it, without a final ``/`` or ``/.``."""
+    directory, name = os.path.split(re.sub(r"(?<=[^/])(/\.?)+$", "", path))
     if not _is_name(name):
-        raise ValueError(f"{name!r} is not a valid name for a copy")
-    return name
+        raise ValueError(f"{path!r} does not end with a valid name for a copy")
+    return directory, name
 
 
 def _is_name(name: object) -> TypeGuard[str]:
@@ -165,8 +168,9 @@ class _Destination:
         self._file: int | None = None
         parent = path
         if not os.path.isdir(path):
-            parent, name = os.path.split(path)
-        self._name = _checked_name(name)
+            parent, name = _split(path)
+        self._name = name
+        self._has_started = False
         self._parent = os.open(parent or ".", _DIRECTORY)
 
     def close(self) -> None:
@@ -174,6 +178,11 @@ class _Destination:
             self._close_file()
         finally:
             os.close(self._parent)
+
+    def finish(self) -> None:
+        """Checks that the guest has sent a file."""
+        if not self._has_started:
+            raise AgentError("the guest agent sent no file")
 
     def write(self, content: bytes) -> None:
         """Writes the next bytes of the current file."""
@@ -205,6 +214,7 @@ class _Destination:
                 os.close(parent)
                 parent = following
             self._make(parent, name, mode, entry)
+            self._has_started = True
         finally:
             os.close(parent)
 

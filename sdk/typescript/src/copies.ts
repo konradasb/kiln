@@ -20,7 +20,7 @@ import {
   symlink,
   unlink,
 } from "node:fs/promises";
-import { basename, dirname, join, normalize, posix } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { AgentError, CopyTooLargeError } from "./errors.js";
 import {
@@ -49,7 +49,7 @@ export async function copyIn(
   source: string,
   target: string,
 ): Promise<void> {
-  const name = checkedName(basename(normalize(source)));
+  const name = nameOf(source);
   await sendFiles(connection, target, name, async () =>
     sendTree(connection, [], await realpath(source)),
   );
@@ -83,6 +83,7 @@ async function sendFiles(
   // The agent may refuse the copy before all of it was sent.
   const answer = connection.receive();
   answer.catch(() => {});
+  let broken: AgentError | undefined;
   try {
     await connection.send(MessageKind.Request, { write_files: { path: target, name } });
     await send();
@@ -92,8 +93,12 @@ async function sendFiles(
       throw error;
     }
     // The connection has ended, and the agent has most likely sent the reason.
+    broken = error;
   }
   expectEnd(await answer);
+  if (broken !== undefined) {
+    throw broken;
+  }
 }
 
 /** Receives a file or directory of the guest. */
@@ -103,7 +108,7 @@ export async function copyOut(
   target: string,
   maxSize: number,
 ): Promise<void> {
-  const name = checkedName(posix.basename(posix.normalize(source)));
+  const name = nameOf(source);
   const destination = await Destination.open(target, name, maxSize);
   try {
     await connection.send(MessageKind.Request, { read_files: { path: source } });
@@ -115,6 +120,7 @@ export async function copyOut(
         await destination.write(message.content);
       } else {
         expectEnd(message);
+        destination.finish();
         return;
       }
     }
@@ -129,11 +135,18 @@ function expectEnd(message: Message): void {
   }
 }
 
-function checkedName(name: string): string {
+/** Returns the last name of a path, which must be valid for a copy. */
+function nameOf(path: string): string {
+  const name = basename(withoutEnding(path));
   if (!isName(name)) {
-    throw new TypeError(`${JSON.stringify(name)} is not a valid name for a copy`);
+    throw new TypeError(`${JSON.stringify(path)} does not end with a valid name for a copy`);
   }
   return name;
+}
+
+/** Removes a final `/` or `/.` from a path. */
+function withoutEnding(path: string): string {
+  return path.replace(/(?<=[^/])(\/\.?)+$/, "");
 }
 
 /** Says whether a value is the name of an entry in a directory, which leads nowhere else. */
@@ -229,6 +242,7 @@ class Destination {
   readonly #maxSize: number;
   #size = 0;
   #file: FileHandle | undefined;
+  #hasStarted = false;
 
   private constructor(parent: OpenDirectory, name: string, maxSize: number) {
     this.#parent = parent;
@@ -241,8 +255,8 @@ class Destination {
     if (await isDirectory(target)) {
       return new Destination(await OpenDirectory.open(target), name, maxSize);
     }
-    const ownName = checkedName(basename(target));
-    return new Destination(await OpenDirectory.open(dirname(target)), ownName, maxSize);
+    const parent = await OpenDirectory.open(dirname(withoutEnding(target)));
+    return new Destination(parent, nameOf(target), maxSize);
   }
 
   async close(): Promise<void> {
@@ -250,6 +264,13 @@ class Destination {
       await this.#closeFile();
     } finally {
       await this.#parent.close();
+    }
+  }
+
+  /** Checks that the guest has sent a file. */
+  finish(): void {
+    if (!this.#hasStarted) {
+      throw new AgentError("the guest agent sent no file");
     }
   }
 
@@ -296,6 +317,7 @@ class Destination {
         throw new AgentError("the guest agent sent a link in place of the copy");
       }
       await this.#create(parent, name, { mode: (mode as number) & PERMISSIONS, kind, target });
+      this.#hasStarted = true;
     } finally {
       await leave(parent);
     }

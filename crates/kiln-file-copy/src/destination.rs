@@ -15,6 +15,7 @@ use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, openat, symlinkat, unlinka
 use rustix::io::Errno;
 
 use crate::CopyError;
+use crate::closing::close;
 
 /// The flags for opening a directory in a path.
 const DIRECTORY: OFlags = OFlags::RDONLY
@@ -37,6 +38,8 @@ pub struct Destination {
     name: OsString,
     /// The file that receives the next content.
     file: Option<(File, PathBuf)>,
+    /// Whether the sender has sent the copy, or its first directory.
+    has_started: bool,
     /// The limit for the data from the sender.
     limit: Option<SizeLimit>,
 }
@@ -78,6 +81,7 @@ impl Destination {
             parent_path: parent.to_owned(),
             name: name.to_owned(),
             file: None,
+            has_started: false,
             limit: None,
         })
     }
@@ -104,7 +108,7 @@ impl Destination {
     /// Fails if the entry contains an invalid name, if the copy itself is a link or exceeds its
     /// maximum size, or if a file operation fails.
     pub fn add(&mut self, entry: &Entry) -> Result<(), CopyError> {
-        self.file = None;
+        self.close_file()?;
         if !entry.path.is_empty() {
             self.count(ENTRY_SIZE)?;
         }
@@ -151,7 +155,33 @@ impl Destination {
             // A newer version of the sender has sent an unknown kind of entry.
             _ => return Err(CopyError::NothingToCopy(path)),
         }
+        self.has_started = true;
         Ok(())
+    }
+
+    /// Ends the copy.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the content of the last file was not written, or if the sender has sent no file.
+    pub fn finish(mut self) -> Result<(), CopyError> {
+        self.close_file()?;
+        if !self.has_started {
+            return Err(CopyError::NothingSent(self.parent_path.join(&self.name)));
+        }
+        Ok(())
+    }
+
+    /// Closes the current file, after its last content.
+    fn close_file(&mut self) -> Result<(), CopyError> {
+        let Some((file, path)) = self.file.take() else {
+            return Ok(());
+        };
+        close(file).map_err(|source| CopyError::Refused {
+            action: "write",
+            path,
+            source,
+        })
     }
 
     /// Appends content to the current file.

@@ -262,6 +262,9 @@ fn copy_out_writes_only_to_the_destination() {
     .unwrap();
     assert_eq!(fs::read(to.join("site/page")).unwrap(), b"text");
 
+    let error = copy(vec![FromGuest::Ended(Ending::Exited(0))]).unwrap_err();
+    assert!(matches!(error, AgentError::NotCopied(_)), "{error}");
+
     let answers = vec![
         entry(&[], EntryKind::File),
         FromGuest::Output(b"text".to_vec()),

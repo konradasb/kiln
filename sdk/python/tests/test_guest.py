@@ -532,6 +532,20 @@ class CopyTest(FakeTest):
         self.assertEqual(page.stat().st_mode & 0o7000, 0)
         self.assertEqual((self.directory / "site/link").readlink(), Path("/etc"))
 
+    def test_a_path_can_end_with_a_slash(self) -> None:
+        agent = self.sending(b'{"path":[],"kind":"file","mode":420}', b"x")
+        for number, ending in enumerate(["", "/", "//", "/.", "/./"]):
+            agent.copy_out("/srv/site", f"{self.directory}/copy-{number}{ending}")
+            self.assertEqual((self.directory / f"copy-{number}").read_text(), "x")
+        silent = self.agent(lambda _: None)
+        for name in ("/", ".", "/srv/..", "/srv/../"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "valid name for a copy"):
+                silent.copy_out(name, self.directory)
+
+    def test_a_copy_without_a_file_is_an_error(self) -> None:
+        with self.assertRaisesRegex(kiln.AgentError, "sent no file"):
+            self.sending().copy_out("/srv/site", self.directory / "copy")
+
     def test_a_link_cannot_take_the_place_of_the_copy(self) -> None:
         agent = self.sending(b'{"path":[],"kind":"link","target":"/tmp","mode":511}')
         # A second copy to this path would follow the link.

@@ -27,7 +27,8 @@ fn copy(from: &Path, to: &Path, name: &str) -> Result<(), CopyError> {
     send(from, |piece| match piece {
         Piece::Entry(entry) => destination.add(&entry),
         Piece::Content(bytes) => destination.write(bytes),
-    })
+    })?;
+    destination.finish()
 }
 
 fn entry(path: &[&str], kind: EntryKind) -> Entry {
@@ -46,6 +47,14 @@ fn link(target: &Path) -> EntryKind {
 
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn a_copy_without_a_file_is_an_error() {
+    let scratch = Scratch::new("nothing");
+    let destination = Destination::new(&scratch.at("copy"), "").unwrap();
+    let error = destination.finish().unwrap_err();
+    assert!(matches!(error, CopyError::NothingSent(_)), "{error}");
 }
 
 #[test]
