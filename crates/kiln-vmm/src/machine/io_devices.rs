@@ -223,6 +223,17 @@ impl IoDevices {
         self.networks.iter().for_each(|card| card.announce());
     }
 
+    /// Discards what the devices know about the previous guest: its exit code, and the names that
+    /// it has looked up. The devices must be at rest.
+    pub(super) fn forget_guest(&self) {
+        if let Some(vsock) = &self.vsock {
+            vsock.forget_exit_code();
+        }
+        for filter in self.networks.iter().filter_map(|network| network.filter()) {
+            filter.forget_lookups();
+        }
+    }
+
     /// Records the start of a pause of the VM for the addresses that the guest may reach.
     pub(super) fn begin_pause(&self, now: Instant) {
         for filter in self.networks.iter().filter_map(|network| network.filter()) {

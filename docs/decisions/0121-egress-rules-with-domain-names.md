@@ -25,7 +25,7 @@ trusted, how long an address remains valid, and what else is hosted at it.
   is longer, up to 24 hours. The TTL limits only how long a resolver may cache a record. Connections
   often live longer, and many programs keep addresses for longer.
 - **The time of a pause does not count.** Snapshots and forks contain the permitted addresses,
-  because the memory of the guest contains them too.
+  because the memory of the guest contains them too. A reboot discards them.
 - **Names are compared by the filter at each packet.** `kiln update` therefore also withdraws the
   addresses of a removed name, including those of open connections.
 - **All state is bounded:** 1,024 addresses, 64 open questions and 16 unsent denials. A guest that

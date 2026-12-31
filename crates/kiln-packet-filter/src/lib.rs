@@ -191,6 +191,11 @@ impl PacketFilter {
         access(&self.lookups).restore(addresses, now);
     }
 
+    /// Forgets the names that the guest has looked up, and their addresses, for a reboot.
+    pub fn forget_lookups(&self) {
+        access(&self.lookups).forget();
+    }
+
     /// Records the start of a pause of the VM, during which no permitted address expires.
     pub fn begin_pause(&self, now: Instant) {
         access(&self.lookups).begin_pause(now);

@@ -209,6 +209,15 @@ impl Lookups {
         }
     }
 
+    /// Forgets all lookups, because the next guest has made none of them. The VM stays paused.
+    pub(crate) fn forget(&mut self) {
+        let paused_at = self.paused_at;
+        *self = Self {
+            paused_at,
+            ..Self::default()
+        };
+    }
+
     /// Records that the VM is paused.
     pub(crate) fn begin_pause(&mut self, now: Instant) {
         self.paused_at = Some(now);

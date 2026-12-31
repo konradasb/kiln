@@ -220,6 +220,23 @@ fn an_unused_address_expires() {
 }
 
 #[test]
+fn a_reboot_ends_the_validity_of_all_addresses() {
+    let now = Instant::now();
+    let filter = filter(&["*.example.org"]);
+    assert!(filter.look_up("a.example.org", PUBLIC, now));
+    // The response arrives after the reboot.
+    assert!(filter.sends(&asking("b.example.org"), now));
+    filter.begin_pause(now);
+    filter.forget_lookups();
+    filter.note_response(&answering("b.example.org", &[(PUBLIC, 60)]), now);
+    filter.end_pause(now);
+    assert!(!filter.sends(&tcp(PUBLIC, 443, ACK), now));
+    // The next guest looks up the name itself.
+    assert!(filter.look_up("a.example.org", PUBLIC, now));
+    assert!(filter.sends(&tcp(PUBLIC, 443, ACK), now));
+}
+
+#[test]
 fn a_pause_does_not_end_the_validity_of_an_address() {
     let now = Instant::now();
     let filter = filter(&["*.example.org"]);
