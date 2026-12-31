@@ -177,13 +177,13 @@ fn a_program_can_start_in_a_directory_that_its_user_cannot_enter() {
     let user = User::new();
     import(&user, &json!({}));
     user.kiln(&["run", "--detach", "--name=web", IMAGE, "sleep", "1000"]);
-    let prepare = "mkdir -m 700 /private; mkdir -m 700 /own; busybox chown 4000 /own";
+    let prepare = "mkdir -m 700 /private; mkdir -m 700 /own; busybox chown app /own";
     user.kiln(&["exec", "web", "--", "sh", "-c", prepare]);
     for directory in ["/private", "/own"] {
-        let how = ["exec", "--user=4000", "--directory", directory, "web", "--"];
+        let how = ["exec", "--user=app", "--directory", directory, "web", "--"];
         let command = ["sh", "-c", "pwd; busybox id -u"];
         let output = user.kiln(&[&how[..], &command].concat());
-        assert_eq!(output, format!("{directory}\n4000\n"));
+        assert_eq!(output, format!("{directory}\n1000\n"));
     }
     user.kiln(&["rm", "--force", "web"]);
 }
