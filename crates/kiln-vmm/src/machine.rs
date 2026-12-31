@@ -35,6 +35,7 @@ mod parts;
 mod passed_files;
 mod planned;
 mod pmem_files;
+mod portable_devices;
 mod processor_hotplug;
 mod provisions;
 mod rate_limits;

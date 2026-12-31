@@ -29,6 +29,7 @@ use crate::machine::MachineError;
 use crate::machine::host_support::check_interrupt_state;
 use crate::machine::interrupt_input::InterruptInput;
 use crate::machine::large_bar_window::LargeBarWindow;
+use crate::machine::portable_devices::PortableDevices;
 use crate::machine::state::VirtioState;
 
 /// The state of the devices on the board. The default is the state before the first boot.
@@ -124,18 +125,10 @@ pub(in crate::machine) struct PlatformDevices {
     interrupts: Arc<InterruptRouter>,
     /// The power button.
     power_button: PowerInput,
-    /// The pvpanic device, which records a panic of the guest kernel.
-    panic_device: Arc<PanicDevice>,
-    /// The hotplug registers of the PCI slots, if the machine supports hotplug of devices.
-    slot_controller: Option<Arc<SlotController>>,
-    /// The hotplug registers of the vCPUs, if their number can change.
-    processor_controller: Option<Arc<ProcessorController>>,
-    /// The serial port, after it has been added.
-    serial: Option<Arc<Serial>>,
+    /// The devices that work alike on all architectures.
+    pub(in crate::machine) portable: PortableDevices,
     /// The interrupt line that signals a new identity.
     identity_line: InterruptInput,
-    /// The addresses for large BARs, which the state includes.
-    large_bar_window: Option<LargeBarWindow>,
 }
 
 impl PlatformDevices {
@@ -189,12 +182,14 @@ impl PlatformDevices {
             vm: Arc::clone(vm),
             interrupts: Arc::clone(interrupts),
             power_button,
-            panic_device,
-            slot_controller,
-            processor_controller,
-            serial: None,
+            portable: PortableDevices {
+                panic_device,
+                slot_controller,
+                processor_controller,
+                serial: None,
+                large_bar_window: state.large_bar_window,
+            },
             identity_line: input(IDENTITY_INTERRUPT),
-            large_bar_window: state.large_bar_window,
         })
     }
 
@@ -208,23 +203,8 @@ impl PlatformDevices {
         let line = Box::new(InterruptInput(self.interrupts.pin(SERIAL_INTERRUPT)));
         let serial = Arc::new(Serial::new(state, peer, line));
         devices.memory.insert(SERIAL_PORT, serial.clone())?;
-        self.serial = Some(Arc::clone(&serial));
+        self.portable.serial = Some(Arc::clone(&serial));
         Ok(serial)
-    }
-
-    /// Returns the hotplug registers of the PCI slots, if the machine supports hotplug of devices.
-    pub(in crate::machine) fn slot_controller(&self) -> Option<&Arc<SlotController>> {
-        self.slot_controller.as_ref()
-    }
-
-    /// Returns the addresses for large BARs of PCI devices of the host, if the machine has any.
-    pub(in crate::machine) fn large_bar_window(&self) -> Option<LargeBarWindow> {
-        self.large_bar_window
-    }
-
-    /// Returns the hotplug registers of the vCPUs, if their number can change.
-    pub(in crate::machine) fn processor_controller(&self) -> Option<&Arc<ProcessorController>> {
-        self.processor_controller.as_ref()
     }
 
     /// Presses the power button.
@@ -250,11 +230,6 @@ impl PlatformDevices {
         }
     }
 
-    /// Returns whether the guest kernel has panicked since the boot.
-    pub(in crate::machine) fn has_panicked(&self) -> bool {
-        self.panic_device.has_panicked()
-    }
-
     /// Returns the state of the board, with that of the virtio devices. The interrupt controller
     /// also writes a part of its state to the guest memory.
     ///
@@ -267,24 +242,15 @@ impl PlatformDevices {
     ) -> Result<BoardState, MachineError> {
         // All devices raise interrupts, so the interrupt controller must be saved last.
         Ok(BoardState {
-            serial: self
-                .serial
-                .as_ref()
-                .map_or_else(SerialState::default, |serial| serial.state()),
+            serial: self.portable.serial_state(),
             power_button: match &self.power_button {
                 PowerInput::Controller(button) => button.state(),
                 PowerInput::Event(_) => PowerButtonState::default(),
             },
-            slots: self
-                .slot_controller
-                .as_ref()
-                .map(|controller| controller.saved_state()),
-            processors: self
-                .processor_controller
-                .as_ref()
-                .map(|controller| controller.saved_state()),
-            has_panicked: self.panic_device.has_panicked(),
-            large_bar_window: self.large_bar_window,
+            slots: self.portable.slot_state(),
+            processors: self.portable.processor_state(),
+            has_panicked: self.portable.has_panicked(),
+            large_bar_window: self.portable.large_bar_window,
             virtio,
             interrupt_controller: Some(self.savable_interrupts()?.save_interrupt_controller()?),
         })
@@ -333,19 +299,6 @@ impl PlatformDevices {
         None
     }
 
-    /// Raises the pending interrupts again after a restore of the vCPUs.
-    pub(in crate::machine) fn interrupt_again(&self) {
-        if let Some(serial) = &self.serial {
-            serial.interrupt_again();
-        }
-        if let Some(controller) = &self.slot_controller {
-            controller.interrupt_again();
-        }
-        if let Some(controller) = &self.processor_controller {
-            controller.interrupt_again();
-        }
-    }
-
     /// Resets the devices for a new guest.
     ///
     /// # Errors
@@ -356,13 +309,7 @@ impl PlatformDevices {
         if let PowerInput::Controller(button) = &self.power_button {
             button.reset();
         }
-        self.panic_device.reset();
-        if let Some(serial) = &self.serial {
-            serial.reset();
-        }
-        if let Some(controller) = &self.slot_controller {
-            controller.reset();
-        }
+        self.portable.reset();
         Ok(())
     }
 }

@@ -105,14 +105,14 @@ impl Board {
     /// Returns the devices that the guest has ejected since the last call. They can be removed in
     /// this order.
     pub(in crate::machine) fn take_ejected(&self) -> Vec<SlotDevice> {
-        let ejected = self.platform.slot_controller();
+        let ejected = self.platform.portable.slot_controller.as_ref();
         let ejected = ejected.map(|controller| controller.take_ejected());
         self.devices_in(|slot| ejected.is_some_and(|slots| slots.contains(slot.number())))
     }
 
     /// Keeps ejected devices for a later call of [`Self::take_ejected`], also in snapshots.
     pub(in crate::machine) fn defer_ejected(&self, devices: &[SlotDevice]) {
-        if let Some(controller) = self.platform.slot_controller() {
+        if let Some(controller) = self.platform.portable.slot_controller.as_ref() {
             let slots = devices.iter().filter_map(|device| self.slot_of(*device));
             controller.defer_ejected(slots.map(Slot::number));
         }
@@ -121,7 +121,7 @@ impl Board {
     /// Returns the devices that the guest has ejected or is to release. They can be removed in this
     /// order.
     pub(in crate::machine) fn leaving(&self) -> Vec<SlotDevice> {
-        let leaving = self.platform.slot_controller();
+        let leaving = self.platform.portable.slot_controller.as_ref();
         let leaving = leaving.map(|controller| controller.leaving());
         self.devices_in(|slot| leaving.is_some_and(|slots| slots.contains(slot.number())))
     }
@@ -173,7 +173,7 @@ impl Board {
         let paused = transport.pause().wait(left);
         let paused = paused.map_err(|pausing: PausingTransport| {
             drop(pausing.cancel());
-            if let Some(controller) = self.platform.slot_controller() {
+            if let Some(controller) = self.platform.portable.slot_controller.as_ref() {
                 controller.keep_leaving(slot.number());
             }
             MachineError::DeviceStuck {
@@ -191,7 +191,7 @@ impl Board {
 
     /// Makes the slot of a removed device available again.
     fn vacate(&mut self, slot: Slot) {
-        if let Some(controller) = self.platform.slot_controller() {
+        if let Some(controller) = self.platform.portable.slot_controller.as_ref() {
             controller.forget(slot.number());
         }
         self.free_slot(slot);
@@ -244,7 +244,9 @@ impl Board {
     /// Returns the hotplug registers.
     fn slot_controller(&self) -> Result<&Arc<SlotController>, MachineError> {
         self.platform
-            .slot_controller()
+            .portable
+            .slot_controller
+            .as_ref()
             .ok_or(MachineError::NotHotpluggable)
     }
 }

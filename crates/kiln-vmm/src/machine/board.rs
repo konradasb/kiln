@@ -263,17 +263,17 @@ impl Board {
 
     /// Returns the addresses for large BARs of PCI devices of the host, if the machine has any.
     pub(super) fn large_bar_window(&self) -> Option<LargeBarWindow> {
-        self.platform.large_bar_window()
+        self.platform.portable.large_bar_window
     }
 
     /// Returns whether the guest kernel has panicked since the boot.
     pub(super) fn has_panicked(&self) -> bool {
-        self.platform.has_panicked()
+        self.platform.portable.has_panicked()
     }
 
     /// Returns the hotplug registers of the vCPUs, if the machine supports hotplug of vCPUs.
     pub(super) fn processor_controller(&self) -> Option<&Arc<ProcessorController>> {
-        self.platform.processor_controller()
+        self.platform.portable.processor_controller.as_ref()
     }
 
     /// Returns the guest memory.
@@ -310,7 +310,7 @@ impl Board {
         for RestingDevice { slot, transport } in devices {
             self.transports.push((slot, transport.resume()));
         }
-        self.platform.interrupt_again();
+        self.platform.portable.interrupt_again();
     }
 
     /// Registers the doorbells of the running devices with the hypervisor. The guest may already be

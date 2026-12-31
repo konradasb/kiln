@@ -24,6 +24,7 @@ use crate::events::EventSender;
 use crate::machine::MachineError;
 use crate::machine::interrupt_input::InterruptInput;
 use crate::machine::large_bar_window::LargeBarWindow;
+use crate::machine::portable_devices::PortableDevices;
 use crate::machine::state::VirtioState;
 
 /// The state of the devices on the board. The default is the state before the first boot.
@@ -122,22 +123,14 @@ impl BoardState {
 pub(in crate::machine) struct PlatformDevices {
     /// The I/O APIC, which converts the lines of non-PCI devices to interrupts.
     io_apic: Arc<IoApic>,
-    /// The pvpanic device, which records a panic of the guest kernel.
-    panic_device: Arc<PanicDevice>,
-    /// The hotplug registers of the PCI slots, if the machine supports hotplug of devices.
-    slot_controller: Option<Arc<SlotController>>,
-    /// The hotplug registers of the vCPUs, if their number can change.
-    processor_controller: Option<Arc<ProcessorController>>,
+    /// The devices that work alike on all architectures.
+    pub(in crate::machine) portable: PortableDevices,
     /// The PCI configuration ports, if the guest boots through firmware.
     configuration_ports: Option<Arc<ConfigurationPorts>>,
-    /// The serial port, after it has been added.
-    serial: Option<Arc<Serial>>,
     /// The interrupt line of the power button.
     power_button_line: InterruptInput,
     /// The interrupt line that signals a new identity.
     identity_line: InterruptInput,
-    /// The addresses for large BARs, which the state includes.
-    large_bar_window: Option<LargeBarWindow>,
 }
 
 impl PlatformDevices {
@@ -183,13 +176,15 @@ impl PlatformDevices {
         Ok(Self {
             power_button_line: input_of(&io_apic, POWER_BUTTON_INTERRUPT)?,
             identity_line: input_of(&io_apic, IDENTITY_INTERRUPT)?,
-            large_bar_window: state.large_bar_window,
             io_apic,
-            panic_device,
-            slot_controller: slots.transpose()?,
-            processor_controller: processors.transpose()?,
+            portable: PortableDevices {
+                panic_device,
+                slot_controller: slots.transpose()?,
+                processor_controller: processors.transpose()?,
+                serial: None,
+                large_bar_window: state.large_bar_window,
+            },
             configuration_ports: hardware.transpose()?,
-            serial: None,
         })
     }
 
@@ -203,23 +198,8 @@ impl PlatformDevices {
         let line = Box::new(input_of(&self.io_apic, Serial::INTERRUPT)?);
         let serial = Arc::new(Serial::new(state, peer, line));
         devices.ports.insert(Serial::PORTS, serial.clone())?;
-        self.serial = Some(Arc::clone(&serial));
+        self.portable.serial = Some(Arc::clone(&serial));
         Ok(serial)
-    }
-
-    /// Returns the hotplug registers of the PCI slots, if the machine supports hotplug of devices.
-    pub(in crate::machine) fn slot_controller(&self) -> Option<&Arc<SlotController>> {
-        self.slot_controller.as_ref()
-    }
-
-    /// Returns the addresses for large BARs of PCI devices of the host, if the machine has any.
-    pub(in crate::machine) fn large_bar_window(&self) -> Option<LargeBarWindow> {
-        self.large_bar_window
-    }
-
-    /// Returns the hotplug registers of the vCPUs, if their number can change.
-    pub(in crate::machine) fn processor_controller(&self) -> Option<&Arc<ProcessorController>> {
-        self.processor_controller.as_ref()
     }
 
     /// Presses the power button. ACPI has no event for the release of the button.
@@ -233,11 +213,6 @@ impl PlatformDevices {
         self.identity_line.raise();
     }
 
-    /// Returns whether the guest kernel has panicked since the boot.
-    pub(in crate::machine) fn has_panicked(&self) -> bool {
-        self.panic_device.has_panicked()
-    }
-
     /// Returns the state of the board, with that of the virtio devices.
     #[expect(
         clippy::unnecessary_wraps,
@@ -249,25 +224,16 @@ impl PlatformDevices {
     ) -> Result<BoardState, MachineError> {
         // The I/O APIC must be saved last, because the other devices raise interrupts there.
         Ok(BoardState {
-            serial: self
-                .serial
-                .as_ref()
-                .map_or_else(SerialState::default, |serial| serial.state()),
-            slots: self
-                .slot_controller
-                .as_ref()
-                .map(|controller| controller.saved_state()),
-            processors: self
-                .processor_controller
-                .as_ref()
-                .map(|controller| controller.saved_state()),
+            serial: self.portable.serial_state(),
+            slots: self.portable.slot_state(),
+            processors: self.portable.processor_state(),
             firmware_hardware: self.configuration_ports.as_ref().map(|ports| {
                 FirmwareHardwareState {
                     configuration_address: ports.address(),
                 }
             }),
-            has_panicked: self.panic_device.has_panicked(),
-            large_bar_window: self.large_bar_window,
+            has_panicked: self.portable.has_panicked(),
+            large_bar_window: self.portable.large_bar_window,
             io_apic: self.io_apic.state(),
             virtio,
         })
@@ -296,19 +262,6 @@ impl PlatformDevices {
         })
     }
 
-    /// Raises the pending interrupts again after a restore of the vCPUs.
-    pub(in crate::machine) fn interrupt_again(&self) {
-        if let Some(serial) = &self.serial {
-            serial.interrupt_again();
-        }
-        if let Some(controller) = &self.slot_controller {
-            controller.interrupt_again();
-        }
-        if let Some(controller) = &self.processor_controller {
-            controller.interrupt_again();
-        }
-    }
-
     /// Resets the devices for a new guest.
     ///
     /// # Errors
@@ -316,13 +269,7 @@ impl PlatformDevices {
     /// Fails if the host refuses an operation.
     pub(in crate::machine) fn reset(&self) -> Result<(), MachineError> {
         self.io_apic.reset()?;
-        self.panic_device.reset();
-        if let Some(serial) = &self.serial {
-            serial.reset();
-        }
-        if let Some(controller) = &self.slot_controller {
-            controller.reset();
-        }
+        self.portable.reset();
         if let Some(ports) = &self.configuration_ports {
             ports.reset();
         }
