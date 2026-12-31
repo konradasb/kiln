@@ -4,7 +4,7 @@
 //! only as JSON in the initramfs, and never a shell or the command line of the kernel.
 
 use std::collections::BTreeMap;
-use std::env;
+use std::env::{self, VarError};
 use std::str::FromStr;
 
 use clap::Args;
@@ -64,7 +64,7 @@ struct Variable {
 fn parse_variable(text: &str) -> Result<Variable, String> {
     let (name, value) = match text.split_once('=') {
         Some((name, value)) => (name, Some(value.to_owned())),
-        None => (text, env::var(text).ok()),
+        None => (text, inherited(env::var(text))?),
     };
     if name.is_empty() {
         return Err("expected `NAME=VALUE`".to_owned());
@@ -73,6 +73,15 @@ fn parse_variable(text: &str) -> Result<Variable, String> {
         name: name.to_owned(),
         value,
     })
+}
+
+/// Returns the value of a variable of this process, if there is one.
+fn inherited(value: Result<String, VarError>) -> Result<Option<String>, String> {
+    match value {
+        Ok(value) => Ok(Some(value)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err("the value of this variable is not UTF-8".to_owned()),
+    }
 }
 
 /// Parses a signal: `SIGTERM`, `TERM` or `15`.
@@ -168,6 +177,9 @@ pub(super) fn add_terminal_kind(program: &mut MainProgram) {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
     use super::*;
 
     fn words(text: &str) -> Vec<String> {
@@ -182,6 +194,15 @@ mod tests {
             stop_signal: Some("SIGINT".to_owned()),
             ..ImageConfiguration::default()
         }
+    }
+
+    #[test]
+    fn a_variable_of_the_host_must_be_text() {
+        assert_eq!(inherited(Ok("a".to_owned())), Ok(Some("a".to_owned())));
+        assert_eq!(inherited(Err(VarError::NotPresent)), Ok(None));
+        let invalid = OsString::from_vec(b"v\xff".to_vec());
+        let refused = inherited(Err(VarError::NotUnicode(invalid)));
+        assert!(refused.unwrap_err().contains("UTF-8"));
     }
 
     #[test]
