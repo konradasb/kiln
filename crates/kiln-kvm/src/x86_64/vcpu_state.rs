@@ -33,6 +33,9 @@ pub(super) fn read(vcpu: &VcpuFd, model_registers: &[u32]) -> Result<VcpuState, 
     // Read the run state first, because this request processes pending INIT and SIPI signals of
     // other vCPUs.
     let run_state = vcpu.get_mp_state().map_err(refused(action))?;
+    // For a pending exception of a nested guest, this request writes the address of a page fault to
+    // CR2, or the cause of a debug exception to DR6. Both registers must be read afterwards.
+    let events = events::read(vcpu)?;
     let extended = extended_registers(vcpu)?;
     let debug = vcpu.get_debug_regs().map_err(refused(action))?;
     let local_apic = vcpu.get_lapic().map_err(refused(action))?;
@@ -50,7 +53,7 @@ pub(super) fn read(vcpu: &VcpuFd, model_registers: &[u32]) -> Result<VcpuState, 
         local_apic: local_apic.as_bytes().into(),
         model: model_registers::read(vcpu, model_registers)?,
         nested_guest: nested_guest::read(vcpu)?,
-        events: events::read(vcpu)?,
+        events,
     })
 }
 
