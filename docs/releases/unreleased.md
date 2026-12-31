@@ -980,3 +980,6 @@ the release page on GitHub shows this text.
 - A program starts in a working directory that its user cannot enter, as with Docker. Many images
   combine `/root` with another user. Previously, the program did not start.
 - Files in image layers have their complete paths if the tar header has an unusual version.
+- Shared directories on macOS: a guest that removes files while it reads a directory finds all of
+  them. Previously, `rm -r` failed with "Directory not empty" for large directories if the program
+  read the directory in small parts, as in Alpine Linux.
