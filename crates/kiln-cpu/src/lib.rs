@@ -23,5 +23,5 @@ pub use aarch64::{
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     CpuSettings, HostCpuid, HostProcessor, OptionalFeatures, ProcessorDescription, ProfileMismatch,
-    UnfitProcessor, Visibility, check, describe, forget_host, guest_cpuid, prepare,
+    UnfitProcessor, Visibility, adapt_saved_state, check, describe, guest_cpuid, prepare,
 };

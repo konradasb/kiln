@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_hypervisor::{DeviceAccess, Vcpu, VcpuState, VcpuStop};
+use kiln_hypervisor::{DeviceAccess, ModelRegister, Vcpu, VcpuState, VcpuStop};
 use kiln_units::GuestAddress;
 use serde_json::json;
 
@@ -174,6 +174,32 @@ fn a_vcpu_continues_in_another_vm() {
     // The copy does not repeat the write to port 0x44, and its registers have the saved values.
     assert_eq!(copy.run(), [Access::PortWrite(0x43, vec![0x12])]);
     assert_eq!(source.run(), [Access::PortWrite(0x43, vec![0x12])]);
+}
+
+/// KVM does not list these registers among those of a vCPU.
+#[test]
+#[ignore = "needs a lab host"]
+fn the_state_contains_the_memory_types() {
+    // The base and the mask of a range of 1 MiB, two fixed ranges, and the default type.
+    let registers = [
+        (0x200, 0xc000_0000),
+        (0x201, 0xf_fff0_0800),
+        (0x250, 0x0606_0606_0606_0606),
+        (0x26f, 0x0505_0505_0505_0505),
+        (0x2ff, 0xc06),
+    ];
+    let registers = registers.map(|(index, value)| ModelRegister { index, value });
+    let indexes = registers.map(|register| register.index);
+    let source = Guest::new(&[END]);
+    let first = source.vcpu.state().unwrap();
+    let as_new = source.vcpu.model_registers(&indexes).unwrap();
+    source.vcpu.set_model_registers(&registers).unwrap();
+    let copy = Guest::new(&[END]);
+    copy.vcpu.set_state(&source.vcpu.state().unwrap()).unwrap();
+    assert_eq!(copy.vcpu.model_registers(&indexes).unwrap(), registers);
+    // A reboot restores the first state.
+    source.vcpu.set_state(&first).unwrap();
+    assert_eq!(source.vcpu.model_registers(&indexes).unwrap(), as_new);
 }
 
 #[test]

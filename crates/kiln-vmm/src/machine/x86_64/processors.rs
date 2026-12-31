@@ -161,7 +161,7 @@ pub(in crate::machine) fn check_saved(
     for vcpu in vcpus {
         let processor = vcpu.processor();
         kiln_cpu::check(&processor, host)?;
-        kiln_cpu::forget_host(&mut vcpu.state, &processor);
+        kiln_cpu::adapt_saved_state(&mut vcpu.state, &processor);
     }
     Ok(())
 }

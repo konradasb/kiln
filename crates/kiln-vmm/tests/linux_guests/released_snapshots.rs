@@ -8,7 +8,7 @@
 use std::arch::x86_64::__cpuid;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -232,6 +232,32 @@ fn unchanged_part(state: Value) -> Value {
     state
 }
 
+/// Removes the memory type registers (MTRRs) of a restored guest, which releases up to 1.0 did not
+/// save. Checks that they have the values of a new guest.
+fn remove_unsaved_memory_types(after: &mut Value, before: &Value) {
+    /// The MSRs with numbers in this range are the MTRRs, except for `IA32_PAT`, which all releases
+    /// have saved.
+    const MEMORY_TYPES: RangeInclusive<u64> = 0x200..=0x2ff;
+    /// `IA32_MTRR_DEF_TYPE`, with its value for enabled MTRRs and write-back memory.
+    const DEFAULT_TYPE: (u64, u64) = (0x2ff, 0x806);
+    let vcpus = before["vcpus"].as_array().unwrap();
+    for (vcpu, before) in after["vcpus"].as_array_mut().unwrap().iter_mut().zip(vcpus) {
+        let saved = before["state"]["model"].as_array().unwrap();
+        let was_saved = |index: u64| saved.iter().any(|register| register["index"] == index);
+        let registers = vcpu["state"]["model"].as_array_mut().unwrap();
+        let added = registers.extract_if(.., |register| {
+            let index = register["index"].as_u64().unwrap();
+            MEMORY_TYPES.contains(&index) && !was_saved(index)
+        });
+        let number = |register: &Value, name| register[name].as_u64().unwrap();
+        let added = added.map(|register| (number(&register, "index"), number(&register, "value")));
+        let set: Vec<_> = added.filter(|(_, value)| *value != 0).collect();
+        // A snapshot of this version contains all of them.
+        let expected = (!was_saved(DEFAULT_TYPE.0)).then_some(DEFAULT_TYPE);
+        assert_eq!(set, Vec::from_iter(expected));
+    }
+}
+
 /// Returns whether a snapshot is from a host with the same CPU model.
 fn is_from_same_cpu_model(snapshot: &Path) -> bool {
     let (_, state) = state(snapshot);
@@ -289,7 +315,8 @@ fn check(chain: &Path, name: &str) {
     };
 
     let (again, ..) = save(&mut vm, &format!("{name}-again"), None);
-    let [before, after] = [&incremental, &again.0].map(|path| unchanged_part(state(path).1));
+    let [before, mut after] = [&incremental, &again.0].map(|path| unchanged_part(state(path).1));
+    remove_unsaved_memory_types(&mut after, &before);
     for part in ["vcpus", "board"] {
         assert_same(part, &after[part], &before[part]);
     }

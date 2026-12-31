@@ -121,8 +121,8 @@ hosts mask all interrupts of the restored vCPU forever.
 
 The order of the KVM requests matters. For example, the nested virtualization state depends on the
 model-specific registers. On aarch64, KVM lists all registers of a vCPU, and the state is this list
-with the values. Kiln therefore has no table of aarch64 registers. On x86-64, KVM's list omits some
-registers of the Hyper-V interface, and Kiln adds them. The vectors of SVE, the scalable
+with the values. Kiln therefore has no table of aarch64 registers. On x86-64, KVM's list omits the
+memory type registers (MTRRs) and some registers of the Hyper-V interface, and Kiln adds them. The vectors of SVE, the scalable
 vector extension, are part of the list if the vCPU has SVE.
 
 **Clocks.** The TSC of a vCPU is the TSC of the host plus an offset. A simple save and restore of

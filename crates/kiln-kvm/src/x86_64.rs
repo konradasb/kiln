@@ -8,6 +8,7 @@ mod vcpu_clock;
 mod vcpu_state;
 mod vm_clock;
 
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use kiln_hypervisor::{
@@ -57,6 +58,16 @@ const KVM_MAX_MSR_ENTRIES: usize = 256;
 /// The model-specific register `IA32_TSC_DEADLINE`, which contains the deadline of the local APIC
 /// timer.
 const TIMER_DEADLINE: u32 = 0x6e0;
+
+/// The memory type range registers (MTRRs): the 8 variable ranges that KVM provides, the fixed
+/// ranges of 64 KiB, 16 KiB and 4 KiB, and `IA32_MTRR_DEF_TYPE`. `IA32_MTRRCAP` is constant.
+const MEMORY_TYPES: [RangeInclusive<u32>; 5] = [
+    0x200..=0x20f,
+    0x250..=0x250,
+    0x258..=0x259,
+    0x268..=0x26f,
+    0x2ff..=0x2ff,
+];
 
 /// The part of a KVM VM that depends on the architecture.
 #[derive(Debug)]
@@ -188,7 +199,12 @@ fn model_register_indexes(kvm: &kvm_ioctls::Kvm) -> Result<Vec<u32>, HypervisorE
     let list = kvm
         .get_msr_index_list()
         .map_err(refused("list the model-specific registers"))?;
-    Ok(list.as_slice().to_vec())
+    // KVM does not list the memory type registers, but guests and firmware change them.
+    let mut indexes = list.as_slice().to_vec();
+    let unlisted = MEMORY_TYPES.into_iter().flatten();
+    let unlisted: Vec<_> = unlisted.filter(|index| !indexes.contains(index)).collect();
+    indexes.extend(unlisted);
+    Ok(indexes)
 }
 
 /// Reads model-specific registers of a vCPU.

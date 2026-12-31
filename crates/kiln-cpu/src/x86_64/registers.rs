@@ -26,6 +26,12 @@ const MEMORY_TYPES_ENABLED: u64 = 1 << 11;
 /// The memory type write-back. Kernels select a different type for mappings of devices.
 const WRITE_BACK: u64 = 6;
 
+/// The default memory type of a new guest.
+const INITIAL_MEMORY_TYPE: ModelRegister = ModelRegister {
+    index: DEFAULT_MEMORY_TYPE,
+    value: MEMORY_TYPES_ENABLED | WRITE_BACK,
+};
+
 /// AMD's hardware configuration register (`HWCR`).
 const AMD_CONFIGURATION: u32 = 0xc001_0015;
 
@@ -48,10 +54,7 @@ pub(super) fn initialise(
     for register in &mut registers {
         register.value |= FAST_STRINGS;
     }
-    registers.push(ModelRegister {
-        index: DEFAULT_MEMORY_TYPE,
-        value: MEMORY_TYPES_ENABLED | WRITE_BACK,
-    });
+    registers.push(INITIAL_MEMORY_TYPE);
     if let Some(value) = processor.arch_capabilities {
         registers.push(ModelRegister {
             index: ARCH_CAPABILITIES,
@@ -105,9 +108,39 @@ pub(super) fn hide_saved_counter_capabilities(
     }
 }
 
+/// Adds the default memory type to the saved registers if it is missing. Kiln 1.0 did not save it,
+/// so a restored guest would find its memory types disabled. All guests start with this value.
+pub(super) fn complete_memory_types(registers: &mut Vec<ModelRegister>) {
+    let mut saved = registers.iter();
+    if saved.all(|register| register.index != DEFAULT_MEMORY_TYPE) {
+        registers.push(INITIAL_MEMORY_TYPE);
+    }
+}
+
 /// Returns whether the guest has the register `IA32_PERF_CAPABILITIES`.
 fn knows_counter_capabilities(processor: &ProcessorDescription) -> bool {
     let mut leaves = processor.cpuid.iter();
     let features = leaves.find(|leaf| leaf.function == FEATURES);
     features.is_some_and(|leaf| leaf.ecx & HAS_COUNTER_CAPABILITIES != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_memory_type_is_completed() {
+        let other = ModelRegister {
+            index: MISC_ENABLE,
+            value: 1,
+        };
+        let mut registers = vec![other];
+        complete_memory_types(&mut registers);
+        assert_eq!(registers, [other, INITIAL_MEMORY_TYPE]);
+        // The guest has disabled the memory types itself.
+        registers[1].value = 0;
+        let saved = registers.clone();
+        complete_memory_types(&mut registers);
+        assert_eq!(registers, saved);
+    }
 }

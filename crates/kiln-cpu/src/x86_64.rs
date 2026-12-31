@@ -144,9 +144,10 @@ pub fn prepare(vcpu: &dyn Vcpu, processor: &ProcessorDescription) -> Result<(), 
     registers::initialise(vcpu, processor)
 }
 
-/// Removes host-specific values from the saved state of a vCPU. A vCPU on another host would reject
-/// them.
-pub fn forget_host(state: &mut VcpuState, processor: &ProcessorDescription) {
+/// Adapts the saved state of a vCPU to this version of Kiln and to any host. Removes values that
+/// only the previous host accepts, and adds a register that Kiln 1.0 did not save.
+pub fn adapt_saved_state(state: &mut VcpuState, processor: &ProcessorDescription) {
+    registers::complete_memory_types(&mut state.model);
     registers::hide_saved_counter_capabilities(state, processor);
 }
 
