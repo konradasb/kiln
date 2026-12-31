@@ -81,3 +81,23 @@ fn a_rename_to_the_equal_name_keeps_the_file() {
         assert_eq!(share.list(fuse::ROOT).len(), 3);
     }
 }
+
+/// Each request would otherwise compare all restored nodes of the directory again.
+#[test]
+fn a_comparison_of_names_identifies_the_restored_nodes() {
+    let mut share = Share::new(Access::ReadWrite);
+    let names = ["old", "\u{e9}"];
+    let nodes = names.map(|name| {
+        fs::write(share.path(name), "").unwrap();
+        share.look_up(fuse::ROOT, name).unwrap().node
+    });
+    share.restore();
+    fs::write(share.path("\u{e8}"), "").unwrap();
+    share.look_up(fuse::ROOT, "\u{e8}").unwrap();
+    // The nodes have their files from now on, so another file with the name has another node.
+    for (name, node) in names.into_iter().zip(nodes) {
+        fs::rename(share.path(name), share.path("moved")).unwrap();
+        fs::write(share.path(name), "").unwrap();
+        assert_ne!(share.look_up(fuse::ROOT, name).unwrap().node, node);
+    }
+}
