@@ -22,7 +22,7 @@ thiserror.workspace = true
 [dev-dependencies]
 kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
-rustix = { workspace = true, features = ["net"] }
+rustix = { workspace = true, features = ["net", "process"] }
 
 [lints]
 workspace = true

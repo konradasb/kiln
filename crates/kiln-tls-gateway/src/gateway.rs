@@ -24,6 +24,10 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The time that clients have to receive the last data after the VM process has exited.
 const FAREWELL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The delay before another attempt to accept clients, if the host lacks resources for a
+/// connection. The listening socket remains ready in the meantime.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
 /// Forwards the connections of clients with a valid certificate to the socket of a VM.
 #[derive(Debug)]
 pub struct Gateway {
@@ -41,6 +45,8 @@ pub struct Gateway {
     farewell_timeout: Duration,
     /// The clients, the oldest first.
     connections: Vec<Connection>,
+    /// The time of the next attempt to accept clients, if the last one has failed.
+    next_attempt: Option<Instant>,
 }
 
 /// The state of the VM process.
@@ -112,6 +118,7 @@ impl Gateway {
             handshake_timeout: HANDSHAKE_TIMEOUT,
             farewell_timeout: FAREWELL_TIMEOUT,
             connections: Vec::new(),
+            next_attempt: None,
         })
     }
 
@@ -132,7 +139,8 @@ impl Gateway {
             VmProcess::Present(watch) => Some(watch),
             VmProcess::Gone(_) => None,
         };
-        let listener = watch.filter(|_| self.has_room()).map(|_| &self.listener);
+        let can_accept = self.has_room() && self.time_to_next_attempt().is_none();
+        let listener = watch.filter(|_| can_accept).map(|_| &self.listener);
         let listener = listener.map(|listener| PollFd::new(listener, PollFlags::IN));
         let watch = watch.map(|watch| PollFd::new(watch, PollFlags::IN));
         let connections = self.connections.iter().flat_map(Connection::files);
@@ -143,12 +151,19 @@ impl Gateway {
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
         let deadlines = self.connections.iter().filter_map(Connection::deadline);
-        let farewell = match self.vm {
-            VmProcess::Present(_) => None,
+        let next = match self.vm {
+            VmProcess::Present(_) => self.next_attempt,
             VmProcess::Gone(deadline) => Some(deadline),
         };
-        let next = deadlines.chain(farewell).min()?;
+        let next = deadlines.chain(next).min()?;
         Some(next.saturating_duration_since(Instant::now()))
+    }
+
+    /// Returns the time during which the gateway accepts no clients, if the last attempt has
+    /// failed.
+    fn time_to_next_attempt(&self) -> Option<Duration> {
+        let time_left = self.next_attempt?.checked_duration_since(Instant::now());
+        time_left.filter(|time_left| !time_left.is_zero())
     }
 
     /// Forwards all available data without blocking. If the result is [`VmPresence::Gone`], the
@@ -208,6 +223,10 @@ impl Gateway {
 
     /// Accepts new clients while there is room.
     fn accept(&mut self) {
+        if self.time_to_next_attempt().is_some() {
+            return;
+        }
+        let has_failed = self.next_attempt.take().is_some();
         // The number is limited, so that new clients cannot starve the connected ones.
         for _ in 0..MAX_CONNECTIONS {
             if !self.has_room() {
@@ -219,9 +238,12 @@ impl Gateway {
                 Err(error) if is_of_client(&error) => {}
                 Err(error) => {
                     // The likely cause is that this process has too many open files. Dropped
-                    // clients can connect again.
-                    log::warn!("cannot accept a client: {error}");
+                    // clients can connect again. Only the first failure of a series is logged.
+                    if !has_failed {
+                        log::warn!("cannot accept a client: {error}");
+                    }
                     self.connections.clear();
+                    self.next_attempt = Instant::now().checked_add(ACCEPT_PAUSE);
                     return;
                 }
             }
