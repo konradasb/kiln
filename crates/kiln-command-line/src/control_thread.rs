@@ -325,6 +325,7 @@ mod tests {
         let mut vm = OneVm::Deleted {
             name: "web".to_owned(),
             events: EventLog::new(),
+            end: Ok(None),
         };
         while !server.has_output() {
             // This fails when the server has not read the previous requests yet.

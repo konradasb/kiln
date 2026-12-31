@@ -72,7 +72,11 @@ impl OneVm {
                 log::warn!("the VM cannot run here: {}", failure.detail);
                 let mut events = EventLog::new();
                 events.close();
-                Self::Deleted { name, events }
+                Self::Deleted {
+                    name,
+                    events,
+                    end: Ok(None),
+                }
             }
         };
         Ok(())

@@ -821,6 +821,8 @@ the release page on GitHub shows this text.
 - `Client.Migrate` of the Go SDK and `Client.migrate` of the Python SDK return the outcome of a
   migration that is cancelled after the release of the VM. Previously, they reported a cancellation,
   although the VM ran at the destination.
+- `kiln run` with `lifecycle.on_stop` = `stay` reports the error of a crashed or failed VM, and its
+  exit code, also after `kiln rm`. Previously, it reported that the VM was killed, and exited with 0.
 - On a Mac, a write of a guest to a disk with several queues no longer hangs if the guest writes
   during a snapshot.
 - A migration syncs the disks that both hosts share while the guest runs, and not only during the

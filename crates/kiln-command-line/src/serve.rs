@@ -105,8 +105,9 @@ fn serve(socket: &Path) -> Result<(), Failure> {
             .map_err(|error| host_failure("to receive signals", &error))?,
     };
     let turn = take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm)?;
-    // After a signal, the reason is known to the sender.
+    // The sender of a signal knows the reason, and the client that deleted the VM could read it.
     if turn == Turn::Done
+        && !matches!(vm, OneVm::Deleted { .. })
         && let Some(reason) = vm.conclude()?
     {
         tell(format_args!("the VM has stopped: {reason}"));

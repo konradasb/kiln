@@ -219,6 +219,30 @@ fn a_stopped_vm_can_keep_its_process() {
     assert!(end_of(&mut session.kiln).unwrap().success());
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn the_removal_of_a_stopped_vm_keeps_the_reason_for_its_end() {
+    // The kernel panics if the init process exits.
+    for (keys, code) in [(&b"busybox poweroff -f\n"[..], 0), (b"exit 1\n", 10)] {
+        let directory = TestDirectory::new("removal");
+        let mut command = kiln_run_with_root();
+        command.args(["--name=web", "--set=lifecycle.on_stop=stay"]);
+        command.args(["--extra-arguments", &format!("{SHELL} reboot=k panic=-1")]);
+        command.env("XDG_RUNTIME_DIR", &*directory);
+        let mut session = Session::start(command);
+        session.wait_for("# ");
+        session.type_keys(keys);
+        session.wait_for("run `kiln rm`");
+        let mut removal = Command::new(kiln_program());
+        removal.args(["rm", "web"]);
+        removal.env("XDG_RUNTIME_DIR", &*directory);
+        printed(&run_program(&mut removal).unwrap(), 0);
+        let (status, output) = session.end();
+        assert_eq!(status.code(), Some(code), "{output}");
+        assert!(!output.contains("was killed"), "{output}");
+    }
+}
+
 /// A background VM with the name `web`. It is removed on drop.
 struct Background(TestDirectory);
 

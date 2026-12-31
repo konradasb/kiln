@@ -304,6 +304,7 @@ impl VmService for OneVm {
             Self::Deleted {
                 name: deleted,
                 events,
+                ..
             } if deleted == name => Ok(events),
             _ => Err(Problem::no_vm(name)),
         }
@@ -394,11 +395,12 @@ impl VmService for OneVm {
     fn delete(&mut self, name: &str) -> Result<(), Box<Problem>> {
         self.named(name)?;
         self.kill();
+        let end = self.conclude();
         if let Self::Present { events, .. } = self {
             events.close();
             let events = mem::take(events);
             let name = name.to_owned();
-            *self = Self::Deleted { name, events };
+            *self = Self::Deleted { name, events, end };
         }
         Ok(())
     }

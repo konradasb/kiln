@@ -24,7 +24,7 @@ const AGENT_CODES: [ErrorCode; 6] = [
 ];
 
 /// The failure of a command: the problem, its fix and its error code.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Failure {
     /// The error code.
     pub(crate) code: ErrorCode,

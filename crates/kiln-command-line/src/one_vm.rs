@@ -16,7 +16,7 @@ mod snapshot_requests;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::time::Duration;
 
-use kiln_api::{Change, EventLog, Problem, VmOrigin};
+use kiln_api::{Change, EventLog, Problem, StopReason, VmOrigin};
 use kiln_spec::OnStop;
 use kiln_vmm::{Action, ActionError, MachineEvents, Stop, Urgency, Vm, VmState};
 use rustix::event::PollFlags;
@@ -69,6 +69,8 @@ pub(crate) enum OneVm {
         name: String,
         /// The events of the VM.
         events: EventLog,
+        /// The result of [`Self::conclude`] before the deletion.
+        end: Result<Option<StopReason>, Failure>,
     },
 }
 
@@ -227,9 +229,12 @@ impl OneVm {
         }
     }
 
-    /// Returns the reason for the stop, if the VM has stopped and still exists. If the VM failed,
-    /// returns its error as the failure of this process.
-    pub(crate) fn conclude(&self) -> Result<Option<kiln_api::StopReason>, Failure> {
+    /// Returns the reason for the stop, if the VM has stopped, also after its deletion. If the VM
+    /// failed, returns its error as the failure of this process.
+    pub(crate) fn conclude(&self) -> Result<Option<StopReason>, Failure> {
+        if let Self::Deleted { end, .. } = self {
+            return end.clone();
+        }
         match self.stop() {
             Some(Stop {
                 error: Some(error), ..
