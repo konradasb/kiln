@@ -241,7 +241,10 @@ fn statistics_are_requested_from_the_driver_on_demand() {
         {
             assert!(Instant::now() < deadline);
         }
-        let entries = [(4, 5 << 20), (5, 9 << 20), (10, 3), (99, 1), (2, 8)];
+        let sizes = [(0, 1 << 20), (1, 2 << 20), (4, 5 << 20), (5, 9 << 20)];
+        let caches = [(6, 6 << 20), (7, 7 << 20)];
+        let counts = [(10, 3), (99, 1), (2, 8), (3, 4)];
+        let entries = [&sizes[..], &caches, &counts].concat();
         let size = write_statistics(&guest, &entries);
         let buffer = kiln_virtio::Buffer {
             address: GuestAddress::new(DATA),
@@ -252,11 +255,15 @@ fn statistics_are_requested_from_the_driver_on_demand() {
         asking.join().unwrap()
     });
     let expected = GuestStatistics {
+        swapped_in: Some(ByteSize::from_mib(1)),
+        swapped_out: Some(ByteSize::from_mib(2)),
+        major_faults: Some(8),
+        minor_faults: Some(4),
         free: Some(ByteSize::from_mib(5)),
         total: Some(ByteSize::from_mib(9)),
-        major_faults: Some(8),
+        available: Some(ByteSize::from_mib(6)),
+        file_caches: Some(ByteSize::from_mib(7)),
         out_of_memory_kills: Some(3),
-        ..GuestStatistics::default()
     };
     assert_eq!(asking, Some(expected));
 }
@@ -272,6 +279,8 @@ fn the_buffer_for_statistics_survives_a_pause() {
     let mut guest = start(ALL_FEATURES);
     let size = write_statistics(&guest, &[(4, 1)]);
     guest.ask(STATISTICS_QUEUE, &[(DATA, size)], &[]);
+    // The device takes the buffer without a response that the test could wait for.
+    thread::sleep(BRIEFLY);
     let queues = guest.stop();
     let statistics = &queues[STATISTICS_QUEUE];
     assert_eq!(statistics.queue.state().unwrap().position, 0);
@@ -338,13 +347,18 @@ fn hints_are_returned_and_the_memory_is_kept() {
     fill(&guest, 8);
     // No run is active, so these hints are ignored.
     send_hints(&mut guest, &[Err((0, 1)), Ok(7), Err((0, 1))]);
+    let started = Instant::now();
     let run = start_run(&guest, 9, PATIENCE);
     let buffers = [
         // The end of a run that has timed out.
         Err((1, 1)),
         Ok(hinting::STOP),
+        Ok(8),
+        Err((1, 1)),
         Ok(9),
         Err((4, 1)),
+        // Only the command to stop ends the run.
+        Ok(9),
         Err((3, 1)),
         Err((5, 2)),
         Err((0, 1)),
@@ -353,6 +367,8 @@ fn hints_are_returned_and_the_memory_is_kept() {
     ];
     send_hints(&mut guest, &buffers);
     assert_eq!(pages_of(&run.join().unwrap()), [(3, 4), (0, 1)]);
+    // The command to stop has ended the run, and not the timeout.
+    assert!(started.elapsed() < PATIENCE);
     assert_eq!(filled(&guest, 8), [true; 8]);
     guest.device.end_hinting();
     assert_eq!(hinting_command(&guest.device), hinting::DONE);
@@ -371,6 +387,23 @@ fn a_run_that_times_out_returns_partial_hints() {
     let buffers = [Err((4, 1)), Ok(hinting::STOP), Ok(10), Ok(hinting::STOP)];
     send_hints(&mut guest, &buffers);
     assert_eq!(run.join().unwrap(), []);
+}
+
+#[test]
+fn the_queues_depend_on_the_offered_features() {
+    let mut settings = BalloonSettings {
+        target: ByteSize::ZERO,
+        deflates_on_low_memory: true,
+        is_reporting: true,
+    };
+    let offered = |settings| {
+        let worker = Arc::new(Worker::start("test").unwrap());
+        let balloon = Balloon::new(worker, settings).unwrap();
+        (balloon.features(), balloon.queue_sizes().len())
+    };
+    assert_eq!(offered(settings), (ALL_FEATURES, 5));
+    settings.is_reporting = false;
+    assert_eq!(offered(settings), (ALL_FEATURES & !FEATURE_REPORTING, 4));
 }
 
 #[test]
