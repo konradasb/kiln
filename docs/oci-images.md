@@ -146,7 +146,8 @@ $ kiln image remove hello-world
 
 - **The store** is `~/.local/share/kiln/images`, or `/var/lib/kiln/images` for root. `KILN_IMAGES`
   selects another directory. With `sudo`, Kiln uses the store of root.
-- **Kiln never removes an image by itself.** `kiln image remove` refuses while a VM needs the disk.
+- **Kiln never removes an image by itself.** `kiln image remove` refuses while a VM needs the disk,
+  also if the VM is stopped, or belongs to another host or runtime directory that uses the store.
   Kiln does not know all snapshots: a snapshot can be restored only while the disk of its image
   exists. A new import of the same image creates the same disk again, byte for byte, if it has the
   same version of the format, such as `-v2` in the name of the file.

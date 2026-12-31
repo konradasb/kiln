@@ -4,9 +4,10 @@ use std::fs;
 
 use kiln_oci_image::Digest;
 use kiln_oci_image::verification::{ArchiveWriter, Header, docker_archive};
+use kiln_test_files::TestDirectory;
 use serde_json::Value;
 
-use crate::user::User;
+use crate::user::{Outcome, User};
 
 /// Checks the filesystem, which the guest can also change.
 const USE_DISK: &str = "busybox mount -t devtmpfs none /dev; busybox mount -t ext4 /dev/vdb /mnt; \
@@ -56,6 +57,13 @@ fn a_guest_uses_the_disk_of_an_image_which_is_then_not_removed() {
     expect_refusal();
     user.kiln(&["stop", "--force", "web"]);
     expect_refusal();
+    // Root has another runtime directory in a service than after a login.
+    let service = TestDirectory::new("service");
+    let mut remove = user.command(&["image", "remove", "app:1"]);
+    remove.env("XDG_RUNTIME_DIR", &*service);
+    let outcome = Outcome::of(remove);
+    assert_eq!(outcome.code, Some(5), "{outcome:?}");
+    assert!(outcome.error.contains("in another runtime directory"));
     assert_eq!(fs::metadata(disk).unwrap().modified().unwrap(), written);
     user.kiln(&["rm", "web"]);
     let outcome = user.try_kiln(&["image", "remove", "app:1"]);

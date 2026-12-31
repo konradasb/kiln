@@ -237,7 +237,7 @@ impl List {
 impl Remove {
     /// Removes the images. If one cannot be removed, continues with the others.
     fn run(&self, store: &ImageStore) -> Result<(), Error> {
-        let users = DiskUsers::find()?;
+        let users = DiskUsers::find(store)?;
         let results = self.images.iter().map(|image| {
             let removed = store.remove(image, &|disk| users.of(disk));
             removed.err().map(|error| failure(&error))

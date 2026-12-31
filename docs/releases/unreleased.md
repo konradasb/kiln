@@ -823,6 +823,9 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- `kiln image remove` refuses to delete the disk of a stopped VM on another host, or in another runtime
+  directory, that shares the image store. For example, root has another runtime directory in a service
+  than after a login. Previously, the VM could not start again.
 - A failed or cancelled fork no longer deletes an overlay with data of the parent. This happened if
   another client forked the same VM at the same time. It concerns `kiln fork` and all SDKs.
 - A vhost-user network card whose driver uses only the control queue connects again after a restart of
