@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +50,35 @@ func TestTheFilesOfAHostDeviceAreFound(t *testing.T) {
 	}
 	if files.device != filepath.Join(root, "dev/vfio/devices/vfio3") || files.memory != filepath.Join(root, "dev/iommu") {
 		t.Error(files)
+	}
+}
+
+func TestAPCIAddressHasOneCanonicalText(t *testing.T) {
+	for text, expected := range map[string]string{
+		"0000:01:00.0":     "0000:01:00.0",
+		"01:00.0":          "0000:01:00.0",
+		"00000000:01:00.0": "0000:01:00.0",
+		"0000:C1:1F.7":     "0000:c1:1f.7",
+		"10000:e1:00.0":    "10000:e1:00.0",
+	} {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "sys/bus/pci/devices", expected), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// The device exists, but has no driver. The file system of macOS ignores the
+		// case, but the error contains the address.
+		_, err := findVFIOFiles(root, text)
+		if !errors.Is(err, ErrHostDeviceNotReady) || !strings.Contains(err.Error(), " "+expected+" ") {
+			t.Errorf("%s: got %v", text, err)
+		}
+	}
+	for _, text := range []string{
+		"", "01:00", "1:00.0", "01:20.0", "01:00.8", "+1:00.0", "000:01:00.0", "0000:01:00.00",
+		"0:0000:01:00.0", "0000:01:00.0/../../x", "eth0",
+	} {
+		if _, err := findVFIOFiles(t.TempDir(), text); !errors.Is(err, ErrInvalidValue) {
+			t.Errorf("%q: got %v", text, err)
+		}
 	}
 }
 

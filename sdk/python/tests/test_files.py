@@ -478,6 +478,30 @@ class DeviceTest(FakeTest):
             self.kiln(lambda _: (201, vm_document())).add_host_device("web", absent)
         self.assertEqual(self.requests, [])
 
+    def test_a_pci_address_has_one_canonical_text(self) -> None:
+        for text, canonical in (
+            ("0000:01:00.0", "0000:01:00.0"),
+            ("01:00.0", "0000:01:00.0"),
+            ("00000000:01:00.0", "0000:01:00.0"),
+            ("0000:C1:1F.7", "0000:c1:1f.7"),
+            ("10000:e1:00.0", "10000:e1:00.0"),
+        ):
+            device = self.directory / "sys/bus/pci/devices" / canonical
+            device.mkdir(parents=True, exist_ok=True)
+            # The device exists, but has no driver. The file system of macOS ignores the case, but
+            # the error contains the address.
+            with (
+                self.subTest(text),
+                self.assertRaisesRegex(OSError, f"device {canonical} is not bound"),
+            ):
+                find_vfio_files(text, self.directory)
+        for text in (
+            *("", "01:00", "1:00.0", "01:20.0", "01:00.8", "+1:00.0", "000:01:00.0"),
+            *("0000:01:00.00", "0:0000:01:00.0", "0000:01:00.0/../../x", "eth0"),
+        ):
+            with self.subTest(text), self.assertRaisesRegex(ValueError, "is not the address"):
+                find_vfio_files(text, self.directory)
+
     def test_a_new_and_a_restored_vm_get_networks(self) -> None:
         files = [os.open(self.directory / name, os.O_RDWR | os.O_CREAT) for name in "abc"]
         for file in files:

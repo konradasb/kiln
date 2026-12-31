@@ -437,6 +437,28 @@ describe("devices", () => {
     assert.equal(requests.length, 0);
   });
 
+  test("a PCI address has one canonical text", async (t) => {
+    const root = await newDirectory(t);
+    for (const [text, canonical] of [
+      ["0000:01:00.0", "0000:01:00.0"],
+      ["01:00.0", "0000:01:00.0"],
+      ["00000000:01:00.0", "0000:01:00.0"],
+      ["0000:C1:1F.7", "0000:c1:1f.7"],
+      ["10000:e1:00.0", "10000:e1:00.0"],
+    ] as const) {
+      await mkdir(join(root, "sys/bus/pci/devices", canonical), { recursive: true });
+      // The device exists, but has no driver. The file system of macOS ignores the case, but the
+      // error contains the address.
+      const message = `the PCI device ${canonical} is not bound to vfio-pci`;
+      await assert.rejects(findVfioFiles(text, root), { message });
+    }
+    const invalid = ["", "01:00", "1:00.0", "01:20.0", "01:00.8", "+1:00.0", "000:01:00.0"];
+    invalid.push("0000:01:00.00", "0:0000:01:00.0", "0000:01:00.0/../../x", "eth0");
+    for (const text of invalid) {
+      await assert.rejects(findVfioFiles(text, root), RangeError, text);
+    }
+  });
+
   test("a new VM and a restored VM get new networks", async (t) => {
     const kernel = await open(join(await newDirectory(t), "kernel"), "w");
     t.after(() => kernel.close());

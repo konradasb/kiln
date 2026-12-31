@@ -1061,3 +1061,6 @@ the release page on GitHub shows this text.
 - All SDKs and `kiln migrate`: If the source does not respond to the cancellation of a migration, the
   code of the error is `KILN-E0522`, because the guest may run at the destination. Before, the error
   only reported the cancellation.
+- Go, Python and TypeScript SDKs: The PCI address of a device of the host can have uppercase digits or a
+  domain with leading zeros, such as `00000000:01:00.0`, as in the API. Before, the SDKs did not find the
+  device.

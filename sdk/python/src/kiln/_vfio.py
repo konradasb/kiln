@@ -1,8 +1,12 @@
 """Finds the files for the PCI devices of the host."""
 
 import errno
+import re
 from pathlib import Path
 from typing import NamedTuple
+
+_ADDRESS = re.compile(r"(?:([0-9a-f]{4,8}):)?([0-9a-f]{2}:[01][0-9a-f]\.[0-7])")
+"""The address of a PCI device: an optional domain, and the rest."""
 
 
 class VfioFiles(NamedTuple):
@@ -23,8 +27,7 @@ def find_vfio_files(address: str, root: Path = Path("/")) -> VfioFiles:
     for each IOMMU group. The newer one takes precedence, as in Kiln itself. The directory ``root``
     contains ``sys`` and ``dev``.
     """
-    if address.count(":") == 1:
-        address = f"0000:{address}"
+    address = _canonical(address)
     device = root / "sys/bus/pci/devices" / address
     if not device.exists():
         raise OSError(errno.ENODEV, f"the host has no PCI device {address}")
@@ -38,6 +41,15 @@ def find_vfio_files(address: str, root: Path = Path("/")) -> VfioFiles:
     if group is None:
         raise OSError(errno.ENODEV, f"the PCI device {address} has no IOMMU group")
     return VfioFiles(root / f"dev/vfio/{group}", root / "dev/vfio/vfio", int(group))
+
+
+def _canonical(address: str) -> str:
+    """Returns an address in the form of Linux, with a domain of at least four digits."""
+    match = _ADDRESS.fullmatch(address.lower())
+    if match is None:
+        raise ValueError(f"{address!r} is not the address of a PCI device, such as 0000:01:00.0")
+    domain, rest = match.groups("0")
+    return f"{int(domain, 16):04x}:{rest}"
 
 
 def _target(link: Path) -> str | None:

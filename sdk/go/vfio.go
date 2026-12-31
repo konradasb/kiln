@@ -6,9 +6,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+// pciAddress matches the address of a PCI device: an optional domain, and the
+// rest.
+var pciAddress = regexp.MustCompile(`^(?:([0-9a-f]{4,8}):)?([0-9a-f]{2}:[01][0-9a-f]\.[0-7])$`)
 
 // vfioFiles are the paths of the files for a PCI device of the host.
 type vfioFiles struct {
@@ -28,8 +33,9 @@ type vfioFiles struct {
 // file for each IOMMU group. The newer one takes precedence, as in Kiln itself.
 // The directory root contains "sys" and "dev".
 func findVFIOFiles(root, address string) (vfioFiles, error) {
-	if strings.Count(address, ":") == 1 {
-		address = "0000:" + address
+	address, err := canonicalPCIAddress(address)
+	if err != nil {
+		return vfioFiles{}, err
 	}
 	device := filepath.Join(root, "sys/bus/pci/devices", address)
 	if _, err := os.Stat(device); err != nil {
@@ -62,4 +68,17 @@ func findVFIOFiles(root, address string) (vfioFiles, error) {
 		memory: filepath.Join(directory, "vfio/vfio"),
 		group:  &group,
 	}, nil
+}
+
+// canonicalPCIAddress returns an address in the form of Linux, with a domain of
+// at least four digits.
+func canonicalPCIAddress(address string) (string, error) {
+	parts := pciAddress.FindStringSubmatch(strings.ToLower(address))
+	if parts == nil {
+		return "", fmt.Errorf("%q is not the address of a PCI device, such as 0000:01:00.0: %w",
+			address, ErrInvalidValue)
+	}
+	// Without a domain, the text is empty, and the domain is 0.
+	domain, _ := strconv.ParseUint(parts[1], 16, 32)
+	return fmt.Sprintf("%04x:%s", domain, parts[2]), nil
 }
