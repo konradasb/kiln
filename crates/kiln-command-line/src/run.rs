@@ -191,7 +191,21 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         turn = take_turns_until(OneVm::is_finished, &signals, server.as_mut(), &mut vm)?;
     }
     let result = vm.conclude();
-    let was_killed = match &result {
+    let was_killed = tell_if_killed(&result);
+    let has_ended_by_itself = turn == Turn::Done && !was_killed;
+    // The VM no longer exists for other commands, whatever the reader of the console does.
+    drop(vm);
+    drop(server);
+    drop(claim);
+    if has_console && has_ended_by_itself {
+        wait_for_last_output(&written, &signals)?;
+    }
+    result.map(drop)
+}
+
+/// Tells the user if the VM was killed, and returns whether it was.
+fn tell_if_killed(end: &Result<Option<StopReason>, Failure>) -> bool {
+    match end {
         Ok(Some(StopReason::Killed) | None) => {
             tell(format_args!("the VM was killed"));
             true
@@ -203,16 +217,7 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
             true
         }
         Ok(Some(_)) | Err(_) => false,
-    };
-    let has_ended_by_itself = turn == Turn::Done && !was_killed;
-    // The VM no longer exists for other commands, whatever the reader of the console does.
-    drop(vm);
-    drop(server);
-    drop(claim);
-    if has_console && has_ended_by_itself {
-        wait_for_last_output(&written, &signals)?;
     }
-    result.map(drop)
 }
 
 /// Claims the directory for the files of a VM, or returns `None` if the directory is not usable. It
