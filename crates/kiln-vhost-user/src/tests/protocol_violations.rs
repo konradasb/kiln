@@ -11,8 +11,9 @@ use zerocopy::IntoBytes;
 
 use super::*;
 use crate::back_end::BackEnd;
-use crate::connection::{Connection, receive};
+use crate::connection::Connection;
 use crate::message::{Answer, CONFIGURATION_CHANGED, Header, RecordLayout, Request};
+use crate::transfer::receive;
 
 /// The time limit of the connections.
 const TIME_LIMIT: Duration = Duration::from_millis(100);

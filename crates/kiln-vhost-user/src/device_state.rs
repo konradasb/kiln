@@ -19,8 +19,8 @@ use zerocopy::IntoBytes;
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, number};
-use crate::connection::{name, send, socket_pair, wait};
 use crate::message::{Direction, Request, StateTransfer, protocol};
+use crate::transfer::{send, socket_pair, wait};
 
 /// The error for a back end that cannot save and load its state.
 pub(crate) const NO_STATE_TRANSFER: BackEndError = BackEndError::Unsupported {
@@ -71,7 +71,7 @@ impl BackEnd {
         deadline: Instant,
     ) -> Result<(), BackEndError> {
         let target = self.begin_transfer(Direction::Load)?;
-        send(&target, state, &[], deadline, name(Request::StateTransfer))?;
+        send(&target, state, &[], deadline, Request::StateTransfer.name())?;
         // The back end reads until the end of the connection.
         drop(target);
         self.check_transfer()
@@ -92,7 +92,7 @@ impl BackEnd {
         let result = number(&reply.payload)?;
         if result & ERROR_BITS != 0 {
             return Err(BackEndError::Rejected {
-                request: name(request),
+                request: request.name(),
             });
         }
         if result & HAS_NO_FILE == 0 {
@@ -110,7 +110,7 @@ impl BackEnd {
         match number(&self.connection.ask(request, &[])?)? {
             0 => Ok(()),
             _ => Err(BackEndError::Rejected {
-                request: name(request),
+                request: request.name(),
             }),
         }
     }

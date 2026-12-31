@@ -12,7 +12,6 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use crate::BackEndError;
-use crate::connection::name;
 use crate::message::Request;
 
 /// The requested use of the guest memory, and that of the back end.
@@ -103,7 +102,7 @@ impl MemoryUpdates {
                     Request::WriteLog
                 };
                 return Err(BackEndError::Timeout {
-                    request: name(request),
+                    request: request.name(),
                 });
             }
             let result = self.is_changed.wait_timeout(state, left);

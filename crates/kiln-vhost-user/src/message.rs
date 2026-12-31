@@ -132,6 +132,33 @@ impl Request {
             Self::StateCheck => 43,
         }
     }
+
+    /// Returns the name of the request in the specification of the protocol.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Features => "GET_FEATURES",
+            Self::AcceptFeatures => "SET_FEATURES",
+            Self::Begin => "SET_OWNER",
+            Self::Memory => "SET_MEM_TABLE",
+            Self::WriteLog => "SET_LOG_BASE",
+            Self::QueueSize => "SET_VRING_NUM",
+            Self::QueueAddresses => "SET_VRING_ADDR",
+            Self::QueuePosition => "SET_VRING_BASE",
+            Self::StopQueue => "GET_VRING_BASE",
+            Self::StartQueue => "SET_VRING_KICK",
+            Self::QueueInterrupt => "SET_VRING_CALL",
+            Self::ProtocolFeatures => "GET_PROTOCOL_FEATURES",
+            Self::AcceptProtocolFeatures => "SET_PROTOCOL_FEATURES",
+            Self::QueueCount => "GET_QUEUE_NUM",
+            Self::EnableQueue => "SET_VRING_ENABLE",
+            Self::BackEndSocket => "SET_BACKEND_REQ_FD",
+            Self::Configuration => "GET_CONFIG",
+            Self::NewRecord => "GET_INFLIGHT_FD",
+            Self::Record => "SET_INFLIGHT_FD",
+            Self::StateTransfer => "SET_DEVICE_STATE_FD",
+            Self::StateCheck => "CHECK_DEVICE_STATE",
+        }
+    }
 }
 
 /// `VHOST_USER_BACKEND_CONFIG_CHANGE_MSG`, a request of the back end: the configuration space has

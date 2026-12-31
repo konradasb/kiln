@@ -4,7 +4,6 @@
 //! a reply, it also answers requests of the back end. Otherwise both sides could wait for each
 //! other.
 
-use std::io::{self, ErrorKind};
 use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -13,14 +12,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kiln_event_loop::Progress;
-use kiln_unix_socket::{
-    MAX_PASSED_FILES, connect_now, is_temporary, receive_with_files, send_with_files,
-};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use kiln_unix_socket::{connect_now, is_temporary, receive_with_files};
+use rustix::event::{PollFd, PollFlags};
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::BackEndError;
-use crate::message::{Answer, CONFIGURATION_CHANGED, HEADER_SIZE, Header, MAX_PAYLOAD, Request};
+use crate::message::{Answer, CONFIGURATION_CHANGED, Header, Request};
+use crate::transfer::{Message, receive, send, socket_pair, wait};
 
 /// The time limit for an exchange. A back end may have to complete all requests in flight before it
 /// replies.
@@ -48,17 +46,6 @@ pub(crate) struct Connection {
     time_limit: Duration,
     /// The time limit for a sequence of exchanges.
     end: Option<Instant>,
-}
-
-/// A received message.
-#[derive(Debug)]
-pub(crate) struct Message {
-    /// The header.
-    pub(crate) header: Header,
-    /// The payload.
-    pub(crate) payload: Vec<u8>,
-    /// The attached files.
-    pub(crate) files: Vec<OwnedFd>,
 }
 
 impl Connection {
@@ -138,7 +125,7 @@ impl Connection {
         match u64::read_from_bytes(&result.payload) {
             Ok(0) => Ok(()),
             Ok(_) => Err(BackEndError::Rejected {
-                request: name(request),
+                request: request.name(),
             }),
             Err(_) => Err(BackEndError::Protocol {
                 problem: "a result has the wrong size",
@@ -295,7 +282,7 @@ impl Connection {
         let size = u32::try_from(payload.len()).unwrap_or(u32::MAX);
         let header = Header::of_request(request.number(), answer, size);
         let message = [header.as_bytes(), payload].concat();
-        send(&self.socket, &message, files, deadline, name(request))?;
+        send(&self.socket, &message, files, deadline, request.name())?;
         Ok(deadline)
     }
 
@@ -306,7 +293,7 @@ impl Connection {
         deadline: Instant,
     ) -> Result<Message, BackEndError> {
         let socket = Arc::clone(&self.socket);
-        let message = receive(&socket, deadline, name(request), |socket| {
+        let message = receive(&socket, deadline, request.name(), |socket| {
             self.answer_until_readable(socket, deadline)
         })?;
         if !message.header.is_reply_to(request.number()) {
@@ -349,33 +336,6 @@ impl Connection {
 /// The size of the result of a request.
 const SIZE_OF_RESULT: u32 = 8;
 
-/// Returns the name of a request in the specification of the protocol.
-pub(crate) fn name(request: Request) -> &'static str {
-    match request {
-        Request::Features => "GET_FEATURES",
-        Request::AcceptFeatures => "SET_FEATURES",
-        Request::Begin => "SET_OWNER",
-        Request::Memory => "SET_MEM_TABLE",
-        Request::WriteLog => "SET_LOG_BASE",
-        Request::QueueSize => "SET_VRING_NUM",
-        Request::QueueAddresses => "SET_VRING_ADDR",
-        Request::QueuePosition => "SET_VRING_BASE",
-        Request::StopQueue => "GET_VRING_BASE",
-        Request::StartQueue => "SET_VRING_KICK",
-        Request::QueueInterrupt => "SET_VRING_CALL",
-        Request::ProtocolFeatures => "GET_PROTOCOL_FEATURES",
-        Request::AcceptProtocolFeatures => "SET_PROTOCOL_FEATURES",
-        Request::QueueCount => "GET_QUEUE_NUM",
-        Request::EnableQueue => "SET_VRING_ENABLE",
-        Request::BackEndSocket => "SET_BACKEND_REQ_FD",
-        Request::Configuration => "GET_CONFIG",
-        Request::NewRecord => "GET_INFLIGHT_FD",
-        Request::Record => "SET_INFLIGHT_FD",
-        Request::StateTransfer => "SET_DEVICE_STATE_FD",
-        Request::StateCheck => "CHECK_DEVICE_STATE",
-    }
-}
-
 /// The connection to a back end that no longer serves the device. The process may still run and
 /// access the guest memory, for example if it did not reply in time.
 #[derive(Debug)]
@@ -400,109 +360,4 @@ impl LostConnection {
             }
         }
     }
-}
-
-/// Returns two connected sockets: a non-blocking one for this process, and one for the back end.
-pub(crate) fn socket_pair() -> io::Result<(UnixStream, UnixStream)> {
-    let (own, other) = UnixStream::pair()?;
-    own.set_nonblocking(true)?;
-    Ok((own, other))
-}
-
-/// Waits until one of the files is ready, or until the deadline.
-pub(crate) fn wait(files: &mut [PollFd<'_>], deadline: Instant) -> io::Result<()> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    let timeout = Timespec::try_from(left).map_err(io::Error::other)?;
-    match poll(files, Some(&timeout)) {
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Sends a whole message.
-pub(crate) fn send(
-    socket: &UnixStream,
-    message: &[u8],
-    files: &[BorrowedFd<'_>],
-    deadline: Instant,
-    request: &'static str,
-) -> Result<(), BackEndError> {
-    let mut rest = message;
-    // The files arrive with the first byte.
-    let mut files = files;
-    while !rest.is_empty() {
-        match send_with_files(socket, rest, files) {
-            Ok(count) => {
-                rest = rest.get(count..).unwrap_or_default();
-                files = &[];
-            }
-            Err(error) if is_temporary(&error) => {
-                if Instant::now() >= deadline {
-                    return Err(BackEndError::Timeout { request });
-                }
-                wait(&mut [PollFd::new(socket, PollFlags::OUT)], deadline)
-                    .map_err(BackEndError::Connection)?;
-            }
-            Err(error) if error.kind() == ErrorKind::BrokenPipe => {
-                return Err(BackEndError::Closed);
-            }
-            Err(error) => return Err(BackEndError::Connection(error)),
-        }
-    }
-    Ok(())
-}
-
-/// Receives a whole message. `while_waiting` is called before each wait for data.
-pub(crate) fn receive(
-    socket: &UnixStream,
-    deadline: Instant,
-    request: &'static str,
-    mut while_waiting: impl FnMut(&UnixStream) -> Result<(), BackEndError>,
-) -> Result<Message, BackEndError> {
-    let mut files = Vec::new();
-    let mut fill = |bytes: &mut [u8]| {
-        let mut count = 0_usize;
-        while let Some(rest) = bytes.get_mut(count..).filter(|rest| !rest.is_empty()) {
-            match receive_with_files(socket, rest, &mut files) {
-                Ok(0) => return Err(BackEndError::Closed),
-                Ok(received) => count = count.saturating_add(received),
-                Err(error) if is_temporary(&error) => {
-                    if Instant::now() >= deadline {
-                        return Err(BackEndError::Timeout { request });
-                    }
-                    while_waiting(socket)?;
-                    wait(&mut [PollFd::new(socket, PollFlags::IN)], deadline)
-                        .map_err(BackEndError::Connection)?;
-                }
-                Err(error) if error.kind() == ErrorKind::ConnectionReset => {
-                    return Err(BackEndError::Closed);
-                }
-                Err(error) => return Err(BackEndError::Connection(error)),
-            }
-            // Each byte of a message can carry files, which would use up the descriptors of this
-            // process.
-            if files.len() > MAX_PASSED_FILES {
-                return Err(BackEndError::Protocol {
-                    problem: "a message has too many files",
-                });
-            }
-        }
-        Ok(())
-    };
-    let mut header = [0; HEADER_SIZE];
-    fill(&mut header)?;
-    let header: Header = zerocopy::transmute!(header);
-    let size = usize::try_from(header.size).unwrap_or(usize::MAX);
-    if size > MAX_PAYLOAD {
-        return Err(BackEndError::Protocol {
-            problem: "a message exceeds the maximum size",
-        });
-    }
-    let mut payload = vec![0; size];
-    fill(&mut payload)?;
-    Ok(Message {
-        header,
-        payload,
-        files,
-    })
 }

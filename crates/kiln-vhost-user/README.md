@@ -186,7 +186,8 @@ completed all requests, and must not delay other devices.
 | `session.rs` | the task that starts, stops and replaces the back end |
 | `back_end.rs` | the sequences of messages for the handshake, the start and the stop |
 | `device_state.rs` | the transfer of the state of a back end |
-| `connection.rs` | sockets, time limits and results |
+| `connection.rs` | requests in both directions, their replies and results |
+| `transfer.rs` | the transfer of a whole message until a deadline |
 | `message.rs` | the layout of each message |
 | `queue_pairs.rs` | the queue pairs of a network card, and the number that the driver has selected |
 | `memory_table.rs` | the guest memory as the protocol describes it |

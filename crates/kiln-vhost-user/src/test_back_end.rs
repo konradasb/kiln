@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use zerocopy::{FromBytes, IntoBytes};
 
-use crate::connection::{Message, receive, send};
 use crate::message::{
     Answer, CONFIGURATION_CHANGED, ConfigurationPart, Header, QueueAddresses, QueueNumber,
     RecordLayout, Request, protocol,
 };
+use crate::transfer::{Message, receive, send};
 use served_queues::ServedQueues;
 pub use state_transfer::StateFault;
 use state_transfer::StateTransfers;

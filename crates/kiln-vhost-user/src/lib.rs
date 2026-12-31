@@ -34,6 +34,7 @@ mod session;
     expect(clippy::arithmetic_side_effects, reason = "a test fails by panicking")
 )]
 mod test_back_end;
+mod transfer;
 
 pub use back_end_socket::{BackEndConnector, PassedBackEnd};
 pub use device::{MemoryUpdate, VhostUser, VhostUserSettings};
