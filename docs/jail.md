@@ -29,7 +29,7 @@ is therefore that of the VM. The [API](api.md) takes paths inside the jail.
 
 | Resource | In the jail |
 |---|---|
-| Files | Only `--root`, mounted without `setuid` and program execution. The rest of the host's file system is unmounted |
+| Files | Only `--root`, mounted without `setuid` and program execution. File systems that you mount below it keep their own options. The rest of the host's file system is unmounted |
 | User | `--user UID[:GID]`, without capabilities, supplementary groups or a way to gain privileges |
 | Network | The namespace in `--network-namespace`, or an empty one |
 | Host name, System V IPC | Separate namespaces |
