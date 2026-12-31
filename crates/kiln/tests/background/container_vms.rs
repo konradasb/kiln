@@ -211,7 +211,8 @@ fn a_snapshot_without_all_its_files_is_not_created() {
     user.kiln(&["snapshot", "create", "web", first.to_str().unwrap()]);
     // The command cannot read this initramfs. The guest no longer needs it.
     let initramfs = user.directory.join("images/vms/web/initramfs.cpio");
-    fs::remove_file(&initramfs).unwrap();
+    let original = user.directory.join("original.cpio");
+    fs::rename(&initramfs, &original).unwrap();
     fs::create_dir(&initramfs).unwrap();
     let snapshot = user.directory.join("snapshot");
     let create = ["snapshot", "create", "web", snapshot.to_str().unwrap()];
@@ -221,12 +222,15 @@ fn a_snapshot_without_all_its_files_is_not_created() {
     // The last snapshot of the VM is still the first one.
     let second = user.directory.join("second");
     let [first, second] = [&first, &second].map(|path| path.to_str().unwrap());
-    user.kiln(&["snapshot", "create", "--parent", first, "web", second]);
+    let outcome = user.try_kiln(&["snapshot", "create", "--parent", first, "web", second]);
+    assert_eq!(outcome.code, Some(0), "{outcome:?}");
+    assert!(outcome.error.contains("neither reboot nor start again"));
+    fs::rename(&original, &initramfs).unwrap();
     user.kiln(&create);
     user.kiln(&["rm", "--force", "web"]);
 
     let saved = snapshot.join("initramfs");
-    let _ = fs::remove_file(&saved);
+    fs::remove_file(&saved).unwrap();
     fs::create_dir(&saved).unwrap();
     let merged = user.directory.join("merged");
     let output = format!("--output={}", merged.display());
