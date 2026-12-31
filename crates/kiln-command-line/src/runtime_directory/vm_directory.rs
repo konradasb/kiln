@@ -389,7 +389,14 @@ impl VmDirectory {
     /// Returns whether the process with this ID holds the lock, as its standard input. Returns
     /// false if the user may not examine the process.
     pub(crate) fn is_locked_by(&self, process: Pid) -> bool {
-        has_as_input(process, &self.path.join(LOCK))
+        has_as_input(process, &self.path.join(LOCK)).unwrap_or(false)
+    }
+
+    /// Returns whether the VM process with this ID is `kiln run` in the foreground, which holds the
+    /// lock in another way than a background process. Returns false if the user may not examine the
+    /// process.
+    pub(crate) fn is_in_foreground(&self, process: Pid) -> bool {
+        has_as_input(process, &self.path.join(LOCK)).is_ok_and(|is_input| !is_input)
     }
 
     /// Removes Kiln's files and the directory. This method uses only operations that a confined

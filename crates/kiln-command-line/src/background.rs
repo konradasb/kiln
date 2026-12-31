@@ -213,8 +213,9 @@ impl BackgroundVm {
         })
     }
 
-    /// Starts the VM. A stopped VM starts again in a new process. After a signal such as Ctrl-C,
-    /// this process ends only once the VM is either stopped as before or exists again.
+    /// Starts the VM. A stopped VM starts again in a new process, unless it runs in the foreground
+    /// of a terminal. After a signal such as Ctrl-C, this process ends only once the VM is either
+    /// stopped as before or exists again.
     pub(crate) fn start(&self) -> Result<(), Failure> {
         let change = self.begin_change()?;
         let name = self.directory.name();
@@ -227,7 +228,10 @@ impl BackgroundVm {
         match current.state {
             VmState::Stopped => {
                 check_not_migrated(name, current.stop.as_ref())?;
-                vm.make_again(&change)?;
+                // The end of a process in the foreground removes the VM.
+                if !vm.is_in_foreground()? {
+                    vm.make_again(&change)?;
+                }
             }
             VmState::Paused => {
                 return Err(Failure {
@@ -239,6 +243,12 @@ impl BackgroundVm {
             VmState::Created | VmState::Running => {}
         }
         vm.client.start()
+    }
+
+    /// Returns whether the VM belongs to a running `kiln run` in the foreground.
+    fn is_in_foreground(&self) -> Result<bool, Failure> {
+        let process = self.process()?;
+        Ok(process.is_some_and(|id| self.directory.is_in_foreground(id)))
     }
 
     /// Creates a stopped VM again, from the same spec.

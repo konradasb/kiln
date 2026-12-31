@@ -69,14 +69,16 @@ pub(super) fn start_time(id: u32) -> io::Result<u64> {
     Ok(seconds.saturating_add(information.pbi_start_tvusec))
 }
 
-/// Returns whether a file is the standard input of a process. Returns false if the user may not
-/// examine the process.
-pub(crate) fn has_as_input(process: Pid, file: &Path) -> bool {
-    let input = standard_input_of(process);
-    input.is_ok_and(|input| {
-        fs::metadata(file)
-            .is_ok_and(|file| (u64::from(input.vst_dev), input.vst_ino) == (file.dev(), file.ino()))
-    })
+/// Returns whether a file is the standard input of a process. Fails if the process has ended, or if
+/// the user may not examine it.
+pub(crate) fn has_as_input(process: Pid, file: &Path) -> io::Result<bool> {
+    let input = match standard_input_of(process) {
+        // The input is a pipe or a socket.
+        Err(error) if error.raw_os_error() == Some(libc::EBADF) => return Ok(false),
+        input => input?,
+    };
+    let file = fs::metadata(file)?;
+    Ok((u64::from(input.vst_dev), input.vst_ino) == (file.dev(), file.ino()))
 }
 
 /// Returns the metadata of the file that is the standard input of a process.
@@ -120,18 +122,18 @@ mod tests {
         let command = command.arg("60").stdin(File::open(&lock).unwrap());
         let mut process = command.spawn().unwrap();
         let id = Pid::from_child(&process);
-        let is_input = [&lock, &other].map(|file| has_as_input(id, file));
+        let is_input = [&lock, &other].map(|file| has_as_input(id, file).unwrap());
         process.kill().unwrap();
         process.wait().unwrap();
         assert_eq!(is_input, [true, false]);
-        assert!(!has_as_input(id, &lock));
+        has_as_input(id, &lock).unwrap_err();
 
         let mut process = Command::new("sleep")
             .arg("60")
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        let is_input = has_as_input(Pid::from_child(&process), &lock);
+        let is_input = has_as_input(Pid::from_child(&process), &lock).unwrap();
         process.kill().unwrap();
         process.wait().unwrap();
         assert!(!is_input);

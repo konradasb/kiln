@@ -27,13 +27,12 @@ pub(super) fn start_time(id: u32) -> io::Result<u64> {
     Ok(start_time_in(&status).ok_or(io::ErrorKind::NotFound)?)
 }
 
-/// Returns whether a file is the standard input of a process. Returns false if the user may not
-/// examine the process.
-pub(crate) fn has_as_input(process: Pid, file: &Path) -> bool {
-    let input = format!("/proc/{}/fd/0", process.as_raw_nonzero());
-    let [input, file] = [Path::new(&input), file].map(fs::metadata);
-    let identity = |file: &fs::Metadata| (file.dev(), file.ino());
-    input.is_ok_and(|input| file.is_ok_and(|file| identity(&input) == identity(&file)))
+/// Returns whether a file is the standard input of a process. Fails if the process has ended, or if
+/// the user may not examine it.
+pub(crate) fn has_as_input(process: Pid, file: &Path) -> io::Result<bool> {
+    let input = fs::metadata(format!("/proc/{}/fd/0", process.as_raw_nonzero()))?;
+    let file = fs::metadata(file)?;
+    Ok((input.dev(), input.ino()) == (file.dev(), file.ino()))
 }
 
 /// Returns the start time in the text of `/proc/PID/stat`, or `None` if the process has ended.

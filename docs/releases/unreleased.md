@@ -953,8 +953,9 @@ the release page on GitHub shows this text.
 - Go SDK: an override with an empty `HostPorts`, `Layers` or `ReferencedFiles` removes the saved
   values. Previously, the SDK did not send it, so a restored guest kept its access to all saved
   sockets of the host.
-- `kiln run` with `lifecycle.on_stop=stay` connects the terminal to the guest again when another
-  command starts the VM again. Previously, Ctrl-C then ended Kiln instead of going to the guest.
+- `kiln start` starts a stopped VM of `kiln run` with `lifecycle.on_stop=stay` again in its terminal.
+  Previously, the command removed the VM, and failed. After a start through the API, Ctrl-C ended
+  Kiln instead of going to the guest.
 - TypeScript SDK: a cancellation of `migrate` that is too late returns the outcome of the migration.
   Previously, the SDK reported a cancellation although the VM had moved. SIGTERM now cancels the
   request of a `kiln relay` command, which still prints the response.

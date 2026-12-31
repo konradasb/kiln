@@ -101,7 +101,6 @@ fn a_name_stays_reserved_while_the_files_of_its_vm_are_removed() {
 }
 
 #[test]
-#[cfg(target_os = "linux")]
 fn the_process_with_the_lock_is_recognised() {
     use std::process::{Command, Stdio};
 
@@ -118,12 +117,18 @@ fn the_process_with_the_lock_is_recognised() {
     };
     let mut holder = start(claim.lock().unwrap().to_stdio().unwrap());
     let mut other = start(Stdio::null());
+    let mut piped = start(Stdio::piped());
     let is_locked_by = |id| claim.directory().is_locked_by(id);
-    let [is_holder, is_other] = [&holder, &other].map(|child| is_locked_by(Pid::from_child(child)));
-    for child in [&mut holder, &mut other] {
+    let is_in_foreground = |id| claim.directory().is_in_foreground(id);
+    let processes = [&holder, &other, &piped].map(Pid::from_child);
+    let (locked, foreground) = (processes.map(is_locked_by), processes.map(is_in_foreground));
+    for child in [&mut holder, &mut other, &mut piped] {
         child.kill().unwrap();
         child.wait().unwrap();
     }
-    assert!(is_holder && !is_other);
+    assert_eq!(locked, [true, false, false]);
+    assert_eq!(foreground, [false, true, true]);
     assert!(!is_locked_by(getpid()));
+    // Nothing is known about a process that has ended.
+    assert!(!is_in_foreground(processes[1]));
 }
