@@ -161,19 +161,28 @@ fn send(endpoint: &Endpoint, limits: Limits, request: &Request<'_>) -> Result<Co
 }
 
 /// Reads the head of a response in pieces of `piece_size` bytes. Returns also the bytes after it.
+/// Interim responses, which a proxy can send before, are skipped.
 fn read_head(source: &mut impl Read, piece_size: usize) -> Result<(Head, VecDeque<u8>), Error> {
     let mut received = Vec::new();
     let mut piece = vec![0; piece_size];
+    let mut skipped = 0_usize;
     loop {
         let count = source.read(&mut piece).map_err(Error::of_connection)?;
         let Some(new) = piece.get(..count).filter(|new| !new.is_empty()) else {
             return Err(Error::Interrupted(ErrorKind::UnexpectedEof.into()));
         };
         received.extend_from_slice(new);
-        if let Some((head, length)) = parse(&received)? {
-            let mut rest = VecDeque::from(received);
-            rest.drain(..length);
-            return Ok((head, rest));
+        while let Some((head, length)) = parse(&received)? {
+            if !is_interim(head.status) {
+                let mut rest = VecDeque::from(received);
+                rest.drain(..length);
+                return Ok((head, rest));
+            }
+            received.drain(..length);
+            skipped = skipped.saturating_add(length);
+            if skipped > MAX_HEAD_SIZE {
+                return Err(headers_too_long());
+            }
         }
     }
 }
@@ -242,9 +251,7 @@ fn parse(bytes: &[u8]) -> Result<Option<(Head, usize)>, Error> {
         parsed.map_err(|error| Error::InvalidResponse(format!("not an HTTP response: {error}")))?;
     let (httparse::Status::Complete(length), Some(status)) = (parsed, head.code) else {
         return if bytes.len() > MAX_HEAD_SIZE {
-            Err(Error::InvalidResponse(format!(
-                "the size of the headers exceeds {MAX_HEAD_SIZE} bytes"
-            )))
+            Err(headers_too_long())
         } else {
             Ok(None)
         };
@@ -273,7 +280,7 @@ fn framing_of(
     if status == 101 {
         return Ok(Framing::Connection);
     }
-    if status == 204 {
+    if status == 204 || is_interim(status) {
         return Ok(Framing::Length(0));
     }
     if let Some(encoding) = value_of(headers, "transfer-encoding") {
@@ -292,6 +299,11 @@ fn framing_of(
     }
 }
 
+/// Returns whether another response follows. A switch to another protocol is final.
+fn is_interim(status: u16) -> bool {
+    (100..200).contains(&status) && status != 101
+}
+
 /// Returns whether the body is a stream: events, a snapshot or a crash dump.
 fn is_stream(headers: &[httparse::Header<'_>]) -> bool {
     value_of(headers, "content-type").is_some_and(|value| {
@@ -305,6 +317,13 @@ fn value_of<'headers>(headers: &[httparse::Header<'headers>], name: &str) -> Opt
     let mut headers = headers.iter();
     let header = headers.find(|header| header.name.eq_ignore_ascii_case(name))?;
     str::from_utf8(header.value).ok()
+}
+
+/// Returns the error for headers above the size limit.
+fn headers_too_long() -> Error {
+    Error::InvalidResponse(format!(
+        "the size of the headers exceeds {MAX_HEAD_SIZE} bytes"
+    ))
 }
 
 /// Returns the error for a response above the size limit.

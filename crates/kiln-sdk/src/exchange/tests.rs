@@ -93,6 +93,20 @@ fn a_stream_ends_with_its_length_or_the_connection() {
 }
 
 #[test]
+fn interim_responses_are_skipped() {
+    let interim = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n";
+    let answer = [&interim[..], ANSWER].concat();
+    for piece_size in [1, 7, 4096] {
+        assert_eq!(
+            read(&answer, piece_size).unwrap(),
+            read(ANSWER, 4096).unwrap()
+        );
+    }
+    let endless = interim.repeat(MAX_HEAD_SIZE / interim.len() + 1);
+    assert!(error_message(&endless).contains("the size of the headers exceeds"));
+}
+
+#[test]
 fn invalid_responses_are_refused() {
     assert!(error_message(b"SSH-2.0-OpenSSH_10.0\r\n").contains("not an HTTP response"));
     for length in ["", "-1", "five", "99999999999999999999999999"] {

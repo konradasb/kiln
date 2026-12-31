@@ -1049,3 +1049,5 @@ the release page on GitHub shows this text.
 - `kiln run -e NAME` fails if the value of this variable on the host is not UTF-8. Before, the guest
   received no variable, without a message.
 - Layers of images in the original tar format can contain directories with paths of more than 100 bytes.
+- Rust SDK: The client accepts interim responses, such as `100 Continue`, of a proxy before the response
+  of Kiln.
