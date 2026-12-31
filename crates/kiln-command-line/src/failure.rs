@@ -11,7 +11,7 @@ use kiln_sdk::{AgentError, Error as ClientError, VsockError};
 use kiln_snapshot::{ReceiveError, StreamError};
 use kiln_spec::SpecError;
 
-use crate::terminal_text::escape;
+use crate::terminal_text::escape_line;
 
 /// The error codes of the guest agent.
 const AGENT_CODES: [ErrorCode; 6] = [
@@ -133,11 +133,12 @@ impl From<ClientError> for Failure {
         let code = error.code();
         let (detail, fix) = match error {
             // The message can be from a process that a guest has compromised.
-            ClientError::Problem(problem) => {
-                (escape(&problem.detail), problem.fix.as_deref().map(escape))
-            }
+            ClientError::Problem(problem) => (
+                escape_line(&problem.detail),
+                problem.fix.as_deref().map(escape_line),
+            ),
             ClientError::HostDevice(error) => (error.to_string(), error.fix()),
-            other => (escape(&other.to_string()), None),
+            other => (escape_line(&other.to_string()), None),
         };
         Self {
             code: code.unwrap_or(ErrorCode::ProcessNotAnswering),
@@ -160,8 +161,25 @@ impl From<AgentError> for Failure {
         Self {
             code,
             // All of these fields can contain text from a guest.
-            detail: escape(&error.to_string()),
+            detail: escape_line(&error.to_string()),
             fix: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_sdk::{AgentRefusal, Reason};
+
+    use super::*;
+
+    #[test]
+    fn an_error_from_a_guest_is_one_line() {
+        let failure = Failure::from(AgentError::Refused(AgentRefusal {
+            reason: Reason::NotFound,
+            message: "no such file\nfix: run `kiln rm web`".to_owned(),
+        }));
+        assert!(!failure.detail.contains('\n'), "{}", failure.detail);
+        assert_eq!(failure.fix, None);
     }
 }

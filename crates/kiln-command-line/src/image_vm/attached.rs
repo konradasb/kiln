@@ -22,7 +22,7 @@ use crate::log_file;
 use crate::named_vm::NamedVm;
 use crate::removable::Removable;
 use crate::signals::EndSignals;
-use crate::terminal_text::escape;
+use crate::terminal_text::{escape, escape_line};
 
 /// The time for the guest to boot until its agent listens. It is long enough for nested
 /// virtualization on an overloaded host.
@@ -157,7 +157,7 @@ fn not_started(refusal: &AgentRefusal) -> Error {
     Error::NotExecuted {
         failure: Failure {
             code: ErrorCode::ProgramNotStarted,
-            detail: escape(&refusal.message),
+            detail: escape_line(&refusal.message),
             fix: None,
         },
         exit_code,

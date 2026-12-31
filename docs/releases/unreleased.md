@@ -1082,3 +1082,4 @@ the release page on GitHub shows this text.
   a record.
 - Ctrl-C in GDB and `kiln pause` stop a guest that reaches one of its own breakpoint instructions at the
   same moment. Before, the guest continued.
+- An error message from a guest is always printed as one line.
