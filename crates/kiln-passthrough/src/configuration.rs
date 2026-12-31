@@ -28,10 +28,13 @@ const CONVENTIONAL_SIZE: usize = 0x100;
 const EXPRESS_SIZE: usize = 0x1000;
 
 /// The offset of the command register.
-const COMMAND: usize = 0x04;
+pub(crate) const COMMAND: usize = 0x04;
 
 /// The command bit that enables memory accesses to the BARs.
 const COMMAND_MEMORY: u8 = 1 << 1;
+
+/// The command bit that lets the function access memory by itself.
+pub(crate) const COMMAND_BUS_MASTER: u8 = 1 << 2;
 
 /// The offset of the header type.
 const HEADER_TYPE: usize = 0x0e;

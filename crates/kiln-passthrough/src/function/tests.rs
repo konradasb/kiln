@@ -272,6 +272,8 @@ fn a_stopped_function_is_reset_and_releases_its_addresses() {
     assert_eq!(guest.mapped(), []);
     assert_eq!(guest.model.enabled_interrupts(), 0);
     assert_eq!(*guest.model.resets.lock().unwrap(), 1);
+    // The reset of the model changes no registers, like that of a function without a reset.
+    assert_eq!(guest.model.register(4) & 0x04, 0);
     assert_eq!(
         guest.space.take(0x1_0000, BarWidth::Bits64),
         Some(TABLE + 0x1_0000)

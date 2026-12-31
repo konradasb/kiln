@@ -10,7 +10,7 @@ use kiln_memory::DeviceMemory;
 use kiln_pci::{BAR_COUNT, BarRanges, BarWidth, Function, Slot};
 use kiln_units::{ByteSize, GuestAddress, PciAddress};
 
-use crate::configuration::{ConfigurationProblem, GuestConfiguration};
+use crate::configuration::{COMMAND, COMMAND_BUS_MASTER, ConfigurationProblem, GuestConfiguration};
 use crate::host_function::{HostFunction, Registers};
 use crate::interrupts::{Interrupts, Messages};
 use crate::pin_interrupt::{PinConnection, PinInterrupt};
@@ -131,11 +131,15 @@ impl PassedThroughFunction {
     }
 
     /// Stops the function before it leaves the guest or before the guest reboots: disables its
-    /// interrupts and resets it. The function accesses no memory afterwards.
+    /// interrupts and its accesses to memory, and resets it.
     pub fn stop(&self) {
         let mut state = self.state();
         state.interrupts.disable(&*self.host);
         state.direct.withdraw_all();
+        // Not every function has a reset. It could otherwise write to the memory of the next guest.
+        if let Err(error) = disable_bus_master(&*self.host) {
+            log::error!("cannot end the memory accesses of a passed-through device: {error}");
+        }
         if let Err(error) = self.host.reset() {
             log::error!("cannot reset a passed-through device: {error}");
         }
@@ -286,6 +290,15 @@ impl DirectRegisters {
             }
         }
     }
+}
+
+/// Ends the accesses of a function to memory. The driver of the next guest permits them again.
+fn disable_bus_master(host: &dyn HostFunction) -> std::io::Result<()> {
+    let offset = u64::try_from(COMMAND).map_err(std::io::Error::other)?;
+    let mut command = [0];
+    host.read(Registers::Configuration, offset, &mut command)?;
+    let command = command.map(|command| command & !COMMAND_BUS_MASTER);
+    host.write(Registers::Configuration, offset, &command)
 }
 
 /// Returns the offset in a table, if a BAR access starts in it.

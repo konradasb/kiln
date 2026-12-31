@@ -111,7 +111,8 @@ A VM that lost its last device supports snapshots again.
 ## Reboots
 
 A guest can reboot with its devices. Kiln resets each device, and gives it access to the memory of
-the new guest only when this guest starts. A device without a function reset keeps its state.
+the new guest only when this guest starts. A device without a function reset keeps its state, but
+cannot access memory until the driver of the new guest permits it.
 
 ## Performance
 

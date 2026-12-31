@@ -189,6 +189,10 @@ pub(crate) fn dma_buffer(device: &File, region: u32, range: &Range<u64>) -> io::
 
 /// Lets the device signal an event for each of the first interrupts of a type. Without events, the
 /// interrupts of the type are disabled.
+///
+/// # Errors
+///
+/// Fails if the kernel refuses the request, or if the host has too few interrupts.
 pub(crate) fn set_interrupts(device: &File, kind: u32, events: &[Arc<Event>]) -> io::Result<()> {
     // `struct vfio_irq_set`: its size, the flags, the type, the first interrupt, their number, and
     // the events. All fields have 32 bits.
@@ -204,8 +208,19 @@ pub(crate) fn set_interrupts(device: &File, kind: u32, events: &[Arc<Event>]) ->
     request.extend(descriptors.map(i32::cast_unsigned));
     // SAFETY: the kernel reads as many bytes as the size in the request, which is that of the
     // vector.
-    unsafe { ioctl_with_ptr(device, DEVICE_SET_IRQS, request.as_ptr()) }?;
-    Ok(())
+    let available = unsafe { ioctl_with_ptr(device, DEVICE_SET_IRQS, request.as_ptr()) }?;
+    check_available(available, count)
+}
+
+/// Checks the result of a request for interrupts. If the host has too few, the kernel enables none,
+/// and returns the available number instead of an error.
+fn check_available(available: i32, needed: u32) -> io::Result<()> {
+    if available == 0 {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "the device needs {needed} interrupts, but the host has only {available}"
+    )))
 }
 
 /// Allows the first interrupt of a type to signal its event again.
@@ -222,4 +237,19 @@ pub(crate) fn reset(device: &File) -> io::Result<()> {
     // SAFETY: the request has no argument.
     unsafe { ioctl(device, DEVICE_RESET) }?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn too_few_interrupts_are_an_error() {
+        check_available(0, 8).unwrap();
+        let error = check_available(3, 8).unwrap_err().to_string();
+        assert!(
+            error.contains("8 interrupts") && error.contains("only 3"),
+            "{error}"
+        );
+    }
 }
