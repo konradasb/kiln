@@ -91,7 +91,8 @@ fn the_internet_is_what_is_not_private() {
     assert_eq!(permitted(&["internet"], frames), [true; 5]);
     let others = ["10.1.2.3", "169.254.169.254", "192.168.1.1", "172.31.0.1"];
     let more = ["127.0.0.1", "198.19.0.5", "224.0.0.251", "255.255.255.255"];
-    for address in others.into_iter().chain(more) {
+    let azure = ["168.63.129.16"];
+    for address in others.into_iter().chain(more).chain(azure) {
         let to = address.parse().unwrap();
         assert_eq!(
             permitted(&["internet"], [udp(to, 53)]),
@@ -131,6 +132,25 @@ fn a_rule_covers_its_addresses_ports_and_protocol() {
     let both = ["udp:10.1.2.3:443", "10.1.2.4"];
     let expected = [false, true, false, false, true];
     assert_eq!(permitted(&both, frames()), expected);
+}
+
+#[test]
+fn later_fragments_match_only_rules_without_ports() {
+    let fragment = |protocol: u8| {
+        let mut frame = frame(protocol, PRIVATE, &[0; 20]);
+        frame[33] = 1;
+        frame
+    };
+    for (rule, expected) in [
+        ("10.0.0.0/8", [true; 3]),
+        ("udp:10.0.0.0/8", [true, false, false]),
+        ("tcp:10.0.0.0/8", [false, true, false]),
+        ("10.0.0.0/8:1-65535", [false; 3]),
+        ("udp:10.0.0.0/8:1-65535", [false; 3]),
+    ] {
+        let frames = [UDP, TCP, ICMP].map(fragment);
+        assert_eq!(permitted(&[rule], frames), expected, "{rule}");
+    }
 }
 
 #[test]

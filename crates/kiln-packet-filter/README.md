@@ -57,8 +57,9 @@ position at which the host writes the checksum.
 `kiln-net` copies the first 60 bytes of each outgoing frame and asks the filter:
 
 1. **ARP** is always permitted. It does not leave the network of the VM.
-2. **Replies to the host** are always permitted, so `reach = []` still allows the host to connect to
-   the guest.
+2. **TCP segments of connections from the host, and ping replies to it,** are always permitted, so
+   `reach = []` still allows the host to connect to the guest. A UDP datagram needs a rule, because
+   the filter cannot distinguish a reply from a request.
 3. **All other IPv4 packets** need a rule that permits their destination.
 4. **Everything else** is dropped, for example IPv6 and VLAN tags.
 
@@ -118,7 +119,7 @@ that Kiln provides:
 |---|---|
 | Modify the frame after the check | the checked copy is sent, not the memory of the guest |
 | Let the host write a checksum over the destination | only the correct position for TCP or UDP is accepted |
-| Hide the port in a fragment | a fragment without a port matches only rules without ports or protocol |
+| Hide the port in a fragment | a fragment without a port matches only rules without ports |
 | Redirect the packet with IP options | packets with options are dropped |
 | Change a DNS response before the filter reads it | while a response is expected, incoming frames go to Kiln's own memory first |
 | Look up a name with a dot within a label, such as `x.github` in front of `com` | unusual bytes are replaced, so the name matches no rule |

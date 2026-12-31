@@ -4,6 +4,8 @@ use std::net::Ipv4Addr;
 
 use kiln_packet_headers::{ETHERNET_SIZE, IPV4_SIZE, ether_type, protocol};
 
+use crate::service::Protocol;
+
 /// The size of the virtio-net header before each frame.
 pub(crate) const VIRTIO_HEADER: usize = 12;
 
@@ -51,9 +53,11 @@ pub(crate) enum Message {
         /// The destination port.
         port: u16,
     },
+    /// A fragment of a TCP segment or a UDP datagram, other than the first. Its ports are unknown.
+    Fragment(Protocol),
     /// An ICMP echo reply.
     EchoReply,
-    /// Any other protocol, or a fragment other than the first, whose port is unknown.
+    /// Any other protocol.
     Other,
 }
 
@@ -79,7 +83,7 @@ impl Packet {
                 let message = if offset == 0 {
                     Message::parse(ip[9], message)?
                 } else {
-                    Message::Other
+                    Message::of_fragment(ip[9])
                 };
                 message.allows_checksum(virtio).then_some(Self::Ipv4 {
                     receiver: Ipv4Addr::new(a, b, c, d),
@@ -92,6 +96,15 @@ impl Packet {
 }
 
 impl Message {
+    /// Returns the message for a fragment other than the first.
+    fn of_fragment(protocol: u8) -> Self {
+        match protocol {
+            protocol::TCP => Self::Fragment(Protocol::Tcp),
+            protocol::UDP => Self::Fragment(Protocol::Udp),
+            _ => Self::Other,
+        }
+    }
+
     /// Parses the start of a message. Returns `None` if the header is incomplete.
     fn parse(protocol: u8, bytes: &[u8]) -> Option<Self> {
         Some(match protocol {
@@ -129,7 +142,7 @@ impl Message {
         let place = match self {
             Self::Tcp { .. } => 16,
             Self::Udp { .. } => 6,
-            Self::EchoReply | Self::Other => return false,
+            Self::Fragment(_) | Self::EchoReply | Self::Other => return false,
         };
         (start, offset) == (MESSAGE, place)
     }
@@ -139,7 +152,7 @@ impl Message {
         match self {
             Self::Tcp { is_beginning, .. } => !is_beginning,
             Self::EchoReply => true,
-            Self::Udp { .. } | Self::Other => false,
+            Self::Udp { .. } | Self::Fragment(_) | Self::Other => false,
         }
     }
 
@@ -147,7 +160,7 @@ impl Message {
     pub(crate) fn asks_name_server(self) -> bool {
         match self {
             Self::Tcp { port, .. } | Self::Udp { port } => port == NAME_SERVER_PORT,
-            Self::EchoReply | Self::Other => false,
+            Self::Fragment(_) | Self::EchoReply | Self::Other => false,
         }
     }
 }

@@ -3,9 +3,9 @@
 use std::net::Ipv4Addr;
 
 /// The networks that are not part of the public internet, with their prefix lengths. They comprise
-/// the registry of special-purpose addresses (RFC 6890 and later), multicast addresses and reserved
-/// addresses.
-const OTHERS: [(Ipv4Addr, u8); 15] = [
+/// the registry of special-purpose addresses (RFC 6890 and later), multicast addresses, reserved
+/// addresses, and the address of a cloud with special access to its VMs.
+const OTHERS: [(Ipv4Addr, u8); 16] = [
     // This network.
     (Ipv4Addr::UNSPECIFIED, 8),
     // Private.
@@ -16,6 +16,8 @@ const OTHERS: [(Ipv4Addr, u8); 15] = [
     (Ipv4Addr::new(127, 0, 0, 0), 8),
     // Link-local, including the metadata services of clouds, which often return credentials.
     (Ipv4Addr::new(169, 254, 0, 0), 16),
+    // The agent endpoint of an Azure host, which returns the configuration of the VM.
+    (Ipv4Addr::new(168, 63, 129, 16), 32),
     // Private.
     (Ipv4Addr::new(172, 16, 0, 0), 12),
     // IETF protocol assignments.

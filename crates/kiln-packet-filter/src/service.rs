@@ -54,6 +54,7 @@ impl Service {
         let (protocol, port) = match message {
             Message::Tcp { port, .. } => (Some(Protocol::Tcp), Some(port)),
             Message::Udp { port } => (Some(Protocol::Udp), Some(port)),
+            Message::Fragment(protocol) => (Some(protocol), None),
             Message::EchoReply | Message::Other => (None, None),
         };
         let has_port =

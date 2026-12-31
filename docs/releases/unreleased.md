@@ -823,6 +823,10 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- An entry such as `udp:10.0.0.0/8` in `reach` permits datagrams above the MTU. Previously, only
+  their first fragment left the VM.
+- `reach = ["internet"]` and domain names no longer permit 168.63.129.16, at which Azure serves the
+  configuration of a VM to programs in it.
 - The library for memory servers protects the file of a chunk that is also open for writing: another
   user can no longer open it for writing through `/proc`. A VM process could otherwise change a chunk
   of other VMs. The Rust and Go libraries change the mode of the file, as for disk servers.
