@@ -9,11 +9,8 @@
 //!      ^                                                      Serving
 //!      +---- stop: nothing was in flight, or the driver is gone -- Lost
 //! ```
-//!
-//! After a loss, only the used ring in guest memory shows how far the back end has come. That is
-//! enough if the back end returns chains in order, or if it had returned all of them. Otherwise a
-//! new back end needs the record of the requests in flight, which outlives the old one. Without the
-//! record, some requests would be lost or executed twice, so the device reports an error instead.
+
+mod continuation;
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -23,15 +20,15 @@ use std::time::{Duration, Instant};
 
 use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
-use kiln_memory::GuestMemory;
 use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
-use kiln_virtio::{ActiveQueue, DriverSignal, QueueError, Session, SessionOrigin};
+use kiln_virtio::{ActiveQueue, DriverSignal, Session, SessionOrigin};
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, RequestRecord, ServedQueue};
 use crate::device::Shared;
 use crate::kinds::is_in_order;
 use crate::memory_updates::Progress as MemoryProgress;
+use continuation::continue_after_loss;
 
 /// The time between two attempts to connect.
 const RETRY_INTERVAL: Duration = Duration::from_millis(100);
@@ -92,20 +89,6 @@ enum Phase {
     Lost,
     /// Nothing serves the queues until the driver resets the device.
     Broken,
-}
-
-/// The reason why a new back end cannot continue the queues.
-#[derive(Debug, thiserror::Error)]
-enum Discontinuity {
-    /// The requests in flight are unknown.
-    #[error(
-        "requests were in flight, and the back end keeps no record of them \
-         (`VHOST_USER_PROTOCOL_F_INFLIGHT_SHMFD`)"
-    )]
-    NoRecord,
-    /// The driver has violated the protocol.
-    #[error(transparent)]
-    Queue(#[from] QueueError),
 }
 
 impl SessionTask {
@@ -289,20 +272,6 @@ impl SessionTask {
         self.shared.memory_updates.report(MemoryProgress::Unused);
     }
 
-    /// Completes the write log at the end of a loss.
-    ///
-    /// The lost back end may have ended between a write and its entry in the log. If it only did
-    /// not respond in time, it may also have written after the loss, and without a log that began
-    /// in the meantime. The log is therefore completed once the queues are used again or come to
-    /// rest, and not at the time of the loss.
-    fn complete_write_log(&self) {
-        let memory = self.queues.first().map(|queue| queue.queue.memory());
-        let log = memory.and_then(GuestMemory::write_log);
-        if let Some(log) = log.filter(|_| self.shared.memory_updates.newest().is_logged) {
-            log.count_all_as_written();
-        }
-    }
-
     /// Answers requests of the back end, passes changes in the use of the guest memory, and checks
     /// the connection.
     fn supervise(&mut self) -> Result<Progress, BackEndError> {
@@ -445,19 +414,6 @@ fn served_queues<'queue>(
         })
     });
     served.collect()
-}
-
-/// Moves each queue to the position after the last returned chain. `may_repeat` states that the
-/// other chains can be taken again. Otherwise this fails unless there are none.
-fn continue_after_loss(queues: &mut [ActiveQueue], may_repeat: bool) -> Result<(), Discontinuity> {
-    for active in queues {
-        let returned = active.queue.returned_position()?;
-        active.queue.continue_at(returned);
-        if !may_repeat && active.queue.end()? != returned {
-            return Err(Discontinuity::NoRecord);
-        }
-    }
-    Ok(())
 }
 
 impl Task for SessionTask {

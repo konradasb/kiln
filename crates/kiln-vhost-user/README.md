@@ -184,6 +184,7 @@ completed all requests, and must not delay other devices.
 |---|---|
 | `device.rs` | `VhostUser`: the virtio device, and the checks of a new back end |
 | `session.rs` | the task that starts, stops and replaces the back end |
+| `session/continuation.rs` | the position of the queues and the write log after the loss of a back end |
 | `back_end.rs` | the sequences of messages for the handshake, the start and the stop |
 | `device_state.rs` | the transfer of the state of a back end |
 | `connection.rs` | requests in both directions, their replies and results |
