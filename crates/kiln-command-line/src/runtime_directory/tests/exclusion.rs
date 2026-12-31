@@ -59,7 +59,7 @@ fn a_waiting_command_does_not_change_a_later_vm_with_the_same_name() {
         });
         receiver.recv().unwrap();
         let lock = directory.lock_after_end().unwrap().unwrap();
-        directory.remove(lock).unwrap();
+        directory.remove(&lock).unwrap();
         directory.clone().claim().unwrap().keep();
         drop(first);
         // The receiver exists until the thread has finished.
@@ -96,7 +96,7 @@ fn a_name_stays_reserved_while_the_files_of_its_vm_are_removed() {
     directory.unlist(&lock).unwrap();
     assert_eq!(scratch.names(), [""; 0]);
     assert_eq!(code(directory.clone().claim()), Some(ErrorCode::NameTaken));
-    directory.remove(lock).unwrap();
+    directory.remove(&lock).unwrap();
     drop(directory.claim().unwrap());
 }
 
@@ -115,7 +115,7 @@ fn the_process_with_the_lock_is_recognised() {
             .spawn()
             .unwrap()
     };
-    let mut holder = start(claim.lock().unwrap().to_stdio().unwrap());
+    let mut holder = start(claim.lock().to_stdio().unwrap());
     let mut other = start(Stdio::null());
     let mut piped = start(Stdio::piped());
     let is_locked_by = |id| claim.directory().is_locked_by(id);

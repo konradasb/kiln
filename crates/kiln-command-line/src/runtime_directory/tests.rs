@@ -137,7 +137,7 @@ fn a_name_is_reserved_until_the_vm_is_removed() {
     claim.keep();
     assert_eq!(code(directory.clone().claim()), Some(ErrorCode::NameTaken));
     let lock = directory.lock_after_end().unwrap().unwrap();
-    directory.remove(lock).unwrap();
+    directory.remove(&lock).unwrap();
     assert_eq!(scratch.names(), [""; 0]);
     assert!(directory.lock_after_end().unwrap().is_none());
     drop(directory.claim().unwrap());

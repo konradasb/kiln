@@ -18,8 +18,10 @@ use crate::runtime_directory::store_of_user;
 pub(crate) struct Claim {
     /// The directory.
     directory: VmDirectory,
-    /// The lock, until the directory is kept.
-    lock: Option<Lock>,
+    /// The lock.
+    lock: Lock,
+    /// Whether the directory remains after the drop.
+    is_kept: bool,
 }
 
 impl VmDirectory {
@@ -51,7 +53,8 @@ impl VmDirectory {
         let lock = lock.filter(|_| !self.has_vm());
         Ok(lock.map(|lock| Claim {
             directory: self.clone(),
-            lock: Some(lock),
+            lock,
+            is_kept: false,
         }))
     }
 }
@@ -72,7 +75,8 @@ impl Claim {
         let lock = is_at(&lock, &path.join(LOCK))?.then_some(Lock(lock));
         Ok(lock.map(|lock| Self {
             directory,
-            lock: Some(lock),
+            lock,
+            is_kept: false,
         }))
     }
 
@@ -82,23 +86,23 @@ impl Claim {
     }
 
     /// Returns the lock.
-    pub(crate) fn lock(&self) -> Option<&Lock> {
-        self.lock.as_ref()
+    pub(crate) fn lock(&self) -> &Lock {
+        &self.lock
     }
 
     /// Keeps the directory, and releases the lock.
     pub(crate) fn keep(mut self) -> VmDirectory {
-        self.lock = None;
+        self.is_kept = true;
         self.directory.clone()
     }
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        let Some(lock) = self.lock.take() else {
+        if self.is_kept {
             return;
-        };
-        if let Err(failure) = self.directory.remove(lock) {
+        }
+        if let Err(failure) = self.directory.remove(&self.lock) {
             log::warn!("{}", failure.detail);
         }
     }

@@ -346,7 +346,7 @@ impl VmDirectory {
         match self.try_lock()? {
             Attempt::Acquired(lock) if !self.has_vm() => {
                 self.remove_temporary_files()?;
-                self.remove(lock)
+                self.remove(&lock)
             }
             Attempt::Acquired(_) | Attempt::Held => Ok(()),
             Attempt::NoFile => self.remove_empty(),
@@ -401,7 +401,7 @@ impl VmDirectory {
 
     /// Removes Kiln's files and the directory. This method uses only operations that a confined
     /// control thread may perform.
-    pub(crate) fn remove(&self, _lock: Lock) -> Result<(), Failure> {
+    pub(crate) fn remove(&self, _lock: &Lock) -> Result<(), Failure> {
         for name in FILES {
             remove_file_if_present(&self.path.join(name))?;
         }

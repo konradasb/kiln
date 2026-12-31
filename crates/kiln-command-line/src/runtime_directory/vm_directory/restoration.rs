@@ -187,7 +187,7 @@ impl VmDirectory {
         };
         // Another command may have removed the VM in the meantime.
         let Some(record) = self.own_record()? else {
-            return self.remove(lock);
+            return self.remove(&lock);
         };
         self.remove_temporary_files()?;
         if let Some(store) = &self.selected_store {

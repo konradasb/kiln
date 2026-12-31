@@ -154,7 +154,7 @@ fn a_removed_vm_does_not_exist_after_a_restart() {
     fs::write(host.record("web").with_extension("json.4711"), "").unwrap();
     let lock = directory.lock_after_end().unwrap().unwrap();
     directory.remove_record().unwrap();
-    directory.remove(lock).unwrap();
+    directory.remove(&lock).unwrap();
     assert_eq!(host.runtime.names(), [""; 0]);
     assert!(!host.record("web").parent().unwrap().exists());
 }
@@ -322,7 +322,7 @@ fn with_other_store(host: &Host) -> (RuntimeDirectory, ImageStore) {
 fn remove(directory: &VmDirectory) {
     let lock = directory.lock_after_end().unwrap().unwrap();
     directory.remove_record().unwrap();
-    directory.remove(lock).unwrap();
+    directory.remove(&lock).unwrap();
 }
 
 #[test]

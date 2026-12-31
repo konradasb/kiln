@@ -57,15 +57,13 @@ impl BackgroundVm {
         check_inherited(&spec.descriptors())?;
         let signals = DeferredSignals::block()?;
         let claim = directory.claim()?;
-        if let Some(lock) = claim.lock() {
-            let revert = prepare()?;
-            let vm = Self {
-                lifetime,
-                ..Self::new(claim.directory().clone())
-            };
-            vm.launch(lock, &CreateVm::new(spec), &signals)
-                .inspect_err(|_| revert())?;
-        }
+        let revert = prepare()?;
+        let vm = Self {
+            lifetime,
+            ..Self::new(claim.directory().clone())
+        };
+        vm.launch(claim.lock(), &CreateVm::new(spec), &signals)
+            .inspect_err(|_| revert())?;
         Ok(CreatedVm {
             vm: Self::new(claim.keep()),
             signals,
@@ -104,26 +102,25 @@ impl BackgroundVm {
         check_inherited(&descriptors)?;
         let signals = DeferredSignals::block()?;
         let claim = directory.claim()?;
-        if let Some(lock) = claim.lock() {
-            let source = snapshot.into_path()?;
-            let mut request = CreateVm::from_snapshot(&source.path, overrides)
-                .with_parents(parents)
-                .with_snapshot_files(replaced)
-                .with_memory(memory)
-                .with_clock(clock);
-            if let Some(server) = disk_server {
-                request = request.with_disk_server(server);
-            }
-            if let Some(files) = &files {
-                files.write()?;
-            }
-            let vm = Self::new(claim.directory().clone());
-            vm.launch(lock, &request, &signals).inspect_err(|_| {
+        let source = snapshot.into_path()?;
+        let mut request = CreateVm::from_snapshot(&source.path, overrides)
+            .with_parents(parents)
+            .with_snapshot_files(replaced)
+            .with_memory(memory)
+            .with_clock(clock);
+        if let Some(server) = disk_server {
+            request = request.with_disk_server(server);
+        }
+        if let Some(files) = &files {
+            files.write()?;
+        }
+        let vm = Self::new(claim.directory().clone());
+        vm.launch(claim.lock(), &request, &signals)
+            .inspect_err(|_| {
                 if let Some(files) = &files {
                     files.remove_after_failure();
                 }
             })?;
-        }
         Ok(CreatedVm {
             vm: Self::new(claim.keep()),
             signals,

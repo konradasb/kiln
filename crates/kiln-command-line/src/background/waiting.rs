@@ -35,14 +35,12 @@ impl BackgroundVm {
         let signals = DeferredSignals::block()?;
         let claim = RuntimeDirectory::of_user().vm(name).claim()?;
         claim.directory().mark_as_waiting()?;
-        if let Some(lock) = claim.lock() {
-            let vm = Self::new(claim.directory().clone());
-            let mut started = vm.launch_process(lock, None)?;
-            if !signals.are_absent() {
-                let _ = started.kill();
-                let _ = started.wait();
-                return Err(ClientError::Cancelled.into());
-            }
+        let vm = Self::new(claim.directory().clone());
+        let mut started = vm.launch_process(claim.lock(), None)?;
+        if !signals.are_absent() {
+            let _ = started.kill();
+            let _ = started.wait();
+            return Err(ClientError::Cancelled.into());
         }
         Ok(Self::new(claim.keep()))
     }

@@ -16,7 +16,7 @@ use super::super::own_resources::KEPT_OUTPUT;
 use super::new_overlays::NewOverlays;
 use super::{ChildNetworks, ForkOptions};
 use crate::failure::{Failure, host_failure};
-use crate::runtime_directory::{Claim, Lock, VmDirectory};
+use crate::runtime_directory::{Claim, VmDirectory};
 
 /// A child whose process does not exist or has not responded yet.
 #[derive(Debug)]
@@ -81,13 +81,15 @@ impl NewVm {
                 cid: None,
             })
         });
-        let lock = child.claim.lock().map(Lock::to_file).transpose();
+        let lock = child.claim.lock().to_file();
         let sent = NewChild {
             name: directory.name().to_owned(),
             listener: listen(&directory.api_socket())?,
             // The process does not read its standard input, which therefore carries the lock, as in
             // every background VM.
-            stdin: lock.map_err(|error| host_failure("to duplicate a file descriptor", &error))?,
+            stdin: Some(
+                lock.map_err(|error| host_failure("to duplicate a file descriptor", &error))?,
+            ),
             stdout: Some(VmDirectory::open_log(&directory.console_log())?.into()),
             keep: Some(parent.serial.keep.unwrap_or(KEPT_OUTPUT)),
             stderr: Some(VmDirectory::open_log(&directory.kiln_log())?.into()),

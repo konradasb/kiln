@@ -36,7 +36,7 @@ impl BackgroundVm {
         self.directory.unlist(&lock)?;
         let removed = remove_files();
         // This releases the name. In another order, the files could already be those of a new VM.
-        self.directory.remove(lock)?;
+        self.directory.remove(&lock)?;
         removed
     }
 
