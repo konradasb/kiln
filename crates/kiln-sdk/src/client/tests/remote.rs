@@ -219,6 +219,23 @@ fn an_incomplete_snapshot_stream_is_an_error() {
 }
 
 #[test]
+fn an_incomplete_dump_is_an_error() {
+    let exposed = Exposed::start();
+    let client = &exposed.client;
+    client.create(&request("/vmlinux").started()).unwrap();
+
+    // This server sends a text in place of a dump.
+    let path = exposed.directory.join("dump");
+    let error = client.create_dump("web", &path);
+    assert!(matches!(error, Err(Error::IncompleteDump)), "{error:?}");
+    assert!(!path.exists());
+    let output = fs::File::create(&path).unwrap();
+    let error = client.stream_dump("web", &output);
+    assert!(matches!(error, Err(Error::IncompleteDump)), "{error:?}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "dump");
+}
+
+#[test]
 fn a_stalled_output_does_not_extend_the_time_limit() {
     let exposed = Exposed::start();
     let client = &exposed.client;

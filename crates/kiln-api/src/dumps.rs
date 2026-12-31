@@ -14,7 +14,7 @@ use crate::snapshots::connection_of;
 use crate::{PassedFile, PassedFiles, Problem};
 
 /// The media type of a crash dump.
-pub(crate) const DUMP_CONTENT_TYPE: &str = "application/x-coredump";
+pub const DUMP_CONTENT_TYPE: &str = "application/x-coredump";
 
 /// A request to write a crash dump: an ELF core file with the memory of the guest and the registers
 /// of its vCPUs, for debuggers such as `crash` and `drgn`.

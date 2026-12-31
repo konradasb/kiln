@@ -345,6 +345,13 @@ fn commands_accept_the_url_of_a_remote_vm() {
     assert!(stream.status.success(), "{:?}", stream.stderr);
     assert!(stream.stdout.starts_with(b"{\"kiln_snapshot_stream\""));
 
+    let dump = exposed.directory.join("dump");
+    user.output(&["dump", "URL", dump.to_str().unwrap()]);
+    assert!(fs::read(&dump).unwrap().starts_with(b"\x7fELF"));
+    let stream = user.run(&["dump", "URL", "-"]);
+    assert!(stream.status.success(), "{:?}", stream.stderr);
+    assert!(stream.stdout.starts_with(b"\x7fELF"));
+
     // These commands require files or sockets on the host of the VM.
     let of_host: [&[&str]; 3] = [
         &["logs", "URL"],

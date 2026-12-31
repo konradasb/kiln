@@ -10,7 +10,7 @@ use std::io::{ErrorKind, Read};
 use std::os::fd::BorrowedFd;
 use std::time::Duration;
 
-use kiln_api::STREAM_CONTENT_TYPE;
+use kiln_api::{DUMP_CONTENT_TYPE, STREAM_CONTENT_TYPE};
 
 use crate::Error;
 use crate::endpoint::{Connection, Endpoint};
@@ -292,10 +292,12 @@ fn framing_of(
     }
 }
 
-/// Returns whether the body is a stream, as for events and streamed snapshots.
+/// Returns whether the body is a stream: events, a snapshot or a crash dump.
 fn is_stream(headers: &[httparse::Header<'_>]) -> bool {
-    value_of(headers, "content-type")
-        .is_some_and(|value| value.starts_with("text/event-stream") || value == STREAM_CONTENT_TYPE)
+    value_of(headers, "content-type").is_some_and(|value| {
+        value.starts_with("text/event-stream")
+            || [STREAM_CONTENT_TYPE, DUMP_CONTENT_TYPE].contains(&value)
+    })
 }
 
 /// Returns the value of a header.

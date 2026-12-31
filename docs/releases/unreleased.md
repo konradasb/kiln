@@ -948,3 +948,8 @@ the release page on GitHub shows this text.
   file, and a restored VM could then not start again after a stop.
 - A sparse file in a layer always gets its own name. Previously, it could get the placeholder name
   that GNU tar stores for programs without support for sparse files.
+- `kiln dump` with the URL of a remote VM works, and so do the same functions of the Rust SDK.
+  Previously, they always failed.
+- Go SDK: an override with an empty `HostPorts`, `Layers` or `ReferencedFiles` removes the saved
+  values. Previously, the SDK did not send it, so a restored guest kept its access to all saved
+  sockets of the host.
