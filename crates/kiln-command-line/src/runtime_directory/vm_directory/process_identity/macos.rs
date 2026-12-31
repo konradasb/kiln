@@ -1,12 +1,14 @@
 //! Queries about processes with the C library.
 
 use std::ffi::CStr;
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::mem::{MaybeUninit, size_of};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::ptr;
 
-use libc::{PROC_PIDTBSDINFO, SZOMB, c_int, proc_bsdinfo};
+use libc::{PROC_PIDTBSDINFO, SZOMB, c_int, proc_bsdinfo, vinfo_stat, vnode_info};
 use rustix::process::Pid;
 
 /// The number of microseconds in a second.
@@ -14,6 +16,18 @@ const MICROSECONDS: u64 = 1_000_000;
 
 /// The size of a UUID as text, including the terminating zero.
 const UUID_SIZE: usize = 37;
+
+/// The request for an open file, from `sys/proc_info.h`. The `libc` crate lacks it.
+const PROC_PIDFDVNODEINFO: c_int = 1;
+
+/// An open file of a process, called `vnode_fdinfo` in `sys/proc_info.h`.
+#[repr(C)]
+struct OpenFile {
+    /// The flags and the position, called `proc_fileinfo`.
+    _state: [u64; 3],
+    /// The file.
+    file: vnode_info,
+}
 
 /// Returns the ID of the current boot.
 pub(super) fn boot_id() -> io::Result<String> {
@@ -55,9 +69,71 @@ pub(super) fn start_time(id: u32) -> io::Result<u64> {
     Ok(seconds.saturating_add(information.pbi_start_tvusec))
 }
 
-/// Returns true. A process that serves the socket of a VM directory always has the lock as its
-/// input on this system. Only the child of a forked VM, which requires Linux, can serve the socket
-/// of another process.
-pub(crate) fn has_as_input(_process: Pid, _file: &Path) -> bool {
-    true
+/// Returns whether a file is the standard input of a process. Returns false if the user may not
+/// examine the process.
+pub(crate) fn has_as_input(process: Pid, file: &Path) -> bool {
+    let input = standard_input_of(process);
+    input.is_ok_and(|input| {
+        fs::metadata(file)
+            .is_ok_and(|file| (u64::from(input.vst_dev), input.vst_ino) == (file.dev(), file.ino()))
+    })
+}
+
+/// Returns the metadata of the file that is the standard input of a process.
+fn standard_input_of(process: Pid) -> io::Result<vinfo_stat> {
+    let size = c_int::try_from(size_of::<OpenFile>()).map_err(io::Error::other)?;
+    let mut file = MaybeUninit::<OpenFile>::uninit();
+    // SAFETY: the kernel writes at most `size` bytes to `file`.
+    let written = unsafe {
+        let file = file.as_mut_ptr().cast();
+        libc::proc_pidfdinfo(
+            process.as_raw_nonzero().get(),
+            0,
+            PROC_PIDFDVNODEINFO,
+            file,
+            size,
+        )
+    };
+    if written != size {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the kernel has written the whole structure, which contains only integers.
+    Ok(unsafe { file.assume_init() }.file.vi_stat)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::process::{Command, Stdio};
+
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn the_standard_input_of_a_process_is_known() {
+        let directory = TestDirectory::new("standard-input");
+        let [lock, other] = ["lock", "other"].map(|name| directory.join(name));
+        File::create(&lock).unwrap();
+        File::create(&other).unwrap();
+        let mut command = Command::new("sleep");
+        let command = command.arg("60").stdin(File::open(&lock).unwrap());
+        let mut process = command.spawn().unwrap();
+        let id = Pid::from_child(&process);
+        let is_input = [&lock, &other].map(|file| has_as_input(id, file));
+        process.kill().unwrap();
+        process.wait().unwrap();
+        assert_eq!(is_input, [true, false]);
+        assert!(!has_as_input(id, &lock));
+
+        let mut process = Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let is_input = has_as_input(Pid::from_child(&process), &lock);
+        process.kill().unwrap();
+        process.wait().unwrap();
+        assert!(!is_input);
+    }
 }
