@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -219,5 +220,15 @@ func TestInvalidImagesAreRefused(t *testing.T) {
 				t.Errorf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestReadAheadCanCoverTheWholeDisk(t *testing.T) {
+	source := numbered(4)
+	source.ReadAhead = math.MaxInt
+	kiln := attach(t, imageOf(t, source))
+	kiln.want(0, 1)
+	if ready := kiln.hearReady(4); !slices.Equal(ready, []int{0, 1, 2, 3}) {
+		t.Errorf("got the pieces %v", ready)
 	}
 }

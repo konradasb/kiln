@@ -249,7 +249,7 @@ func (i *Image) wantPieces(client *client, first, next int) {
 func (i *Image) expect(next int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	for index := next; index < min(next+i.source.ReadAhead, len(i.ready)); index++ {
+	for index := next; index < next+min(i.source.ReadAhead, len(i.ready)-next); index++ {
 		i.queue.Expect(index)
 	}
 	i.fetch()
