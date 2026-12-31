@@ -485,7 +485,8 @@ names each file by a number:
   a layer, the client must open it with `O_DIRECT`.
 - **An image** is opened again, if the user of the VM process can open it. Otherwise, Kiln uses the
   descriptor itself. Its lock then belongs to all processes with this descriptor, so a client must not
-  pass the same writable descriptor to two VMs.
+  pass the same writable descriptor to two VMs. This always applies to an image that is added to a
+  running VM, whose process cannot open files.
 - **An overlay or the directory of a `temporary_overlay`** is opened again, through `/proc` on Linux.
   The user of the VM process therefore needs read and write access to the file or directory itself,
   but not to its path. All other files need no permissions.
