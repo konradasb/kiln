@@ -1,5 +1,6 @@
 //! Tests of the memory as a file.
 
+use std::ops::ControlFlow;
 use std::os::unix::fs::{FileExt, MetadataExt};
 
 use kiln_units::GuestAddress;
