@@ -113,6 +113,27 @@ fn an_interrupted_creation_leaves_no_process_without_a_vm() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn an_interrupted_run_prints_the_name_or_leaves_no_vm() {
+    let user = User::new();
+    fs::create_dir(user.directory.join("kiln")).unwrap();
+    let output = user.directory.join("name");
+    let mut interruptions = 0;
+    for attempt in 0..ATTEMPTS {
+        let mut run = user.script_command(&["run", "--detach"], "web", COUNT, &[]);
+        let run = run.stdout(File::create(&output).unwrap()).spawn().unwrap();
+        interruptions += u32::from(interrupt(run, attempt));
+        let printed = fs::read_to_string(&output).unwrap();
+        let printed: Vec<_> = printed.lines().collect();
+        assert_eq!(names(&user), printed, "{attempt}");
+        assert_eq!(directories(&user), printed, "{attempt}");
+        user.try_kiln(&["rm", "--force", "web"]);
+    }
+    assert!(interruptions > 0);
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn an_interrupted_start_of_a_server_leaves_no_process() {
     let user = User::new();
     fs::create_dir(user.directory.join("kiln")).unwrap();

@@ -74,7 +74,7 @@ pub(crate) fn run_attached(
     // From now on, a signal does not end this process before the VM is removed.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
-    let vm = RemovedOnDrop(NamedVm::Background(vm.create()?));
+    let vm = RemovedOnDrop(NamedVm::Background(vm.create()?.into_vm()));
     vm.0.client().start()?;
     let Some(command) = attach(&vm.0, streams.terminal_size(), &signals)? else {
         return Err(killed());

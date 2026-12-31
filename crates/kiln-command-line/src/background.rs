@@ -1,6 +1,7 @@
 //! Background VMs, each in a process of its own.
 
 mod change;
+mod created;
 mod data_users;
 mod devices;
 mod forking;
@@ -37,6 +38,7 @@ use crate::snapshot::{Contents, SnapshotSource};
 use crate::state_metrics::document_without_process;
 use crate::vm_client::{VmClient, is_gone};
 use change::Change;
+pub(crate) use created::CreatedVm;
 pub(crate) use data_users::check_unneeded;
 pub(crate) use forking::{ChildNames, ChildNetworks, ForkOptions};
 pub(crate) use open_networks::{create_network, user_network};
@@ -144,7 +146,7 @@ impl BackgroundVm {
     }
 
     /// Creates the VM for a spec with a name, without starting it.
-    pub(crate) fn create(spec: VmSpec) -> Result<Self, Failure> {
+    pub(crate) fn create(spec: VmSpec) -> Result<CreatedVm, Failure> {
         Self::create_with(spec, Lifetime::OfVm, || Ok(()))
     }
 
@@ -155,7 +157,7 @@ impl BackgroundVm {
         mut spec: VmSpec,
         lifetime: Lifetime,
         prepare: impl FnOnce() -> Result<(), Failure>,
-    ) -> Result<Self, Failure> {
+    ) -> Result<CreatedVm, Failure> {
         let name = spec.name.as_deref().unwrap_or_default();
         let directory = RuntimeDirectory::of_user().vm(name);
         complete_spec(&mut spec, &directory)?;
@@ -170,7 +172,10 @@ impl BackgroundVm {
             };
             vm.launch(lock, &CreateVm::new(spec), &signals)?;
         }
-        Ok(Self::new(claim.keep()))
+        Ok(CreatedVm {
+            vm: Self::new(claim.keep()),
+            signals,
+        })
     }
 
     /// Creates a paused VM from a snapshot. All paths are absolute. After a signal such as Ctrl-C,
@@ -182,7 +187,7 @@ impl BackgroundVm {
         memory: SavedMemory,
         disk_server: Option<LayerServerSpec>,
         clock: SavedClock,
-    ) -> Result<Self, Failure> {
+    ) -> Result<CreatedVm, Failure> {
         // The VM process repeats this step. Here it determines the name, and reports errors before
         // a process exists.
         let Contents { spec: old, disks } = snapshot.contents()?;
@@ -225,7 +230,10 @@ impl BackgroundVm {
                 }
             })?;
         }
-        Ok(Self::new(claim.keep()))
+        Ok(CreatedVm {
+            vm: Self::new(claim.keep()),
+            signals,
+        })
     }
 
     /// Starts a process, and creates the VM in it. A signal ends the process again, unless the

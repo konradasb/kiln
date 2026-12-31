@@ -34,7 +34,6 @@ impl Create {
     /// Creates the VM, and prints its name.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let vm = create_background_vm(self.description.spec()?, &self.image, &self.streams)?;
-        writeln!(output, "{}", vm.directory().name())?;
-        Ok(())
+        Ok(vm.print_name(output)?)
     }
 }

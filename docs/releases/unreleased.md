@@ -940,3 +940,6 @@ the release page on GitHub shows this text.
   memory. Previously, the command failed after 30 s, but the VM could add the device later, and lost it
   at its next start.
 - Several `kiln device add` commands at the same time choose different IDs for their devices.
+- Ctrl-C during `kiln run --detach`, `kiln create` or `kiln snapshot restore` either removes the new VM
+  or prints its name first. Previously, a VM could remain whose name the user did not know. A VM that
+  cannot start is removed too.

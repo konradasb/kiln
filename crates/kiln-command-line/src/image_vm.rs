@@ -23,7 +23,7 @@ use kiln_oci_image::{Architecture, Selection};
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec, VsockSpec};
 use kiln_unified_kernel::{FilePart, UnifiedKernel, UnifiedKernelError};
 
-use crate::background::{BackgroundVm, Lifetime};
+use crate::background::{BackgroundVm, CreatedVm, Lifetime};
 use crate::deferred_signals::DeferredSignals;
 use crate::exec::{Streams, WhenTerminal};
 use crate::failure::{Failure, host_failure};
@@ -302,9 +302,9 @@ impl ImageVm {
     }
 
     /// Writes the files of the VM, and creates it as a background VM without starting it.
-    pub(crate) fn create(self) -> Result<BackgroundVm, Failure> {
+    pub(crate) fn create(self) -> Result<CreatedVm, Failure> {
         // The signals stay blocked until the files are removed.
-        let _signals = DeferredSignals::block()?;
+        let signals = DeferredSignals::block()?;
         let files = self.files()?;
         let mut has_files = false;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
@@ -315,7 +315,7 @@ impl ImageVm {
         if created.is_err() && has_files {
             files.remove_after_failure();
         }
-        created
+        Ok(created?.with_signals(signals))
     }
 
     /// Writes the initramfs to a new file of the user, and returns the spec that refers to it. The

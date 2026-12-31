@@ -5,7 +5,6 @@ use std::num::NonZeroU32;
 use std::path::{self, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use kiln_sdk::Error as ClientError;
 use kiln_spec::{
     LayerServerSpec, MemoryLoad, MemorySource, OnDiskTimeout, SavedClock, SavedMemory,
     descriptor_in,
@@ -16,7 +15,6 @@ use crate::Error;
 use crate::background::BackgroundVm;
 use crate::failure::{Failure, host_failure};
 use crate::override_flags::OverrideFlags;
-use crate::removable::Removable;
 
 /// The number of milliseconds in a second.
 const MILLISECONDS: NonZeroU32 = NonZeroU32::new(1000).unwrap();
@@ -205,27 +203,10 @@ impl Restore {
             self.clock.into(),
         )?;
         if !self.paused {
-            resume_or_remove(&vm)?;
+            vm.resume()?;
         }
-        writeln!(output, "{}", vm.directory().name())?;
-        Ok(())
+        Ok(vm.print_name(output)?)
     }
-}
-
-/// Resumes a restored VM. If the guest cannot run, removes the VM, like every other failed restore.
-fn resume_or_remove(vm: &BackgroundVm) -> Result<(), Failure> {
-    let Err(failure) = vm.client().resume() else {
-        return Ok(());
-    };
-    // The VM can have stopped by itself, for example because its memory server has failed.
-    let stop = vm.vm().ok().and_then(|vm| vm.stop);
-    let cause = stop.and_then(|stop| stop.problem);
-    if let Err(failure) = vm.remove(Removable::Any) {
-        log::warn!("cannot remove the VM: {}", failure.detail);
-    }
-    Err(cause.map_or(failure, |problem| {
-        ClientError::Problem(Box::new(problem)).into()
-    }))
 }
 
 /// Parses the path of a file in a snapshot, and the open file that replaces it.

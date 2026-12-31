@@ -16,7 +16,7 @@ use kiln_vmm::{ConsoleFiles, ConsoleOutput, Provisions, Vm};
 use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
-use crate::background::BackgroundVm;
+use crate::background::{BackgroundVm, CreatedVm};
 use crate::command_trace::CommandTrace;
 use crate::control_thread::{Turn, confine_control_thread, take_turns_until};
 use crate::diagnostics::{limit_waits, tell};
@@ -99,8 +99,7 @@ impl Run {
         if self.detach {
             let vm = create_background_vm(spec, &self.image, &self.streams)?;
             vm.start()?;
-            writeln!(output, "{}", vm.directory().name())?;
-            return Ok(());
+            return Ok(vm.print_name(output)?);
         }
         check_that_it_can_boot(&spec)?;
         Ok(run_here(spec, trace)?)
@@ -112,7 +111,7 @@ pub(crate) fn create_background_vm(
     spec: VmSpec,
     image: &ImageArguments,
     streams: &StreamArguments,
-) -> Result<BackgroundVm, Failure> {
+) -> Result<CreatedVm, Failure> {
     if image.has_image() {
         let purpose = Purpose::Background(streams.background_input());
         image.plan(spec, purpose)?.create()
