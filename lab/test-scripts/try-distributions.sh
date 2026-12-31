@@ -22,20 +22,20 @@ export PATH=$PWD/programs:$PATH
 export boot_method=$1
 shift
 case $boot_method in
-  kernel)
-    export logs=distribution-logs
-    export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-30}
-    ;;
-  firmware)
-    export logs=cloud-image-logs
-    # At its first boot, a cloud image resizes its file system and creates keys, and `cloud-init`
-    # installs the guest agent last.
-    export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-300}
-    ;;
-  *)
-    echo "unknown boot method: $boot_method" >&2
-    exit 1
-    ;;
+kernel)
+  export logs=distribution-logs
+  export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-30}
+  ;;
+firmware)
+  export logs=cloud-image-logs
+  # At its first boot, a cloud image resizes its file system and creates keys, and `cloud-init`
+  # installs the guest agent last.
+  export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-300}
+  ;;
+*)
+  echo "unknown boot method: $boot_method" >&2
+  exit 1
+  ;;
 esac
 rm -rf "$logs"
 mkdir "$logs"
@@ -67,6 +67,18 @@ expect() {
 # Runs a shell script in the guest of a VM.
 in_guest() {
   timeout 20 kiln exec "$1" -- sh -c "$2"
+}
+
+# Prints by how much the clock of a VM differs from that of this host.
+compare_clocks() {
+  local guest difference
+  guest=$(in_guest "$1" 'date +%s')
+  difference=$((guest - $(date +%s)))
+  if ((difference >= -2 && difference <= 2)); then
+    echo 'at most 2 s off'
+  else
+    echo "$difference s off"
+  fi
 }
 
 # Changes the size of the VM, and runs a script in the guest.
@@ -131,8 +143,7 @@ try_services() {
 try_vcpus() {
   local version
   version=$(in_guest web 'uname -r')
-  if [[ $(uname -m) == aarch64 && $(printf '%s\n' 6.11 "$version" | sort -V | head -n 1) != 6.11 ]]
-  then
+  if [[ $(uname -m) == aarch64 && $(printf '%s\n' 6.11 "$version" | sort -V | head -n 1) != 6.11 ]]; then
     report 'vCPU hotplug' 'skipped: requires Linux 6.11'
     return
   fi
@@ -195,8 +206,7 @@ try_copies() {
   rm "$work/overlay.1"
   kiln snapshot restore "$work/snapshot" >/dev/null
   expect restore same in_guest web "$compare"
-  expect clock 'at most 2 s off' in_guest web "
-    test \$((\$(date +%s) - $(date +%s))) -le 2 && echo 'at most 2 s off'"
+  expect clock 'at most 2 s off' compare_clocks web
 }
 
 # Tests a reboot, and a shutdown directly after the agent is available again.

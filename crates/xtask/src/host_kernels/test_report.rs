@@ -51,8 +51,12 @@ impl TestReport {
                     let log = String::from_utf8_lossy(&log);
                     report.add(program, &TestLog::parse(&log), has_failed, &expected);
                 }
-                // A program that has not failed has no log if it was not built.
-                Err(error) if error.kind() == io::ErrorKind::NotFound && !has_failed => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    // A program that has not failed has no log if it was not built.
+                    if has_failed {
+                        report.unexpected.push(format!("{program} was not run"));
+                    }
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -173,6 +177,17 @@ mod tests {
         let report = report("passed", &[(program, text)], JobOutcome::Succeeded);
         assert_eq!(report.passed, [format!("{program} {listed}")]);
         assert!(!report.has_unexpected_failures());
+    }
+
+    #[test]
+    fn a_program_that_was_not_run_is_unexpected() {
+        let (program, listed) = LISTED;
+        let directory = TestDirectory::new("report-not-run");
+        fs::write(directory.join(format!("{program}.log")), log(&[listed])).unwrap();
+        let failed = format!("{program}\njail\n");
+        fs::write(directory.join(FAILED_PROGRAMS), failed).unwrap();
+        let report = TestReport::read(HostKernel::Linux7_3, &directory, JobOutcome::Failed);
+        assert_eq!(report.unwrap().unexpected, ["jail was not run"]);
     }
 
     #[test]

@@ -3,7 +3,8 @@
 # their logs. All arguments are passed to each binary.
 #
 # The file test-logs/failed-programs contains the names of the logs of all failed binaries, one per
-# line.
+# line. These include binaries that were not run, or whose script was killed. A run without any test,
+# for example because of a wrong filter, fails too.
 #
 # KILN_LAB_DIRECTORY overrides the directory of the binaries. KILN_TEST_PROCESSORS overrides the
 # CPUs for the tests, which by default exclude CPU 0 for the services of the host. KILN_TEST_SECONDS
@@ -90,6 +91,22 @@ run_with_limit() {
   return 124
 }
 
+# Prints the name of a test binary without the hash from Cargo, unless two crates have a binary with
+# this name.
+name_of() {
+  local name=${1##*/} same
+  case $name in
+  *.test | *.pyz | *.mjs) echo "${name%.*}" ;;
+  *)
+    same=(tests/"${name%-*}"-*)
+    if ((${#same[@]} == 1)); then
+      name=${name%-*}
+    fi
+    echo "$name"
+    ;;
+  esac
+}
+
 # Prints the reason why a test binary has failed, and records its name.
 report_failure() {
   local name=$1 reason=$2
@@ -103,20 +120,15 @@ report_failure() {
 run_one() {
   local binary=$1 name log result left
   shift
-  name=$(basename "$binary")
-  if [[ $name == *.test ]]; then
-    name=${name%.test}
+  name=$(name_of "$binary")
+  if [[ $binary == *.test ]]; then
     set -- -test.v -test.run "${1:-.}"
-  elif [[ $name == *.pyz ]]; then
-    name=${name%.pyz}
+  elif [[ $binary == *.pyz ]]; then
     set -- "${1:-}"
-  elif [[ $name == *.mjs ]]; then
-    name=${name%.mjs}
+  elif [[ $binary == *.mjs ]]; then
     set -- --test-reporter=tap --test-name-pattern="${1:-.}" "$binary"
     binary=programs/node
   else
-    # The name ends with a hash from Cargo.
-    name=${name%-*}
     set -- --include-ignored "$@"
   fi
   log=test-logs/$name.log
@@ -131,6 +143,7 @@ run_one() {
   # Bash makes background commands ignore SIGINT and SIGQUIT, and Kiln would then ignore them too.
   if run_with_limit env --default-signal=INT,QUIT \
     taskset --cpu-list "$KILN_TEST_PROCESSORS" "$binary" "$@" >"$log" 2>&1; then
+    echo "$name" >>test-logs/finished-programs
     left=$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -printf '%f ')
     if [[ -n $left ]]; then
       report_failure "$name" "the tests left temporary files: $left"
@@ -141,14 +154,36 @@ run_one() {
     printf '%-20s %s\n' "$name" \
       "${result:-test result: ok. $(grep --count '^--- PASS' "$log") passed}"
   else
+    echo "$name" >>test-logs/finished-programs
     report_failure "$name" "$(cat "$log")"
     return 1
   fi
 }
-export -f processes_of print_threads clean_up run_with_limit report_failure run_one
+export -f name_of processes_of print_threads clean_up run_with_limit report_failure run_one
+
+# Records the binaries without a result as failed. xargs starts no further ones after a signal has
+# killed the script of one.
+report_unfinished() {
+  local binary name
+  touch test-logs/finished-programs
+  for binary in tests/*; do
+    name=$(name_of "$binary")
+    if ! grep --quiet --line-regexp --fixed-strings "$name" test-logs/finished-programs; then
+      report_failure "$name" "the program was not run, or its script was killed"
+    fi
+  done
+}
 
 printf '%s\0' tests/* |
   xargs --null --max-procs 3 --replace='{}' bash -c 'run_one "$@"' run_one '{}' "$@" || {
+  report_unfinished
   echo "failed: see above" >&2
   exit 1
 }
+
+# The lines are those of Rust and Python, of Go, and of TypeScript.
+if ! grep --quiet --extended-regexp '^(test result: .* [1-9][0-9]* passed|--- PASS|# pass [1-9])' \
+  test-logs/*.log; then
+  echo "failed: no test was run; does the filter match a test?" >&2
+  exit 1
+fi
