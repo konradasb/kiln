@@ -280,6 +280,35 @@ fn a_host_program_can_receive_after_its_own_shutdown() {
 }
 
 #[test]
+fn the_last_data_of_a_host_program_arrives_although_it_reads_no_more() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let mut program = directory.connect(PORT);
+    let ports = guest.expect(Operation::Request).ports_to_guest();
+    let credit = std::mem::take(&mut guest.credit);
+    guest.send(ports, Operation::Response);
+    assert_eq!(program.line(), "connected\n");
+    program.send(b"last");
+    guest.expect(Operation::CreditRequest);
+    drop(program);
+    for _ in 0..40 {
+        // This is more than the credit of the device, which counts discarded data as forwarded.
+        guest.send_data(ports, &[3; 0x1000]);
+    }
+    guest.credit = credit;
+    guest.send(ports, Operation::CreditUpdate);
+    let packet = iter::repeat_with(|| guest.packet());
+    let mut packets = packet.filter(|packet| packet.operation() != Operation::CreditUpdate);
+    assert_eq!(packets.next().unwrap().data, b"last");
+    let end = packets.next().unwrap();
+    assert_eq!(end.operation(), Operation::Shutdown, "{end:?}");
+    drop(packets);
+    // Nothing is left now.
+    guest.send_data(ports, b"?");
+    guest.expect(Operation::Reset);
+}
+
+#[test]
 fn guest_data_arrives_after_the_guest_closed_the_connection() {
     let directory = Directory::new();
     let mut guest = Guest::start(&directory);
@@ -453,6 +482,23 @@ fn a_restored_guest_receives_a_reset_event() {
     guest.add_event_buffer();
     guest.accept();
     assert_eq!(program.line(), "connected\n");
+}
+
+#[test]
+fn a_restored_guest_connects_only_after_the_reset_event() {
+    let directory = Directory::new();
+    let host = UnixListener::bind(directory.path("host")).unwrap();
+    let mut guest = Guest::start_as(SessionOrigin::Resumed, &directory);
+    // The driver would close this connection without a message if it was established now.
+    guest.queue(PORTS, Operation::Request, &[]);
+    guest.add_event_buffer();
+    assert_eq!(guest.event(), [0; 4]);
+    guest.expect_nothing();
+    guest.add_event_buffer();
+    assert_eq!(guest.expect(Operation::Response).ports_to_guest(), PORTS);
+    let mut program = HostProgram::new(host.accept().unwrap().0);
+    guest.queue(PORTS, Operation::Data, b"hello\n");
+    assert_eq!(program.line(), "hello\n");
 }
 
 #[test]

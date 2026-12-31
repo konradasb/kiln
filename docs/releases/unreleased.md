@@ -831,6 +831,10 @@ the release page on GitHub shows this text.
   version of the disk format.
 - A passed-through device without a function reset can no longer write to the memory of the next guest
   after a reboot, before a driver has set it up again.
+- A connection that a guest opens over vsock directly after a restore or a fork no longer remains open
+  on the host without an end.
+- A guest receives the last data of a host program over vsock, even if the program has closed its
+  socket while the guest was still sending.
 - A reboot or a stop of a VM also completes the removal of a device that is busy for more than 100 ms.
   Previously, the next guest had the device again, and its files stayed locked.
 - A migration no longer fails after 10 s if a temporary overlay contains many consecutive GiB of

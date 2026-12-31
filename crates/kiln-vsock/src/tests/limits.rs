@@ -142,7 +142,17 @@ fn a_host_program_can_end_at_any_time() {
     let ports = guest.accept();
     fill_buffer(&mut guest, ports);
     drop(program);
-    assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports);
+    let packets = iter::repeat_with(|| guest.packet());
+    let mut ends = packets.filter(|packet| packet.operation() != Operation::CreditUpdate);
+    let end = ends.next().unwrap();
+    drop(ends);
+    assert_eq!(end.header.ports_to_guest(), ports);
+    // Only Linux reports that the program has not read all data.
+    if end.operation() == Operation::Shutdown {
+        guest.send(ports, Operation::Reset);
+    } else {
+        assert_eq!(end.operation(), Operation::Reset);
+    }
 
     // With such data, after the guest has closed the connection. The guest expects no packet.
     let program = directory.connect(PORT);

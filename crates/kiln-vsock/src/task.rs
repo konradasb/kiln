@@ -68,7 +68,8 @@ impl HostSide {
 /// The state of the reset event after a restore.
 ///
 /// The driver processes the event asynchronously, and then ends all its connections, including new
-/// ones. Host programs are therefore accepted only after the driver has processed the event.
+/// ones. Host programs are therefore accepted, and packets of the guest processed, only after the
+/// driver has processed the event.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TransportReset {
     /// The event was not sent yet.
@@ -173,11 +174,11 @@ impl VsockTask {
     /// Performs one turn, and returns when the task must continue.
     fn serve(&mut self) -> Result<Progress, QueueError> {
         self.reset = self.advance_reset()?;
-        let accepts_programs = self.reset == TransportReset::Handled;
-        if accepts_programs {
+        let is_reset = self.reset == TransportReset::Handled;
+        if is_reset {
             self.accept_host_programs();
         }
-        let has_more_from_guest = self.serve_transmit_queue()?;
+        let has_more_from_guest = is_reset && self.serve_transmit_queue()?;
         let was_congested = self.connections.is_congested();
         let has_more_to_guest = self.serve_receive_queue()?;
         // Packets of the guest were not processed because of queued resets, and can be processed
@@ -185,7 +186,7 @@ impl VsockTask {
         let is_relieved = was_congested && !self.connections.is_congested();
         let has_more = has_more_from_guest || has_more_to_guest || is_relieved;
         let programs = match self.next_attempt {
-            _ if !self.has_pending_programs || !accepts_programs => Progress::Waiting,
+            _ if !self.has_pending_programs || !is_reset => Progress::Waiting,
             Some(time) => Progress::Paused(time),
             None => Progress::More,
         };

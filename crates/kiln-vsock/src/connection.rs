@@ -40,6 +40,19 @@ enum GuestEnd {
     Gone,
 }
 
+/// The state of the direction to the host program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HostInput {
+    /// The host socket accepts data.
+    Open,
+    /// The shutdown of the guest was forwarded to the host socket. The shutdown causes an event on
+    /// this socket, so repeating it for each event would create an endless loop.
+    Ended,
+    /// The host program has closed its socket, but its last data may still be unread. Data of the
+    /// guest is discarded.
+    Refused,
+}
+
 /// The next action for a connection after an event.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use]
@@ -76,9 +89,8 @@ pub(crate) struct Connection {
     opening: Option<Operation>,
     /// The directions that the guest has shut down.
     guest_shutdown: u32,
-    /// Whether the shutdown of the guest was forwarded to the host socket. The shutdown causes an
-    /// event on this socket, so repeating it for each event would create an endless loop.
-    is_end_passed_on: bool,
+    /// The state of the direction to the host program.
+    host_input: HostInput,
     /// The directions that the host program has shut down.
     host_shutdown: u32,
     /// The part of `host_shutdown` that was announced to the guest.
@@ -124,7 +136,7 @@ impl Connection {
             guest,
             opening: Some(opening),
             guest_shutdown: 0,
-            is_end_passed_on: false,
+            host_input: HostInput::Open,
             host_shutdown: 0,
             told_shutdown: 0,
             unwritten: VecDeque::new(),
@@ -227,6 +239,9 @@ impl Connection {
             return Ok(Verdict::Reset);
         }
         self.received = self.received.wrapping_add(size);
+        if self.host_input == HostInput::Refused {
+            return Ok(self.discard_data());
+        }
         if self.unwritten.is_empty() && size > 0 {
             list.clear();
             for part in data.parts() {
@@ -239,7 +254,7 @@ impl Connection {
                     data.take(written)?;
                     self.count_forwarded(written);
                 }
-                Err(_) => return Ok(Verdict::Reset),
+                Err(_) => return Ok(self.discard_data()),
             }
         }
         for part in data.parts() {
@@ -267,14 +282,14 @@ impl Connection {
                     self.count_forwarded(written);
                 }
                 Err(_) if self.guest == GuestEnd::Gone => return Verdict::Forget,
-                Err(_) => return Verdict::Reset,
+                Err(_) => return self.discard_data(),
             }
         }
         if self.guest == GuestEnd::Gone {
             return Verdict::Forget;
         }
-        if self.guest_shutdown & NO_MORE_SENT != 0 && !self.is_end_passed_on {
-            self.is_end_passed_on = true;
+        if self.guest_shutdown & NO_MORE_SENT != 0 && self.host_input == HostInput::Open {
+            self.host_input = HostInput::Ended;
             // This call fails only if the host program has closed its socket.
             let _ = self.stream.shutdown(Shutdown::Write);
         }
@@ -283,6 +298,19 @@ impl Connection {
         } else {
             Verdict::Keep
         }
+    }
+
+    /// Discards guest data that the host socket cannot accept any more. The guest must still
+    /// receive what the host program sent before it closed the socket, so the connection only ends
+    /// if nothing can be left.
+    fn discard_data(&mut self) -> Verdict {
+        if self.host_shutdown != 0 || self.guest_shutdown & NO_MORE_RECEIVED != 0 {
+            return Verdict::Reset;
+        }
+        self.host_input = HostInput::Refused;
+        self.unwritten.clear();
+        self.forwarded = self.received;
+        Verdict::Keep
     }
 
     /// Records the number of bytes that the host socket accepted.

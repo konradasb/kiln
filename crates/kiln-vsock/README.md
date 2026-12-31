@@ -102,8 +102,8 @@ The driver then closes all connections and reads its CID again, so a clone can h
 Programs that listen in the guest continue to listen.
 
 The driver also closes connections that are created before it processes the event. Kiln therefore
-accepts host programs only afterwards. It detects this when the driver provides the next event
-buffer.
+accepts host programs and processes packets of the guest only afterwards. It detects this when the
+driver provides the next event buffer.
 
 ## How it fails
 
@@ -120,6 +120,8 @@ buffer.
   replies. After that, it stops processing packets of the guest until the guest reads.
 - **The driver violates the virtio protocol:** the device stops until the driver resets it. The VM
   continues to run.
+- **A host program closes its socket while the guest is still sending:** the guest receives all data
+  that the program sent before. Kiln discards the data of the guest.
 - **The guest closes a connection while the host program is still reading:** the program receives
   all data that the guest sent before.
 
