@@ -185,7 +185,21 @@ class ClientTest(FakeTest):
         client = kiln.Client(self.serve(ignore), timeout=0.1)
         with self.assertRaises(TimeoutError):
             client.create(LARGE_SPEC)
+        started = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            client.wait("web", timeout=3)
+        self.assertLess(time.monotonic() - started, 2)
         is_over.set()
+
+    def test_the_timeout_of_the_client_does_not_end_events(self) -> None:
+        def report_late(connection: socket.socket) -> None:
+            connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 200 X\r\nConnection: close\r\n\r\n")
+            time.sleep(0.5)
+            connection.sendall(event(1, "started"))
+
+        client = kiln.Client(self.serve(report_late), timeout=0.2)
+        self.assertEqual([event.id for event in client.events("web")], [1])
 
     def test_errors_without_a_response_are_distinct(self) -> None:
         with self.assertRaises(kiln.NotConnectedError):

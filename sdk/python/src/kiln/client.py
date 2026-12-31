@@ -366,10 +366,13 @@ class Client:
 
         It skips all events up to the ``id`` in ``after``. The iterator ends when the VM is deleted
         or its process has ended. After the timeout, in seconds, it raises a :class:`TimeoutError`.
+        The timeout of the client applies only until the server responds.
         """
         headers = {"Last-Event-ID": str(after)} if after else {}
-        with Connection(self._target, Deadline(timeout), self._headers) as connection:
+        limit = Deadline(timeout)
+        with self._connect(limit) as connection:
             response = connection.request("GET", _path(name, "events"), headers, b"", ())
+            connection.deadline = limit
             while True:
                 try:
                     line = response.readline(_MAX_EVENT_SIZE)
