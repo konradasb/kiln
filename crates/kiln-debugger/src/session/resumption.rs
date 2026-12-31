@@ -57,6 +57,10 @@ impl Session {
         let mut stopped = Self::stopped_guest(&mut self.registers, guest);
         let unplaced = self.breakpoints.insert(&mut stopped, selected);
         for address in unplaced {
+            // The guest can cause traps without end while the debugger reads nothing.
+            if !self.accepts_input() {
+                break;
+            }
             let text = format!("Kiln cannot set the breakpoint at {address:#x} at the moment.\n");
             self.send(&[b"O", &encode(text.as_bytes())[..]].concat());
         }

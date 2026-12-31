@@ -189,21 +189,21 @@ impl Session {
         }
     }
 
-    /// Returns the next watchpoint without a report, if its vCPU is to continue and the debugger
-    /// still has the watchpoint.
+    /// Returns the next watchpoint without a report, if its vCPU is to continue. Forgets those that
+    /// the debugger has removed, because a later watchpoint can have the same address.
     pub(super) fn next_unreported(
         &mut self,
         motions: &[(usize, Motion)],
     ) -> Option<(usize, Reason)> {
-        let mut unreported = self.unreported.iter();
-        let (vcpu, reason) = unreported.find(|(vcpu, reason)| {
-            let moves = motions.iter().any(|(moving, _)| moving == *vcpu);
-            let Reason::Watchpoint(access, address) = **reason else {
-                return false;
-            };
+        let breakpoints = &self.breakpoints;
+        self.unreported.retain(|_, reason| {
             // Part of the watched range can precede the reported address.
-            moves && self.breakpoints.location(address, access).is_some()
-        })?;
+            matches!(*reason, Reason::Watchpoint(access, address)
+                if breakpoints.location(address, access).is_some())
+        });
+        let mut unreported = self.unreported.iter();
+        let (vcpu, reason) =
+            unreported.find(|(vcpu, _)| motions.iter().any(|(moving, _)| moving == *vcpu))?;
         let next = (*vcpu, *reason);
         self.unreported.remove(&next.0);
         Some(next)

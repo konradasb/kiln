@@ -1030,3 +1030,6 @@ the release page on GitHub shows this text.
 - An incremental snapshot contains all writes to a disk, also if a snapshot without this disk failed or
   was cancelled before. It could lack the writes since the failed snapshot, without an error, so that a
   restored guest had old data on this disk.
+- A guest that causes traps while the debugger does not read can no longer increase the memory use of
+  the VM process without limit.
+- The debugger no longer reports a hit of a removed watchpoint for a later one at the same address.

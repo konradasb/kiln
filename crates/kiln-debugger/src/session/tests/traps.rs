@@ -112,3 +112,51 @@ fn a_vcpu_can_disappear_during_a_step() {
     assert_eq!(debugger.request("vCont;c:2"), None);
     assert_eq!(debugger.reply().unwrap(), "E16");
 }
+
+#[test]
+fn traps_of_the_guest_cause_no_unbounded_output() {
+    let guest = SimulatedGuest::x86_64();
+    guest.write_u64(0x3008, 0x1e3);
+    let mut debugger = Debugger::new(guest);
+    // The guest removes these addresses, and the processor has fewer hardware breakpoints.
+    for number in 0..1024_u64 {
+        let address = FUNCTION + 0x20_0000 + number;
+        assert_eq!(debugger.ask(&format!("Z0,{address:x},1")), "OK");
+    }
+    debugger.run("c");
+    debugger.guest.write_u64(0x3008, 0);
+    for _ in 0..100 {
+        // The debugger does not know this breakpoint of the guest, and reads nothing meanwhile.
+        let request = debugger.trap(0, INT3);
+        assert!(matches!(request, Some(Request::Run { .. })));
+    }
+    let waiting = debugger.session.output().len();
+    assert!(waiting < 300 << 10, "{waiting} bytes");
+}
+
+#[test]
+fn a_removed_watchpoint_is_not_reported_for_a_later_one() {
+    let mut debugger = Debugger::new(SimulatedGuest::x86_64());
+    let watchpoint = format!("2,{:x},8", KERNEL + 0xa000);
+    assert_eq!(debugger.ask(&format!("Z{watchpoint}")), "OK");
+    debugger.run("c");
+    let hit = Trap::X86_64 {
+        exception: 1,
+        dr6: 1,
+    };
+    let hits = [(0, hit), (1, hit)];
+    let request = debugger
+        .session
+        .stopped(&mut debugger.guest, Stop::Trap, &hits);
+    assert_eq!(request, None);
+    assert!(debugger.reply().unwrap().contains("watch"));
+
+    assert_eq!(debugger.ask(&format!("z{watchpoint}")), "OK");
+    debugger.run("c");
+    debugger
+        .session
+        .stopped(&mut debugger.guest, Stop::Pause, &[]);
+    assert!(debugger.reply().unwrap().starts_with("T02"));
+    assert_eq!(debugger.ask(&format!("Z{watchpoint}")), "OK");
+    assert!(debugger.request("c").is_some());
+}
