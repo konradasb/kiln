@@ -4792,7 +4792,7 @@ VM processes are untrusted, because a guest may have taken one over. The package
 
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
-  - A process can have at most 64 connections by default, so it cannot use up the open files of the server.
+  - A process can have at most 256 connections by default, so it cannot use up the open files of the server.
   - The VMs of an image take turns, so a VM that requests the whole disk does not delay the reads of the others.
   - A VM receives the cache file for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
 
@@ -4859,8 +4859,12 @@ type Server struct {
     Open func(ctx context.Context, name string) (*Image, error)
     // ConnectionsPerProcess is the maximum number of concurrent connections of a
     // process. [Server.Serve] refuses further ones, so that one VM process cannot
-    // use up the open files of the server. A VM has one connection for each disk.
-    // Zero means 64.
+    // use up the open files of the server. Zero means 256.
+    //
+    // A VM has one connection for each disk, and one for each layer of a disk until
+    // the layer is complete. If the disk was added to a running VM, the program that
+    // added it opens the first connection, and one helper process opens all later
+    // ones of the VM and its forks. Increase the number if you need more.
     ConnectionsPerProcess int
     // Log receives the errors of [Server.Serve], and the panics of [Source.Fetch].
     // Nil means [slog.Default].

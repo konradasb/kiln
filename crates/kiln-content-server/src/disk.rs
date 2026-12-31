@@ -72,9 +72,9 @@ use crate::cancellation::CancelOnDrop;
 use crate::connection::{Connection, Event, failure_text};
 use crate::{Cancellation, Listener, ServerError, SourceError};
 
-/// The default number of connections for each process. A VM has one connection for each disk, and
-/// fewer disks than this.
-const DEFAULT_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(64).unwrap();
+/// The default number of connections for each process. One program can open the connections for the
+/// disks of many VMs.
+const DEFAULT_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
 /// The connection to a VM.
 type VmConnection = Connection<ServerMessage, KilnMessage>;
@@ -105,9 +105,14 @@ where
         }
     }
 
-    /// Changes the maximum number of concurrent connections for each process, which is 64 by
+    /// Changes the maximum number of concurrent connections for each process, which is 256 by
     /// default. [`Self::serve`] refuses further ones, so that one VM process cannot use up the open
-    /// files of the server. A VM has one connection for each disk.
+    /// files of the server.
+    ///
+    /// A VM has one connection for each disk, and one for each layer of a disk until the layer is
+    /// complete. If the disk was added to a running VM, the program that added it opens the first
+    /// connection, and one helper process opens all later ones of the VM and its forks. Increase
+    /// the number if you need more.
     #[must_use]
     pub fn with_connections_per_process(mut self, connections: NonZeroUsize) -> Self {
         self.connections = connections;

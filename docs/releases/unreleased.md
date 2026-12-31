@@ -98,8 +98,8 @@ the release page on GitHub shows this text.
   `diskserver` removes the write permissions of the group and of other users from the cache file. A
   panic in a function of the caller ends one connection, not the server. The window of a memory
   server is at most 64 offers, and a memory has at most 67,108,864 chunks.
-- A process can have at most 256 connections to a server of the Go package `memoryserver`, and 64 to
-  one of `diskserver`. If your program opens the connections of more VMs, increase
+- A process can have at most 256 connections to a server of the Go packages `memoryserver` and
+  `diskserver`. If your program opens the connections of more VMs, increase
   `ConnectionsPerProcess`. The servers log at most one message a minute about each kind of failure:
   refused connections, failed ones, and a lack of resources to accept them. The message contains the
   last error and the number of omitted ones. The VMs that share a disk image take turns, so that one

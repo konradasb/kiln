@@ -57,9 +57,12 @@ process could use all of them, and then the fetches for other VMs would fail too
   reaches the limit does not affect others. A limit for all connections together would protect the
   fetches, but one process could use it up and lock out new VMs, with fewer connections than before.
 - **A limit for each user was rejected.** VMs that run as the same user would lock each other out.
-- **The defaults** are greater than a VM needs: it has at most 31 devices and one memory. The
-  default of the memory server is higher, because a program can open the connections of many VMs and
-  pass them to Kiln. The kernel then reports this program as the peer.
+- **The default is 256 connections.** A VM needs one for its memory, one for each disk, and one for
+  each layer of a disk until the layer is complete. A program can also open the connections of many
+  VMs and pass them to Kiln, for the memory or for a disk that it adds to a running VM. The kernel
+  then reports this program as the peer. After a restart of the disk server, one helper process
+  connects such disks again, for the VM and all of its forks. The first default of the disk server,
+  64, was too low for such programs and families.
 - **A process outside the PID namespace of the server has no limit.** The kernel reports the ID 0
   for all such processes, so they would share one limit.
 - **A process that can create others can exceed the limit.** Kiln's system call filter permits this

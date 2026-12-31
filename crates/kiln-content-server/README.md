@@ -98,8 +98,8 @@ client can do to the server and to other VMs:
 - At most 64 files are open for a client, whatever window it requests.
 - Each client receives its own descriptor for reading, so it cannot change the content or the open
   files of other VMs.
-- A process can have at most 64 connections to a disk server, and 256 to a memory server, by
-  default. One VM process can therefore not use up the open files of the server.
+- A process can have at most 256 connections by default. One VM process can therefore not use up the
+  open files of the server.
 - The log receives at most one message a minute about each kind of failure: refused connections,
   failed ones, and a lack of resources to accept them. This message contains the last error, and the
   number of omitted ones.

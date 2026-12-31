@@ -12,9 +12,9 @@ import (
 	"github.com/konradasb/kiln/sdk/go/internal/readonly"
 )
 
-// defaultConnections is the default number of connections of a process. A VM has
-// fewer disks than this.
-const defaultConnections = 64
+// defaultConnections is the default number of connections of a process. One
+// program can open the connections for the disks of many VMs.
+const defaultConnections = 256
 
 // Server provides VMs with their disks.
 type Server struct {
@@ -25,8 +25,12 @@ type Server struct {
 	Open func(ctx context.Context, name string) (*Image, error)
 	// ConnectionsPerProcess is the maximum number of concurrent connections of a
 	// process. [Server.Serve] refuses further ones, so that one VM process cannot
-	// use up the open files of the server. A VM has one connection for each disk.
-	// Zero means 64.
+	// use up the open files of the server. Zero means 256.
+	//
+	// A VM has one connection for each disk, and one for each layer of a disk until
+	// the layer is complete. If the disk was added to a running VM, the program that
+	// added it opens the first connection, and one helper process opens all later
+	// ones of the VM and its forks. Increase the number if you need more.
 	ConnectionsPerProcess int
 	// Log receives the errors of [Server.Serve], and the panics of [Source.Fetch].
 	// Nil means [slog.Default].

@@ -47,7 +47,7 @@
 //   - An invalid message ends the connection.
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
-//   - A process can have at most 64 connections by default, so it cannot use up
+//   - A process can have at most 256 connections by default, so it cannot use up
 //     the open files of the server.
 //   - The VMs of an image take turns, so a VM that requests the whole disk does
 //     not delay the reads of the others.
