@@ -157,8 +157,9 @@ const (
 // which can be nil.
 //
 // The VM process can read the whole file, not only the chunk. It receives a
-// descriptor for reading, even if the file is also open for writing. A process
-// can change the status flags of a descriptor, such as O_DIRECT, for all its
+// descriptor for reading, even if the file is also open for writing. In this
+// case, the server removes the write permissions of all users except the owner,
+// so the file must belong to the user of the server. A process can change the status flags of a descriptor, such as O_DIRECT, for all its
 // users. Therefore open the file separately for each VM.
 func File(file *os.File, offset int64, release func()) Chunk {
 	return Chunk{contents: inFile, file: file, offset: offset, release: release}

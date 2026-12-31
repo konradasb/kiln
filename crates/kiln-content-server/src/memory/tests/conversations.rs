@@ -159,6 +159,8 @@ fn a_vm_cannot_change_the_file_of_a_chunk() {
     vm.want(0, PAGE_SIZE);
     let file = vm.hear_with_file().1.unwrap();
     assert!(file.write_at(&[1], 0).is_err());
+    // Another user cannot open the file for writing through `/proc`.
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o755);
     let mut content = vec![0; 4096];
     file.read_exact_at(&mut content, 0).unwrap();
     assert_eq!(content, page(5));

@@ -15,7 +15,8 @@ func TestAVMCannotChangeTheFileOfAChunk(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer content.Close()
-	if err := content.Truncate(2 * pageSize); err != nil {
+	// This is the mode of a file from memfd_create.
+	if err := errors.Join(content.Truncate(2*pageSize), content.Chmod(0o777)); err != nil {
 		t.Fatal(err)
 	}
 	memory := numbered(2)
@@ -44,6 +45,9 @@ func TestAVMCannotChangeTheFileOfAChunk(t *testing.T) {
 	}
 	if _, err := file.WriteAt([]byte{1}, 0); !errors.Is(err, syscall.EBADF) {
 		t.Errorf("a write returned %v", err)
+	}
+	if status, err := file.Stat(); err != nil || status.Mode().Perm() != 0o755 {
+		t.Errorf("got %v, %v", status, err)
 	}
 	connection.Close()
 	if err := <-served; err != nil {

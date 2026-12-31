@@ -20,6 +20,13 @@ pub(crate) fn reopen(file: impl AsFd) -> io::Result<File> {
     File::open(format!("/proc/self/fd/{}", file.as_fd().as_raw_fd()))
 }
 
+/// Opens a file like [`reopen`], and protects it like [`protect`].
+pub(crate) fn reopen_protected(file: impl AsFd) -> io::Result<File> {
+    let file = reopen(file)?;
+    protect(&file)?;
+    Ok(file)
+}
+
 /// Returns whether a descriptor allows writing.
 pub(crate) fn is_writable(file: impl AsFd) -> io::Result<bool> {
     Ok(fcntl_getfl(file)?.intersects(OFlags::WRONLY | OFlags::RDWR))

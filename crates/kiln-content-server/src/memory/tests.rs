@@ -4,7 +4,7 @@ mod conversations;
 mod failures;
 mod sockets;
 
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 

@@ -390,6 +390,10 @@ func (s *session) provideFile(part part, chunk Chunk) error {
 		return fmt.Errorf("cannot open the file of a chunk for reading: %w", err)
 	}
 	defer file.Close()
+	if err := readonly.Protect(file); err != nil {
+		chunk.done()
+		return fmt.Errorf("cannot protect the file of a chunk: %w", err)
+	}
 	return s.provide(part, chunk, file, chunk.offset)
 }
 

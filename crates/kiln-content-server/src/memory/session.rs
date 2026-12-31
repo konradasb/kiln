@@ -20,7 +20,7 @@ use crate::connection::{Connection, Event};
 use crate::error::catch;
 use crate::fetch_queue::FetchQueue;
 use crate::fetch_threads::FetchThreads;
-use crate::read_only::{is_writable, reopen};
+use crate::read_only::{is_writable, reopen_protected};
 use crate::runs::Runs;
 use crate::{Cancellation, ServerError, SourceError};
 
@@ -363,7 +363,7 @@ impl Session<'_> {
             Content::File(ref file, offset) => {
                 let file = (**file).as_fd();
                 let for_reading = is_writable(file)
-                    .and_then(|is_writable| is_writable.then(|| reopen(file)).transpose())
+                    .and_then(|is_writable| is_writable.then(|| reopen_protected(file)).transpose())
                     .map_err(ServerError::Reopen)?;
                 let file = for_reading.as_ref().map_or(file, AsFd::as_fd);
                 self.connection.send(&provide(offset), Some(file))?;
