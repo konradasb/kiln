@@ -191,13 +191,16 @@ impl Vm {
         let is_needed = self.spec.lifecycle.on_stop != Some(OnStop::Exit) || has_overlay;
         let machine = machine.filter(|_| is_needed);
         let machine = machine.and_then(|machine| {
-            let machine = machine.and_then(|mut machine| {
-                if was_debugged {
-                    machine.end_debugging(&BTreeMap::new())?;
-                }
-                Ok(machine)
+            let stopped = machine.and_then(|mut machine| {
+                let detached = if was_debugged {
+                    machine.end_debugging(&BTreeMap::new())
+                } else {
+                    Ok(())
+                };
+                // The machine is powered off after an error too, because this writes the disks.
+                let stopped = machine.turn_off()?;
+                detached.map(|()| stopped)
             });
-            let stopped = machine.and_then(PausedMachine::turn_off);
             stopped
                 .inspect_err(|error| log::warn!("the VM cannot be started again: {error}"))
                 .ok()
@@ -212,3 +215,6 @@ impl Vm {
         vsock.reported_exit_code()
     }
 }
+
+#[cfg(test)]
+mod tests;

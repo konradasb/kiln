@@ -158,6 +158,12 @@ impl PausedVcpus {
         Ok(self)
     }
 
+    /// Ends all threads, which then no longer respond.
+    #[cfg(test)]
+    pub(crate) fn end_threads(&mut self) {
+        self.threads.iter_mut().for_each(VcpuThread::end);
+    }
+
     /// Returns the number of vCPUs.
     pub(crate) fn count(&self) -> usize {
         self.threads.len()

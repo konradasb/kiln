@@ -86,7 +86,9 @@ impl Vm {
                 self.go_on(afterwards);
                 Err(Restless::Unchanged(error))
             }
-            Err((_, error)) => {
+            Err((machine, error)) => {
+                // The end of the VM writes the last data of the guest to the overlays.
+                self.phase = Phase::Paused(machine);
                 self.end(StopReason::Failed, Some(error));
                 Err(Restless::Ended)
             }

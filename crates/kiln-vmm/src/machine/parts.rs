@@ -16,7 +16,7 @@ use kiln_rate_limit::RateLimit;
 use kiln_spec::VmSpec;
 
 use super::address_limit::AddressLimit;
-use super::architecture::{GuestProcessors, PauseStart, StoppedClocks};
+use super::architecture::{GuestProcessors, PauseStart, StoppedClocks, end_pause};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
 use super::hotplug::EjectedDisks;
@@ -26,11 +26,11 @@ use super::pager::Pager;
 use super::workers::Workers;
 use super::working_set::{EarlyUse, ReadAhead};
 use super::{IoDevices, MachineError, MemoryDevices, PausedMachine};
-use crate::PausedVcpus;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::{EventSender, MachineEvents};
 use crate::snapshot::SnapshotTarget;
 use crate::vcpus::PAUSE_TIMEOUT;
+use crate::{PausedVcpus, RunningVcpus};
 
 /// The time limit for the devices of a failed machine to complete their requests. A device that
 /// caused the failure has already exceeded a longer limit, and the others need far less time.
@@ -284,8 +284,48 @@ impl Parts {
         self.loader.load_again(self.spec.cpu.count);
         let entry = self.loader.wait();
         let entry = entry.inspect_err(|_| self.rescue_disks(RESCUE_DEADLINE))?;
-        let vcpus = vcpus.reset(move |first| entry.apply(first))?;
+        // The disks of the previous guest have no unwritten data after a power-off, but may have
+        // some after a reboot.
+        let vcpus = vcpus.reset(move |first| entry.apply(first));
+        let vcpus = vcpus.inspect_err(|_| self.rescue_disks(RESCUE_DEADLINE))?;
         Ok(PausedMachine { vcpus, parts: self })
+    }
+
+    /// Starts the vCPUs that the guest may use. After an error, the threads of all vCPUs have
+    /// ended.
+    pub(super) fn resume(&mut self, mut vcpus: PausedVcpus) -> Result<RunningVcpus, MachineError> {
+        self.loader.go_on();
+        vcpus.start_threads()?;
+        self.loader.wait_until_confined()?;
+        self.board.grant_memory()?;
+        if let Some(pager) = &self.pager {
+            pager.guest_will_run();
+        }
+        if let Err(error) = self.board.memory().check_content() {
+            self.report_halt();
+            return Err(error.into());
+        }
+        let (vm, memory) = (&*self.board.vm, self.board.memory());
+        let mut vcpus = match self.stopped_clocks.take() {
+            Some(clocks) => {
+                self.board.notify_of_identity();
+                clocks.start(vm, vcpus, memory)?
+            }
+            None => end_pause(vm, vcpus, self.pause_length(), memory)?,
+        };
+        self.paused_at = None;
+        self.io_devices.end_pause();
+        if let Some(read_ahead) = self.read_ahead.take() {
+            // Otherwise this thread, the loader and the first vCPU would compete for CPUs, which
+            // delays a restored guest by about 1 ms.
+            self.board.place_doorbells();
+            self.loader.read_ahead(read_ahead);
+        }
+        vcpus.withhold_except(self.vcpus_of_guest())?;
+        let vcpus = vcpus.resume_only(self.usable_vcpus())?;
+        // KVM needs about 0.1 ms for each doorbell, and the guest does not need to wait for them.
+        self.board.place_doorbells();
+        Ok(vcpus)
     }
 }
 

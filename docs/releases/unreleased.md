@@ -802,6 +802,9 @@ the release page on GitHub shows this text.
   second copy of the guest, and now refuses a VM that has migrated.
 - A VM whose migration failed after its client had left can be saved and migrated again.
   Previously, `KILN-E0502` was the result until the next start of the VM.
+- The overlay of a VM contains all writes of the guest even if the VM ends because a resume, a reboot
+  or a pause for a snapshot has failed on the host. Previously, it lacked the writes since the last
+  flush of the guest.
 - `kiln fork` fails before it changes the VM if the disk with the image store is full. Previously,
   the record of the VM on this disk could keep its old overlays.
 - A snapshot or a fork directly after `kiln reclaim` no longer keeps the free memory of the guest

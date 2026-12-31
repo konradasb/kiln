@@ -103,7 +103,7 @@ use crate::vcpus::RELEASE_TIMEOUT;
 use crate::{PauseProgress, PausedVcpus, RunningVcpus};
 #[cfg(target_arch = "aarch64")]
 use aarch64 as architecture;
-use architecture::{PauseStart, end_pause};
+use architecture::PauseStart;
 use board::REST_DEADLINE;
 use parts::RESCUE_DEADLINE;
 #[cfg(target_arch = "x86_64")]
@@ -214,6 +214,12 @@ impl PausedMachine {
         self.vcpus.activity()
     }
 
+    /// Ends the threads of all vCPUs, as after a failure of the host.
+    #[cfg(test)]
+    pub(crate) fn end_vcpu_threads(&mut self) {
+        self.vcpus.end_threads();
+    }
+
     /// Resets the machine for a reboot of the guest. Clients stay attached to the console.
     ///
     /// # Errors
@@ -250,8 +256,8 @@ impl PausedMachine {
 
     /// Starts the remaining work of a boot in other threads, without waiting for them. These
     /// threads compete with the caller for CPUs and for the lock of the address space, so the
-    /// caller should do urgent work first, such as the response to a client. [`Self::resume`] calls
-    /// this method too.
+    /// caller should do urgent work first, such as the response to a client. [`Self::resume`] does
+    /// the same.
     ///
     /// # Errors
     ///
@@ -272,42 +278,12 @@ impl PausedMachine {
     /// # Errors
     ///
     /// Fails if a thread cannot be confined. For a restored guest, also fails if its memory can no
-    /// longer be read, or if its clocks cannot be set. The machine is dropped in these cases.
+    /// longer be read, or if its clocks cannot be set. The machine is dropped in these cases, after
+    /// the writes of the guest have reached the overlays.
     pub fn resume(mut self) -> Result<RunningMachine, MachineError> {
-        self.prepare_to_run()?;
-        self.parts.loader.wait_until_confined()?;
-        self.parts.board.grant_memory()?;
-        if let Some(pager) = &self.parts.pager {
-            pager.guest_will_run();
-        }
-        if let Err(error) = self.parts.board.memory().check_content() {
-            self.parts.report_halt();
-            return Err(error.into());
-        }
-        let mut vcpus = match self.parts.stopped_clocks.take() {
-            Some(clocks) => {
-                self.parts.board.notify_of_identity();
-                clocks.start(&*self.parts.board.vm, self.vcpus, self.parts.board.memory())?
-            }
-            None => end_pause(
-                &*self.parts.board.vm,
-                self.vcpus,
-                self.parts.pause_length(),
-                self.parts.board.memory(),
-            )?,
-        };
-        self.parts.paused_at = None;
-        self.parts.io_devices.end_pause();
-        if let Some(read_ahead) = self.parts.read_ahead.take() {
-            // Otherwise this thread, the loader and the first vCPU would compete for CPUs, which
-            // delays a restored guest by about 1 ms.
-            self.parts.board.place_doorbells();
-            self.parts.loader.read_ahead(read_ahead);
-        }
-        vcpus.withhold_except(self.parts.vcpus_of_guest())?;
-        let vcpus = vcpus.resume_only(self.parts.usable_vcpus())?;
-        // KVM needs about 0.1 ms for each doorbell, and the guest does not need to wait for them.
-        self.parts.board.place_doorbells();
+        // After an error, the threads of the vCPUs have ended.
+        let resumed = self.parts.resume(self.vcpus);
+        let vcpus = resumed.inspect_err(|_| self.parts.rescue_disks(RESCUE_DEADLINE))?;
         Ok(RunningMachine {
             vcpus,
             parts: self.parts,
