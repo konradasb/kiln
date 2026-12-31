@@ -1068,3 +1068,5 @@ the release page on GitHub shows this text.
   new networks. Before, they could exist until the end of the program.
 - Python and TypeScript SDKs: A call that adds a disk removes its new overlay if the request was not
   sent, for example because the time limit ended before.
+- Go SDK: The disk server and the memory server log the last message of a VM that then closes its
+  connection. Before, the reason why Kiln had stopped using the server could be missing in the log.

@@ -168,3 +168,21 @@ func FuzzMessages(f *testing.F) {
 		}
 	})
 }
+
+func TestTheLastMessageOfAVMIsReported(t *testing.T) {
+	for message, reason := range map[string]string{
+		`{"failed":{"message":"another cache file"}}`: "another cache file",
+		`{"want":{"position":1,"size":1}}`:            "is invalid",
+		`{"goodbye":{}}`:                              "unknown message",
+	} {
+		// The order of the message and the disconnect varies in the server.
+		for range 100 {
+			kiln := attach(t, imageOf(t, numbered(1)))
+			kiln.Say("%s", message)
+			kiln.Disconnect()
+			if err := kiln.End(); err == nil || !strings.Contains(err.Error(), reason) {
+				t.Fatalf("%s: got the error %v", message, err)
+			}
+		}
+	}
+}

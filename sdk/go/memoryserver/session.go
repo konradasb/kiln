@@ -89,7 +89,7 @@ func converse(
 	hello := message.Hello
 	switch {
 	case message.Failed != nil:
-		return fmt.Errorf("Kiln failed: %s", message.Failed.Message)
+		return messagesocket.InPacket(fmt.Errorf("Kiln failed: %s", message.Failed.Message))
 	case hello == nil:
 		return errors.New("the first message is not `hello`")
 	case !slices.Contains(hello.Versions, firstVersion) && !slices.Contains(hello.Versions, reconnectionVersion):
@@ -172,13 +172,13 @@ func (s *session) run(ctx context.Context, received <-chan []byte) error {
 		case packet := <-received:
 			message, err := messagesocket.Parse[fromKiln](packet)
 			if err != nil {
-				return err
+				return messagesocket.InPacket(err)
 			}
 			if message.Complete != nil {
 				return nil
 			}
 			if err := s.answer(message); err != nil {
-				return err
+				return messagesocket.InPacket(err)
 			}
 		}
 	}

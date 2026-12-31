@@ -53,6 +53,11 @@ func newSocket(connection *net.UnixConn) (Connection, error) {
 
 func (s *socket) Receive() ([]byte, error) {
 	size, _, _, _, err := s.ReadMsgUnix(s.buffer, nil)
+	if errors.Is(err, syscall.ECONNRESET) {
+		// Linux reports once that Kiln has not read all messages of the server. The last
+		// messages of Kiln follow.
+		size, _, _, _, err = s.ReadMsgUnix(s.buffer, nil)
+	}
 	switch {
 	case errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET):
 		return nil, ErrClosed

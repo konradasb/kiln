@@ -124,3 +124,23 @@ func FuzzMessages(f *testing.F) {
 		}
 	})
 }
+
+func TestTheLastMessageOfAVMIsReported(t *testing.T) {
+	server := &Server{Open: func(context.Context, VM) (*Memory, error) { return numbered(4), nil }}
+	for message, reason := range map[string]string{
+		`{"failed":{"message":"no memory"}}`: "no memory",
+		`{"taken":{"id":9}}`:                 "unknown offer 9",
+		`{"goodbye":{}}`:                     "unknown message",
+	} {
+		// The order of the message and the disconnect varies in the server.
+		for range 100 {
+			kiln := connect(t, t.Context(), server)
+			kiln.greet(4*pageSize, 4)
+			kiln.Say("%s", message)
+			kiln.Disconnect()
+			if err := kiln.End(); err == nil || !strings.Contains(err.Error(), reason) {
+				t.Fatalf("%s: got the error %v", message, err)
+			}
+		}
+	}
+}

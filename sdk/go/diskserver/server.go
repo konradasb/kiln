@@ -112,7 +112,7 @@ func (s *Server) converse(
 		case <-client.wake:
 		case packet := <-received:
 			if err := answer(image, client, packet); err != nil {
-				return err
+				return messagesocket.InPacket(err)
 			}
 		case <-ctx.Done():
 			return context.Cause(ctx)

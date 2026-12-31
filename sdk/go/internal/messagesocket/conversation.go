@@ -16,7 +16,9 @@ import (
 //
 // The context of converse ends with the connection. Its cause is then the result
 // of the conversation, except that Hold returns nil if the VM has closed the
-// connection. A panic of converse is an error, which is logged.
+// connection. An error of [InPacket] remains the result, because a VM that has
+// failed closes the connection at once. A panic of converse is an error, which
+// is logged.
 //
 // If the conversation fails, failed returns the last message for the VM. It
 // returns nil if the error is not a failure, and Hold then returns nil too.
@@ -44,7 +46,8 @@ func Hold(
 	_, err := callback.Call(log, func() (struct{}, error) { return struct{}{}, converse(ctx, received) })
 	// Errors that result from the end of the connection, such as a cancelled
 	// fetch, are not reported.
-	if cause := context.Cause(ctx); cause != nil {
+	var ofPacket packetError
+	if cause := context.Cause(ctx); cause != nil && !errors.As(err, &ofPacket) {
 		err = cause
 	}
 	if errors.Is(err, ErrClosed) {
@@ -64,11 +67,26 @@ func Hold(
 	return err
 }
 
+// packetError is an error that a packet of a VM contains or causes.
+type packetError struct{ error }
+
+func (e packetError) Unwrap() error { return e.error }
+
+// InPacket marks the error that a packet of a VM contains or causes, so that
+// [Hold] returns it even if the connection has ended. It returns nil for nil.
+func InPacket(err error) error {
+	if err == nil {
+		return nil
+	}
+	return packetError{err}
+}
+
 // Next waits for a message of a VM.
 func Next[Message comparable](ctx context.Context, received <-chan []byte) (Message, error) {
 	select {
 	case packet := <-received:
-		return Parse[Message](packet)
+		message, err := Parse[Message](packet)
+		return message, InPacket(err)
 	case <-ctx.Done():
 		var none Message
 		return none, context.Cause(ctx)
