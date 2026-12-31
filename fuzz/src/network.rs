@@ -5,16 +5,20 @@ use std::net::Ipv4Addr;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::sync::Arc;
 
-use arbitrary::Unstructured;
+use arbitrary::{Arbitrary, Unstructured};
 use kiln_event_loop::Worker;
-use kiln_net::{FrameStream, Link, Network, NetworkLimits, NetworkSettings, Tap};
+use kiln_net::{DhcpScope, FrameStream, Link, Network, NetworkLimits, NetworkSettings, Tap};
 use kiln_packet_filter::{PacketFilter, Surroundings};
 use kiln_units::MacAddress;
 
 use crate::device_session::{self, HostSide, Request, any_request};
+use crate::dhcp::{LEASE, Sent};
 
 /// The number of queue pairs of a tap device with several.
 const PAIRS: usize = 3;
+
+/// The size of the header before each frame of the guest.
+const VIRTIO_HEADER_SIZE: usize = 12;
 
 /// The host side of a network with a tap device, with a socket for each queue.
 struct FarEnds(Vec<UnixDatagram>);
@@ -90,7 +94,8 @@ pub fn network(data: &[u8]) {
     }
 }
 
-/// Creates a request of arbitrary bytes, or a command that selects a number of queue pairs.
+/// Creates a request of arbitrary bytes, a command that selects a number of queue pairs, or a DHCP
+/// request.
 fn frame_or_command(bytes: &mut Unstructured<'_>) -> arbitrary::Result<Request> {
     if bytes.ratio(1, 8)? {
         let count = bytes.int_in_range(0..=PAIRS + 1)?;
@@ -98,6 +103,13 @@ fn frame_or_command(bytes: &mut Unstructured<'_>) -> arbitrary::Result<Request> 
         return Ok(Request {
             content: vec![4, 0, count, 0],
             room: 1,
+        });
+    }
+    if bytes.ratio(1, 8)? {
+        let frame = Sent::arbitrary(bytes)?.bytes();
+        return Ok(Request {
+            content: [vec![0; VIRTIO_HEADER_SIZE], frame].concat(),
+            room: 0,
         });
     }
     any_request(bytes)
@@ -122,6 +134,15 @@ fn run(link: Link, far: &mut impl HostSide<Network>, input: &mut Unstructured<'_
     }
     if input.arbitrary().unwrap_or(false) {
         device = device.with_metadata(Arc::default());
+    }
+    if input.arbitrary().unwrap_or(false) {
+        let is_filtered = input.arbitrary().unwrap_or(false);
+        let scope = if is_filtered {
+            DhcpScope::Filtered
+        } else {
+            DhcpScope::Always
+        };
+        device = device.with_lease(LEASE, scope);
     }
     device_session::run(device, &worker, far, frame_or_command, input);
 }

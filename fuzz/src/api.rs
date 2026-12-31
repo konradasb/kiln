@@ -5,6 +5,7 @@ use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::sync::LazyLock;
 
 use arbitrary::Arbitrary;
 use kiln_api::{
@@ -14,6 +15,18 @@ use kiln_api::{
 use kiln_test_files::TestDirectory;
 
 use kiln_unix_socket::{MAX_PASSED_FILES, send_with_files};
+
+/// The paths of all operations for the VM `a` and its device `b`, and some unusual paths.
+static PATHS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let document = kiln_api::openapi_document();
+    let paths = document["paths"].as_object().unwrap().keys();
+    let paths = paths.map(|path| path.replace("{vm}", "a").replace("{id}", "b"));
+    let unusual = ["/v1/vms/%61/stop", "/v1/vms?a=b", "/v1/vms//", "*"];
+    let paths: Vec<_> = paths.chain(unusual.map(str::to_owned)).collect();
+    assert!(paths.len() <= 256, "the index of a path is one byte");
+    assert!(!paths.concat().contains('{'), "a path has an unknown part");
+    paths
+});
 
 /// The maximum number of times that the server is run for one piece of input.
 const MAX_TURNS: usize = 1000;
@@ -79,22 +92,6 @@ impl Message<'_> {
     /// Returns the two pieces of the message.
     fn pieces(&self) -> (Vec<u8>, Vec<u8>) {
         const METHODS: [&str; 6] = ["GET", "POST", "PUT", "DELETE", "get", "PATCH"];
-        const PATHS: [&str; 14] = [
-            "/v1/vms",
-            "/v1/vms/a",
-            "/v1/vms/a/start",
-            "/v1/vms/a/pause",
-            "/v1/vms/a/console",
-            "/v1/vms/a/events",
-            "/v1/vms/a/snapshots",
-            "/v1/vms/a/forks",
-            "/v1/vms/%61/stop",
-            "/v1/openapi.json",
-            "/v1/version",
-            "/v1/vms?a=b",
-            "/v1/vms//",
-            "*",
-        ];
         let (head, body, cut) = match self {
             Self::Any(bytes) => return (bytes.to_vec(), Vec::new()),
             Self::Request {
@@ -122,7 +119,7 @@ impl Message<'_> {
                     ""
                 };
                 let method = METHODS[usize::from(*method) % METHODS.len()];
-                let path = PATHS[usize::from(*path) % PATHS.len()];
+                let path = &PATHS[usize::from(*path) % PATHS.len()];
                 let head = format!(
                     "{method} {path} HTTP/1.1\r\nContent-Length: {length}\r\n{expectation}{upgrade}{headers}\r\n"
                 );

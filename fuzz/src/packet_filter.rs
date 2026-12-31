@@ -42,8 +42,22 @@ enum Action<'data> {
     TakeDenial,
     /// Minutes pass.
     Wait(u8),
-    /// The filter is replaced by one with the same state, as by a restore.
-    Restore,
+    /// The filter is replaced by one with the same state, as by a restore. The VM continues after
+    /// this many minutes.
+    Restore(u8),
+    /// The VM is paused for this many minutes.
+    Pause(u8),
+    /// The guest sends a packet of any protocol to an address that is not permitted.
+    Other {
+        /// The protocol.
+        protocol: u8,
+        /// The flags and the offset of the fragment.
+        fragment: u16,
+        /// The content of the packet.
+        content: &'data [u8],
+    },
+    /// The guest asks for a name, and the name server responds with the address of this name.
+    LookUp(u8),
 }
 
 /// The variable parts in the header of a message.
@@ -156,6 +170,27 @@ impl Session {
         }
     }
 
+    /// Looks up a name, which must permit its address if the rules permit the name.
+    fn look_up(&mut self, name: usize) {
+        let header = Header { port: 0, id: 0 };
+        let question = header.message(1, 0, name);
+        let question = frame([GUEST, NAME_SERVER], [0, 53], &question);
+        // Several copies of a question can be in flight.
+        let is_sent = self.sends(&question);
+        assert_eq!(is_sent, PERMITTED[name], "the question for the name {name}");
+        let mut answer = header.message(0x81, 1, name);
+        let record = Record {
+            owner: u8::try_from(name).unwrap(),
+            content: Content::Address,
+            seconds: 1,
+        };
+        record.append_to(&mut answer);
+        let answer = frame([NAME_SERVER, GUEST], [53, 0], &answer);
+        self.filter.note_response(&answer, self.now);
+        let is_reachable = self.sends(&frame([GUEST, address_of(name)], [1, 443], &[]));
+        assert!(is_reachable || !is_sent, "the address of the name {name}");
+    }
+
     /// Runs an action.
     fn act(&mut self, action: Action<'_>) {
         let to_server = [GUEST, NAME_SERVER];
@@ -191,13 +226,40 @@ impl Session {
                 assert!(denial.is_none_or(|frame| frame.len() <= QUESTION_SIZE));
             }
             Action::Wait(minutes) => self.now += Duration::from_mins(minutes.into()),
-            Action::Restore => {
+            Action::LookUp(asked) => self.look_up(name(asked)),
+            Action::Restore(minutes) => {
+                self.filter.begin_pause(self.now);
                 let resolved = self.filter.resolved();
                 self.filter = filter();
                 self.filter.restore(resolved.clone(), self.now);
                 assert_eq!(self.filter.resolved(), resolved);
+                self.end_pause(minutes);
+            }
+            Action::Pause(minutes) => {
+                self.filter.begin_pause(self.now);
+                self.end_pause(minutes);
+            }
+            Action::Other {
+                protocol,
+                fragment,
+                content,
+            } => {
+                let mut frame = frame([GUEST, [10, 0, 0, 1]], [1, 443], content);
+                frame[12 + 14 + 6..][..2].copy_from_slice(&fragment.to_be_bytes());
+                frame[12 + 14 + 9] = protocol;
+                assert!(!self.sends(&frame), "a packet leaves");
             }
         }
+    }
+
+    /// Continues the VM after a pause of this many minutes, during which no address expires.
+    fn end_pause(&mut self, minutes: u8) {
+        let resolved = self.filter.resolved();
+        self.now += Duration::from_mins(minutes.into());
+        self.filter.end_pause(self.now);
+        self.filter.begin_pause(self.now);
+        assert_eq!(self.filter.resolved(), resolved);
+        self.filter.end_pause(self.now);
     }
 
     /// Checks what the guest can reach.

@@ -190,26 +190,34 @@ pub fn compressed_kernel(data: &[u8]) {
     if let Some(image) = image {
         image.check(&file, &kernel);
     }
+    // A valid frame must be recognised and decoded, unless the file is too small for a kernel, or
+    // has the magic number of an uncompressed one. A changed boot image can hide it.
+    let is_named = matches!(input.program, Program::None | Program::Zstandard);
+    let has_header = kernel.len() >= HEADER_SIZE && !kernel[56..].starts_with(b"ARM\x64");
+    let is_kernel = is_named && image.is_none() && has_header;
+    let is_valid = is_kernel && matches!(input.data, Data::Frame(_));
     match find(&file) {
         Ok(Some(Kernel::Compressed(kernel))) => {
             let limit = ByteSize::from_bytes(u64::from(input.limit % (16 << 20)));
-            check(&kernel, limit, &input.data, &data);
+            let is_decoded = check(&kernel, limit, &input.data, &data);
+            let fits = input.data.content().len() <= limit.as_usize();
+            assert!(is_decoded || !is_valid || !fits, "a valid frame is refused");
         }
-        Ok(_) => {}
+        Ok(_) => assert!(!is_valid, "a valid frame is not recognised"),
         Err(error) => assert_ne!(error.to_string(), ""),
     }
 }
 
 /// Decodes a kernel, and compares it with the output of another decoder. `bytes` is the compressed
-/// data.
-fn check(kernel: &CompressedKernel<'_>, limit: ByteSize, data: &Data<'_>, bytes: &[u8]) {
+/// data. Returns whether the decoder has accepted it.
+fn check(kernel: &CompressedKernel<'_>, limit: ByteSize, data: &Data<'_>, bytes: &[u8]) -> bool {
     let mut memory = Memory::default();
     let decoded = kernel.decode(&mut memory, limit);
     let memory = memory.0;
     assert!(memory.len() <= limit.as_usize());
     let header = kernel.header();
     let Ok(size) = decoded else {
-        return;
+        return false;
     };
     assert_eq!(size.as_usize(), memory.len());
     if let Ok(header) = header {
@@ -224,4 +232,5 @@ fn check(kernel: &CompressedKernel<'_>, limit: ByteSize, data: &Data<'_>, bytes:
             .map(|mut decoder| decoder.read_to_end(&mut expected).is_ok());
         assert!(!read.unwrap_or(false) || memory == expected);
     }
+    true
 }

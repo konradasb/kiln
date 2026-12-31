@@ -6,9 +6,9 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use arbitrary::{Arbitrary, Unstructured};
@@ -219,6 +219,7 @@ pub fn file_server(data: &[u8]) {
         Ok(true) => Access::ReadOnly,
         _ => Access::ReadWrite,
     };
+    let initial = entries(&shared);
     let mut server = Server::start(&directory, access);
     server.0.restore(None).unwrap();
     for number in 0.. {
@@ -273,6 +274,31 @@ pub fn file_server(data: &[u8]) {
     assert_eq!(outside, "outside");
     if access == Access::ReadOnly {
         assert_eq!(fs::read_to_string(shared.join("file")).unwrap(), "content");
-        assert_eq!(fs::read_dir(shared).unwrap().count(), 3);
+        assert_eq!(entries(&shared), initial);
     }
+}
+
+/// Returns the paths and the attributes of a directory and of everything in it, except for the
+/// times of accesses. Each change of an extended attribute also changes a time.
+fn entries(path: &Path) -> Vec<(PathBuf, [i64; 9])> {
+    let metadata = fs::symlink_metadata(path).unwrap();
+    let attributes = [
+        i64::try_from(metadata.ino()).unwrap(),
+        metadata.mode().into(),
+        metadata.uid().into(),
+        metadata.gid().into(),
+        i64::try_from(metadata.nlink()).unwrap(),
+        metadata.mtime(),
+        metadata.mtime_nsec(),
+        metadata.ctime(),
+        metadata.ctime_nsec(),
+    ];
+    let mut all = vec![(path.to_owned(), attributes)];
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path).unwrap() {
+            all.extend(entries(&entry.unwrap().path()));
+        }
+    }
+    all.sort_unstable();
+    all
 }
