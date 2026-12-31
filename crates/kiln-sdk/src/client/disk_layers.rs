@@ -81,7 +81,8 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the file cannot be opened, if the VM does not exist, is on another host or is not
-    /// forkable, or if the file does not contain exactly these layers. The VM is unchanged then.
+    /// forkable, or if the file does not contain exactly these layers. The VM is unchanged after an
+    /// [`Error::Problem`].
     pub fn use_merged_layer(
         &self,
         name: &str,

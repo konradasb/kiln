@@ -42,7 +42,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// disk cannot be used. The VM is unchanged then.
+    /// disk cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_disk(&self, name: &str, mut disk: DiskSpec) -> Result<Vm, Error> {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
@@ -71,7 +71,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// disk cannot be used. The VM is unchanged then.
+    /// disk cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_disk_with_files(&self, name: &str, request: AddDisk<OwnedFd>) -> Result<Vm, Error> {
         let id = request.disk.id.clone();
         let mut files = Vec::new();
@@ -89,7 +89,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// card has no tap device or cannot be used. The VM is unchanged then.
+    /// card has no tap device or cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_network(&self, name: &str, mut network: NetworkSpec) -> Result<Vm, Error> {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
@@ -105,7 +105,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// card cannot be used. The VM is unchanged then.
+    /// card cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_network_with_files(
         &self,
         name: &str,
@@ -142,7 +142,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// directory cannot be shared. The VM is unchanged then.
+    /// directory cannot be shared. The VM is unchanged after an [`Error::Problem`].
     pub fn add_share(&self, name: &str, mut share: ShareSpec) -> Result<Vm, Error> {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
@@ -159,7 +159,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// directory cannot be shared. The VM is unchanged then.
+    /// directory cannot be shared. The VM is unchanged after an [`Error::Problem`].
     pub fn add_share_with_files(
         &self,
         name: &str,
@@ -192,7 +192,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host, does not support hotplug or has private
-    /// memory, or if the back end cannot be used. The VM is unchanged then.
+    /// memory, or if the back end cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_vhost_user(&self, name: &str, mut device: VhostUserSpec) -> Result<Vm, Error> {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
@@ -209,7 +209,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host, does not support hotplug or has private
-    /// memory, or if the back end cannot be used. The VM is unchanged then.
+    /// memory, or if the back end cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_vhost_user_with_files(
         &self,
         name: &str,
@@ -246,7 +246,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// image cannot be used. The VM is unchanged then.
+    /// image cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_pmem(&self, name: &str, mut device: PmemSpec) -> Result<Vm, Error> {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
@@ -263,7 +263,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// image cannot be used. The VM is unchanged then.
+    /// image cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_pmem_with_files(&self, name: &str, request: AddPmem<OwnedFd>) -> Result<Vm, Error> {
         let id = request.pmem.id.clone();
         let mut files = Vec::new();
@@ -282,7 +282,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// device cannot be passed through. The VM is unchanged then.
+    /// device cannot be passed through. The VM is unchanged after an [`Error::Problem`].
     pub fn add_host_device(&self, name: &str, mut device: HostDeviceSpec) -> Result<Vm, Error> {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
@@ -299,7 +299,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
-    /// device cannot be passed through. The VM is unchanged then.
+    /// device cannot be passed through. The VM is unchanged after an [`Error::Problem`].
     pub fn add_host_device_with_files(
         &self,
         name: &str,
