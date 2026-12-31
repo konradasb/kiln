@@ -21,7 +21,8 @@ use kiln_sdk::{Error as ClientError, MAX_PASSED_FILES};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 
 use super::change::Change;
-use super::{BackgroundVm, PATIENCE, last_words};
+use super::launching::last_words;
+use super::{BackgroundVm, PATIENCE};
 use crate::failure::Failure;
 use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::{Claim, RuntimeDirectory};
