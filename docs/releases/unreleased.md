@@ -1035,3 +1035,5 @@ the release page on GitHub shows this text.
 - The debugger no longer reports a hit of a removed watchpoint for a later one at the same address.
 - The file of a merge that the host did not complete, for example after a loss of power, is refused as
   an overlay. It looked like an empty overlay.
+- A `kiln run` or `kiln create` of an image that fails no longer deletes the files of a VM that another
+  command creates with the same name at that moment.

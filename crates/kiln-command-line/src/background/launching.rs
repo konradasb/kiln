@@ -29,30 +29,44 @@ const MAX_LAST_WORDS: usize = 2048;
 impl BackgroundVm {
     /// Creates the VM for a spec with a name, without starting it.
     pub(crate) fn create(spec: VmSpec) -> Result<CreatedVm, Failure> {
-        Self::create_with(spec, Lifetime::OfVm, || Ok(()))
+        Self::create_with(spec, Lifetime::OfVm, || Ok(|| {}))
     }
 
     /// Creates the VM like [`BackgroundVm::create`], for a process with this lifetime. `prepare` is
-    /// called after the name of the VM has been reserved, and before the process starts. After a
-    /// signal such as Ctrl-C, neither its process nor its directory remains.
-    pub(crate) fn create_with(
-        mut spec: VmSpec,
+    /// called after the name of the VM has been reserved, and before the process starts. It returns
+    /// a function that reverts it. If the creation fails, this function is called while the name is
+    /// still reserved, because another VM can have the name directly afterwards.
+    ///
+    /// After a signal such as Ctrl-C, neither its process nor its directory remains.
+    pub(crate) fn create_with<Revert: FnOnce()>(
+        spec: VmSpec,
         lifetime: Lifetime,
-        prepare: impl FnOnce() -> Result<(), Failure>,
+        prepare: impl FnOnce() -> Result<Revert, Failure>,
     ) -> Result<CreatedVm, Failure> {
         let name = spec.name.as_deref().unwrap_or_default();
         let directory = RuntimeDirectory::of_user().vm(name);
+        Self::create_in(directory, spec, lifetime, prepare)
+    }
+
+    /// Implements [`BackgroundVm::create_with`] for this directory.
+    fn create_in<Revert: FnOnce()>(
+        directory: VmDirectory,
+        mut spec: VmSpec,
+        lifetime: Lifetime,
+        prepare: impl FnOnce() -> Result<Revert, Failure>,
+    ) -> Result<CreatedVm, Failure> {
         complete_spec(&mut spec, &directory)?;
         check_inherited(&spec.descriptors())?;
         let signals = DeferredSignals::block()?;
         let claim = directory.claim()?;
         if let Some(lock) = claim.lock() {
-            prepare()?;
+            let revert = prepare()?;
             let vm = Self {
                 lifetime,
                 ..Self::new(claim.directory().clone())
             };
-            vm.launch(lock, &CreateVm::new(spec), &signals)?;
+            vm.launch(lock, &CreateVm::new(spec), &signals)
+                .inspect_err(|_| revert())?;
         }
         Ok(CreatedVm {
             vm: Self::new(claim.keep()),
@@ -209,5 +223,31 @@ pub(super) fn last_words(log: &Path) -> String {
         "the VM process ended immediately".to_owned()
     } else {
         format!("the VM process ended immediately: {words}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn a_failed_creation_is_reverted_before_another_vm_can_have_the_name() {
+        let parent = TestDirectory::new("failed-creation");
+        let directory = RuntimeDirectory::at(parent.to_path_buf()).vm("web");
+        let mut spec = VmSpec::default();
+        spec.boot.kernel = Some("/no-kernel".into());
+        let while_reverted = Cell::new(None);
+        let revert = || while_reverted.set(Some(directory.clone().claim().map(drop)));
+        // The process of the VM is this test program, which refuses the arguments.
+        let created =
+            BackgroundVm::create_in(directory.clone(), spec, Lifetime::OfVm, || Ok(revert));
+        assert_eq!(created.unwrap_err().code, ErrorCode::ProcessNotStarted);
+        let failure = while_reverted.take().unwrap().unwrap_err();
+        assert_eq!(failure.code, ErrorCode::NameTaken);
+        directory.claim().unwrap();
     }
 }

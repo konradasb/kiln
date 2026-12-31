@@ -306,15 +306,10 @@ impl ImageVm {
         // The signals stay blocked until the files are removed.
         let signals = DeferredSignals::block()?;
         let files = self.files()?;
-        let mut has_files = false;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
             files.write(Some(&self.initramfs))?;
-            has_files = true;
-            Ok(())
+            Ok(|| files.remove_after_failure())
         });
-        if created.is_err() && has_files {
-            files.remove_after_failure();
-        }
         Ok(created?.with_signals(signals))
     }
 
