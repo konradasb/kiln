@@ -127,8 +127,14 @@ impl CreatedFiles {
     pub(super) fn keep_used(mut self, spec: Option<&VmSpec>) {
         self.paths.retain(|path| match spec {
             Some(spec) => {
+                // Another fork makes the overlay a layer.
                 let mut disks = spec.disks.iter();
-                !disks.any(|disk| disk.overlay.as_ref() == Some(path))
+                !disks.any(|disk| {
+                    disk.overlay
+                        .iter()
+                        .chain(&disk.layers)
+                        .any(|used| used == path)
+                })
             }
             None => fs::metadata(path).is_ok_and(|file| file.len() == 0),
         });

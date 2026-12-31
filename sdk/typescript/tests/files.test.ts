@@ -638,6 +638,26 @@ describe("forks", () => {
     assert.deepEqual(await names(directory), ["o.1"]);
   });
 
+  test("a fork without a response keeps the layers of the parent", async (t) => {
+    const directory = await newDirectory(t);
+    const path = (name: string) => join(directory, name);
+    const disk = { id: "disk0", path: "/root" };
+    let vm = vmDocument([{ ...disk, overlay: path("o") }]);
+    const { client } = await fakeKiln(t, ({ line }) => {
+      if (line.startsWith("GET")) {
+        return [200, vm];
+      }
+      if (line.startsWith("POST")) {
+        // Another client forks the parent before the question for its overlays.
+        vm = vmDocument([{ ...disk, overlay: path("o.9"), layers: [path("o"), path("o.1")] }]);
+      }
+      return "";
+    });
+    const child: Child = { name: "a", socket: path("a.s") };
+    await assert.rejects(client.fork("web", [child]), ConnectionLostError);
+    assert.deepEqual(await names(directory), ["o.1"]);
+  });
+
   test("a failed fork leaves no files", async (t) => {
     const attempts: [Answer, typeof ProblemError | typeof ConnectionLostError][] = [
       [[404, NOT_FOUND], ProblemError],

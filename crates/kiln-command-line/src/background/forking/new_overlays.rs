@@ -88,7 +88,12 @@ impl NewOverlays {
             };
             let now = now.and_then(|spec| spec.disks.iter().find(|now| now.id == disk.id));
             let is_used = match now {
-                Some(now) => now.overlay.as_ref() == Some(new),
+                // Another client can have forked the VM since, which makes the overlay a layer.
+                Some(now) => now
+                    .overlay
+                    .iter()
+                    .chain(&now.layers)
+                    .any(|used| used == new),
                 // The state is unknown. An overlay with data must not be lost.
                 None if fs::metadata(new).is_ok_and(|file| file.len() > 0) => true,
                 None => {
@@ -237,6 +242,14 @@ mod tests {
         let layers = [PathBuf::from("/first"), path("web.overlay.7")];
         assert_eq!(parent.disks[0].layers, layers);
         assert!(path("web.overlay.4").exists());
+
+        // Another client has forked the VM meanwhile.
+        let mut own = NewOverlays::default();
+        own.create(&parent, None, names).unwrap();
+        now.disks[0].overlay = Some(path("web.overlay.6"));
+        now.disks[0].layers = vec![path("web.overlay.5")];
+        assert!(own.settle(&mut parent.clone(), Some(&now)));
+        assert!(path("web.overlay.5").exists());
 
         let mut child = parent.clone();
         of_child.describe(&mut child);

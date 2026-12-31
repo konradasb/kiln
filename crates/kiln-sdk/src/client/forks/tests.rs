@@ -208,6 +208,26 @@ fn a_fork_without_a_response_keeps_the_overlays_of_the_parent() {
     }
 }
 
+/// Another client has forked the parent between the lost response and the question for overlays.
+#[test]
+fn a_fork_without_a_response_keeps_the_layers_of_the_parent() {
+    let served = Served::start();
+    let directory = Directory::new();
+    let mut vm = served.client.create(&directory.request()).unwrap();
+    let disk = &mut vm.spec.disks[0];
+    disk.layers.push(directory.path("o.1"));
+    disk.overlay = Some(directory.path("o.2"));
+    let path = socket();
+    let listener = UnixListener::bind(&path).unwrap();
+    let answering = thread::spawn(move || serve_without_forks(&listener, &vm, 3));
+    let child = vec![directory.child("a")];
+    let error = Client::new(&path).fork("web", child, &ForkOptions::default());
+    assert!(matches!(error, Err(Error::Interrupted(_))), "{error:?}");
+    answering.join().unwrap();
+    fs::remove_file(path).unwrap();
+    assert_eq!(directory.names(), ["o.1"]);
+}
+
 #[test]
 fn a_fork_by_a_busy_parent_keeps_the_empty_overlays() {
     let served = Served::start();

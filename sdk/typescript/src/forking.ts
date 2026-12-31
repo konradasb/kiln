@@ -340,8 +340,10 @@ function withOverlay(vm: Vm): DiskSpec[] {
   );
 }
 
+/** Returns the overlays of a VM, including those that another fork has made layers. */
 function overlaysOf(vm: Vm): Set<string> {
-  return new Set((vm.spec.disks ?? []).flatMap(({ overlay }) => overlay ?? []));
+  const disks = vm.spec.disks ?? [];
+  return new Set(disks.flatMap(({ overlay, layers }) => [overlay ?? [], layers ?? []].flat()));
 }
 
 function overlayPaths(overlays: Record<string, NewOverlay> | undefined): string[] {

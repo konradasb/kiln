@@ -645,6 +645,21 @@ class ForkTest(FakeTest):
         # The parent may continue with the new overlay.
         self.assertEqual(self.names(), ["web.o.1", "web.o.2"])
 
+    def test_a_fork_without_a_response_keeps_the_layers_of_the_parent(self) -> None:
+        def respond(request: Request) -> Answer:
+            if request.line.startswith("GET"):
+                return 200, self.vm
+            if request.line.startswith("POST"):
+                # Another client forks the parent before the question for its overlays.
+                layers = [self.path("web.o.1"), self.path("web.o.2")]
+                disk = {"id": "disk0", "path": "/root", "overlay": self.path("web.o.9")}
+                self.vm = vm_document([{**disk, "layers": layers}])
+            return b""
+
+        with self.assertRaises(kiln.ConnectionLostError):
+            self.kiln(respond).fork("web", [kiln.Child("a", self.path("a.s"))])
+        self.assertEqual(self.names(), ["web.o.1", "web.o.2"])
+
     def test_a_failed_fork_leaves_no_files(self) -> None:
         child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))
         with self.assertRaises(kiln.ProblemError):

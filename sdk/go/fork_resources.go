@@ -85,6 +85,10 @@ func (r *resources) removeUnused(ctx context.Context, c *Client, name string, of
 	case err == nil:
 		for _, disk := range vm.Spec.Disks {
 			used[disk.Overlay] = true
+			// Another fork makes the overlay a layer.
+			for _, layer := range disk.Layers {
+				used[layer] = true
+			}
 		}
 	case ctx.Err() != nil:
 		// The VM is still busy, possibly with the request.

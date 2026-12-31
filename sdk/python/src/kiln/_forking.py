@@ -74,7 +74,7 @@ class Forking:
             )
         result = Forks(vm=answer.vm, children=[])
         # If the guest had written no data, the VM keeps its overlay.
-        used = {disk.overlay for disk in answer.vm.spec.disks}
+        used = _overlays_of(answer.vm)
         unused = [disk.overlay for disk in self.request.disks.values() if disk.overlay not in used]
         for child, sent, forked in zip(
             self._children, self.request.children, answer.children, strict=True
@@ -131,7 +131,7 @@ class Forking:
         is_known = False
         try:
             vm = self._new_client(self._parent, _PATIENCE).vm(self._vm.name)
-            used = {disk.overlay for disk in vm.spec.disks}
+            used = _overlays_of(vm)
             is_known = True
         except TimeoutError:
             # The VM is still busy, possibly with the fork.
@@ -274,6 +274,11 @@ class Forking:
 def _has_overlay(disk: models.DiskSpec) -> bool:
     """Returns whether the writes of the guest go to an overlay."""
     return bool(disk.overlay or disk.temporary_overlay)
+
+
+def _overlays_of(vm: models.Vm) -> set[str | None]:
+    """Returns the overlays of a VM, including those that another fork has made layers."""
+    return {path for disk in vm.spec.disks for path in [disk.overlay, *disk.layers]}
 
 
 def _has_content(path: str) -> bool:

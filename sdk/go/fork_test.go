@@ -149,6 +149,33 @@ func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
 	}
 }
 
+// Another client has forked the parent between the lost response and the
+// question for its overlays.
+func TestAForkWithoutAResponseKeepsTheLayersOfTheParent(t *testing.T) {
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	disk := `[{"id":"disk0","path":"/root","overlay":"` + in("o") + `"}]`
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") {
+			return 200, vmDocument(disk)
+		}
+		// The children must not seem to exist.
+		for _, file := range request.files {
+			file.Close()
+		}
+		disk = `[{"id":"disk0","path":"/root","overlay":"` + in("o.9") +
+			`","layers":["` + in("o") + `","` + in("o.1") + `"]}]`
+		return 0, ""
+	})
+	child := Child{Name: "a", Socket: in("a.sock")}
+	if _, err := client.Fork(t.Context(), "web", []Child{child}); err == nil {
+		t.Error("the fork has succeeded")
+	}
+	if names := directoryNames(t, directory); names != "o.1" {
+		t.Error(names)
+	}
+}
+
 func TestAForkByABusyParentKeepsTheEmptyOverlays(t *testing.T) {
 	defer func(patience time.Duration) { cleanupPatience = patience }(cleanupPatience)
 	cleanupPatience = 50 * time.Millisecond
