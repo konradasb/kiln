@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use kiln_hypervisor::{
     ClockReading, Debugging, DeviceAccess, FloatingPointRegister, HypervisorError, RegisterId,
     StatisticsSource, Vcpu, VcpuAvailability, VcpuClock, VcpuInterrupter, VcpuRegisters, VcpuStart,
-    VcpuState, VcpuStop, host_counter,
+    VcpuState, VcpuStop,
 };
 
 use crate::exits::{MissedAccess, Next};
@@ -367,17 +367,16 @@ impl Vcpu for FrameworkVcpu {
     }
 
     fn clock(&self, at: &ClockReading) -> Result<VcpuClock, HypervisorError> {
-        let counter = host_counter().wrapping_sub(self.machine.counter_offset());
+        let offset = self.machine.counter_offset();
         Ok(VcpuClock {
-            virtual_counter: counter.wrapping_sub(ticks_since(at)),
+            virtual_counter: at.host_counter.wrapping_sub(offset),
             // The framework has no offset for this counter.
             physical_counter: None,
         })
     }
 
     fn set_clock(&self, clock: &VcpuClock, at: &ClockReading) -> Result<(), HypervisorError> {
-        let counter = clock.virtual_counter.wrapping_add(ticks_since(at));
-        let offset = host_counter().wrapping_sub(counter);
+        let offset = at.host_counter.wrapping_sub(clock.virtual_counter);
         let shared = &self.machine.counter_offset;
         shared.store(offset, Ordering::Relaxed);
         Ok(())
@@ -397,9 +396,4 @@ impl Vcpu for FrameworkVcpu {
 
     /// Has no effect, because the guest has no paravirtual clock.
     fn report_pause(&self) {}
-}
-
-/// Returns the ticks of the counter since an earlier instant.
-fn ticks_since(at: &ClockReading) -> u64 {
-    host_counter().wrapping_sub(at.host_counter)
 }

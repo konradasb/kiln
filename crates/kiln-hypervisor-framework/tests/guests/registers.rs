@@ -103,14 +103,19 @@ fn constant_registers_cannot_change() {
 #[ignore = "needs Hypervisor.framework"]
 fn the_counter_continues_from_its_saved_value() {
     let mut guest = Guest::new(&[report_counter(), power_off()]);
-    let at = guest.vm.clock().unwrap();
+    let vm = guest.vm.clone();
+    let mut at = vm.clock().unwrap();
     let clock = VcpuClock {
         virtual_counter: 1 << 40,
         physical_counter: None,
     };
     let vcpu = guest.vcpu();
-    vcpu.set_clock(&clock, &at).unwrap();
-    assert!(vcpu.clock(&at).unwrap().virtual_counter.abs_diff(1 << 40) < 1000);
+    // The counter has one value at an instant, however long the calls take.
+    for _ in 0..1000 {
+        at = vm.clock().unwrap();
+        vcpu.set_clock(&clock, &at).unwrap();
+        assert_eq!(vcpu.clock(&at).unwrap(), clock);
+    }
 
     std::thread::sleep(Duration::from_millis(20));
     let accesses = guest.run();
