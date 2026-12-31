@@ -70,7 +70,12 @@ impl DataUser {
             return Ok(Some(Self::Elsewhere));
         }
         let mut lost = runtime_directory.restore_all()?.into_iter();
-        Ok(lost.find(|lost| lost.name != files.name()).map(Self::Lost))
+        if let Some(lost) = lost.find(|lost| lost.name != files.name()) {
+            return Ok(Some(Self::Lost(lost)));
+        }
+        // A VM in the foreground has no record in the store, and neither has a VM that has migrated
+        // to another host.
+        Ok(remains_locked(files).then_some(Self::Elsewhere))
     }
 }
 
@@ -97,8 +102,7 @@ pub(super) fn remove_unless_needed(files: &VmFiles) -> Result<(), Failure> {
              `kiln rm {name}` later"
         ));
     }
-    // After a migration, the VM at the destination can lack a record in this store.
-    if user.is_none() && !remains_locked(files) {
+    if user.is_none() {
         files.remove()?;
     }
     Ok(())
@@ -136,9 +140,7 @@ impl BackgroundVm {
         let Some(_reserved) = directory.reserve()? else {
             return Ok(false);
         };
-        let user = DataUser::of(&files)?;
-        let user = user.or_else(|| files.is_locked().then_some(DataUser::Elsewhere));
-        if let Some(user) = user {
+        if let Some(user) = DataUser::of(&files)? {
             let is_lost = matches!(user, DataUser::Lost(_));
             // `kiln rm` cannot remove either of two VMs with damaged records first.
             let fix = "repair the record of that VM, or delete the file if you do not need the VM";
