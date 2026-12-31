@@ -44,10 +44,10 @@ pub enum OverlayError {
     /// The overlay is being frozen, and is not durable yet.
     #[error("the overlay is still being frozen after a fork of its VM")]
     Freezing,
-    /// A live migration has not completed the overlay.
+    /// A live migration or a merge has not completed the overlay.
     #[error(
-        "the overlay is incomplete, because the migration that copied it did not finish; delete \
-         the file"
+        "the overlay is incomplete, because the migration or merge that wrote it did not finish; \
+         delete the file"
     )]
     Incomplete,
     /// The overlay is used as a layer, but is still writable.

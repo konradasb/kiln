@@ -159,7 +159,8 @@ impl Overlay {
     }
 
     /// Creates an overlay in an empty file, as the target of a merge of these layers. After the
-    /// merge, the new layer can replace the original ones, also below existing overlays.
+    /// merge, the new layer can replace the original ones, also below existing overlays. Until
+    /// [`Self::finish_freeze`], the file cannot be used as an overlay.
     ///
     /// # Errors
     ///
@@ -176,7 +177,7 @@ impl Overlay {
             Layers::on_top_of(layers.below(), layers.base_sector_count()),
         );
         file.set_len(layout.file_size())?;
-        merged.size.write_header(file, State::Writable)?;
+        merged.size.write_header(file, State::Incomplete)?;
         Ok(merged)
     }
 

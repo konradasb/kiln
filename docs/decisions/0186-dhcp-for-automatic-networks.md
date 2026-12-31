@@ -27,8 +27,8 @@ A DHCP server had been deferred, because it was assumed that Linux guests apply 
 
 **Userspace networks** use the same server. passt and gvproxy have their own, but a network policy
 drops the requests, which are broadcasts, before they arrive there. A guest with an initramfs then
-had no address. With `socket`, Kiln answers only if the card has a policy, because the network stack
-of the user can assign other addresses.
+had no address. With `socket`, Kiln answers only while the card has a policy, because the network
+stack of the user can assign other addresses. The policy of a running VM can change.
 
 **No `ip=` with an initramfs.** The kernel of a distribution contains no driver for the network
 card, and loads it from the initramfs. `ip=` then delayed the boot:

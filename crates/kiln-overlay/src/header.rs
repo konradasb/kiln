@@ -29,7 +29,7 @@ pub(crate) enum State {
     Frozen,
     /// The overlay does not change any more, but may not be durable yet.
     Freezing,
-    /// The overlay is the copy of another one that a live migration has not completed.
+    /// The overlay is the target of a live migration or a merge that is not complete.
     Incomplete,
 }
 

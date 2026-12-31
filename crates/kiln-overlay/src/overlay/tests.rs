@@ -326,6 +326,9 @@ fn layers_are_only_replaced_by_the_same_content() {
     let layers = frozen(&second, layers, 5..15);
     let mut overlay = Overlay::open(&top, COUNT, layers.clone(), WhenNew::Create).unwrap();
     let mut target = Overlay::for_merged(&merged, &layers).unwrap();
+    // The merge can end here, for example at a loss of power.
+    let error = open(&merged).unwrap_err();
+    assert!(matches!(error, OverlayError::Incomplete), "{error}");
     target.insert(0..15);
     target.finish_freeze(&merged).unwrap();
     let replaced = layers.with_lowest_merged(2, &merged).unwrap();
@@ -345,7 +348,7 @@ fn layers_are_only_replaced_by_the_same_content() {
     let error = refusal(1, &merged);
     assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");
     let error = refusal(2, &other);
-    assert!(matches!(error, OverlayError::NotFrozen), "{error}");
+    assert!(matches!(error, OverlayError::Incomplete), "{error}");
     target.finish_freeze(&other).unwrap();
     let error = refusal(2, &other);
     assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");

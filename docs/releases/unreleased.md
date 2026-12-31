@@ -1033,3 +1033,5 @@ the release page on GitHub shows this text.
 - A guest that causes traps while the debugger does not read can no longer increase the memory use of
   the VM process without limit.
 - The debugger no longer reports a hit of a removed watchpoint for a later one at the same address.
+- The file of a merge that the host did not complete, for example after a loss of power, is refused as
+  an overlay. It looked like an empty overlay.
