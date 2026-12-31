@@ -40,12 +40,7 @@ impl Vm {
         if !disk.referenced_files.is_empty() {
             return Err(HotplugError::ReferencedFiles);
         }
-        let mut spec = self.spec.clone();
-        check_id(&spec, disk.id.as_deref())?;
-        spec.disks.push(disk);
-        spec.name_devices();
-        check_new(&spec)?;
-        let disk = spec.disks.pop().ok_or(HotplugError::Ended)?;
+        let (spec, disk) = self.check_new(DeviceKind::Disk, disk, |spec| &mut spec.disks)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_disk(spec, disk, files))?;
         self.plug(device)
@@ -79,12 +74,7 @@ impl Vm {
         if expected != given {
             return Err(HotplugError::Vhost { expected, given });
         }
-        let mut spec = self.spec.clone();
-        check_id(&spec, card.id.as_deref())?;
-        spec.networks.push(card);
-        spec.name_devices();
-        check_new(&spec)?;
-        let card = spec.networks.pop().ok_or(HotplugError::Ended)?;
+        let (spec, card) = self.check_new(DeviceKind::Network, card, |spec| &mut spec.networks)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_network(spec, card, network))?;
         self.plug(device)
@@ -136,12 +126,7 @@ impl Vm {
     /// is invalid, and if the directory cannot be served.
     pub fn add_share(&mut self, share: ShareSpec, directory: &OwnedFd) -> Result<(), HotplugError> {
         self.check_hotplug()?;
-        let mut spec = self.spec.clone();
-        check_tag(&spec, share.tag.as_deref())?;
-        spec.shares.push(share);
-        spec.name_devices();
-        check_new(&spec)?;
-        let share = spec.shares.pop().ok_or(HotplugError::Ended)?;
+        let (spec, share) = self.check_new(DeviceKind::Share, share, |spec| &mut spec.shares)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_share(spec, share, directory))?;
         self.plug(device)
@@ -165,12 +150,8 @@ impl Vm {
         files: HostDeviceFiles,
     ) -> Result<(), HotplugError> {
         self.check_hotplug()?;
-        let mut spec = self.spec.clone();
-        check_id(&spec, device.id.as_deref())?;
-        spec.host_devices.push(device);
-        spec.name_devices();
-        check_new(&spec)?;
-        let device = spec.host_devices.pop().ok_or(HotplugError::Ended)?;
+        let (spec, device) =
+            self.check_new(DeviceKind::Host, device, |spec| &mut spec.host_devices)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.take_host_device(spec, device, files))?;
         self.plug_with(|parts| parts.plug_host_device(device))
@@ -220,6 +201,27 @@ impl Vm {
             VmState::Running | VmState::Paused => Ok(()),
             state => Err(HotplugError::NoGuest { state }),
         }
+    }
+
+    /// Checks a new device of this kind before anything is created for it, and assigns its ID.
+    /// Returns the spec of the VM, which does not contain the device yet, and the device.
+    /// `devices` returns the list for the device in a spec.
+    fn check_new<T>(
+        &self,
+        kind: DeviceKind,
+        device: T,
+        devices: fn(&mut VmSpec) -> &mut Vec<T>,
+    ) -> Result<(VmSpec, T), HotplugError> {
+        let mut spec = self.spec.clone();
+        devices(&mut spec).push(device);
+        if let Some(id) = kind.ids(&spec).last().copied().flatten() {
+            check_unused(&self.spec, kind, id)?;
+        }
+        spec.name_devices();
+        spec.validate()?;
+        check_features(&spec)?;
+        let device = devices(&mut spec).pop().ok_or(HotplugError::Ended)?;
+        Ok((spec, device))
     }
 
     /// Connects a device to the guest.
@@ -274,30 +276,17 @@ fn create<T>(create: impl FnOnce() -> Result<T, MachineError>) -> Result<T, Hotp
     Ok(try_in_span("device.create", create)?)
 }
 
-/// Checks a spec with a new device, before anything is created for the device.
-fn check_new(spec: &VmSpec) -> Result<(), HotplugError> {
-    spec.validate()?;
-    Ok(check_features(spec)?)
-}
-
-/// Checks that no removable device has the explicit ID of a new device. The tag of a shared
-/// directory may be the same.
-fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
-    check_unused(spec, id, &DeviceKind::WITH_DISTINCT_IDS)
-}
-
-/// Checks that no removable device has the explicit tag of a new shared directory. The ID of
-/// another device counts too, because `kiln device rm` accepts both.
-fn check_tag(spec: &VmSpec, tag: Option<&str>) -> Result<(), HotplugError> {
-    check_unused(spec, tag, &DeviceKind::ALL)
-}
-
-/// Checks that no device of these kinds has this explicit ID.
-fn check_unused(spec: &VmSpec, id: Option<&str>, kinds: &[DeviceKind]) -> Result<(), HotplugError> {
-    match id {
-        Some(id) if kinds.iter().any(|kind| kind.ids(spec).contains(&Some(id))) => {
-            Err(HotplugError::Exists { id: id.to_owned() })
-        }
-        _ => Ok(()),
+/// Checks that no other device has the explicit ID of a new device of this kind.
+///
+/// The ID can be the same as the tag of a shared directory. A new tag, however, differs from all
+/// IDs, because `kiln device rm` accepts both.
+fn check_unused(spec: &VmSpec, kind: DeviceKind, id: &str) -> Result<(), HotplugError> {
+    let kinds: &[DeviceKind] = match kind {
+        DeviceKind::Share => &DeviceKind::ALL,
+        _ => &DeviceKind::WITH_DISTINCT_IDS,
+    };
+    if kinds.iter().any(|kind| kind.ids(spec).contains(&Some(id))) {
+        return Err(HotplugError::Exists { id: id.to_owned() });
     }
+    Ok(())
 }

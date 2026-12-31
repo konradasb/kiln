@@ -2,8 +2,8 @@
 
 use kiln_spec::VhostUserSpec;
 
-use super::{HotplugError, check_id, check_new, create};
-use crate::{BackEndFiles, Vm};
+use super::{HotplugError, create};
+use crate::{BackEndFiles, DeviceKind, Vm};
 
 impl Vm {
     /// Adds a vhost-user device to the running guest, which detects it without a rescan. The spec
@@ -23,12 +23,8 @@ impl Vm {
         back_end: BackEndFiles,
     ) -> Result<(), HotplugError> {
         self.check_hotplug()?;
-        let mut spec = self.spec.clone();
-        check_id(&spec, device.id.as_deref())?;
-        spec.vhost_user.push(device);
-        spec.name_devices();
-        check_new(&spec)?;
-        let device = spec.vhost_user.pop().ok_or(HotplugError::Ended)?;
+        let (spec, device) =
+            self.check_new(DeviceKind::VhostUser, device, |spec| &mut spec.vhost_user)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_vhost_user(spec, device, back_end))?;
         self.plug(device)

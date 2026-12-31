@@ -4,8 +4,8 @@ use std::os::fd::OwnedFd;
 
 use kiln_spec::PmemSpec;
 
-use super::{HotplugError, check_id, check_new, create};
-use crate::Vm;
+use super::{HotplugError, create};
+use crate::{DeviceKind, Vm};
 
 impl Vm {
     /// Adds a pmem device to the running guest, which detects it without a rescan. The spec of the
@@ -21,12 +21,7 @@ impl Vm {
     /// and if the guest cannot address the image.
     pub fn add_pmem(&mut self, device: PmemSpec, image: OwnedFd) -> Result<(), HotplugError> {
         self.check_hotplug()?;
-        let mut spec = self.spec.clone();
-        check_id(&spec, device.id.as_deref())?;
-        spec.pmem.push(device);
-        spec.name_devices();
-        check_new(&spec)?;
-        let device = spec.pmem.pop().ok_or(HotplugError::Ended)?;
+        let (spec, device) = self.check_new(DeviceKind::Pmem, device, |spec| &mut spec.pmem)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_pmem(spec, device, image))?;
         self.plug(device)
