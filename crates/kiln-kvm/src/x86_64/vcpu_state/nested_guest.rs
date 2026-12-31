@@ -18,14 +18,24 @@ const NO_ADDRESS: u64 = u64::MAX;
 /// The size of the header of the state.
 const HEADER: usize = size_of::<kvm_nested_state>();
 
+/// Returns the nested state of a vCPU in the format of KVM, or `None` if the host does not support
+/// nested virtualisation.
+fn current(vcpu: &VcpuFd) -> Result<Option<KvmNestedStateBuffer>, HypervisorError> {
+    let mut state = KvmNestedStateBuffer::default();
+    match vcpu.nested_state(&mut state) {
+        Ok(_) => Ok(Some(state)),
+        Err(error) if [libc::EINVAL, libc::ENOTTY].contains(&error.errno()) => Ok(None),
+        // The state of a nested guest must not be lost.
+        Err(error) => Err(refused("read the nested virtualisation state")(error)),
+    }
+}
+
 /// Reads the nested state of a vCPU. Returns `None` if the guest does not use nested
 /// virtualisation.
 pub(super) fn read(vcpu: &VcpuFd) -> Result<Option<NestedGuest>, HypervisorError> {
-    let mut state = KvmNestedStateBuffer::default();
-    if vcpu.nested_state(&mut state).is_err() {
-        // The host does not support nested virtualisation.
+    let Some(state) = current(vcpu)? else {
         return Ok(None);
-    }
+    };
     if state.as_bytes().get(..HEADER) == none(&state).as_bytes().get(..HEADER) {
         return Ok(None);
     }
@@ -62,11 +72,9 @@ fn to_kvm(state: &NestedGuest) -> Result<KvmNestedStateBuffer, HypervisorError> 
 
 /// Resets the nested state of a vCPU. This terminates a running nested guest.
 pub(super) fn leave(vcpu: &VcpuFd) -> Result<(), HypervisorError> {
-    let mut state = KvmNestedStateBuffer::default();
-    if vcpu.nested_state(&mut state).is_err() {
-        // The host does not support nested virtualisation.
+    let Some(state) = current(vcpu)? else {
         return Ok(());
-    }
+    };
     vcpu.set_nested_state(&none(&state))
         .map_err(refused("reset the nested virtualisation state"))
 }
