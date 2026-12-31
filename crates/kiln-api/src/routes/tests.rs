@@ -534,3 +534,23 @@ fn the_documents_in_the_guides_are_valid() {
         }
     }
 }
+
+/// The server postpones such a request while the guest waits for its memory.
+#[test]
+fn snapshots_and_dumps_as_a_stream_pause_the_guest() {
+    for (operation, body, is_pausing) in [
+        (Operation::Save, json!({ "stream": {} }), true),
+        (Operation::Save, json!({ "stream": { "fd": 0 } }), true),
+        (
+            Operation::Save,
+            json!({ "state": { "fd": 0 }, "memory": { "fd": 1 } }),
+            false,
+        ),
+        (Operation::Dump, json!({ "stream": {} }), true),
+        (Operation::Dump, json!({ "stream": { "fd": 0 } }), true),
+        (Operation::Dump, json!({ "file": { "fd": 0 } }), false),
+    ] {
+        let bytes = body.to_string().into_bytes();
+        assert_eq!(operation.pauses_guest(&bytes), is_pausing, "{body}");
+    }
+}

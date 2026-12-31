@@ -17,7 +17,9 @@ use schemars::{Schema, SchemaGenerator};
 use crate::event_stream::{self, EventStream};
 use crate::http::{Request, Response, malformed};
 use crate::upgraded_connection::{Line, Protocol};
-use crate::{Action, CreateSnapshot, PauseProgress, Problem, Version, VmService, request_span};
+use crate::{
+    Action, CreateDump, CreateSnapshot, PauseProgress, Problem, Version, VmService, request_span,
+};
 use operations::{perform, read};
 pub(crate) use table::ROUTES;
 
@@ -158,19 +160,21 @@ impl Operation {
         )
     }
 
-    /// Returns whether the operation pauses the guest before it returns. Other snapshots first copy
-    /// the memory of the running guest.
+    /// Returns whether the operation pauses the guest before it returns. A snapshot or a dump does
+    /// so for a stream, also if the stream goes to a file. Otherwise, it first copies the memory of
+    /// the running guest.
     fn pauses_guest(self, body: &[u8]) -> bool {
         match self {
             Self::Act(Action::Pause)
             | Self::Add(_)
             | Self::MergeUnlistedLayers
             | Self::UseMergedLayer
-            | Self::Dump
             | Self::Fork
             | Self::Upgrade(Protocol::Debugger) => true,
-            Self::Save => read::<CreateSnapshot>(body)
-                .is_ok_and(|request| request.response() == SnapshotResponse::Stream),
+            Self::Save => {
+                read::<CreateSnapshot>(body).is_ok_and(|request| request.stream.is_some())
+            }
+            Self::Dump => read::<CreateDump>(body).is_ok_and(|request| request.stream.is_some()),
             _ => false,
         }
     }
