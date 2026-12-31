@@ -283,6 +283,28 @@ fn only_used_pages_are_read() {
 }
 
 #[test]
+fn cleared_memory_is_not_allocated() {
+    let memory = memory();
+    for page in [3, 258] {
+        memory.write(address(page), &7_u64).unwrap();
+    }
+    // The range begins and ends within a page.
+    let (start, end) = (3 * 4096 + 1, PAGES * 4096 - 1);
+    memory.clear_part_of_whole_file(start, end - start).unwrap();
+    let used = [3..4, 258..259].map(|pages| pages.start * 4096..pages.end * 4096);
+    assert_eq!(memory.used_positions().unwrap(), used);
+    assert_eq!(memory.read::<u64>(address(3)).unwrap(), 7);
+    assert_eq!(memory.read::<u64>(address(258)).unwrap(), 0);
+    memory.clear_part_of_whole_file(0, PAGES * 4096).unwrap();
+    assert_eq!(memory.read::<u64>(address(3)).unwrap(), 0);
+    for (position, bytes) in [(0, PAGES * 4096 + 1), (PAGES * 4096, 1), (u64::MAX, 1)] {
+        memory
+            .clear_part_of_whole_file(position, bytes)
+            .unwrap_err();
+    }
+}
+
+#[test]
 fn many_used_ranges_are_found() {
     let layout = [RamRange {
         start: GuestAddress::new(0),

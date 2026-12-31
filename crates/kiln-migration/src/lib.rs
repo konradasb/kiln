@@ -32,7 +32,7 @@ use thiserror::Error;
 
 pub use destination::{ArrivingVm, MigrationSink, TakenVm};
 pub use message::{GuestState, MAX_PARTS, MAX_SECTORS, Offer, Refusal, SECTOR_BYTES};
-pub use source::{DepartingVm, Handover, SentVm};
+pub use source::{DepartingVm, Handover, MAX_SILENCE, SentVm};
 
 /// The version of the protocol that this crate speaks.
 const PROTOCOL_VERSION: u32 = 1;

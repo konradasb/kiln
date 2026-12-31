@@ -94,16 +94,22 @@ impl Mapping {
             .unwrap_or_else(|| Err(beyond()))
     }
 
-    /// Writes zeros to the pages of a range with other content.
-    pub(super) fn write_zeros(&self, range: Range<usize>) -> io::Result<()> {
+    /// Writes zeros to the pages of a range with other content. The range can begin and end within
+    /// a page.
+    pub(crate) fn write_zeros(&self, range: Range<usize>) -> io::Result<()> {
         let end = range.end.min(self.length);
-        for offset in range.step_by(PAGE_SIZE) {
-            let size = PAGE_SIZE.min(end.abs_diff(offset));
+        let mut offset = range.start;
+        while offset < end {
+            let in_page = offset % PAGE_SIZE;
+            let page = offset.saturating_sub(in_page);
+            let size = end.abs_diff(offset).min(PAGE_SIZE.abs_diff(in_page));
             // A write to a page of a file would allocate memory for its copy.
-            if self.is_zero(offset, size) != Some(true) {
+            let page_size = PAGE_SIZE.min(self.length.abs_diff(page));
+            if self.is_zero(page, page_size) != Some(true) {
                 let zeros = ZEROS.get(..size).ok_or_else(beyond)?;
                 self.write(offset, zeros).ok_or_else(beyond)?;
             }
+            offset = offset.saturating_add(size);
         }
         Ok(())
     }

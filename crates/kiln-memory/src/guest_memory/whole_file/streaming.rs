@@ -4,7 +4,7 @@ use std::ops::{ControlFlow, Range};
 
 use kiln_units::{ByteSize, GuestAddress};
 
-use super::PIECE;
+use super::{PIECE, RegionPart};
 use crate::{GuestMemory, MemoryError};
 
 impl GuestMemory {
@@ -70,24 +70,31 @@ impl GuestMemory {
         }
     }
 
-    /// Fills the memory at these positions of the file with zeros.
+    /// Fills the memory at these positions of the file with zeros. Pages without other content are
+    /// not written, so that the host does not allocate them.
     ///
     /// # Errors
     ///
     /// Fails if the range extends beyond the end of the file. The range may be partially filled
     /// then.
     pub fn clear_part_of_whole_file(&self, position: u64, bytes: u64) -> Result<(), MemoryError> {
-        const ZEROS: [u8; 4096] = [0; 4096];
-        let end = position.checked_add(bytes);
-        let end = end.ok_or_else(|| out_of_bounds(position, &[]))?;
-        let mut position = position;
-        while position < end {
-            let left = usize::try_from(end.saturating_sub(position)).unwrap_or(usize::MAX);
-            let zeros = ZEROS.get(..left).unwrap_or(&ZEROS);
-            self.write_to_part_of_whole_file(position, zeros)?;
-            position = position.saturating_add(ByteSize::from_usize(zeros.len()).as_u64());
+        let beyond = || MemoryError::OutOfBounds {
+            address: GuestAddress::new(position),
+            size: ByteSize::from_bytes(bytes),
+        };
+        let end = position.checked_add(bytes).ok_or_else(beyond)?;
+        let mut left = bytes;
+        for part in self.parts_in_regions(position..end) {
+            let RegionPart {
+                region, offsets, ..
+            } = part;
+            let size = ByteSize::from_usize(offsets.len());
+            let cleared = region.mapping.write_zeros(offsets.clone());
+            cleared.map_err(|_| beyond())?;
+            region.mark_written(offsets.start, size);
+            left = left.saturating_sub(size.as_u64());
         }
-        Ok(())
+        if left == 0 { Ok(()) } else { Err(beyond()) }
     }
 }
 

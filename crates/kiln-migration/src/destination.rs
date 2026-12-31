@@ -183,7 +183,7 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
                     sink.read_memory(&parts, start, self.messages.input())?;
                 }
                 Message::Zeros { parts } if state.is_none() => {
-                    for part in checked_parts(&parts)? {
+                    for part in checked_zeros(&parts)? {
                         sink.clear_memory(part)?;
                     }
                 }
@@ -341,6 +341,17 @@ fn checked_parts(parts: &[Part]) -> Result<Vec<Range<u64>>, MigrationError> {
     positions
         .filter(|parts| parts.len() <= MAX_PARTS)
         .ok_or(MigrationError::Damaged("a part of the memory is invalid"))
+}
+
+/// Returns the parts of the memory in a message that contain zeros. Parts with content are limited
+/// by the data that follows them. These could otherwise cover the whole memory many times.
+fn checked_zeros(parts: &[Part]) -> Result<Vec<Range<u64>>, MigrationError> {
+    let parts = checked_parts(parts)?;
+    if parts.is_sorted_by(|part, next| part.end <= next.start) {
+        Ok(parts)
+    } else {
+        Err(MigrationError::Damaged("parts of the memory overlap"))
+    }
 }
 
 /// Returns the sectors of an overlay in a message, which fit into a buffer of [`PIECE_BYTES`].

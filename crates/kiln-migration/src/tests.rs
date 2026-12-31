@@ -461,6 +461,10 @@ fn messages_out_of_order_are_refused() {
         ),
         ("{\"pages\":{\"parts\":[[0,0],[1048576,1]]}}\n", "outside"),
         ("{\"zeros\":{\"parts\":[[1048576,1]]}}\n", "outside"),
+        (
+            "{\"zeros\":{\"parts\":[[0,8192],[4096,4096]]}}\n",
+            "overlap",
+        ),
         ("{\"state\":{\"bytes\":0}}\n{\"sync\":{}}\n", "unexpected"),
         (
             "{\"state\":{\"bytes\":0}}\n{\"sectors\":{\"disk\":0,\"parts\":[]}}\n",
@@ -521,7 +525,8 @@ fn data_outside_the_rest_of_a_disk_is_refused() {
 
 #[test]
 fn a_message_with_the_most_parts_fits_into_a_line() {
-    let parts = vec![1 << 60..(1 << 60) + (1 << 20); MAX_PARTS];
+    let starts = (1_u64 << 60..).step_by(1 << 20).take(MAX_PARTS);
+    let parts: Vec<_> = starts.map(|start| start..start + (1 << 20)).collect();
     let mut bytes = Vec::new();
     let accepted = &b"{\"accepted\":{}}\n"[..];
     let mut vm = DepartingVm::offer(accepted, &mut bytes, &offer(b"{}")).unwrap();

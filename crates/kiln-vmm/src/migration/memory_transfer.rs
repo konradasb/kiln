@@ -7,7 +7,7 @@ use std::ops::{ControlFlow, Range};
 use std::time::{Duration, Instant};
 
 use kiln_memory::{GuestMemory, IoBuffers, PageRun};
-use kiln_migration::{DepartingVm, MAX_PARTS};
+use kiln_migration::{DepartingVm, MAX_PARTS, MAX_SILENCE};
 use kiln_snapshot::PAGE_SIZE;
 use kiln_units::ByteSize;
 
@@ -16,10 +16,6 @@ use crate::SnapshotError;
 
 /// The size at which a message is complete. The other side is idle until a message arrives.
 const MESSAGE_SIZE: ByteSize = ByteSize::from_mib(1);
-
-/// The time after which a sender without content sends a message. The destination gives up after
-/// 10 s, and the source can need longer to read a large memory that contains only zeros.
-const MAX_SILENCE: Duration = Duration::from_secs(2);
 
 /// The treatment of memory pages that contain only zeros.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

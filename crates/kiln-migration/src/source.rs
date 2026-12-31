@@ -2,11 +2,16 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use kiln_snapshot::{RecordReader, RecordWriter, Run, runs};
 
 use crate::message::{GuestState, Hello, Message, Offer, Part, Reply};
 use crate::{MigrationError, PROTOCOL_VERSION, Refusal};
+
+/// The time after which a source without content sends a message. The destination gives up after
+/// 10 s, and the source can need longer to read a large memory or disk that contains only zeros.
+pub const MAX_SILENCE: Duration = Duration::from_secs(2);
 
 /// A VM that the destination has accepted. The guest may run.
 #[derive(Debug)]
@@ -15,6 +20,10 @@ pub struct DepartingVm<R, W: Write> {
     replies: RecordReader<R>,
     /// The messages to the destination.
     messages: RecordWriter<W>,
+    /// The time of the last message about a disk.
+    last_disk_message: Instant,
+    /// The time after which a block of a disk is sent that could be omitted.
+    max_silence: Duration,
 }
 
 /// A VM whose contents have all arrived. The guest is paused, and still belongs to the source.
@@ -42,15 +51,22 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     ///
     /// Fails if the destination cannot run the VM, or if the connection fails.
     pub fn offer(replies: R, messages: W, offer: &Offer) -> Result<Self, MigrationError> {
-        let mut vm = Self {
-            replies: RecordReader::new(replies),
-            messages: RecordWriter::new(messages),
-        };
+        let mut vm = Self::new(replies, messages, MAX_SILENCE);
         let sent = vm.send_offer(offer);
         vm.explained(sent)?;
         match vm.read_reply()? {
             Reply::Accepted {} => Ok(vm),
             reply => Err(unexpected(reply)),
+        }
+    }
+
+    /// Returns a VM without any messages.
+    fn new(replies: R, messages: W, max_silence: Duration) -> Self {
+        Self {
+            replies: RecordReader::new(replies),
+            messages: RecordWriter::new(messages),
+            last_disk_message: Instant::now(),
+            max_silence,
         }
     }
 
@@ -175,17 +191,21 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     pub fn begin_disk(&mut self, id: &str, bytes: u64) -> Result<(), MigrationError> {
         let id = id.to_owned();
         let sent = self.messages.write_record(&Message::Disk { id, bytes });
+        self.last_disk_message = Instant::now();
         self.explained(sent)
     }
 
     /// Sends content of the current disk. Positions must increase. Blocks of zeros are omitted.
+    /// After a long silence, an empty block shows the destination that this host still exists.
     ///
     /// # Errors
     ///
     /// Fails if the connection fails, or if the destination has given up.
     pub fn send_disk_data(&mut self, position: u64, data: &[u8]) -> Result<(), MigrationError> {
+        let mut has_content = false;
         let sent = runs(data).try_for_each(|run| match run {
             Run::Content(part) => {
+                has_content = true;
                 let position = position.saturating_add(widened(part.start));
                 let content = data.get(part).ok_or(io::ErrorKind::InvalidInput)?;
                 let bytes = size_of(content);
@@ -195,6 +215,19 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
             }
             Run::Zeros(_) => Ok(()),
         });
+        let is_overdue = !has_content && self.last_disk_message.elapsed() >= self.max_silence;
+        let sent = sent.and_then(|()| {
+            if is_overdue {
+                let bytes = 0;
+                self.messages
+                    .write_record(&Message::Data { position, bytes })?;
+                self.messages.flush()?;
+            }
+            Ok(())
+        });
+        if has_content || is_overdue {
+            self.last_disk_message = Instant::now();
+        }
         self.explained(sent)
     }
 
@@ -279,4 +312,39 @@ fn size_of(data: &[u8]) -> u64 {
 /// Converts a length in memory.
 fn widened(length: usize) -> u64 {
     u64::try_from(length).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+
+    use super::*;
+
+    /// Returns the messages about a disk with 3 MiB of zeros that have left the buffer.
+    fn messages(max_silence: Duration) -> String {
+        const MIB: u64 = 1 << 20;
+        let (mut destination, source) = UnixStream::pair().unwrap();
+        let mut vm = DepartingVm::new(io::empty(), source, max_silence);
+        vm.begin_disk("root", 3 * MIB).unwrap();
+        for number in 0..3 {
+            vm.send_disk_data(number * MIB, &vec![0; 1 << 20]).unwrap();
+        }
+        // `vm` still exists, so the buffer has not been written at its end.
+        destination.set_nonblocking(true).unwrap();
+        let mut messages = Vec::new();
+        let end = destination.read_to_end(&mut messages).unwrap_err();
+        assert_eq!(end.kind(), ErrorKind::WouldBlock);
+        String::from_utf8(messages).unwrap()
+    }
+
+    #[test]
+    fn a_long_silence_ends_with_an_empty_block() {
+        assert_eq!(messages(Duration::MAX), "");
+        let messages = messages(Duration::ZERO);
+        let positions = [0, 1 << 20, 2 << 20];
+        let blocks = positions
+            .map(|position: u64| format!("{{\"data\":{{\"position\":{position},\"bytes\":0}}}}\n"));
+        let start = "{\"disk\":{\"id\":\"root\",\"bytes\":3145728}}\n";
+        assert_eq!(messages, format!("{start}{}", blocks.concat()));
+    }
 }

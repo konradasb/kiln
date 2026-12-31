@@ -79,6 +79,9 @@ list that VM, and commands use its URL.
   share while the guest runs, and again during the pause. The estimate therefore includes the
   duration of the last sync. The estimate does not include the
   contents of a `temporary_overlay`, which are copied entirely during the pause.
+- **`memory.prefault` can extend the pause beyond this limit.** The destination allocates the memory
+  during the copy. If the guest has used little of a large memory and the connection is fast, the
+  copy ends first, and the destination allocates the rest during the pause.
 - **Host resources can differ.** By default, the VM uses the same paths and tap devices as before.
   `--net`, `--vsock` and the other flags of [`kiln snapshot restore`](snapshots.md#restore) replace
   them. Open files such as `/dev/fd/5` are not possible.

@@ -816,13 +816,18 @@ the release page on GitHub shows this text.
   - The VM was a child of a fork, its parent was removed, and a new VM received the name of the
     parent.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
-  Previously, it allocated the memory that the guest had not used while the guest was paused,
-  regardless of `--max-pause`.
+  Previously, it always allocated the memory that the guest had not used while the guest was paused,
+  regardless of `--max-pause`. This is now necessary only if the copy ends first.
 - `kiln snapshot create` adds the initramfs of a `kiln run IMAGE` VM in the foreground. Previously, the
   snapshot lacked this file. A restored VM could then not start again, or did so with the command and
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- A migration no longer fails after 10 s if a temporary overlay contains many consecutive GiB of
+  zeros. The guest was paused during this time.
+- The destination of a migration no longer allocates memory for pages that the guest has filled with
+  zeros during the transfer. It could fall behind the source, and then extend the pause beyond
+  `--max-pause`.
 - `kiln device add` fails before it adds the device if the runtime directory is full. Previously, the
   guest had the device, but the VM lost it at its next start.
 - A refused fork or `kiln device add` no longer leaves a hidden file beside a disk with `direct_io`
