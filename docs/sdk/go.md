@@ -1500,7 +1500,7 @@ Run runs the command and waits until it has ended. The error is an [\*ExitError]
 func (c *Cmd) Signal(signal syscall.Signal) error
 ```
 
-Signal sends a signal to the command. It has no effect if the command has ended.
+Signal sends a signal to the command. It has no effect if the command has ended. While the command does not read its input, the signal waits behind this input.
 
 <a name="kiln.Cmd.Start"></a>
 #### func (\*Cmd) Start

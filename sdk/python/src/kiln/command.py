@@ -111,7 +111,10 @@ class Command:
         return self._code
 
     def send_signal(self, signal: int) -> None:
-        """Sends a signal to the command, by its number in Linux. It has no effect after the end."""
+        """Sends a signal to the command, by its number in Linux. It has no effect after the end.
+
+        While the command does not read its input, the signal waits behind this input.
+        """
         self._control({"signal": int(signal)})
 
     def resize(self, size: TerminalSize) -> None:

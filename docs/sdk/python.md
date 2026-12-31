@@ -1467,6 +1467,8 @@ send_signal(signal: int) -> None
 
 Sends a signal to the command, by its number in Linux. It has no effect after the end.
 
+While the command does not read its input, the signal waits behind this input.
+
 <a name="Command.resize"></a>
 #### Command.resize()
 

@@ -1520,7 +1520,8 @@ Ends the command at once, with all of its processes. [wait](#wait-1) then reject
 
 > **kill**(`signal?`): `Promise`\<`void`\>
 
-Sends the command a signal, `SIGTERM` by default. This does nothing if it has ended.
+Sends the command a signal, `SIGTERM` by default. This does nothing if it has ended. While the
+command does not read its input, the signal waits behind this input.
 
 ###### Parameters
 

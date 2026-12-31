@@ -126,7 +126,10 @@ export class Command {
     return this.#ending;
   }
 
-  /** Sends the command a signal, `SIGTERM` by default. This does nothing if it has ended. */
+  /**
+   * Sends the command a signal, `SIGTERM` by default. This does nothing if it has ended. While the
+   * command does not read its input, the signal waits behind this input.
+   */
   async kill(signal: NodeJS.Signals | number = "SIGTERM"): Promise<void> {
     const number = typeof signal === "number" ? signal : constants.signals[signal];
     await this.#control({ signal: number });

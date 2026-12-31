@@ -219,7 +219,8 @@ func (c *Cmd) Wait() error {
 }
 
 // Signal sends a signal to the command. It has no effect if the command has
-// ended.
+// ended. While the command does not read its input, the signal waits behind this
+// input.
 func (c *Cmd) Signal(signal syscall.Signal) error {
 	return c.control(commandControl{Signal: int(signal)})
 }
