@@ -579,7 +579,9 @@ fn a_directory_is_not_passed() {
     let handle = fuse::Opened::read_from_bytes(&opened.unwrap())
         .unwrap()
         .handle;
-    for _ in 0..2 {
+    // The kernel of a hostile guest can also open it as a file.
+    let as_file = guest.open(fuse::ROOT, OFlags::RDONLY).unwrap();
+    for handle in [handle, handle, as_file, as_file] {
         assert_eq!(guest.grant_for_read(handle), None);
     }
 }

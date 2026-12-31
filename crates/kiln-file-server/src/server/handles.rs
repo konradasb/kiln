@@ -5,7 +5,7 @@ use std::mem;
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
-use rustix::fs::OFlags;
+use rustix::fs::{FileType, OFlags};
 use rustix::io::Errno;
 
 use super::nodes::{MAX_NODES, Nodes, open_again};
@@ -135,8 +135,9 @@ impl Handles {
     /// Returns an open file for the device, which transfers its content itself from then on, and
     /// the flags for reopening the file.
     ///
-    /// Returns `None` for a directory, and for the first transfer of a file. Many files are small,
-    /// and closed after a single transfer. Passing the descriptor would only delay these.
+    /// Returns `None` for the first transfer of a file, and for everything but a regular file: a
+    /// hostile guest can open a directory as a file. Many files are small, and closed after a
+    /// single transfer. Passing the descriptor would only delay these.
     pub(super) fn file_to_share(
         &mut self,
         id: u64,
@@ -144,7 +145,7 @@ impl Handles {
     ) -> Option<(Rc<OwnedFd>, OFlags)> {
         let handle = self.by_number.get_mut(&id)?;
         let is_first = !mem::replace(&mut handle.has_transferred, true);
-        if is_first || handle.flags.contains(OFlags::DIRECTORY) {
+        if is_first || nodes.kind(handle.node) != Ok(FileType::RegularFile) {
             return None;
         }
         let flags = handle.flags;
