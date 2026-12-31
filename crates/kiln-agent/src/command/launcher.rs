@@ -107,15 +107,26 @@ fn prepare(mut arguments: impl Iterator<Item = OsString>) -> io::Result<process:
     // An agent that is the init process has a protection that is not for the command. Every process
     // can write a larger value than its own.
     let _ = fs::write("/proc/self/oom_score_adj", "0");
+    // Many images have a working directory that only root can enter, such as `/root`, together with
+    // another user. Like runc, the agent enters it before the change of the user. Root cannot enter
+    // some directories of other users on a network file system, so a second attempt follows.
+    let is_entered = match std::env::set_current_dir(&directory) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => false,
+        result => {
+            result.map_err(|error| explain("enter the working directory", &error))?;
+            true
+        }
+    };
     // The user is changed last, because only root can change the groups. This process has one
     // thread.
     set_thread_groups(&groups?)
         .and_then(|()| set_thread_res_gid(group, group, group))
         .and_then(|()| set_thread_res_uid(user, user, user))
         .map_err(|error| explain("change the user", &error.into()))?;
-    // This step requires the permissions of the new user.
-    std::env::set_current_dir(&directory)
-        .map_err(|error| explain("enter the working directory", &error))?;
+    if !is_entered {
+        std::env::set_current_dir(&directory)
+            .map_err(|error| explain("enter the working directory", &error))?;
+    }
     let mut command = process::Command::new(path);
     command.arg0(name).args(arguments);
     Ok(command)

@@ -170,6 +170,24 @@ fn a_program_has_the_configuration_of_its_image() {
     expect(&user, &outcome, 0, "$HOME");
 }
 
+/// Many images leave `/root` as the working directory, also for another user.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_program_can_start_in_a_directory_that_its_user_cannot_enter() {
+    let user = User::new();
+    import(&user, &json!({}));
+    user.kiln(&["run", "--detach", "--name=web", IMAGE, "sleep", "1000"]);
+    let prepare = "mkdir -m 700 /private; mkdir -m 700 /own; busybox chown 4000 /own";
+    user.kiln(&["exec", "web", "--", "sh", "-c", prepare]);
+    for directory in ["/private", "/own"] {
+        let how = ["exec", "--user=4000", "--directory", directory, "web", "--"];
+        let command = ["sh", "-c", "pwd; busybox id -u"];
+        let output = user.kiln(&[&how[..], &command].concat());
+        assert_eq!(output, format!("{directory}\n4000\n"));
+    }
+    user.kiln(&["rm", "--force", "web"]);
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn the_text_of_an_image_reaches_no_shell_and_no_kernel() {
