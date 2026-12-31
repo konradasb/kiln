@@ -4,7 +4,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 
 use super::*;
 use crate::connection::Connection;
-use crate::device::MAX_LOST;
+use crate::device::shared::MAX_LOST;
 
 /// The time in which a device that must not stop is observed.
 const PATIENCE: Duration = Duration::from_millis(300);

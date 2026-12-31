@@ -25,7 +25,7 @@ use kiln_virtio::{ActiveQueue, DriverSignal, Session, SessionOrigin};
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, ContactedBackEnd, RequestRecord, ServedQueue};
-use crate::device::Shared;
+use crate::device::shared::Shared;
 use crate::kinds::is_in_order;
 use crate::memory_updates::Progress as MemoryProgress;
 use continuation::continue_after_loss;
