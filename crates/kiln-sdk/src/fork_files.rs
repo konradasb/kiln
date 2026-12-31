@@ -206,7 +206,8 @@ pub(crate) fn create_twice_opened(path: &Path, page_cache: PageCache) -> io::Res
     match open_readable(path, page_cache) {
         Ok(readable) => Ok((writable, readable)),
         Err(error) => {
-            fs::remove_file(path)?;
+            // The first error is the cause.
+            let _ = fs::remove_file(path);
             Err(error)
         }
     }
