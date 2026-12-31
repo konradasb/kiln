@@ -166,7 +166,9 @@ impl Entries {
     /// Continues with the entry of this number.
     fn seek(&mut self, position: u64) -> Result<(), Errno> {
         self.next = position;
-        if let Some(index) = self.kept.index_of(position) {
+        // After `rewinddir`, a program expects the current entries.
+        let is_rewound = position == 0 && self.kept.end > 0;
+        if let Some(index) = self.kept.index_of(position).filter(|_| !is_rewound) {
             // The guest nearly always continues, so it no longer needs the entries before.
             for _ in 0..index {
                 self.kept.remove_first();
@@ -443,6 +445,22 @@ mod tests {
             let expected: Vec<_> = expected.map(|(_, name)| name.clone()).collect();
             assert_eq!(found, expected, "{removed:?}");
         }
+    }
+
+    #[test]
+    fn a_rewound_directory_has_its_current_entries() {
+        let files = TestDirectory::new("listings");
+        fs::write(files.join("old"), "").unwrap();
+        fs::write(files.join("older"), "").unwrap();
+        let directory = OwnedFd::from(File::open(&*files).unwrap());
+        let mut listings = Listings::new();
+        // The program does not read on until the end.
+        assert_eq!(names(&mut listings, 1, &directory, 0, usize::MAX).len(), 4);
+        fs::remove_file(files.join("old")).unwrap();
+        fs::write(files.join("new"), "").unwrap();
+        let mut found = names(&mut listings, 1, &directory, 0, usize::MAX);
+        found.sort();
+        assert_eq!(found, [".", "..", "new", "older"]);
     }
 
     #[test]
