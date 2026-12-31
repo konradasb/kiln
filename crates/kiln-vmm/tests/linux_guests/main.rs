@@ -75,6 +75,7 @@ mod lazy_restore;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod live_copies;
+mod log_output;
 mod machine;
 #[cfg(target_os = "linux")]
 mod memory_server;

@@ -27,6 +27,15 @@ pub(crate) fn write(text: &str) -> String {
     format!("echo {text} | busybox dd of=/dev/vdb bs=512 conv=sync oflag=direct 2>&1")
 }
 
+/// Waits until the guest can use a disk that was added as the second one, and runs a command that
+/// writes to it. The guest creates the name of a disk shortly before a program can open the disk.
+#[track_caller]
+fn write_to_added(socket: &Path, command: &str) {
+    wait_for(socket, "true </dev/vdb && echo open", "open");
+    let written = ask(socket, command);
+    assert!(written.ends_with("exit 0\n"), "{written}");
+}
+
 /// Reads the current contents of the second disk.
 pub(crate) const READ: &str = "echo 3 >/proc/sys/vm/drop_caches; busybox head -c 7 /dev/vdb";
 
@@ -202,18 +211,17 @@ fn a_removed_disk_reports_lost_writes() {
     // A new disk with the ID has nothing to do with the old one.
     vm.add_disk(disk.clone(), with_overlay(&disk)).unwrap();
     assert!(vm.lost_writes().is_empty());
-    wait_for(socket.path(), "ls /dev/vdb", "/dev/vdb");
-    ask(socket.path(), &write("written"));
+    write_to_added(socket.path(), &write("written"));
     vm.request_removal(DeviceKind::Disk, "data").unwrap();
     wait_for_removal(&mut vm);
     assert!(vm.lost_writes().is_empty());
 
     // The end of the VM completes the removal if the guest does not react.
     vm.add_disk(disk.clone(), with_overlay(&disk)).unwrap();
-    wait_for(socket.path(), "ls /dev/vdb", "/dev/vdb");
     // The overlay already has the first block, so only a write to another one can be lost.
-    let written = "echo another | busybox dd of=/dev/vdb bs=512 seek=1024 conv=sync oflag=direct";
-    ask(socket.path(), written);
+    let written =
+        "echo another | busybox dd of=/dev/vdb bs=512 seek=1024 conv=sync oflag=direct 2>&1";
+    write_to_added(socket.path(), written);
     vm.act(Action::Pause).unwrap();
     vm.request_removal(DeviceKind::Disk, "data").unwrap();
     with_full_storage(|| vm.kill());

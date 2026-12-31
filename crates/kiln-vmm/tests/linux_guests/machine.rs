@@ -12,11 +12,14 @@ use kiln_spec::{DiskSpec, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{ConsoleFiles, ConsoleOutput, MachineEvent, PausedMachine};
 
+use crate::log_output::show_warnings;
+
 /// The time limit for a guest. A boot takes less than a second without large transfers.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Returns a machine with 256 MiB of memory, and without optional devices.
 pub(crate) fn spec() -> VmSpec {
+    show_warnings();
     let mut spec = VmSpec::default();
     spec.boot.kernel = Some(lab_kernel());
     spec.memory.size = ByteSize::from_mib(256);
