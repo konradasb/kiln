@@ -12,11 +12,7 @@ use super::Failure;
 
 impl From<&MachineError> for Failure {
     fn from(error: &MachineError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
+        Self::of(error.code(), error, error.fix())
     }
 }
 
@@ -31,11 +27,7 @@ macro_rules! convert {
     ($($error:ty),+ $(,)?) => {
         $(impl From<$error> for Failure {
             fn from(error: $error) -> Self {
-                Self {
-                    code: error.code(),
-                    detail: error.to_string(),
-                    fix: error.fix(),
-                }
+                Self::of(error.code(), &error, error.fix())
             }
         })+
     };

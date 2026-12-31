@@ -1112,3 +1112,6 @@ the release page on GitHub shows this text.
   single request.
 - `kiln stop` uses the time limit with which the VM was created, and reports a VM as killed only after
   the kill.
+- Text from a snapshot or from the process of a VM can no longer contain control characters for the
+  terminal in the errors of all commands, in the output of `kiln snapshot create` and in that of
+  `kiln logs --kiln`.

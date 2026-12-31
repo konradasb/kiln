@@ -35,6 +35,16 @@ pub(crate) struct Failure {
 }
 
 impl Failure {
+    /// Returns the failure for an error whose text is one line. The text can contain names from a
+    /// file or from a process that is not trusted.
+    pub(crate) fn of(code: ErrorCode, error: &impl Display, fix: Option<String>) -> Self {
+        Self {
+            code,
+            detail: escape_line(&error.to_string()),
+            fix: fix.map(|fix| escape_line(&fix)),
+        }
+    }
+
     /// Returns the exit code of the process, as documented in `docs/INTERFACE.md`.
     pub(crate) fn exit_code(&self) -> ExitCode {
         match self.code.number() / 100 {
@@ -87,34 +97,23 @@ impl Display for Failure {
 
 impl From<SpecError> for Failure {
     fn from(error: SpecError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
+        Self::of(error.code(), &error, error.fix())
     }
 }
 
 impl From<StreamError> for Failure {
     fn from(error: StreamError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: None,
-        }
+        Self::of(error.code(), &error, None)
     }
 }
 
 impl From<ReceiveError> for Failure {
     fn from(error: ReceiveError) -> Self {
-        Self {
-            code: match &error {
-                ReceiveError::Stream(error) => error.code(),
-                ReceiveError::File(_) => ErrorCode::SnapshotNotWritten,
-            },
-            detail: error.to_string(),
-            fix: None,
-        }
+        let code = match &error {
+            ReceiveError::Stream(error) => error.code(),
+            ReceiveError::File(_) => ErrorCode::SnapshotNotWritten,
+        };
+        Self::of(code, &error, None)
     }
 }
 

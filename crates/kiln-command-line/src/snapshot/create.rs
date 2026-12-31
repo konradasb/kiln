@@ -18,6 +18,7 @@ use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::image_vm::{InitramfsCopy, VmFiles};
 use crate::named_vm::NamedVm;
+use crate::terminal_text::escape_line;
 
 /// The arguments of `kiln snapshot create`.
 #[derive(Debug, Args)]
@@ -98,7 +99,7 @@ impl Create {
             let snapshot = client.save(&self.directory, &options)?;
             drop(progress);
             // The snapshot must be complete even if nobody reads its ID.
-            let printed = writeln!(output, "{}", snapshot.id);
+            let printed = writeln!(output, "{}", escape_line(&snapshot.id));
             if let Some(initramfs) = initramfs {
                 initramfs.write_to(&self.directory)?;
             }
@@ -116,7 +117,7 @@ impl Create {
         let progress = ProgressLine::show(vm.client());
         let snapshot = vm.client().save_to_stream(&stream, &options)?;
         drop(progress);
-        writeln!(io::stderr(), "{}", snapshot.id)?;
+        writeln!(io::stderr(), "{}", escape_line(&snapshot.id))?;
         Ok(())
     }
 }

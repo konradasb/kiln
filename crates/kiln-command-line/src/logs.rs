@@ -19,6 +19,7 @@ use crate::events::is_last;
 use crate::failure::Failure;
 use crate::log_file::LogFile;
 use crate::session_threads::start_thread;
+use crate::terminal_text::EscapedOutput;
 
 /// The interval between checks for new output. A check is one system call on the log file, and
 /// sends no request to the process of the VM.
@@ -63,6 +64,14 @@ impl Logs {
                 let detail = format!("cannot read {}: {error}", path.display());
                 return Err(not_readable(&vm, &error, detail).into());
             }
+        };
+        // The process of the VM writes its messages, but the user expects those of Kiln.
+        let mut escaped;
+        let output: &mut dyn Write = if self.kiln {
+            escaped = EscapedOutput::new(output);
+            &mut escaped
+        } else {
+            output
         };
         let stop = self.follow.then(|| notice_stop(vm)).transpose()?;
         let mut is_last = stop.is_none();

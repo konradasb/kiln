@@ -23,6 +23,7 @@ use crate::log_file;
 use crate::parent_process::Dependence;
 use crate::runtime_directory::{Lock, RuntimeDirectory, VmDirectory};
 use crate::snapshot::{Contents, SnapshotSource};
+use crate::terminal_text::escape_line;
 
 impl BackgroundVm {
     /// Creates the VM for a spec with a name, without starting it.
@@ -210,7 +211,8 @@ impl BackgroundVm {
 /// Returns the end of a process's log as an error text.
 pub(super) fn last_words(log: &Path) -> String {
     let words = log_file::last_words(log);
-    let words: Vec<_> = words.trim().lines().map(message_of_line).collect();
+    let messages = words.trim().lines().map(message_of_line);
+    let words: Vec<_> = messages.map(|message| escape_line(&message)).collect();
     let words = words.join("\n");
     if words.is_empty() {
         "the VM process ended immediately".to_owned()
@@ -222,10 +224,21 @@ pub(super) fn last_words(log: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::fs;
 
     use kiln_test_files::TestDirectory;
 
     use super::*;
+
+    #[test]
+    fn the_last_words_cannot_control_the_terminal() {
+        let files = TestDirectory::new("last-words-of-vm");
+        let log = files.join("kiln.log");
+        let message = r#"{"level":"warn","message":"a\u001b[2J\n  fix: b"}"#;
+        fs::write(&log, format!("{message}\nwarn: \u{1b}c\n")).unwrap();
+        let expected = "the VM process ended immediately: a\\u001b[2J\\n  fix: b\nwarn: \\u001bc";
+        assert_eq!(last_words(&log), expected);
+    }
 
     #[test]
     fn a_failed_creation_is_reverted_before_another_vm_can_have_the_name() {

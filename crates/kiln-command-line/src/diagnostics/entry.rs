@@ -123,7 +123,8 @@ impl<'message> Entry<'message> {
     /// text of the guest.
     pub(super) fn to_text(&self) -> String {
         if let Some(text) = &self.text {
-            return text.clone();
+            // It can have several lines, but must not control the terminal.
+            return escape(text);
         }
         let message = escape_line(&self.message);
         format!("{}: {message}", self.level.as_str().to_ascii_lowercase())
@@ -251,6 +252,19 @@ mod tests {
         assert_eq!(json["fix"], "create it");
         assert_eq!(message_of_line(&line), "no `web`");
         assert_eq!(message_of_line("error: no `web`"), "no `web`");
+    }
+
+    #[test]
+    fn a_notice_and_a_failure_cannot_control_the_terminal() {
+        let notice = Entry::notice(format_args!("a\n{}", "\u{1b}[2J"));
+        assert_eq!(notice.to_text(), "a\n\\u001b[2J");
+        let failure = Failure {
+            code: ErrorCode::VmNotFound,
+            detail: "\u{9b}2J".to_owned(),
+            fix: None,
+        };
+        let text = Entry::failure(&failure).to_text();
+        assert!(text.starts_with("error: \\u009b2J\n"), "{text}");
     }
 
     #[test]

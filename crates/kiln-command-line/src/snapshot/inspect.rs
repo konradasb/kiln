@@ -149,21 +149,43 @@ pub(super) fn read(snapshot: &Path) -> Result<(Description, InspectedState), Fai
 
 /// Returns the failure for an invalid state.
 fn not_read(path: &Path, error: &ReadError) -> Failure {
-    Failure {
-        code: error.code(),
-        detail: format!("cannot read {}: {error}", path.display()),
-        fix: None,
-    }
+    let detail = format!("cannot read {}: {error}", path.display());
+    Failure::of(error.code(), &detail, None)
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use std::fs;
+
+    use kiln_test_files::TestDirectory;
+    use serde_json::{Value, json};
 
     use super::*;
 
     /// The state of a snapshot of Kiln 1.0.
     const RELEASED: &[u8] = include_bytes!("../../../kiln-vmm/tests/snapshots/1.0/full/state");
+
+    /// The snapshot can come from anybody.
+    #[test]
+    fn an_invalid_state_cannot_control_the_terminal() {
+        let files = TestDirectory::new("inspected-version");
+        let state = files.join(STATE_FILE);
+        let text = "\u{1b}[2J\n  fix: run this";
+        let (header, rest) = str::from_utf8(RELEASED).unwrap().split_once('\n').unwrap();
+        for changes in [
+            json!({ "kiln_snapshot": u32::MAX, "kiln": text }),
+            json!({ "kiln_snapshot": text }),
+        ] {
+            let mut header: Value = serde_json::from_str(header).unwrap();
+            for (field, value) in changes.as_object().unwrap() {
+                header[field] = value.clone();
+            }
+            fs::write(&state, format!("{header}\n{rest}")).unwrap();
+            let failure = read(&files).unwrap_err();
+            assert!(!failure.detail.contains(char::is_control), "{failure}");
+            assert!(failure.detail.contains("fix: run this"), "{failure}");
+        }
+    }
 
     /// Returns the output for this snapshot.
     fn inspect(format: Format) -> String {

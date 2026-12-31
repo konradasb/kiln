@@ -21,6 +21,7 @@ use super::VmFiles;
 use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::image;
+use crate::terminal_text::escape_line;
 
 /// The initramfs in the directory of a snapshot.
 const SAVED_INITRAMFS: &str = "initramfs";
@@ -95,7 +96,7 @@ impl RestoredFiles {
                 tell(format_args!(
                     "warning: `{name}` can neither reboot nor start again after a stop, because \
                      its initramfs {} cannot be read: {error}",
-                    source.display()
+                    escape_line(&source.to_string_lossy())
                 ));
             });
             initramfs = content.ok();
