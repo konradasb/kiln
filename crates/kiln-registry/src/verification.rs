@@ -48,5 +48,5 @@ pub fn parse_response(bytes: &[u8]) {
     }
     let _ = ServerMessage::read(&content);
     let _ = ManifestDocument::read(&content, Architecture::Amd64);
-    credentials::parse(&content);
+    let _ = credentials::parse(&content);
 }

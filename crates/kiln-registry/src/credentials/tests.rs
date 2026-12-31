@@ -127,3 +127,10 @@ fn a_secret_is_not_in_a_log() {
     let text = format!("{:?}", user("name", "password"));
     assert_eq!(text, "Password");
 }
+
+#[test]
+fn the_seed_of_the_fuzz_target_has_a_secret() {
+    let seed = include_str!("../../../../fuzz/seeds/registry/credentials");
+    let (_, configuration) = seed.split_once("\r\n\r\n").unwrap();
+    assert!(parse(configuration.as_bytes()));
+}

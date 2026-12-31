@@ -263,12 +263,15 @@ fn host_of(key: &str) -> &str {
     }
 }
 
-/// Reads a configuration without a helper, for the fuzz target.
+/// Reads a configuration without a helper, for the fuzz target. Returns whether it has a secret for
+/// Docker Hub.
 #[cfg(any(test, feature = "verification"))]
-pub(crate) fn parse(content: &[u8]) {
-    let _ = Credentials::in_configuration(content, "docker.io/library/alpine", &|_, _| {
-        Ok(Secret::None)
-    });
+pub(crate) fn parse(content: &[u8]) -> bool {
+    let credentials =
+        Credentials::in_configuration(content, "docker.io/library/alpine", &|_, _| {
+            Ok(Secret::None)
+        });
+    credentials.is_ok_and(|credentials| !matches!(credentials.secret, Secret::None))
 }
 
 #[cfg(test)]
