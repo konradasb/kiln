@@ -7,10 +7,13 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::{
     DiskSpec, MemoryLoad, OnStop, SavedClock, SerialOutput, SpecOverrides, VmSpec, VsockSpec,
 };
-use kiln_vmm::{Action, MachineError, RestoreError, SavedVm, Vm, VmState};
+use kiln_vmm::{Action, MachineError, RestoreError, SavedVm, StopReason, Vm, VmState};
+use rustix::process::{Resource, Rlimit, Signal, getrlimit, setrlimit};
 use serde_json::json;
+use vmm_sys_util::signal::block_signal;
 
 use crate::machine::{run_script, spec_with_root};
+use crate::own_process::has_run_alone;
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, save_paused};
 use crate::vsock::ask;
@@ -101,6 +104,42 @@ fn a_stopped_vm_has_a_complete_overlay() {
         File::create(overlay.path()).unwrap();
     }
     assert_eq!(fs::read(base.path()).unwrap(), vec![0; 1 << 20]);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_stop_reports_lost_writes() {
+    if has_run_alone() {
+        return;
+    }
+    // The threads of the VM inherit this. The signal would end the process.
+    block_signal(Signal::XFSZ.as_raw()).unwrap();
+    let base = empty_disk("lost-base");
+    let [overlay, socket] = ["lost-overlay", "lost-socket"].map(ScratchFile::new);
+    let mut vm = start(serving(base.path(), overlay.path(), socket.path()));
+    let written = ask(socket.path(), &write("written"));
+    assert!(written.ends_with("exit 0\n"), "{written}");
+    // No file can grow, as on a full disk.
+    let limit = getrlimit(Resource::Fsize);
+    let full = Rlimit {
+        current: Some(0),
+        ..limit
+    };
+    setrlimit(Resource::Fsize, full).unwrap();
+    vm.kill();
+    setrlimit(Resource::Fsize, limit).unwrap();
+    let stop = vm.stop_cause().unwrap();
+    assert_eq!(stop.reason, StopReason::Killed);
+    let error = stop.error.as_ref().unwrap();
+    assert!(
+        matches!(error, MachineError::LastWritesLost { .. }),
+        "{error}"
+    );
+    // The process still has the data, and a later stop writes it.
+    vm.act(Action::Start).unwrap();
+    assert_eq!(ask(socket.path(), READ), "written\nexit 0\n");
+    vm.kill();
+    assert!(vm.stop_cause().unwrap().error.is_none());
 }
 
 #[test]

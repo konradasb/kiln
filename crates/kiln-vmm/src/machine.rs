@@ -224,24 +224,27 @@ impl PausedMachine {
     }
 
     /// Powers the machine off. When this method returns, all output of the guest has been written,
-    /// and all its disk writes have reached the host.
+    /// and all its disk writes have reached the host, unless the second value is an error.
     ///
     /// # Errors
     ///
     /// Fails if a device does not come to rest. The machine is dropped in this case, after the
     /// writes of the guest have reached the overlays of the other disks.
-    pub(crate) fn turn_off(mut self) -> Result<StoppedMachine, MachineError> {
+    pub(crate) fn turn_off(
+        mut self,
+    ) -> Result<(StoppedMachine, Result<(), MachineError>), MachineError> {
         if let Some(console) = &mut self.parts.console {
             console.stop();
         }
         self.parts.reset_or_rescue()?;
-        self.parts.write_disks()?;
+        let written = self.parts.write_disks();
         self.parts.io_devices.release_memory(&self.parts.spec)?;
         self.parts.loader.clear_memory();
-        Ok(StoppedMachine {
+        let machine = StoppedMachine {
             vcpus: self.vcpus,
             parts: self.parts,
-        })
+        };
+        Ok((machine, written))
     }
 
     /// Starts the remaining work of a boot in other threads, without waiting for them. These

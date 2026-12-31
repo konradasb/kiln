@@ -82,6 +82,7 @@ impl MachineError {
             Self::OpenPanicSnapshot { .. } => ErrorCode::PanicSnapshotNotOpened,
             Self::OwnerUnknown => ErrorCode::MigrationOutcomeUnknown,
             Self::Memory(_)
+            | Self::LastWritesLost { .. }
             | Self::Identity(IdentityError::Memory(_))
             | Self::Exhausted { .. }
             | Self::Vcpus(VcpuThreadError::Start { .. }) => ErrorCode::HostExhausted,
@@ -131,6 +132,11 @@ impl MachineError {
             } => Some("check the log of the disk server".to_owned()),
             Self::Disk { path, source, .. } => fix_of_direct_io(path, source),
             Self::Overlay { path, source, .. } => fix_of_overlay(path, source),
+            Self::LastWritesLost { .. } => Some(
+                "check the free space and the state of the storage; the overlay contains all \
+                 flushed writes"
+                    .to_owned(),
+            ),
             Self::Hypervisor(HypervisorError::CounterFrequency { .. }) => Some(
                 "restore the VM on a host with the same counter frequency, or on an x86-64 host with \
                  TSC scaling"

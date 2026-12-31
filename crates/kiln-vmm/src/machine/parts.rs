@@ -3,17 +3,18 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io;
 use std::mem;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kiln_block::{ChangesSince, DiskWriter};
+use kiln_block::ChangesSince;
 use kiln_host_network::HostRules;
 use kiln_hypervisor::Hypervisor;
 use kiln_memory::{GuestMemory, MemoryState};
 use kiln_rate_limit::RateLimit;
-use kiln_spec::VmSpec;
+use kiln_spec::{DiskSpec, VmSpec};
 
 use super::address_limit::AddressLimit;
 use super::architecture::{GuestProcessors, PauseStart, StoppedClocks, end_pause};
@@ -253,6 +254,10 @@ impl Parts {
 
     /// Writes all data of the guest to the overlays, including data that the guest has not flushed.
     /// The devices must be at rest. This method waits for the completion.
+    ///
+    /// # Errors
+    ///
+    /// Fails after the writes to all disks if one of the overlays is incomplete.
     pub(super) fn write_disks(&self) -> Result<(), MachineError> {
         self.write_disks_except(&[])
     }
@@ -262,12 +267,25 @@ impl Parts {
     fn write_disks_except(&self, excluded: &[usize]) -> Result<(), MachineError> {
         let disks = self.io_devices.disks.iter().enumerate();
         let disks = disks.filter(|(index, _)| !excluded.contains(index));
-        let writers = disks.map(|(_, disk)| disk.disk_writer());
-        let writers: Vec<_> = writers.filter(DiskWriter::has_changes).collect();
+        let writers = disks.map(|(index, disk)| (index, disk.disk_writer()));
+        let (indexes, writers): (Vec<_>, Vec<_>) =
+            writers.filter(|(_, writer)| writer.has_changes()).unzip();
         if writers.is_empty() {
             return Ok(());
         }
-        self.loader.write_disks(writers).wait()
+        let results = self.loader.write_disks(writers).wait()?;
+        let mut errors = indexes
+            .into_iter()
+            .zip(results)
+            .filter_map(|(index, result)| {
+                let spec = self.spec.disks.get(index)?;
+                Some(last_writes_lost(spec, result.err()?))
+            });
+        let first = errors.next();
+        for error in errors {
+            log::warn!("{error}");
+        }
+        first.map_or(Ok(()), Err)
     }
 
     /// Writes the data of the guest to the overlays before the machine is dropped because of an
@@ -363,5 +381,14 @@ impl fmt::Debug for Parts {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut parts = formatter.debug_struct("Parts");
         parts.field("spec", &self.spec).finish_non_exhaustive()
+    }
+}
+
+/// Returns the error for an overlay that lacks the last writes of the guest.
+pub(super) fn last_writes_lost(disk: &DiskSpec, source: io::Error) -> MachineError {
+    MachineError::LastWritesLost {
+        id: disk.id.clone().unwrap_or_default(),
+        path: disk.overlay.clone().unwrap_or_else(|| disk.path.clone()),
+        source,
     }
 }

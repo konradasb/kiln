@@ -40,7 +40,7 @@ use kiln_trace::{TraceContext, enter, try_in_span};
 
 pub(super) use boot_files::BootFiles;
 pub(super) use late_files::LateFiles;
-pub(super) use requests::EndOfRequests;
+pub(super) use requests::EndOfWrites;
 pub(super) use start::Start;
 
 use super::MachineError;
@@ -323,7 +323,13 @@ fn has_ended() -> MachineError {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, File};
+    use std::io::ErrorKind;
+
+    use kiln_block::DiskWriter;
+    use kiln_image::{Image, ImageAccess};
     use kiln_memory::{Backing, RamRange};
+    use kiln_test_files::TestDirectory;
     use kiln_units::{ByteSize, GuestAddress};
 
     use super::*;
@@ -350,12 +356,31 @@ mod tests {
     }
 
     #[test]
+    fn each_write_to_a_disk_has_a_result() {
+        let files = TestDirectory::new("failed-writes");
+        let writer = |name: &str, sync: fn(&File) -> io::Result<()>| {
+            let path = files.join(name);
+            fs::write(&path, [0; 512]).unwrap();
+            let image = Image::open(&path, ImageAccess::ReadWrite).unwrap();
+            // The host reports lost data only once, so the later writes fail too.
+            let _ = image.synced_file().unwrap().sync_with(sync);
+            DiskWriter::of_image(&image)
+        };
+        let full = writer("full", |_| Err(ErrorKind::StorageFull.into()));
+        let writers = vec![writer("intact", |_| Ok(())), full];
+        let (loader, _events) = idle_loader();
+        let results = loader.write_disks(writers).wait().unwrap();
+        let has_failed: Vec<_> = results.iter().map(Result::is_err).collect();
+        assert_eq!(has_failed, [false, true]);
+    }
+
+    #[test]
     fn requests_complete_after_the_drop_of_the_loader() {
         let (loader, events) = idle_loader();
         loader.write_ejected_disks(Vec::new());
         let end = loader.write_disks(Vec::new());
         drop(loader);
-        end.wait().unwrap();
+        assert!(end.wait().unwrap().is_empty());
         let event = events.take();
         assert!(matches!(event, Some(MachineEvent::EjectedDisksWritten)));
     }

@@ -202,7 +202,10 @@ A removal is a request to the guest, which releases the device when its driver i
    longer, the command fails with [KILN-E0908](errors.md#kiln-e0908), and the request stays in
    effect.
 3. The files of a disk are complete and closed when the command returns. The disk stays in the spec
-   until then, and the VM continues to answer requests.
+   until then, and the VM continues to answer requests. If the host cannot write to an overlay, for
+   example because its storage is full, the overlay contains only the writes that the guest has
+   flushed, and the log of the VM process contains an error. Unmounting a file system in the guest
+   flushes its writes.
 
 A guest that is still booting can miss the request. Repeat the command, which notifies the guest
 again. A reboot or a stop of the VM completes the removal in any case. Kiln has no forced removal: a

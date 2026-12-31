@@ -3,6 +3,7 @@
 //! The thread performs the requests in order. A later request therefore ends the read-ahead for a
 //! restored guest, which could delay the request.
 
+use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -22,7 +23,7 @@ use crate::snapshot::{MemoryPass, SnapshotJob};
 /// even if the [`Loader`] is dropped before.
 #[derive(Debug)]
 #[must_use = "the requests may still be in progress"]
-pub(in crate::machine) struct EndOfRequests(Receiver<()>);
+struct EndOfRequests(Receiver<()>);
 
 impl EndOfRequests {
     /// Waits until the thread has completed the requests.
@@ -30,7 +31,23 @@ impl EndOfRequests {
     /// # Errors
     ///
     /// Fails if the thread has ended before.
-    pub(in crate::machine) fn wait(self) -> Result<(), MachineError> {
+    fn wait(self) -> Result<(), MachineError> {
+        self.0.recv().map_err(|_| has_ended())
+    }
+}
+
+/// The end of writes to the files of disks.
+#[derive(Debug)]
+#[must_use = "the writes may still be in progress, or fail"]
+pub(in crate::machine) struct EndOfWrites(Receiver<Vec<io::Result<()>>>);
+
+impl EndOfWrites {
+    /// Waits for the result of each writer, in the order of the request.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the thread has ended before.
+    pub(in crate::machine) fn wait(self) -> Result<Vec<io::Result<()>>, MachineError> {
         self.0.recv().map_err(|_| has_ended())
     }
 }
@@ -43,8 +60,8 @@ pub(super) enum Request {
     LoadAgain(u32),
     /// Reports that all previous requests are complete.
     Report(Sender<()>),
-    /// Writes the unwritten data of disks to their files.
-    WriteDisks(Vec<DiskWriter>),
+    /// Writes the unwritten data of disks to their files, and reports the results.
+    WriteDisks(Vec<DiskWriter>, Sender<Vec<io::Result<()>>>),
     /// Does the same for disks that the guest has ejected, and sends an event at the end.
     WriteEjectedDisks(Vec<DiskWriter>),
     /// Copies memory for a snapshot while the guest is running.
@@ -89,13 +106,14 @@ impl Loader {
 
     /// Requests that the unwritten data of disks is written to their files. The devices must be at
     /// rest until the returned end.
-    pub(in crate::machine) fn write_disks(&self, writers: Vec<DiskWriter>) -> EndOfRequests {
-        self.ask(Request::WriteDisks(writers));
-        self.end_of_requests()
+    pub(in crate::machine) fn write_disks(&self, writers: Vec<DiskWriter>) -> EndOfWrites {
+        let (sender, results) = channel();
+        self.ask(Request::WriteDisks(writers, sender));
+        EndOfWrites(results)
     }
 
     /// Requests that the unwritten data of ejected disks is written to their files. An event
-    /// reports the end.
+    /// reports the end. After an error, the disks still have unwritten data.
     pub(in crate::machine) fn write_ejected_disks(&self, writers: Vec<DiskWriter>) {
         self.ask(Request::WriteEjectedDisks(writers));
     }

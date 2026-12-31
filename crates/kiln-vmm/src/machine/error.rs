@@ -149,6 +149,20 @@ pub enum MachineError {
         /// The cause.
         source: DiskError,
     },
+    /// The last writes of the guest cannot be written to the overlay of a disk.
+    #[error(
+        "the overlay of the disk `{id}` at {} lacks the last writes, which the guest has not \
+         flushed: {source}",
+        path.display()
+    )]
+    LastWritesLost {
+        /// The ID of the disk.
+        id: String,
+        /// The path of the overlay.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
     /// The tap device of a network card cannot be opened.
     #[error("network card `{id}`: {source}")]
     Network {

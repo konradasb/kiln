@@ -1051,3 +1051,6 @@ the release page on GitHub shows this text.
 - Layers of images in the original tar format can contain directories with paths of more than 100 bytes.
 - Rust SDK: The client accepts interim responses, such as `100 Continue`, of a proxy before the response
   of Kiln.
+- A stop of a VM reports an error if the host could not write the last data of the guest to an overlay,
+  for example because the storage was full. Before, only the log contained a warning. The error is in
+  `kiln inspect` and in the event `stopped`. Data that the guest had flushed was not affected.

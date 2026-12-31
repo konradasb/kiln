@@ -11,7 +11,7 @@ use std::num::NonZeroUsize;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
-use kiln_block::{Block, DiskWriter};
+use kiln_block::Block;
 use kiln_memory::AttachedFile;
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
@@ -20,7 +20,8 @@ use kiln_vhost_user::VhostUser;
 use super::board::{RestingDevice, SlotDevice, SlotlessDevice};
 use super::disk_files::{DiskFiles, disk_in_files};
 use super::host_files::OpenNetwork;
-use super::loader::EndOfRequests;
+use super::loader::EndOfWrites;
+use super::parts::last_writes_lost;
 use super::shares::start_added_server;
 use super::virtio_devices::{DeviceAssembly, VirtioDevices};
 use super::{ChildNetwork, MachineError, Parts};
@@ -61,14 +62,41 @@ pub(crate) struct Removal {
     /// The devices.
     devices: Vec<RemovedDevice>,
     /// The end of the writes to the overlays, unless they were complete.
-    last_writes: Option<EndOfRequests>,
+    last_writes: Option<LastWrites>,
+}
+
+/// The writes to the overlays of removed disks.
+#[derive(Debug)]
+struct LastWrites {
+    /// The specs of the disks.
+    disks: Vec<DiskSpec>,
+    /// The end of the writes.
+    end: EndOfWrites,
+}
+
+impl LastWrites {
+    /// Waits for the writes, and logs each failure.
+    fn finish(self) {
+        let results = match self.end.wait() {
+            Ok(results) => results,
+            Err(error) => {
+                log::error!("the overlays of removed disks may lack the last writes: {error}");
+                return;
+            }
+        };
+        for (disk, result) in self.disks.iter().zip(results) {
+            if let Err(source) = result {
+                log::error!("{}", last_writes_lost(disk, source));
+            }
+        }
+    }
 }
 
 /// A device that the guest no longer has.
 #[derive(Debug)]
 struct RemovedDevice {
-    /// The disk, if the device is one. It keeps the overlay open.
-    disk: Option<Arc<Block>>,
+    /// The disk and its spec, if the device is one. The disk keeps the overlay open.
+    disk: Option<(Arc<Block>, DiskSpec)>,
     /// The device of the host, if the device is one.
     host_device: Option<SlotlessDevice>,
     /// The image, if the device is a pmem device. The guest memory does not contain it any more.
@@ -113,8 +141,8 @@ impl Removal {
                 parts.release_image(&image);
             }
         }
-        if let Some(Err(error)) = self.last_writes.map(EndOfRequests::wait) {
-            log::error!("the overlay of a removed disk lacks the last writes: {error}");
+        if let Some(last_writes) = self.last_writes {
+            last_writes.finish();
         }
     }
 }
@@ -342,9 +370,13 @@ impl Parts {
         });
         let devices: Vec<_> = removed.collect();
         let disks = devices.iter().filter_map(|device| device.disk.as_ref());
-        let writers = disks.map(|disk| disk.disk_writer());
-        let writers: Vec<_> = writers.filter(DiskWriter::has_changes).collect();
-        let last_writes = (!writers.is_empty()).then(|| self.loader.write_disks(writers));
+        let writers = disks.map(|(disk, spec)| (disk.disk_writer(), spec.clone()));
+        let (writers, disks): (Vec<_>, Vec<_>) =
+            writers.filter(|(writer, _)| writer.has_changes()).unzip();
+        let last_writes = (!writers.is_empty()).then(|| LastWrites {
+            disks,
+            end: self.loader.write_disks(writers),
+        });
         Removal {
             devices,
             last_writes,
@@ -453,8 +485,8 @@ impl Parts {
         let mut back_end = None;
         match device {
             RemovableDevice::Disk(index) => {
-                self.spec.disks.remove(index);
-                disk = Some(self.io_devices.disks.remove(index));
+                let spec = self.spec.disks.remove(index);
+                disk = Some((self.io_devices.disks.remove(index), spec));
                 if index < self.earlier_disk_changes.len() {
                     self.earlier_disk_changes.remove(index);
                 }

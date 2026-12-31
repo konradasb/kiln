@@ -168,7 +168,7 @@ impl Vm {
             return;
         }
         let has_powered_off = reason == StopReason::PoweredOff;
-        let stop = Stop {
+        let mut stop = Stop {
             reason,
             error,
             exit_code: self.reported_exit_code().filter(|_| has_powered_off),
@@ -206,7 +206,11 @@ impl Vm {
                     Ok(())
                 };
                 // The machine is powered off after an error too, because this writes the disks.
-                let stopped = machine.turn_off()?;
+                let (stopped, written) = machine.turn_off()?;
+                if let Err(error) = written {
+                    log::error!("{error}");
+                    stop.error.get_or_insert(error);
+                }
                 detached.map(|()| stopped)
             });
             stopped

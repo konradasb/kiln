@@ -1,5 +1,6 @@
 //! The work of the loader thread: the first load, and then the requests.
 
+use std::io;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -198,9 +199,13 @@ impl Work {
                 // There is no receiver if the machine has been dropped.
                 let _ = sender.send(());
             }
-            Request::WriteDisks(writers) => write_disks(writers),
+            Request::WriteDisks(writers, results) => {
+                // There is no receiver if the machine has been dropped.
+                let _ = results.send(write_disks(&writers));
+            }
             Request::WriteEjectedDisks(writers) => {
-                write_disks(writers);
+                // The removal of a disk repeats a failed write, and reports the result.
+                let _ = write_disks(&writers);
                 self.events.send(MachineEvent::EjectedDisksWritten);
             }
             Request::CopyMemory(pass) => {
@@ -313,13 +318,10 @@ impl Work {
     }
 }
 
-/// Writes the unwritten data of disks to their files.
-fn write_disks(writers: Vec<DiskWriter>) {
-    for writer in writers {
-        if let Err(error) = writer.write(|| true) {
-            log::warn!("cannot write the last data of the guest to an overlay: {error}");
-        }
-    }
+/// Writes the unwritten data of disks to their files. Returns the result for each disk.
+fn write_disks(writers: &[DiskWriter]) -> Vec<io::Result<()>> {
+    let results = writers.iter().map(|writer| writer.write(|| true));
+    results.collect()
 }
 
 /// Limits this thread to the operations that are necessary to load open files.
