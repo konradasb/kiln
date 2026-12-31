@@ -13,6 +13,7 @@ mod announcement;
 mod frame_stream;
 mod kernel_service;
 mod link;
+mod offered_lease;
 mod offloads;
 mod queue_pairs;
 mod receiver;
@@ -50,6 +51,8 @@ pub use kiln_tap::{Tap, TapError};
 pub use kiln_units::MacAddress;
 pub use link::Link;
 use link::LinkQueue;
+pub use offered_lease::DhcpScope;
+use offered_lease::OfferedLease;
 use queue_pairs::QueuePairs;
 use task::{NetworkTask, PairParts};
 
@@ -99,7 +102,7 @@ pub struct Network {
     /// keeps its connections and tokens when the VM is paused for a snapshot.
     metadata: Option<Arc<Mutex<MetadataService>>>,
     /// The configuration that the guest can request by DHCP.
-    lease: Option<Lease>,
+    lease: Option<OfferedLease>,
     /// The traffic counters of each queue pair.
     counters: Vec<Arc<NetworkCounters>>,
     /// The kernel service for each queue pair, or none if Kiln always serves them.
@@ -188,12 +191,12 @@ impl Network {
         }
     }
 
-    /// Answers the DHCP requests of the guest with this configuration. Other frames are not
-    /// changed.
+    /// Answers the DHCP requests of the guest with this configuration, in this scope. Other frames
+    /// are not changed.
     #[must_use]
-    pub fn with_lease(self, lease: Lease) -> Self {
+    pub fn with_lease(self, lease: Lease, scope: DhcpScope) -> Self {
         Self {
-            lease: Some(lease),
+            lease: Some(OfferedLease { lease, scope }),
             ..self
         }
     }

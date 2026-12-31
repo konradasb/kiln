@@ -41,15 +41,7 @@ pub(in crate::machine) fn open_network(
                 id: spec.id.clone().unwrap_or_default(),
                 source,
             })?;
-            let network: OpenNetwork = stream.into();
-            OpenNetwork {
-                // The network stack of the user can assign other addresses. It answers DHCP
-                // requests itself, unless the network policy drops them.
-                lease: network
-                    .lease
-                    .filter(|_| spec.socket.is_none() || spec.has_rules()),
-                ..network
-            }
+            stream.into()
         }
     })
 }

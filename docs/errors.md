@@ -1811,7 +1811,7 @@ download. The message contains the reason:
   authorities. For one registry, `/etc/docker/certs.d/REGISTRY/ca.crt` is sufficient.
 - **The host has no list of certificate authorities.** Install the package `ca-certificates`.
 
-An interrupted download continues by itself. This error means that five attempts in a row have
+An interrupted download continues by itself. This error then means that five attempts in a row have
 failed.
 
 ## KILN-E1111

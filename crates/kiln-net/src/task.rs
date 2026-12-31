@@ -4,7 +4,6 @@ use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kiln_dhcp::Lease;
 use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::MemoryState;
@@ -18,6 +17,7 @@ use crate::activity::NetworkCounters;
 use crate::announcement::Announcer;
 use crate::kernel_service::KernelService;
 use crate::link::{Link, LinkQueue};
+use crate::offered_lease::OfferedLease;
 use crate::queue_pairs::QueuePairs;
 use crate::receiver::{FrameLayout, Receiver};
 use crate::transmitter::Transmitter;
@@ -60,7 +60,7 @@ pub(crate) struct PairParts {
     /// to it.
     pub(crate) metadata: Option<Arc<Mutex<MetadataService>>>,
     /// The configuration that the guest can request by DHCP.
-    pub(crate) lease: Option<Lease>,
+    pub(crate) lease: Option<OfferedLease>,
     /// The traffic counters of this pair.
     pub(crate) counters: Arc<NetworkCounters>,
     /// The kernel service for this pair, if it is enabled.

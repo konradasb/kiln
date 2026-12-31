@@ -16,6 +16,7 @@ use kiln_virtio::{ActiveQueue, AdaptivePolling, Buffers, QueueError};
 
 use crate::activity::NetworkCounters;
 use crate::link::LinkAccess;
+use crate::offered_lease::OfferedLease;
 use crate::size_on_network;
 use offload_request::HEADER_SIZE;
 
@@ -47,7 +48,7 @@ pub(crate) struct Transmitter {
     /// The egress filter, if there is one.
     filter: Option<Arc<PacketFilter>>,
     /// The configuration that the guest can request by DHCP.
-    lease: Option<Lease>,
+    lease: Option<OfferedLease>,
     /// The response to the last DHCP request, for the receiver of this queue pair.
     answer: Option<Vec<u8>>,
     /// The traffic counters.
@@ -59,7 +60,7 @@ impl Transmitter {
     pub(crate) fn new(
         active: ActiveQueue,
         filter: Option<Arc<PacketFilter>>,
-        lease: Option<Lease>,
+        lease: Option<OfferedLease>,
         counters: Arc<NetworkCounters>,
     ) -> Self {
         let buffers = IoBuffers::new(active.queue.memory().clone());
@@ -98,11 +99,12 @@ impl Transmitter {
         let mut pause = None;
         let counters = &self.counters.sent;
         let now = Instant::now();
+        let rules = self.filter.as_ref().and_then(|filter| filter.rules());
         let mut pass = Pass {
             buffers: &mut self.buffers,
             start: &mut self.start,
-            rules: self.filter.as_ref().and_then(|filter| filter.rules()),
-            lease: self.lease,
+            lease: self.lease.and_then(|lease| lease.current(rules.is_some())),
+            rules,
             answer: &mut self.answer,
             metadata,
             link,
@@ -176,7 +178,7 @@ struct Pass<'pass, 'link> {
     start: &'pass mut CopiedStart,
     /// The rules of the egress filter, if there are any. They stay the same for the whole pass.
     rules: Option<Rules<'pass>>,
-    /// The configuration that the guest can request by DHCP.
+    /// The configuration that the guest can request by DHCP during this pass.
     lease: Option<Lease>,
     /// The response to the last DHCP request.
     answer: &'pass mut Option<Vec<u8>>,

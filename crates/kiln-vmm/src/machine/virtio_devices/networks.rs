@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
-use kiln_net::{Link, MacAddress, Network, NetworkLimits, NetworkSettings};
+use kiln_net::{DhcpScope, Link, MacAddress, Network, NetworkLimits, NetworkSettings};
 use kiln_packet_filter::{Destination, PacketFilter, Surroundings};
 use kiln_random::random_bytes;
 use kiln_spec::{NetworkSpec, VhostUserType, VmSpec};
@@ -44,7 +44,13 @@ impl DeviceAssembly<'_> {
             ))?;
         }
         if let Some(lease) = network.lease {
-            card = card.with_lease(lease);
+            // The network stack of the user can assign other addresses. It answers DHCP requests
+            // itself, unless the network policy drops them.
+            let scope = match spec.socket {
+                Some(_) => DhcpScope::Filtered,
+                None => DhcpScope::Always,
+            };
+            card = card.with_lease(lease, scope);
         }
         if let Some(metadata) = &self.metadata {
             card = card.with_metadata(Arc::clone(metadata));

@@ -148,6 +148,31 @@ fn a_guest_with_a_policy_receives_its_address_by_dhcp() {
     );
 }
 
+/// Before the change, passt answers the requests. It never receives them afterwards.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_policy_for_a_running_guest_keeps_its_dhcp() {
+    let _outside = Outside::of_new_host();
+    let (mut spec, published) = spec();
+    let ports = std::mem::take(&mut spec.networks[0].ports);
+    let connection = OwnedFd::from(start_user_network(&ports).unwrap());
+    spec.networks[0].socket = Some("/dev/fd/5".into());
+    let script = format!("echo READY yes; {OBEY}");
+    spec.boot.extra_arguments = Some(format!("init=/bin/sh -- -c \"{script}\""));
+    let (mut console, files) = Console::new();
+    let provisions = Provisions {
+        files: [(5, connection)].into_iter().collect(),
+        ..Some(files).into()
+    };
+    let mut vm = Vm::new(spec, provisions).unwrap();
+    vm.act(Action::Start).unwrap();
+    assert_eq!(console.after("READY "), "yes");
+    vm.allow_only("net0", Vec::new()).unwrap();
+    let request = "busybox udhcpc -n -q -t 3 -T 1 -i eth0 -s /bin/true";
+    let output = ask(published, request);
+    assert!(output.contains("lease of 198.18.0.2 obtained"), "{output}");
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_vm_survives_the_end_of_passt() {

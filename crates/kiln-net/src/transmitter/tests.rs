@@ -14,6 +14,7 @@ use kiln_rate_limit::{Rate, RateLimit};
 
 use super::*;
 use crate::frame_stream::FrameStream;
+use crate::offered_lease::DhcpScope;
 use crate::test_queue::{
     DATA, QUESTION, TestQueue, dhcp_request, dns_question, idle_polling, name_filter,
 };
@@ -349,19 +350,35 @@ fn what_is_for_the_metadata_service_does_not_leave() {
     assert!(far.recv(&mut received).is_err());
 }
 
-#[test]
-fn a_dhcp_request_is_answered_and_does_not_leave() {
+/// Returns a configuration that a card offers in this scope.
+fn offered(scope: DhcpScope) -> OfferedLease {
     let lease = Lease {
         address: Ipv4Addr::new(198, 18, 0, 2),
         prefix: 30,
         gateway: Ipv4Addr::new(198, 18, 0, 1),
     };
-    for (lease, answer_size, is_sent) in [(Some(lease), Some(342), false), (None, None, true)] {
+    OfferedLease { lease, scope }
+}
+
+#[test]
+fn a_dhcp_request_is_answered_and_does_not_leave() {
+    let rules = || Some(Arc::new(name_filter()));
+    let without_rules = || {
+        let filter = name_filter();
+        filter.allow_only(vec![Destination::Everything]);
+        Some(Arc::new(filter))
+    };
+    for (scope, filter, is_answered) in [
+        (Some(DhcpScope::Always), rules(), true),
+        (Some(DhcpScope::Always), without_rules(), true),
+        (Some(DhcpScope::Filtered), rules(), true),
+        (Some(DhcpScope::Filtered), without_rules(), false),
+        (None, None, false),
+    ] {
         let (near, far) = UnixDatagram::pair().unwrap();
         far.set_nonblocking(true).unwrap();
         let (mut guest, active) = TestQueue::new(16);
-        let filter = lease.map(|_| Arc::new(name_filter()));
-        let mut transmitter = Transmitter::new(active, filter, lease, Arc::default());
+        let mut transmitter = Transmitter::new(active, filter, scope.map(offered), Arc::default());
         let request = dhcp_request();
         let size = u64::try_from(request.len()).unwrap();
         guest.write(DATA, &request);
@@ -376,19 +393,16 @@ fn a_dhcp_request_is_answered_and_does_not_leave() {
         assert_eq!(guest.used().len(), 1);
         assert_eq!(transmitter.counters.sent.frames.total().count, 1);
         let answer = transmitter.take_answer();
-        assert_eq!(answer.map(|answer| answer.len()), answer_size);
+        let size = answer.map(|answer| answer.len());
+        assert_eq!(size, is_answered.then_some(342));
         assert_eq!(transmitter.take_answer(), None);
-        assert_eq!(far.recv(&mut [0; 512]).is_ok(), is_sent);
+        assert_eq!(far.recv(&mut [0; 512]).is_ok(), !is_answered);
     }
 }
 
 #[test]
 fn a_frame_without_room_for_a_mac_address_is_no_dhcp_request() {
-    let lease = Lease {
-        address: Ipv4Addr::new(198, 18, 0, 2),
-        prefix: 30,
-        gateway: Ipv4Addr::new(198, 18, 0, 1),
-    };
+    let lease = offered(DhcpScope::Always);
     let (near, far) = UnixDatagram::pair().unwrap();
     let (mut guest, active) = TestQueue::new(16);
     let mut transmitter = Transmitter::new(active, None, Some(lease), Arc::default());
