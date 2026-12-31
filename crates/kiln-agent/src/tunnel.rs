@@ -103,8 +103,16 @@ pub(crate) fn run(port: u16, connection: &File) -> Result<Ending, ServiceError> 
 impl Server {
     /// Connects to a port.
     fn connect(port: u16) -> Result<Self, ServiceError> {
-        let connect =
-            |address| TcpStream::connect_timeout(&SocketAddr::new(address, port), CONNECT_TIMEOUT);
+        let connect = |address| {
+            let address = SocketAddr::new(address, port);
+            let stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
+            // Without a server, the kernel can choose the same port for this end. The stream is
+            // then connected to itself.
+            if stream.local_addr()? == address {
+                return Err(io::Error::from(ErrorKind::ConnectionRefused));
+            }
+            Ok(stream)
+        };
         let [first, second] = LOOPBACK;
         let stream = connect(first).or_else(|error| match error.kind() {
             // The first error is more useful in a guest without IPv6.

@@ -253,3 +253,14 @@ fn other_messages_are_invalid() {
     assert_eq!(reason(last), Reason::InvalidRequest);
     server.join().unwrap().unwrap_err();
 }
+
+/// The kernel can choose the port of the missing server for the connection itself. Linux tries the
+/// 14,116 even ports of its range in turn, except those that another program uses.
+#[test]
+fn a_port_without_a_server_does_not_connect_to_itself() {
+    for port in [40_000, 45_678] {
+        for _ in 0..15_000 {
+            assert!(Server::connect(port).is_err());
+        }
+    }
+}
