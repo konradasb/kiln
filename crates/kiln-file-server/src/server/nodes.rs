@@ -14,6 +14,7 @@
 
 mod changed_names;
 mod identification;
+mod references;
 mod restored_names;
 mod state;
 
@@ -29,6 +30,7 @@ use super::names::check_name;
 use crate::fuse::ROOT;
 use crate::saved::SavedIdentity;
 use crate::system::{FileReference, device_of, identity_of};
+use references::References;
 use restored_names::RestoredNames;
 
 /// The maximum number of nodes. A node with a short name takes about 350 bytes of memory. With the
@@ -122,14 +124,10 @@ pub(super) struct Nodes {
     by_inode: BTreeSet<(Inode, u64)>,
     /// The restored nodes without a known inode, except those that have lost their file.
     restored: RestoredNames,
-    /// The nodes whose references can be dropped, oldest first.
-    droppable: BTreeMap<u64, u64>,
-    /// The maximum number of references that can be dropped.
-    max_references: usize,
+    /// The nodes with a reference.
+    references: References,
     /// The next node number. Numbers are not reused.
     next_node: u64,
-    /// The position of the next reference in `droppable`.
-    next_position: u64,
 }
 
 impl Nodes {
@@ -140,10 +138,8 @@ impl Nodes {
             by_number: BTreeMap::new(),
             by_inode: BTreeSet::new(),
             restored: RestoredNames::default(),
-            droppable: BTreeMap::new(),
-            max_references,
+            references: References::new(max_references),
             next_node: ROOT.saturating_add(1),
-            next_position: 0,
         }
     }
 
@@ -158,13 +154,13 @@ impl Nodes {
 
     /// Removes all nodes except the shared directory.
     pub(super) fn clear(&mut self) {
-        *self = Self::new(Rc::clone(&self.root), self.max_references);
+        *self = Self::new(Rc::clone(&self.root), self.references.max());
     }
 
     /// Drops the references of all nodes with a name.
     #[cfg(test)]
     pub(super) fn drop_references(&mut self) {
-        while let Some((_, id)) = self.droppable.pop_first() {
+        while let Some(id) = self.references.take_named() {
             if let Some(node) = self.by_number.get_mut(&id) {
                 node.reference = None;
             }
@@ -257,7 +253,7 @@ impl Nodes {
             return;
         };
         if let Some((position, _)) = node.reference {
-            self.droppable.remove(&position);
+            self.references.remove(position);
         }
         match node.inode {
             Some(inode) => drop(self.by_inode.remove(&(inode, id))),
@@ -409,15 +405,19 @@ impl Nodes {
         let Some(node) = self.by_number.get_mut(&id) else {
             return;
         };
-        let position = self.next_position;
-        self.next_position = position.wrapping_add(1);
+        let position = self.references.add(id);
         if let Some((replaced, _)) = node.reference.replace((position, reference)) {
-            self.droppable.remove(&replaced);
+            self.references.remove(replaced);
         }
-        self.droppable.insert(position, id);
-        while self.droppable.len() > self.max_references
-            && let Some((_, id)) = self.droppable.pop_first()
-        {
+        if node.is_unlinked {
+            self.references.file_removed(position);
+        }
+        self.drop_excess();
+    }
+
+    /// Drops the oldest references above the limit.
+    fn drop_excess(&mut self) {
+        while let Some(id) = self.references.take_excess() {
             if let Some(node) = self.by_number.get_mut(&id) {
                 node.reference = None;
             }

@@ -108,7 +108,9 @@ transfers for it. Directories are never passed, as a descriptor of a directory l
 The server stores each node as **a name in a parent node**, not as an open file:
 
 - **Descriptors are a cache.** Up to 16,384 files, or half of the descriptor limit, stay open with
-  `O_PATH`. The oldest are closed, and opened again by name when needed.
+  `O_PATH`. The oldest are closed, and opened again by name when needed. At most half of them are
+  files that the guest has removed. These have no name, so a guest with more of them gets `ESTALE`
+  for the oldest. Files that the guest has open are not affected.
 - **A file that is opened again is verified.** If the device or inode number differs, the guest gets
   `ESTALE`, not the content of another file.
 - **A state is small and portable.** It lists names, so a guest can be restored on a copy of the

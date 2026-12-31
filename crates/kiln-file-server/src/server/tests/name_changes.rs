@@ -194,3 +194,31 @@ fn an_open_file_with_the_name_of_a_lost_one_can_be_changed() {
         }
     }
 }
+
+/// The server needs its last descriptors for its own requests.
+#[test]
+fn removed_files_have_a_limit_of_references() {
+    let mut share = Share::new(Access::ReadWrite);
+    let limits = Privileges {
+        max_descriptors: 8,
+        ..privileges()
+    };
+    let directory = open(&share.directory);
+    let attributes = ExtendedAttributes::Supported;
+    share.server = Server::new(directory, Access::ReadWrite, attributes, limits);
+    let mut nodes = Vec::new();
+    for index in 0..40 {
+        let name = format!("directory-{index}");
+        fs::create_dir(share.path(&name)).unwrap();
+        nodes.push(share.look_up(fuse::ROOT, &name).unwrap().node);
+        share
+            .send(Operation::RemoveDirectory, fuse::ROOT, &[&text(&name)])
+            .unwrap();
+    }
+    // The shared directory has a descriptor too.
+    assert!(share.server.descriptors().len() <= 9);
+    let last = nodes[nodes.len() - 1];
+    assert!(share.server.nodes.reference(last).is_ok());
+    let first = share.server.nodes.reference(nodes[0]);
+    assert_eq!(first.unwrap_err(), Errno::STALE);
+}

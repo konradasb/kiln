@@ -42,7 +42,7 @@ impl Nodes {
     fn drop_reference(&mut self, id: u64) {
         let node = self.by_number.get_mut(&id);
         if let Some((position, _)) = node.and_then(|node| node.reference.take()) {
-            self.droppable.remove(&position);
+            self.references.remove(position);
         }
     }
 
@@ -80,8 +80,9 @@ impl Nodes {
         };
         node.is_unlinked = true;
         if let Some((position, _)) = &node.reference {
-            self.droppable.remove(position);
+            self.references.file_removed(*position);
         }
+        self.drop_excess();
     }
 
     /// Returns whether the current name of a node no longer refers to its file. On a file system
@@ -174,7 +175,7 @@ impl Nodes {
         if mem::take(&mut node.is_unlinked)
             && let Some((position, _)) = &node.reference
         {
-            self.droppable.insert(*position, id);
+            self.references.file_named(*position);
         }
     }
 }
