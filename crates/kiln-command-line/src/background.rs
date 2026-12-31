@@ -45,8 +45,9 @@ pub(crate) use waiting::WaitingProcess;
 /// The time limit for a status request to the process of a VM.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// The time limit for the response of a VM. An unresponsive VM does not block the list.
-const LIST_PATIENCE: Duration = Duration::from_secs(1);
+/// The time limit for the response of a VM whose state the command can do without. An unresponsive
+/// VM does not block the list, or the reaction to a signal.
+const SHORT_PATIENCE: Duration = Duration::from_secs(1);
 
 /// The maximum size of the log excerpt in an error, in bytes.
 const MAX_LAST_WORDS: usize = 2048;
@@ -115,7 +116,7 @@ impl BackgroundVm {
     pub(crate) fn all_with_states() -> Result<Vec<(Self, Vm)>, Failure> {
         let mut vms = Vec::new();
         for vm in Self::all()? {
-            match vm.vm_within(LIST_PATIENCE) {
+            match vm.vm_within(SHORT_PATIENCE) {
                 Ok(state) => vms.push((vm, state)),
                 // Another process may have removed the VM.
                 Err(_) if !vm.exists() => {}
@@ -425,7 +426,7 @@ impl BackgroundVm {
     /// Returns whether the VM has stopped or no longer exists.
     pub(crate) fn has_stopped(&self) -> bool {
         // A VM that does not respond may still be running.
-        match self.vm() {
+        match self.vm_within(SHORT_PATIENCE) {
             Ok(vm) => vm.state == VmState::Stopped,
             Err(failure) => failure.code == ErrorCode::RuntimeDirectoryNotUsable,
         }
@@ -456,5 +457,27 @@ fn last_words(log: &Path) -> String {
         "the VM process ended immediately".to_owned()
     } else {
         format!("the VM process ended immediately: {words}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+    use std::time::Instant;
+
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn a_process_that_does_not_respond_does_not_delay_a_command() {
+        let files = TestDirectory::new("unresponsive");
+        let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+        fs::create_dir_all(directory.api_socket().parent().unwrap()).unwrap();
+        // The kernel accepts the connection, and nothing reads the request.
+        let _process = UnixListener::bind(directory.api_socket()).unwrap();
+        let started = Instant::now();
+        assert!(!BackgroundVm::new(directory).has_stopped());
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

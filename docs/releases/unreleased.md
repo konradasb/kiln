@@ -344,6 +344,8 @@ the release page on GitHub shows this text.
   sent all of it. Previously, the connection could end without a response.
 - `kiln expose` no longer resets the connection of a client that still sends data when the VM closes
   the connection. Previously, the client could lose the last response.
+- `kiln expose` waits 100 ms after a failure to accept a client, for example at the limit of open
+  files. Previously, it used a whole CPU until the failure ended.
 - `kiln expose` closes the connection of a client that has disappeared even while the VM accepts no
   data from it. Previously, the client kept its place until the VM continued.
 - At the limit of open files, the process of a VM waits between its attempts to accept API clients.
@@ -416,6 +418,8 @@ the release page on GitHub shows this text.
   remain, and the error names the first cause.
 - `kiln exec` and `kiln run IMAGE` exit with code 125 if they cannot write the output, for example
   because the disk is full. Previously, the exit code was 1, like that of a program.
+- `kiln forward` ends about 1 s after Ctrl-C even if the VM process does not respond. Previously, the
+  command could take 30 s.
 - `kiln forward` continues if the host cannot accept another connection, for example at the limit of
   open files. Previously, the command ended, with all its connections.
 - `kiln image remove` refuses to remove an image that a stopped VM uses as a pmem device.
