@@ -117,6 +117,15 @@ impl Served {
         vm
     }
 
+    /// Returns the lines of the event stream of the VM, on a connection of its own.
+    fn follow_events(&self) -> impl Iterator<Item = String> + use<> {
+        let mut follower = UnixStream::connect(self.directory.join("api")).unwrap();
+        follower.set_read_timeout(Some(DEADLINE)).unwrap();
+        let request = "GET /v1/vms/web/events HTTP/1.1\r\n\r\n";
+        follower.write_all(request.as_bytes()).unwrap();
+        BufReader::new(follower).lines().map(Result::unwrap)
+    }
+
     /// Waits until the process has a thread with this name.
     fn wait_for_thread(&self, name: &str) {
         let threads = format!("/proc/{}/task", self.kiln.id());
@@ -194,11 +203,7 @@ fn a_deadline_takes_effect_without_a_request() {
     assert!(vm["deadline"]["time_left_ms"].as_u64().unwrap() > 3_000_000);
 
     // No request arrives before the events.
-    let follower = UnixStream::connect(served.directory.join("api")).unwrap();
-    follower.set_read_timeout(Some(DEADLINE)).unwrap();
-    let request = "GET /v1/vms/web/events HTTP/1.1\r\n\r\n";
-    (&follower).write_all(request.as_bytes()).unwrap();
-    let mut events = BufReader::new(follower).lines().map(Result::unwrap);
+    let mut events = served.follow_events();
     let (status, vm) = served.send("PATCH", "/v1/vms/web", &deadline(200, "pause"));
     assert_eq!((status, &vm["state"]), (200, &json!("running")), "{vm}");
     for kind in ["deadline-passed", "paused"] {
@@ -236,6 +241,34 @@ fn a_deadline_takes_effect_without_a_request() {
     assert_eq!(vm["state"], "running");
     assert_eq!(served.send("DELETE", "/v1/vms/web", "").0, 204);
     assert!(served.wait_for_end().success());
+}
+
+/// The control thread is busy with a request for almost the whole time, so most deadlines pass
+/// during one.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_deadline_that_passes_during_a_reclaim_is_reported() {
+    let mut served = Served::start();
+    let mut spec = spec("while true; do busybox sleep 1; done");
+    spec["balloon"] = json!({ "size": "16MiB" });
+    let (status, vm) = served.create(&spec, true);
+    assert_eq!(status, 201, "{vm}");
+    wait_until("the balloon", || {
+        let (_, balloon) = served.send("GET", "/v1/vms/web/balloon", "");
+        balloon["actual_size"] == balloon["size"]
+    });
+    let mut events = served.follow_events();
+    for _ in 0..20 {
+        served.send("PATCH", "/v1/vms/web", &deadline(50, "pause"));
+        while served.send("POST", "/v1/vms/web/balloon/reclaim", "").0 == 200 {}
+        for kind in ["deadline-passed", "paused"] {
+            let kind = format!(r#""type":"{kind}""#);
+            assert!(events.any(|line| line.contains(&kind)), "{kind}");
+        }
+        served.send("PATCH", "/v1/vms/web", &deadline(3_600_000, "pause"));
+        let (status, vm) = served.send("POST", "/v1/vms/web/resume", "");
+        assert_eq!(status, 200, "{vm}");
+    }
 }
 
 /// The kernel kills a process that does not halt its VM within 10 s after the deadline.
@@ -369,11 +402,7 @@ fn the_event_stream_reports_a_guest_reboot() {
     let mut spec = spec("busybox reboot -f");
     spec["lifecycle"] = json!({ "on_reboot": "restart" });
     assert_eq!(served.create(&spec, true).0, 201);
-    let mut follower = UnixStream::connect(served.directory.join("api")).unwrap();
-    follower.set_read_timeout(Some(DEADLINE)).unwrap();
-    let request = "GET /v1/vms/web/events HTTP/1.1\r\n\r\n";
-    follower.write_all(request.as_bytes()).unwrap();
-    let events = BufReader::new(follower).lines().map(Result::unwrap);
+    let events = served.follow_events();
     let mut reboots = events.filter(|line| line.contains(r#""type":"rebooted""#));
     assert_eq!(reboots.by_ref().take(3).count(), 3);
     let (_, vm) = served.send("POST", "/v1/vms/web/stop", "");

@@ -4,7 +4,7 @@ use std::fmt::Display;
 
 use kiln_api::{
     BalloonStatus, DiskUpdate, GuestMemoryUse, LifecycleUpdate, NetworkUpdate, PmemUpdate, Problem,
-    ReclaimedMemory, SerialUpdate, UpdateVm,
+    SerialUpdate, UpdateVm,
 };
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{DeadlineSpec, RateLimitSpec, pointer_step};
@@ -130,12 +130,6 @@ pub(super) fn document(vm: &Vm) -> Result<BalloonStatus, Box<Problem>> {
         actual_size: balloon.size,
         guest: balloon.statistics.map(memory_use),
     })
-}
-
-/// Reclaims the free memory of a guest.
-pub(super) fn reclaim_memory(vm: &mut Vm) -> Result<ReclaimedMemory, Box<Problem>> {
-    let size = vm.reclaim_free_memory().map_err(problem)?;
-    Ok(ReclaimedMemory { size })
 }
 
 /// Returns the memory statistics of a guest.

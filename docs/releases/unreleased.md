@@ -1103,3 +1103,7 @@ the release page on GitHub shows this text.
   its interrupt could stay masked if the guest crashed while it handled the interrupt.
 - A BAR of a PCI device whose addresses belonged to another BAR gets them as soon as the other one has
   moved, also without a further access of the guest.
+- The events of a VM are complete if its guest stops or reboots during `kiln reclaim`. Before,
+  `kiln events` never reported this change.
+- The destination of a migration refuses an open file that does not allow the writes of the guest before
+  the transfer of the memory. Before, the migration failed after the transfer.

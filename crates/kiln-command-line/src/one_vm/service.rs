@@ -115,11 +115,8 @@ impl VmService for OneVm {
     }
 
     fn reclaim_memory(&mut self, name: &str) -> Result<ReclaimedMemory, Box<Problem>> {
-        self.named(name)?;
-        match self {
-            Self::Present { vm, .. } => live_changes::reclaim_memory(vm),
-            _ => Err(Problem::no_vm(name)),
-        }
+        let size = self.operate(name, Vm::reclaim_free_memory)?;
+        Ok(ReclaimedMemory { size })
     }
 
     fn add_disk(&mut self, name: &str, disk: AddDisk<OwnedFd>) -> Result<Creation, Box<Problem>> {
