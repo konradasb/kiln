@@ -271,6 +271,8 @@ mod tests {
                 platform: Some(ListedPlatform::Guest),
                 ..image(2)
             };
+            // The other image has the same name, so it must be for another platform.
+            archive.others[0].platform = Some(ListedPlatform::Other);
             let opened = open(&archive.bytes(&layers())).unwrap();
             assert_eq!(opened.image(&archive.selection()).is_ok(), is_accepted);
         }

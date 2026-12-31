@@ -209,7 +209,7 @@ fn a_directory_can_have_the_set_group_id_bit() {
 #[test]
 fn a_new_directory_has_its_special_bits() {
     let mut share = Share::new(Access::ReadWrite);
-    assert_eq!(share.make_directory(fuse::ROOT, "all", 0o1777).1, 0o1777);
+    assert_eq!(share.make_directory(fuse::ROOT, "own", 0o1755).1, 0o1755);
     let (shared, permissions) = share.make_directory(fuse::ROOT, "shared", 0o755);
     assert_eq!(permissions, 0o755);
     share.change(shared, &mode(0o2775)).unwrap();
