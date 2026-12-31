@@ -86,7 +86,10 @@ impl Create {
         if self.directory != Path::new(STANDARD_STREAM) {
             // A failure after the snapshot would be too late: it is already the last one of the VM.
             let initramfs = match (&vm, &store) {
-                (NamedVm::Background(_), Some(store)) => InitramfsCopy::read(&spec, store)?,
+                (NamedVm::Background(vm), Some(store)) => {
+                    // The process of the VM could name the file of another VM.
+                    InitramfsCopy::read(&vm.directory().read_vm()?.spec, store)?
+                }
                 _ => None,
             };
             let signals = DeferredSignals::block()?;

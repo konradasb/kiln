@@ -94,7 +94,12 @@ impl NamedVm {
                 fix: Some(format!("run `kiln {command} {label}` first")),
             });
         }
-        let vsock = vm.spec.vsock.ok_or_else(|| Failure {
+        let spec = match self {
+            // The process of the VM could name a socket of another program.
+            Self::Background(background) => background.directory().read_vm()?.spec,
+            Self::Remote(_) => vm.spec,
+        };
+        let vsock = spec.vsock.ok_or_else(|| Failure {
             code: ErrorCode::AgentNotReached,
             detail: format!("`{label}` has no vsock device, which the guest agent requires"),
             fix: Some("create the VM with `--vsock cid=3`".to_owned()),
@@ -168,5 +173,54 @@ impl NamedVm {
                 client.delete()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+
+    use kiln_test_files::TestDirectory;
+    use serde_json::json;
+
+    use super::*;
+    use crate::background::tests::running_vm;
+    use crate::runtime_directory::RuntimeDirectory;
+
+    #[test]
+    fn the_agent_is_at_the_recorded_socket() {
+        let files = TestDirectory::new("agent-socket");
+        let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+        let claim = directory.clone().claim().unwrap();
+        let vm_with = |socket| {
+            let vsock = json!({ "cid": 3, "socket": files.join(socket) });
+            running_vm(serde_json::from_value(json!({ "vsock": vsock })).unwrap())
+        };
+        directory.write_vm(&vm_with("recorded")).unwrap();
+        let recorded = UnixListener::bind(files.join("recorded")).unwrap();
+        let other = UnixListener::bind(files.join("other")).unwrap();
+        for listener in [&recorded, &other] {
+            listener.set_nonblocking(true).unwrap();
+        }
+
+        let listener = UnixListener::bind(directory.api_socket()).unwrap();
+        let body = serde_json::to_string(&vm_with("other")).unwrap();
+        let process = thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            connection.read_exact(&mut [0]).unwrap();
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+            connection.write_all((head + &body).as_bytes()).unwrap();
+            let _ = connection.read_to_end(&mut Vec::new());
+        });
+        let vm = NamedVm::Background(BackgroundVm::new(directory));
+        let agent = vm.agent(Duration::from_millis(50)).unwrap();
+        // Neither socket has a guest agent.
+        agent.wait_until_ready().unwrap_err();
+        assert!(recorded.accept().is_ok());
+        assert_eq!(other.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+        drop(vm);
+        process.join().unwrap();
+        drop(claim);
     }
 }

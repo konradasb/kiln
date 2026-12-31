@@ -1075,3 +1075,5 @@ the release page on GitHub shows this text.
   connection. Before, the reason why Kiln had stopped using the server could be missing in the log.
 - Go SDK: The disk server prefetches the whole disk if `ReadAhead` is larger than the disk. Very large
   values disabled it.
+- `kiln exec`, `kiln cp`, `kiln forward`, `kiln attach` and `kiln snapshot create` use the paths that Kiln
+  recorded for a background VM.
