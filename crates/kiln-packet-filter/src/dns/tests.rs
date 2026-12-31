@@ -125,6 +125,14 @@ fn a_response_has_addresses() {
 }
 
 #[test]
+fn the_number_of_addresses_is_limited() {
+    let records = vec![record(&SAME_NAME, ADDRESS, 60, &[1, 1, 1, 1]); MAX_ADDRESSES + 1];
+    let message = response("github.com", &records);
+    let addresses = addresses("github.com", &message).unwrap();
+    assert_eq!(addresses.len(), MAX_ADDRESSES);
+}
+
+#[test]
 fn an_alias_has_the_addresses_of_its_target() {
     let records = [
         record(&SAME_NAME, ALIAS, 60, &encoded("cdn.example")),

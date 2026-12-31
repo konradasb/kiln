@@ -65,6 +65,38 @@ fn a_vector_sends_its_message() {
 }
 
 #[test]
+fn the_halves_of_an_address_can_be_written_separately() {
+    let device = Fixture::new(&MsixState::new(1));
+    device.program(0, 0x1_fee0_1000, 0x41);
+    let address = || {
+        let mut address = [0; 8];
+        device.msix.read_table(0, &mut address);
+        u64::from_le_bytes(address)
+    };
+    device.msix.write_table(0, &0xfed0_2000_u32.to_le_bytes());
+    assert_eq!(address(), 0x1_fed0_2000);
+    device.msix.write_table(4, &2_u32.to_le_bytes());
+    assert_eq!(address(), 0x2_fed0_2000);
+}
+
+#[test]
+fn a_disabled_device_sends_no_messages() {
+    let device = Fixture::new(&MsixState::new(1));
+    device.msix.set_control(ENABLED);
+    device.program(0, 0xfee0_1000, 0x41);
+    device.msix.set_control(0);
+    assert_eq!(device.msix.control(), 0);
+    device.signal(0);
+    assert_eq!(device.interrupts(), Vec::<u32>::new());
+}
+
+#[test]
+fn the_number_of_vectors_is_limited() {
+    let count = |count| MsixState::new(count).vector_count();
+    assert_eq!([0, 5, 4096].map(count), [1, 5, MsixState::MAX_VECTORS]);
+}
+
+#[test]
 fn a_guest_writes_the_vector_count_back_without_effect() {
     let device = Fixture::new(&MsixState::new(4));
     device.msix.set_control(ENABLED | 3);

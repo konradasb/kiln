@@ -391,6 +391,22 @@ fn a_function_knows_where_its_bars_are() {
 }
 
 #[test]
+fn a_bar_outside_the_windows_has_no_address() {
+    let window = PciBus::BAR_ADDRESSES;
+    let end = window.start + window.size;
+    // The RAM, the pages at both ends of the window, and an address that overflows.
+    let starts = [0, window.start - 0x800, end - 0x800, end, u64::MAX - 0x7ff];
+    for start in starts {
+        let bus = Arc::new(PciBus::new(None));
+        let pair = Arc::new(Pair::default());
+        let size = 0x1000;
+        pair.ranges.lock().unwrap()[0] = Some(BusRange { start, size });
+        bus.insert(Slot::new(1).unwrap(), pair.clone()).unwrap();
+        assert_eq!(*pair.places.lock().unwrap(), [], "{start:#x}");
+    }
+}
+
+#[test]
 fn a_large_bar_can_be_above_the_ram() {
     let bus = Arc::new(PciBus::new(None));
     let slot = Slot::new(1).unwrap();

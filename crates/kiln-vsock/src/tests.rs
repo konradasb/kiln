@@ -280,6 +280,61 @@ fn a_host_program_can_receive_after_its_own_shutdown() {
 }
 
 #[test]
+fn a_guest_can_end_each_direction_separately() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let mut program = directory.connect(PORT);
+    let ports = guest.accept();
+    assert_eq!(program.line(), "connected\n");
+    guest.send_with(ports, Operation::Shutdown, NO_MORE_SENT, &[]);
+    assert_eq!(program.line(), "");
+    program.send(b"answer");
+    assert_eq!(guest.packet().data, b"answer");
+    // The guest has announced that it sends no more.
+    guest.send_data(ports, b"?");
+    guest.expect(Operation::Reset);
+
+    let mut program = directory.connect(PORT);
+    let ports = guest.accept();
+    guest.send_with(ports, Operation::Shutdown, NO_MORE_RECEIVED, &[]);
+    guest.send_data(ports, b"more\n");
+    assert_eq!(program.line(), "connected\n");
+    assert_eq!(program.line(), "more\n");
+    // On macOS, a program does not notice that nobody receives its data.
+    let written = program.0.get_mut().write_all(b"?");
+    assert_eq!(written.is_err(), cfg!(target_os = "linux"));
+}
+
+#[test]
+fn a_reset_without_a_shutdown_discards_buffered_data() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let mut program = directory.connect(PORT);
+    let ports = guest.accept();
+    let (_, forwarded) = guest.send_more_than_the_socket_accepts(ports);
+    guest.send(ports, Operation::Reset);
+    assert_eq!(program.line(), "connected\n");
+    let mut received = Vec::new();
+    program.0.read_to_end(&mut received).unwrap();
+    assert_eq!(received.len(), usize::try_from(forwarded).unwrap());
+}
+
+#[test]
+fn a_guest_answers_a_request_once_and_before_its_data() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let _early = directory.connect(PORT);
+    let ports = guest.expect(Operation::Request).ports_to_guest();
+    guest.send_data(ports, b"early");
+    guest.expect(Operation::Reset);
+
+    let _program = directory.connect(PORT);
+    let ports = guest.accept();
+    guest.send(ports, Operation::Response);
+    guest.expect(Operation::Reset);
+}
+
+#[test]
 fn the_last_data_of_a_host_program_arrives_although_it_reads_no_more() {
     let directory = Directory::new();
     let mut guest = Guest::start(&directory);

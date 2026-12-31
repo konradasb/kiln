@@ -156,6 +156,40 @@ fn a_private_address_needs_a_rule_of_its_own() {
 }
 
 #[test]
+fn a_question_to_another_server_needs_a_rule_for_its_address() {
+    let now = Instant::now();
+    let content = question("github.com");
+    let ask = |filter: &PacketFilter, to| filter.sends(&datagram((GUEST, PORT), to, &content), now);
+    let names_only = filter(&["github.com"]);
+    assert!(ask(&names_only, (GATEWAY, 53)));
+    for to in [(PUBLIC, 53), (HOST, 53), (GATEWAY, 54)] {
+        assert!(!ask(&names_only, to), "{to:?}");
+    }
+    // The guest receives no denial, because the filter is not that server.
+    assert!(!names_only.has_denial());
+    assert!(ask(
+        &filter(&["github.com", "udp:1.1.1.1:53"]),
+        (PUBLIC, 53)
+    ));
+}
+
+#[test]
+fn a_repeated_lookup_replaces_no_other_address() {
+    let now = Instant::now();
+    let filter = filter(&["*.example.org"]);
+    let address = |index| Ipv4Addr::from_bits(PUBLIC.to_bits() + index);
+    for index in 0..1024 {
+        let now = now + Duration::from_millis(index.into());
+        assert!(filter.look_up("a.example.org", address(index), now));
+    }
+    let resolved = filter.resolved();
+    assert_eq!(resolved.len(), 1024);
+    let later = now + Duration::from_mins(1);
+    assert!(filter.look_up("a.example.org", address(1023), later));
+    assert_eq!(filter.resolved(), resolved);
+}
+
+#[test]
 fn only_the_response_to_an_open_question_permits_an_address() {
     let now = Instant::now();
     let filter = filter(&["github.com"]);
