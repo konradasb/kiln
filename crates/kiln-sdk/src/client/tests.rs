@@ -22,7 +22,7 @@ use std::{env, fs, iter, process};
 
 use kiln_api::{
     AddHostDevice, AddNetwork, Change, DiskUpdate, Event, Feature, LayerCounts, MemoryUpdate,
-    SavingState, Server, SimulatedService, SnapshotFormats, VmOrigin, VmState,
+    Problem, SavingState, Server, SimulatedService, SnapshotFormats, VmOrigin, VmState,
 };
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{

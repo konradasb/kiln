@@ -966,6 +966,10 @@ export class Client {
    * Unmount the file systems of the disk in the guest first. A guest that is still booting may miss
    * the request, so pass a `signal` with a time limit. The request stays in effect after that, and
    * another call notifies the guest again. The `timeoutMs` of the client applies to each request.
+   *
+   * If the host could not write the last writes of the guest to the overlay of the disk, the promise
+   * is rejected with a {@link ProblemError} whose code is {@link ErrorCode.HostExhausted}. The guest
+   * has released the disk in this case.
    */
   removeDisk(name: string, id: string, options?: RequestOptions): Promise<void> {
     return this.#removeDevice(name, "disks", id, options);
@@ -1021,6 +1025,11 @@ export class Client {
     while (vm.state !== "stopped" && isPresent(vm, id)) {
       await pause(this.#intervalMs(), options?.signal);
       vm = await this.vm(name, options);
+    }
+    const lost = new Map(Object.entries(vm.lost_writes ?? {}));
+    const problem = kind === "shares" ? undefined : lost.get(id);
+    if (problem !== undefined) {
+      throw new ProblemError(problem);
     }
   }
 

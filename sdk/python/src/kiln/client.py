@@ -931,6 +931,10 @@ class Client:
         Unmount the file systems of the disk in the guest first. A guest that is still booting may
         miss the request. After the timeout, in seconds, this raises a :class:`TimeoutError`. The
         request stays in effect, and another call notifies the guest again.
+
+        If the host could not write the last writes of the guest to the overlay of the disk, this
+        raises a :class:`ProblemError` with the code ``ErrorCode.HOST_EXHAUSTED``. The guest has
+        released the disk in this case.
         """
         self._remove_device(name, "disks", disk, timeout)
 
@@ -980,6 +984,9 @@ class Client:
                 raise TimeoutError(f"the guest has not released {device} within {timeout} s")
             time.sleep(_INTERVAL)
             vm = self._ask("GET", _path(name), Vm, limit=limit)
+        problem = vm.lost_writes.get(device)
+        if problem is not None and kind != "shares":
+            raise ProblemError(problem)
 
     def _connect(self, limit: Deadline | None = None) -> Connection:
         """Connects with the time limit of the client, and within the limit of the caller."""

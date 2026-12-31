@@ -42,8 +42,8 @@ use kiln_units::ByteSize;
 
 use crate::machine::{Parts, confine_with_helper};
 use crate::{
-    AttachError, ConsoleClient, MachineEvents, PausedMachine, PlannedMachine, RunningMachine,
-    Saved, SnapshotError, SnapshotProgress, StoppedMachine,
+    AttachError, ConsoleClient, MachineError, MachineEvents, PausedMachine, PlannedMachine,
+    RunningMachine, Saved, SnapshotError, SnapshotProgress, StoppedMachine,
 };
 pub use activity::VmActivity;
 pub use creation::random_name;
@@ -89,6 +89,8 @@ pub struct Vm {
     is_changing_vcpus: bool,
     /// The devices that were added and removed, until this is reported.
     device_changes: Vec<DeviceChange>,
+    /// The errors of the overlays that lack the last writes, by the ID of the removed disk.
+    lost_writes: BTreeMap<String, MachineError>,
     /// The latest progress of a snapshot, until this is reported.
     snapshot_progress: Option<SnapshotProgress>,
     /// The snapshot in progress during which the guest can run.

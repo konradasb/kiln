@@ -822,6 +822,11 @@ export const SHAPES: Record<string, DocumentShape> = {
           "document": "VmDisk"
         }
       },
+      "lost_writes": {
+        "map": {
+          "document": "Problem"
+        }
+      },
       "memory": {
         "nullable": {
           "document": "VmMemory"

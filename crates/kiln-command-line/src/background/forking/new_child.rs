@@ -148,6 +148,7 @@ impl NewVm {
             addresses: self.addresses.clone(),
             // Only the process knows the sizes of the disks, like that of the memory.
             disks: BTreeMap::new(),
+            lost_writes: BTreeMap::new(),
             spec,
         });
         recorded.map(drop)

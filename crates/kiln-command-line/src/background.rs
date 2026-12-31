@@ -344,6 +344,7 @@ pub(crate) mod tests {
             process: HostProcess { id: 1 },
             addresses: BTreeMap::new(),
             disks: BTreeMap::new(),
+            lost_writes: BTreeMap::new(),
             spec,
         }
     }

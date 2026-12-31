@@ -61,6 +61,9 @@ pub(crate) struct Parts {
     pub(super) memory_devices: MemoryDevices,
     /// The disks that the guest has ejected, but whose overlays were not complete.
     pub(super) ejected_disks: EjectedDisks,
+    /// The errors of the overlays that lack the last writes, for the disks that were removed in a
+    /// reset, until the VM asks for them.
+    pub(super) lost_writes: Vec<MachineError>,
     /// The workers for new devices.
     pub(super) workers: Workers,
     /// The hypervisor, for forks of this machine.
@@ -233,7 +236,7 @@ impl Parts {
             }
             result => result.map_err(|error| self.with_name(error))?,
         }
-        self.unplug(busy).finish(Some(self));
+        self.unplug_before_reset(busy);
         self.io_devices.forget_guest();
         self.memory_devices.reset()?;
         self.pager = None;

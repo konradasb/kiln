@@ -101,6 +101,7 @@ impl VmService for SimulatedService {
             process: HostProcess { id: 1 },
             addresses: BTreeMap::new(),
             disks: BTreeMap::new(),
+            lost_writes: BTreeMap::new(),
             spec,
         };
         self.vm = Some(vm.clone());

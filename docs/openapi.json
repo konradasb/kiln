@@ -3969,6 +3969,13 @@
             "description": "The disks, keyed by ID.",
             "type": "object"
           },
+          "lost_writes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "description": "The removed disks whose overlays lack writes that the guest had not flushed, because the\nhost could not write them. Each ID has the error. A disk is no longer included after a\ndevice with its ID was added.",
+            "type": "object"
+          },
           "memory": {
             "anyOf": [
               {

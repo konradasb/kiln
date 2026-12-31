@@ -14,6 +14,7 @@ import {
   Client,
   ConnectionLostError,
   DiskServerError,
+  ErrorCode,
   InvalidResponseError,
   ProblemError,
   type Version,
@@ -511,6 +512,17 @@ describe("devices", () => {
     count = Number.NEGATIVE_INFINITY;
     const signal = AbortSignal.timeout(50);
     await assert.rejects(client.removeDisk("web", "data", { signal }), { name: "TimeoutError" });
+  });
+
+  test("a removal reports lost writes", async (t) => {
+    const problem = { code: "KILN-E0104", title: "t", status: 507, type: "u", detail: "full" };
+    const vm = { ...vmDocument([]), lost_writes: { data: problem } };
+    const { client } = await fakeKiln(t, () => [200, vm]);
+    const code = ErrorCode.HostExhausted;
+    await assert.rejects(client.removeDisk("web", "data"), { name: "ProblemError", code });
+    // A tag and the ID of a disk can be the same.
+    await client.removeShare("web", "data");
+    await client.removeDisk("web", "other");
   });
 });
 

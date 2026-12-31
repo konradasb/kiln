@@ -2623,6 +2623,13 @@ class Vm:
     disks: dict[str, VmDisk] = field(default_factory=dict)
     """The disks, keyed by ID."""
 
+    lost_writes: dict[str, Problem] = field(default_factory=dict)
+    """The removed disks whose overlays lack writes that the guest had not flushed, because the host
+    could not write them.
+
+    Each ID has the error. A disk is no longer included after a device with its ID was added.
+    """
+
     memory: VmMemory | None = None
     """The memory of the guest. Absent if the VM is stopped."""
 

@@ -559,6 +559,17 @@ class DeviceTest(FakeTest):
         with self.assertRaisesRegex(TimeoutError, "has not released data"):
             client.remove_disk("web", "data", timeout=0)
 
+    def test_a_removal_reports_lost_writes(self) -> None:
+        problem = {"code": "KILN-E0104", "title": "t", "status": 507, "type": "u", "detail": "full"}
+        document = {**vm_document([]), "lost_writes": {"data": problem}}
+        client = self.kiln(lambda _: (200, document))
+        with self.assertRaisesRegex(kiln.ProblemError, "full") as raised:
+            client.remove_disk("web", "data")
+        self.assertEqual(raised.exception.code, kiln.ErrorCode.HOST_EXHAUSTED)
+        # A tag and the ID of a disk can be the same.
+        client.remove_share("web", "data")
+        client.remove_disk("web", "other")
+
 
 class ForkTest(FakeTest):
     def setUp(self) -> None:

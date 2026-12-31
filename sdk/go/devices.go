@@ -390,6 +390,10 @@ func (c *Client) AddHostDevice(ctx context.Context, name string, device HostDevi
 // booting may miss the request. The context should therefore have a deadline.
 // The request stays in effect after the deadline, and another call notifies the
 // guest again.
+//
+// If the host could not write the last writes of the guest to the overlay of the
+// disk, the error matches [ErrHostExhausted]. The guest has released the disk in
+// this case.
 func (c *Client) RemoveDisk(ctx context.Context, name, id string) error {
 	return c.removeDevice(ctx, name, "disks", id)
 }
@@ -435,7 +439,7 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 		return err
 	}
 	if !vm.has(kind, id) {
-		return nil
+		return vm.lostWrites(kind, id)
 	}
 	for event, err := range c.Events(ctx, name, 0) {
 		if err != nil {
@@ -453,10 +457,19 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 			return err
 		}
 		if !vm.has(kind, id) || vm.State == StateStopped {
-			return nil
+			return vm.lostWrites(kind, id)
 		}
 	}
 	return fmt.Errorf("%w: the VM no longer exists", ErrInterrupted)
+}
+
+// lostWrites returns the error of a removed device whose overlay is incomplete,
+// if it is such a disk. The tag of a shared directory can be the same as its ID.
+func (v *VM) lostWrites(kind, id string) error {
+	if problem := v.LostWrites[id]; problem != nil && kind != kindShares {
+		return problem
+	}
+	return nil
 }
 
 // has returns whether a device has this ID. The tag of a shared directory can be

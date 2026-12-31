@@ -1174,6 +1174,8 @@ RemoveDisk requests the guest to release a disk, and waits until it has done so.
 
 An idle guest releases a disk within milliseconds, but a guest that is still booting may miss the request. The context should therefore have a deadline. The request stays in effect after the deadline, and another call notifies the guest again.
 
+If the host could not write the last writes of the guest to the overlay of the disk, the error matches [ErrHostExhausted](#kiln.ErrHostExhausted). The guest has released the disk in this case.
+
 <a name="kiln.Client.RemoveHostDevice"></a>
 #### func (\*Client) RemoveHostDevice
 
@@ -4274,6 +4276,11 @@ type VM struct {
 
     // Disks contains the state of the disks, by ID.
     Disks map[string]VMDisk `json:"disks,omitempty"`
+
+    // LostWrites contains the removed disks whose overlays lack writes that the
+    // guest had not flushed, because the host could not write them. Each ID has the
+    // error. A disk is no longer included after a device with its ID was added.
+    LostWrites map[string]*Error `json:"lost_writes,omitempty"`
 
     // Spec is the spec of the VM, including all defaults.
     Spec Spec `json:"spec"`

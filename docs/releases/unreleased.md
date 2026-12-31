@@ -587,6 +587,9 @@ the release page on GitHub shows this text.
   Previously, `kiln device rm` could block all other requests for as long as the storage needed.
 - The overlay of a removed disk also has the last writes of the guest if the VM fails at the moment
   of the removal.
+- `kiln device rm` and the SDKs report an error if the host cannot write the last writes of the guest
+  to the overlay of a removed disk, for example because the storage is full. The new field
+  `lost_writes` of the VM contains it. Previously, only the log did.
 - `kiln ps` and `kiln rm` no longer wait forever for a process of `kiln serve --detach` that does
   not accept connections.
 - If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists,

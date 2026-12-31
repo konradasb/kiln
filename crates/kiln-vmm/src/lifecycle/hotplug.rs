@@ -1,6 +1,7 @@
 //! Hotplug of disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
 //! devices of the host.
 
+use std::collections::BTreeMap;
 use std::mem;
 use std::os::fd::OwnedFd;
 
@@ -331,8 +332,26 @@ impl Vm {
         let mut removal = None;
         self.with_paused_vcpus(|parts| removal = Some(parts.unplug(ejected)));
         if let Some(removal) = removal {
-            removal.finish(self.parts());
+            let errors = removal.finish(self.parts());
+            self.note_lost_writes(errors);
         }
+    }
+
+    /// Records the removed disks whose overlays lack the last writes.
+    fn note_lost_writes(&mut self, errors: Vec<MachineError>) {
+        for error in errors {
+            if let MachineError::LastWritesLost { id, .. } = &error {
+                self.lost_writes.insert(id.clone(), error);
+            }
+        }
+    }
+
+    /// Returns the removed disks whose overlays lack writes that the guest had not flushed, with
+    /// the ID and the error of each. A disk is no longer included after a device with its ID was
+    /// added.
+    #[must_use]
+    pub fn lost_writes(&self) -> &BTreeMap<String, MachineError> {
+        &self.lost_writes
     }
 
     /// Does the same as [`Self::remove_ejected`], but waits for the overlays, for an operation that
@@ -356,10 +375,18 @@ impl Vm {
             parts.map(|parts| (parts.spec().clone(), parts.addresses().clone()))
         {
             let changes = changes_between(&self.spec, &spec);
+            // A tag can be the same as the ID of a disk.
+            let has_id = |change: &&DeviceChange| change.kind != DeviceKind::Share;
+            let added = changes.iter().filter(has_id);
+            for device in added.filter(|change| change.change == PlugChange::Added) {
+                self.lost_writes.remove(&device.id);
+            }
             self.device_changes.extend(changes);
             self.spec = spec;
             self.addresses = addresses;
         }
+        let errors = self.parts_mut().map_or_default(Parts::take_lost_writes);
+        self.note_lost_writes(errors);
     }
 
     /// Returns the devices that were added and removed since the last call.

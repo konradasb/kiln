@@ -101,6 +101,7 @@ impl VmRecord {
             },
             addresses: BTreeMap::new(),
             disks: BTreeMap::new(),
+            lost_writes: BTreeMap::new(),
             spec: self.spec,
         }
     }

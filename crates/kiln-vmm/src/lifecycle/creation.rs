@@ -84,6 +84,7 @@ impl Vm {
             resized_memory: None,
             is_changing_vcpus: false,
             device_changes: Vec::new(),
+            lost_writes: BTreeMap::new(),
             snapshot_progress: None,
             unfinished_snapshot: None,
             snapshot_outcome: None,

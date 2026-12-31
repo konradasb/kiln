@@ -41,6 +41,11 @@ type VM struct {
 	// Disks contains the state of the disks, by ID.
 	Disks map[string]VMDisk `json:"disks,omitempty"`
 
+	// LostWrites contains the removed disks whose overlays lack writes that the
+	// guest had not flushed, because the host could not write them. Each ID has the
+	// error. A disk is no longer included after a device with its ID was added.
+	LostWrites map[string]*Error `json:"lost_writes,omitempty"`
+
 	// Spec is the spec of the VM, including all defaults.
 	Spec Spec `json:"spec"`
 }

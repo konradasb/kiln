@@ -68,6 +68,9 @@ The host refused to give Kiln memory, a thread or a file. The error says which.
 - Files: raise the hard limit on open files, which `ulimit -Hn` shows. The process of a VM raises
   its soft limit to this value.
 - Threads: raise the task limit of the control group or of the user. `ulimit -u` shows the latter.
+- Storage: if an overlay lacks the last writes of the guest after a stop or a removal of the disk,
+  free some space, and check the storage for errors. The overlay contains all writes that the guest
+  has flushed.
 - The processor: `Device or resource busy` at the creation of a VM means that another hypervisor,
   such as VirtualBox, uses the virtualization of the processor. Stop it.
 

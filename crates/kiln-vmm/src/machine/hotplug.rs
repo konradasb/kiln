@@ -6,10 +6,10 @@
 //! Afterwards, it completes the last writes to the overlay, releases the image of a pmem device,
 //! disconnects the back end of a vhost-user device, and returns a PCI device to the host.
 
-use std::mem;
 use std::num::NonZeroUsize;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::{io, mem};
 
 use kiln_block::Block;
 use kiln_memory::AttachedFile;
@@ -75,20 +75,17 @@ struct LastWrites {
 }
 
 impl LastWrites {
-    /// Waits for the writes, and logs each failure.
-    fn finish(self) {
-        let results = match self.end.wait() {
-            Ok(results) => results,
-            Err(error) => {
-                log::error!("the overlays of removed disks may lack the last writes: {error}");
-                return;
-            }
-        };
-        for (disk, result) in self.disks.iter().zip(results) {
-            if let Err(source) = result {
-                log::error!("{}", last_writes_lost(disk, source));
-            }
-        }
+    /// Waits for the writes. Returns and logs the error of each incomplete overlay.
+    fn finish(self) -> Vec<MachineError> {
+        let results = self.end.wait().unwrap_or_else(|error| {
+            // Without the thread, it is unknown which writes are complete.
+            let lost = |_: &_| Err(io::Error::other(error.to_string()));
+            self.disks.iter().map(lost).collect()
+        });
+        let results = self.disks.iter().zip(results);
+        let errors =
+            results.filter_map(|(disk, result)| Some(last_writes_lost(disk, result.err()?)));
+        errors.inspect(|error| log::error!("{error}")).collect()
     }
 }
 
@@ -130,7 +127,7 @@ impl Removal {
     /// Transfers of other devices to or from the image of a pmem device may continue, and keep it
     /// mapped until their end. The thread of a vhost-user device ends after the current exchange
     /// with its back end, which has a time limit.
-    pub(crate) fn finish(mut self, parts: Option<&Parts>) {
+    pub(crate) fn finish(mut self, parts: Option<&Parts>) -> Vec<MachineError> {
         for device in &mut self.devices {
             // Without a machine, the drop of a device releases it.
             if let (Some(device), Some(parts)) = (device.host_device.take(), parts) {
@@ -141,9 +138,7 @@ impl Removal {
                 parts.release_image(&image);
             }
         }
-        if let Some(last_writes) = self.last_writes {
-            last_writes.finish();
-        }
+        self.last_writes.map_or_default(LastWrites::finish)
     }
 }
 
@@ -386,8 +381,20 @@ impl Parts {
     /// Removes the devices that the guest has ejected or was to release, before a reset. The next
     /// guest does not detect them.
     pub(super) fn remove_leaving(&mut self) {
-        self.unplug(self.board.leaving()).finish(Some(self));
+        self.unplug_before_reset(self.board.leaving());
         self.ejected_disks = EjectedDisks::default();
+    }
+
+    /// Removes these devices during a reset. The VM asks for the lost writes later.
+    pub(super) fn unplug_before_reset(&mut self, devices: Vec<SlotDevice>) {
+        let errors = self.unplug(devices).finish(Some(self));
+        self.lost_writes.extend(errors);
+    }
+
+    /// Returns the errors of the overlays that lack the last writes, for the disks that were
+    /// removed in a reset since the last call.
+    pub(crate) fn take_lost_writes(&mut self) -> Vec<MachineError> {
+        mem::take(&mut self.lost_writes)
     }
 
     /// Creates devices with `add`.

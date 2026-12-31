@@ -131,6 +131,7 @@ impl Assembly {
             io_devices: self.io_devices,
             memory_devices: self.memory_devices,
             ejected_disks: EjectedDisks::default(),
+            lost_writes: Vec::new(),
             workers: self.workers,
             hypervisor,
             loader,

@@ -2,6 +2,8 @@
 
 use std::fs::{self, File};
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{
@@ -12,6 +14,8 @@ use rustix::process::{Resource, Rlimit, Signal, getrlimit, setrlimit};
 use serde_json::json;
 use vmm_sys_util::signal::block_signal;
 
+use crate::confined_vm::{PATIENCE, wait_for};
+use crate::hotplug::with_overlay;
 use crate::machine::{run_script, spec_with_root};
 use crate::own_process::has_run_alone;
 use crate::scratch_file::ScratchFile;
@@ -150,6 +154,71 @@ fn a_stop_reports_lost_writes() {
     assert_eq!(ask(socket.path(), READ), "written\nexit 0\n");
     vm.kill();
     assert!(vm.stop_cause().unwrap().error.is_none());
+}
+
+/// Waits until a VM no longer has its second disk.
+fn wait_for_removal(vm: &mut Vm) {
+    let deadline = Instant::now() + PATIENCE;
+    while vm.spec().disks.len() > 1 {
+        assert!(Instant::now() < deadline, "the disk stays");
+        thread::sleep(Duration::from_millis(5));
+        vm.take_events();
+    }
+}
+
+/// Checks that the last writes to the removed disk `data` are lost.
+#[track_caller]
+fn check_lost_writes(vm: &Vm) {
+    let lost: Vec<_> = vm.lost_writes().iter().collect();
+    assert!(
+        matches!(&lost[..], [(id, MachineError::LastWritesLost { .. })] if *id == "data"),
+        "{lost:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_removed_disk_reports_lost_writes() {
+    if has_run_alone() {
+        return;
+    }
+    prepare_full_storage();
+    let base = empty_disk("removed-base");
+    let [overlay, socket] = ["removed-overlay", "removed-socket"].map(ScratchFile::new);
+    let mut spec = serving(base.path(), overlay.path(), socket.path());
+    spec.lifecycle.hotplug = true;
+    spec.disks[1].id = Some("data".to_owned());
+    let disk = spec.disks[1].clone();
+    let mut vm = start(spec);
+    let written = ask(socket.path(), &write("written"));
+    assert!(written.ends_with("exit 0\n"), "{written}");
+    assert!(vm.lost_writes().is_empty());
+    with_full_storage(|| {
+        vm.request_disk_removal("data").unwrap();
+        wait_for_removal(&mut vm);
+    });
+    check_lost_writes(&vm);
+
+    // A new disk with the ID has nothing to do with the old one.
+    vm.add_disk(disk.clone(), with_overlay(&disk)).unwrap();
+    assert!(vm.lost_writes().is_empty());
+    wait_for(socket.path(), "ls /dev/vdb", "/dev/vdb");
+    ask(socket.path(), &write("written"));
+    vm.request_disk_removal("data").unwrap();
+    wait_for_removal(&mut vm);
+    assert!(vm.lost_writes().is_empty());
+
+    // The end of the VM completes the removal if the guest does not react.
+    vm.add_disk(disk.clone(), with_overlay(&disk)).unwrap();
+    wait_for(socket.path(), "ls /dev/vdb", "/dev/vdb");
+    // The overlay already has the first block, so only a write to another one can be lost.
+    let written = "echo another | busybox dd of=/dev/vdb bs=512 seek=1024 conv=sync oflag=direct";
+    ask(socket.path(), written);
+    vm.act(Action::Pause).unwrap();
+    vm.request_disk_removal("data").unwrap();
+    with_full_storage(|| vm.kill());
+    assert_eq!(vm.spec().disks.len(), 1);
+    check_lost_writes(&vm);
 }
 
 #[test]

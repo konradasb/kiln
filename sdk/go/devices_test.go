@@ -245,6 +245,24 @@ func TestARemovalWaitsForTheGuest(t *testing.T) {
 	}
 }
 
+func TestARemovalReportsLostWrites(t *testing.T) {
+	client, _ := fakeKiln(t, func(fakeRequest) (int, string) {
+		return 200, `{"name":"web","state":"running","process":{"id":1},"spec":{},"lost_writes":` +
+			`{"data":{"code":"KILN-E0104","title":"t","status":507,"type":"u","detail":"no space"}}}`
+	})
+	err := client.RemoveDisk(t.Context(), "web", "data")
+	if !errors.Is(err, ErrHostExhausted) || !strings.Contains(err.Error(), "no space") {
+		t.Errorf("got the error %v", err)
+	}
+	// A tag and the ID of a disk can be the same.
+	if err := client.RemoveShare(t.Context(), "web", "data"); err != nil {
+		t.Error(err)
+	}
+	if err := client.RemoveDisk(t.Context(), "web", "other"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestARemovalToleratesLostEvents(t *testing.T) {
 	isPresent := true
 	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {

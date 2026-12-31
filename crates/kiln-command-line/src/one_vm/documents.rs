@@ -6,7 +6,7 @@ use std::time::Duration;
 use kiln_api::{Change, HostProcess, Problem, VmCpu, VmDeadline, VmDisk, VmMemory, WorkingSet};
 use kiln_snapshot::PAGE_SIZE;
 use kiln_units::ByteSize;
-use kiln_vmm::{MemoryState, StopReason, Vm, VmState};
+use kiln_vmm::{MachineError, MemoryState, StopReason, Vm, VmState};
 
 use crate::failure::Failure;
 
@@ -37,12 +37,15 @@ pub(super) fn change_between(before: VmState, had_debugger: bool, vm: &Vm) -> Op
 fn stop_document(vm: &Vm) -> Option<kiln_api::Stop> {
     vm.stop_cause().map(|stop| kiln_api::Stop {
         reason: reason_document(stop.reason),
-        problem: stop.error.as_ref().map(|error| {
-            let problem: Box<Problem> = Failure::from(error).into();
-            *problem
-        }),
+        problem: stop.error.as_ref().map(problem_document),
         exit_code: stop.exit_code,
     })
+}
+
+/// Returns the API document for an error of the machine.
+fn problem_document(error: &MachineError) -> Problem {
+    let problem: Box<Problem> = Failure::from(error).into();
+    *problem
 }
 
 /// Returns the API value for the reason for a stop.
@@ -110,6 +113,11 @@ pub(crate) fn document(vm: &Vm) -> kiln_api::Vm {
         disks: vm
             .disk_sizes()
             .map(|(id, size)| (id.to_owned(), VmDisk { size }))
+            .collect(),
+        lost_writes: vm
+            .lost_writes()
+            .iter()
+            .map(|(id, error)| (id.clone(), problem_document(error)))
             .collect(),
         spec: vm.spec().clone(),
     }

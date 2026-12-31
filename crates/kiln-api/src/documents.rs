@@ -48,6 +48,11 @@ pub struct Vm {
     /// The disks, keyed by ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disks: BTreeMap<String, VmDisk>,
+    /// The removed disks whose overlays lack writes that the guest had not flushed, because the
+    /// host could not write them. Each ID has the error. A disk is no longer included after a
+    /// device with its ID was added.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lost_writes: BTreeMap<String, Problem>,
     /// The spec, with all defaults filled in.
     pub spec: VmSpec,
 }

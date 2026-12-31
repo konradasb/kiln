@@ -1360,6 +1360,10 @@ Unmount the file systems of the disk in the guest first. A guest that is still b
 miss the request. After the timeout, in seconds, this raises a `TimeoutError`. The
 request stays in effect, and another call notifies the guest again.
 
+If the host could not write the last writes of the guest to the overlay of the disk, this
+raises a [`ProblemError`](#ProblemError) with the code `ErrorCode.HOST_EXHAUSTED`. The guest has
+released the disk in this case.
+
 <a name="Client.remove_network"></a>
 #### Client.remove_network()
 
@@ -3451,6 +3455,7 @@ Vm(
     cpu: VmCpu | None = None,
     deadline: VmDeadline | None = None,
     disks: dict[str, VmDisk] = dict(),
+    lost_writes: dict[str, Problem] = dict(),
     memory: VmMemory | None = None,
     name: str,
     panicked: bool = False,
@@ -3469,6 +3474,7 @@ A VM.
 | <a name="Vm.cpu"></a>`cpu` | `VmCpu \| None` | The vCPUs of the guest. Absent if the VM is stopped. |
 | <a name="Vm.deadline"></a>`deadline` | `VmDeadline \| None` | The deadline of the VM, if it has one. |
 | <a name="Vm.disks"></a>`disks` | `dict[str, VmDisk]` | The disks, keyed by ID. |
+| <a name="Vm.lost_writes"></a>`lost_writes` | `dict[str, Problem]` | The removed disks whose overlays lack writes that the guest had not flushed, because the host could not write them. Each ID has the error. A disk is no longer included after a device with its ID was added. |
 | <a name="Vm.memory"></a>`memory` | `VmMemory \| None` | The memory of the guest. Absent if the VM is stopped. |
 | <a name="Vm.name"></a>`name` | `str` | The name of the VM. |
 | <a name="Vm.panicked"></a>`panicked` | `bool` | Whether the guest kernel has panicked since its boot. A panicked guest can still run, for example to save a crash dump, or stay halted. False if the VM is stopped, because `stop` then contains the cause. |

@@ -2143,6 +2143,12 @@ export interface Vm {
   deadline?: VmDeadline | null;
   /** The disks, keyed by ID. */
   disks?: Record<string, VmDisk>;
+  /**
+   * The removed disks whose overlays lack writes that the guest had not flushed, because the host
+   * could not write them. Each ID has the error. A disk is no longer included after a device with
+   * its ID was added.
+   */
+  lost_writes?: Record<string, Problem>;
   /** The memory of the guest. Absent if the VM is stopped. */
   memory?: VmMemory | null;
   /** The name of the VM. */

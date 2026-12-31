@@ -20,6 +20,7 @@ fn the_columns_of_a_table_are_aligned() {
         process: HostProcess { id: 1234 },
         addresses: BTreeMap::new(),
         disks: BTreeMap::new(),
+        lost_writes: BTreeMap::new(),
         spec: VmSpec {
             cpu: CpuSpec {
                 count: 2,

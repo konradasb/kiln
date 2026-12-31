@@ -1015,6 +1015,10 @@ Unmount the file systems of the disk in the guest first. A guest that is still b
 the request, so pass a `signal` with a time limit. The request stays in effect after that, and
 another call notifies the guest again. The `timeoutMs` of the client applies to each request.
 
+If the host could not write the last writes of the guest to the overlay of the disk, the promise
+is rejected with a [ProblemError](#problemerror) whose code is [ErrorCode.HostExhausted](#property-hostexhausted). The guest
+has released the disk in this case.
+
 ###### Parameters
 
 | Parameter | Type |
@@ -3155,6 +3159,7 @@ A VM.
 | <a id="property-cpu-1"></a> `cpu?` | [`VmCpu`](#vmcpu) \| `null` | The vCPUs of the guest. Absent if the VM is stopped. |
 | <a id="property-deadline-3"></a> `deadline?` | [`VmDeadline`](#vmdeadline) \| `null` | The deadline of the VM, if it has one. |
 | <a id="property-disks-4"></a> `disks?` | `Record`\<`string`, [`VmDisk`](#vmdisk)\> | The disks, keyed by ID. |
+| <a id="property-lost_writes"></a> `lost_writes?` | `Record`\<`string`, [`Problem`](#problem)\> | The removed disks whose overlays lack writes that the guest had not flushed, because the host could not write them. Each ID has the error. A disk is no longer included after a device with its ID was added. |
 | <a id="property-memory-2"></a> `memory?` | [`VmMemory`](#vmmemory) \| `null` | The memory of the guest. Absent if the VM is stopped. |
 | <a id="property-name-3"></a> `name` | `string` | The name of the VM. |
 | <a id="property-panicked"></a> `panicked?` | `boolean` | Whether the guest kernel has panicked since its boot. A panicked guest can still run, for example to save a crash dump, or stay halted. False if the VM is stopped, because `stop` then contains the cause. |

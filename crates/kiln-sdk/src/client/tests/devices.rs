@@ -1,7 +1,9 @@
 //! Tests of the addition and removal of devices.
 
 use kiln_unix_socket::MAX_PASSED_FILES;
+use serde_json::json;
 
+use super::hostile_process::answer_with;
 use super::*;
 
 #[test]
@@ -64,6 +66,29 @@ fn a_disk_can_be_added_and_removed() {
     assert_eq!(error.code(), Some(ErrorCode::DeviceNotFound));
     fs::remove_file(image).unwrap();
     fs::remove_file(overlay).unwrap();
+}
+
+#[test]
+fn a_removal_reports_lost_writes() {
+    let problem = Problem::new(
+        ErrorCode::HostExhausted,
+        "the overlay lacks the last writes",
+    );
+    let vm = json!({
+        "name": "web", "state": "running", "process": { "id": 1 }, "spec": {},
+        "lost_writes": { "data": problem },
+    });
+    let vm = vm.to_string();
+    let size = vm.len();
+    let answer = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {size}\r\n\r\n{vm}"
+    );
+    let (client, server) = answer_with(vec![answer.clone(), answer]);
+    let error = client.wait_for_removal("web", "data", LONG).unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::HostExhausted), "{error}");
+    // This disk has no lost writes.
+    client.wait_for_removal("web", "other", LONG).unwrap();
+    server.join().unwrap();
 }
 
 #[test]

@@ -85,9 +85,13 @@ impl Client {
     /// # Errors
     ///
     /// Fails with [`Error::TimedOut`] if the guest does not release the device in time. The request
-    /// for the removal stays in effect.
+    /// for the removal stays in effect. Fails with an [`Error::Problem`] if the host could not
+    /// write the last writes of the guest to the overlay of a disk. The VM has released the disk
+    /// in this case.
     pub fn wait_for_removal(&self, name: &str, id: &str, timeout: Duration) -> Result<(), Error> {
-        self.wait_until(name, timeout, |spec| !ids(spec).any(|known| known == id))
+        let mut vm = self.wait_until(name, timeout, |spec| !ids(spec).any(|known| known == id))?;
+        let problem = vm.lost_writes.remove(id);
+        problem.map_or(Ok(()), |problem| Err(Error::Problem(Box::new(problem))))
     }
 
     /// Waits until a VM has no shared directory with this tag, like
@@ -104,16 +108,17 @@ impl Client {
         timeout: Duration,
     ) -> Result<(), Error> {
         self.wait_until(name, timeout, |spec| !tags(spec).any(|known| known == tag))
+            .map(drop)
     }
 
     /// Waits until the spec of a VM fulfils a condition or the VM has stopped, at most for
-    /// `timeout`.
+    /// `timeout`. Returns the VM.
     fn wait_until(
         &self,
         name: &str,
         timeout: Duration,
         is_done: impl Fn(&VmSpec) -> bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Vm, Error> {
         let started = Instant::now();
         loop {
             let rest = timeout.saturating_sub(started.elapsed()).max(MIN_TIMEOUT);
@@ -123,7 +128,7 @@ impl Client {
             };
             let vm = limited.vm(name)?;
             if vm.state == VmState::Stopped || is_done(&vm.spec) {
-                return Ok(());
+                return Ok(vm);
             }
             if started.elapsed() >= timeout {
                 return Err(Error::TimedOut);

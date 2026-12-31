@@ -10,7 +10,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Answers one connection after another with these responses. Each stays open until the client
 /// closes it. Returns a client for the server.
-fn answer_with(answers: Vec<String>) -> (Client, JoinHandle<()>) {
+pub(super) fn answer_with(answers: Vec<String>) -> (Client, JoinHandle<()>) {
     let socket = socket();
     let listener = UnixListener::bind(&socket).unwrap();
     let path = socket.clone();
