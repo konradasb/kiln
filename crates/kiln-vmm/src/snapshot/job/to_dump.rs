@@ -76,9 +76,7 @@ impl SnapshotJob {
         if written.is_break() {
             return Err(SnapshotError::Interrupted);
         }
-        self.release_guest_of_shared_memory(events)?;
-        // The kernel never changes its description, so the guest may already run.
-        let note = find_kernel_note(memory, || self.is_wanted());
+        // The guest can plug and unplug memory as soon as it runs again.
         let ranges: Vec<MemoryRange> = memory
             .usable_ranges()
             .filter_map(|range| {
@@ -91,6 +89,9 @@ impl SnapshotJob {
                 })
             })
             .collect();
+        self.release_guest_of_shared_memory(events)?;
+        // The kernel never changes its description, so the guest may already run.
+        let note = find_kernel_note(memory, || self.is_wanted());
         let index = self.index_of(&ranges, note.as_deref())?;
         if end_of(&index) > MEMORY_POSITION {
             return Err(failed(io::Error::other("the registers do not fit")));

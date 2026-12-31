@@ -823,6 +823,8 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- A crash dump to a file lists the hotplug memory that the guest had at the pause. Previously, the list
+  included changes of the guest directly after the pause.
 - `kiln image remove` refuses to delete the disk of a stopped VM on another host, or in another runtime
   directory, that shares the image store. For example, root has another runtime directory in a service
   than after a login. Previously, the VM could not start again.
