@@ -4,6 +4,9 @@
 //! destination has all contents, this thread decides whether the VM is released. From then on, only
 //! the destination may run the guest, and a cancellation has no effect.
 
+use std::io::{self, ErrorKind};
+use std::time::{Duration, Instant};
+
 use kiln_migration::{GuestState, Handover, MigrationError};
 use kiln_snapshot::Description;
 
@@ -12,6 +15,10 @@ use super::{Phase, Stop, StopReason, Vm};
 use crate::MachineError;
 use crate::migration::UnreleasedVm;
 use crate::snapshot::{Saved, SnapshotError};
+
+/// The time limit for the end of a handover when the VM is to end. It is longer than the time that
+/// the connection waits for a reply, but a slow sender could prolong that one.
+const HANDOVER_TIMEOUT: Duration = Duration::from_secs(12);
 
 impl Vm {
     /// Checks that a new setting, such as a rate limit, a network policy or a deadline, applies
@@ -94,6 +101,37 @@ impl Vm {
                 self.snapshot_outcome = Some(Err(SnapshotError::OutcomeUnknown { source }));
             }
         }
+    }
+
+    /// Waits for the end of a handover in progress, before the VM ends. The reply of the
+    /// destination decides whether the guest continues there, so without it, the VM could be
+    /// started twice.
+    ///
+    /// Returns whether the VM has stopped because of its migration. If not, its guest is paused.
+    pub(super) fn has_moved_at_last(&mut self) -> bool {
+        if !self.is_handed_over() {
+            return false;
+        }
+        let started = Instant::now();
+        while let Phase::Saving(saving) = &mut self.phase
+            && saving.owner == Owner::Destination
+        {
+            saving.afterwards = Afterwards::StayPaused;
+            let left = HANDOVER_TIMEOUT.saturating_sub(started.elapsed());
+            if let Some(event) = saving.machine.events().wait(left) {
+                self.take_event(event);
+            } else {
+                saving.owner = Owner::Unknown;
+                let source = io::Error::from(ErrorKind::TimedOut).into();
+                self.snapshot_outcome = Some(Err(SnapshotError::OutcomeUnknown { source }));
+            }
+        }
+        matches!(self.phase, Phase::Stopped(..))
+    }
+
+    /// Returns whether the VM is released, and the destination has not replied yet.
+    fn is_handed_over(&self) -> bool {
+        matches!(&self.phase, Phase::Saving(saving) if saving.owner == Owner::Destination)
     }
 
     /// Continues a VM that the destination does not have. If another VM uses its disks already, it

@@ -172,6 +172,7 @@ source.
 | A tap device or a vhost-user back end is missing on the destination, or the back end cannot load the state of the other one | `KILN-E0520` after the copy. The guest continues on the source |
 | The connection ends during the copy, or the command is interrupted with Ctrl-C | The guest continues on the source |
 | The command is interrupted with Ctrl-C during the handover | No effect. The command ends with the outcome of the migration |
+| The VM is killed, or its deadline passes, during the handover | The VM ends when the outcome is known. If the guest runs on the destination, the stop reason is `migrated` |
 | The connection ends during the handover | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
 
 After a failure before or during the copy, the process on the destination accepts another VM. After

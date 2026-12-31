@@ -1,14 +1,13 @@
 //! Live migration between two VMs of this process.
 
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,7 +26,6 @@ use crate::network_block_device::NetworkBlockDevice;
 use crate::network_namespace::{enter, ip};
 use crate::overlays::{empty_disk, serving, start};
 use crate::saved_disks::{change, content, temporary};
-use crate::shares::wait_until;
 use crate::snapshots::{Directory, outcome};
 use crate::vsock::ask;
 
@@ -92,7 +90,7 @@ fn fill_memory(socket: &Path) -> String {
 }
 
 /// Returns a spec with a writable disk at this path, and no overlay.
-fn with_disk(disk: &Path, socket: &Path) -> VmSpec {
+pub(crate) fn with_disk(disk: &Path, socket: &Path) -> VmSpec {
     let mut spec = serving(disk, Path::new("/unused"), socket);
     spec.disks[1].overlay = None;
     spec
@@ -472,115 +470,4 @@ fn a_slow_sync_of_a_shared_disk_precedes_the_pause() {
     let _destination = destination.join().unwrap().unwrap();
     assert_eq!(served.lock().unwrap().next_flush_time, Duration::ZERO);
     assert_eq!(content(&at("second")), "earlier");
-}
-
-/// Returns the other end of a connection to `destination` that ends without the last reply, as soon
-/// as `end` receives a message.
-fn connection_without_last_reply(destination: UnixStream, end: Receiver<()>) -> UnixStream {
-    let (source, relay) = UnixStream::pair().unwrap();
-    let (mut messages, mut received) =
-        (relay.try_clone().unwrap(), destination.try_clone().unwrap());
-    thread::spawn(move || io::copy(&mut messages, &mut received));
-    thread::spawn(move || {
-        let mut relay = relay;
-        for reply in BufReader::new(destination).lines() {
-            let reply = reply.unwrap();
-            if reply.contains("taken-over") {
-                break;
-            }
-            writeln!(relay, "{reply}").unwrap();
-        }
-        end.recv().unwrap();
-        relay.shutdown(Shutdown::Both).unwrap();
-    });
-    source
-}
-
-#[test]
-#[ignore = "needs a lab host"]
-fn a_vm_cannot_be_paused_during_the_handover() {
-    let disk = empty_disk("late-pause");
-    let directory = Directory::new("late-pause-vm");
-    let at = |name: &str| directory.0.join(name);
-    let mut source = start(with_disk(disk.path(), &at("first")));
-    let (end, connection) = UnixStream::pair().unwrap();
-    let (cut, is_cut) = mpsc::channel();
-    let relayed = OwnedFd::from(connection_without_last_reply(end, is_cut)).into();
-    let target = MigrationTarget::new(relayed, LONG_PAUSE).unwrap();
-    let overrides = moved(&at("second"));
-    let destination = thread::spawn(|| receive(connection, overrides));
-    source.save(target).unwrap();
-    let deadline = Instant::now() + LONG_PAUSE;
-    while !source.is_released() {
-        assert!(Instant::now() < deadline, "the VM is not released");
-        thread::sleep(Duration::from_millis(1));
-        source.take_events();
-    }
-    let error = source.act(Action::Pause).unwrap_err();
-    assert_eq!(error.code(), ErrorCode::SnapshotInProgress, "{error}");
-    let destination = destination.join().unwrap().unwrap();
-    assert_eq!(destination.state(), VmState::Running);
-
-    // The guest may have to continue here if the outcome is unknown.
-    cut.send(()).unwrap();
-    let error = outcome(&mut source).unwrap_err();
-    assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
-    source.act(Action::Pause).unwrap();
-}
-
-#[test]
-#[ignore = "needs a lab host"]
-fn a_source_without_a_reply_leaves_its_disks_alone() {
-    let disk = empty_disk("unanswered-migration");
-    let directory = Directory::new("unanswered-migration-vm");
-    let at = |name: &str| directory.0.join(name);
-    let sector = || fs::read(disk.path()).unwrap()[..3].to_vec();
-    // The guest always has a write to the first sector in its queue, which the rate limit delays.
-    let mut spec = with_disk(disk.path(), &at("first"));
-    spec.disks[1].rate_limit = Some(serde_json::from_value(json!({ "operations": 4 })).unwrap());
-    let mut source = start(spec);
-    let write = "busybox dd bs=512 count=1 conv=sync oflag=direct of=/dev/vdb 2>/dev/null";
-    let load = format!(
-        "(while [ ! -e /tmp/end ]; do echo old | {write}; done; echo >/tmp/ended) >/dev/null 2>&1 &"
-    );
-    ask(&at("first"), &load);
-    wait_until("the write of the guest", || sector() == b"old");
-
-    let (end, connection) = UnixStream::pair().unwrap();
-    let (cut, is_cut) = mpsc::channel();
-    let relayed = OwnedFd::from(connection_without_last_reply(end, is_cut)).into();
-    let target = MigrationTarget::new(relayed, LONG_PAUSE).unwrap();
-    let overrides = moved(&at("second"));
-    let destination = thread::scope(|scope| {
-        let destination = scope.spawn(|| {
-            let vm = receive(connection, overrides).unwrap();
-            let end = "echo >/tmp/end; while [ ! -e /tmp/ended ]; do busybox sleep 0.1; done";
-            ask(&at("second"), &format!("{end}; echo new | {write}"));
-            assert_eq!(sector(), b"new");
-            cut.send(()).unwrap();
-            vm
-        });
-        source.save(target).unwrap();
-        let error = outcome(&mut source).unwrap_err();
-        assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
-        destination.join().unwrap()
-    });
-
-    // The write in the queue of the source must not reach the disk of the destination.
-    assert_eq!(source.state(), VmState::Paused);
-    // The guest may have to continue here, for which a deadline can need an extension.
-    source.check_settings_can_change().unwrap();
-    let error = source.act(Action::Resume).unwrap_err();
-    assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
-    thread::sleep(Duration::from_secs(1));
-    assert_eq!(sector(), b"new");
-    let (target, _connection) = self::connection(LONG_PAUSE);
-    let error = source.save(target).unwrap_err();
-    assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
-    assert_eq!(source.state(), VmState::Paused);
-
-    // Without the destination, the guest continues on the source.
-    drop(destination);
-    source.act(Action::Resume).unwrap();
-    wait_until("the write of the guest", || sector() == b"old");
 }

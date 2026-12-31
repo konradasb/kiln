@@ -157,8 +157,12 @@ impl Vm {
         }
     }
 
-    /// Stops the VM. The machine is powered off, or dropped if it is no longer necessary.
+    /// Stops the VM. The machine is powered off, or dropped if it is no longer necessary. If the VM
+    /// was just handed over to the destination of a migration, that is the reason for the end.
     pub(super) fn end(&mut self, reason: StopReason, error: Option<MachineError>) {
+        if self.has_moved_at_last() {
+            return;
+        }
         let has_powered_off = reason == StopReason::PoweredOff;
         let stop = Stop {
             reason,

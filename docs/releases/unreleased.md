@@ -818,6 +818,10 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- A VM that is killed, or whose deadline passes, during the handover of its migration waits for the
+  reply of the destination, for at most 12 s. `kiln migrate` then ends with the outcome of the
+  migration, and `kiln start` refuses the VM if its guest runs on the destination. Previously,
+  `kiln migrate` never ended, and `kiln start` could run a second copy of the guest.
 - `kiln start` keeps the changes that `kiln update`, `kiln resize` and `kiln balloon` made to a
   background VM, such as a shorter `reach`, another number of vCPUs or a removed deadline.
   Previously, a stopped VM started again with its original settings, so a guest could regain a

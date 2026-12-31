@@ -49,6 +49,8 @@ mod forks;
 #[cfg(target_os = "linux")]
 mod growing_memory;
 #[cfg(target_os = "linux")]
+mod handover;
+#[cfg(target_os = "linux")]
 mod host_devices;
 #[cfg(target_os = "linux")]
 mod hotplug;
