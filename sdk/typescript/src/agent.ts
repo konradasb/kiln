@@ -61,7 +61,10 @@ export interface StartOptions extends RequestOptions {
   env?: Record<string, string>;
   /** The working directory. The default is the home directory of the user. */
   cwd?: string;
-  /** The name of the user in the guest. The default is root. */
+  /**
+   * The user in the guest: a name or an ID, optionally with a group, such as `1000:1000`. The
+   * default is root.
+   */
   user?: string;
   /** The size of a terminal for the command. By default it has none. */
   terminal?: TerminalSize;

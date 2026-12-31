@@ -3027,7 +3027,7 @@ The options of [Agent.start](#start).
 | <a id="property-env-1"></a> `env?` | `Record`\<`string`, `string`\> | Environment variables in addition to `PATH`, `HOME`, `USER`, `LOGNAME` and `TERM`, which the agent sets. |
 | <a id="property-maxoutput-1"></a> `maxOutput?` | `number` | The maximum size in bytes of the standard output and the standard error together. If the command writes more, it is killed, and [Command.wait](#wait-1) rejects with an [OutputTooLargeError](#outputtoolargeerror). By default, the output is unlimited. |
 | <a id="property-terminal"></a> `terminal?` | [`TerminalSize`](#terminalsize) | The size of a terminal for the command. By default it has none. |
-| <a id="property-user-1"></a> `user?` | `string` | The name of the user in the guest. The default is root. |
+| <a id="property-user-1"></a> `user?` | `string` | The user in the guest: a name or an ID, optionally with a group, such as `1000:1000`. The default is root. |
 
 ***
 

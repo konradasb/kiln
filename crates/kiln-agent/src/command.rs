@@ -27,7 +27,7 @@ pub(crate) fn run(
     connection: &File,
     inherited: &BTreeMap<String, String>,
 ) -> Result<Ending, ServiceError> {
-    let account = Account::named(command.user.as_deref().unwrap_or("root"))?;
+    let account = Account::of_command(command.user.as_deref())?;
     let directory = directory_of(command, &account)?;
     let environment = environment_of(command, &account, inherited);
     let search_path = environment.get("PATH").map_or("", String::as_str);

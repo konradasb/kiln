@@ -31,9 +31,19 @@ pub(crate) struct Account {
 }
 
 impl Account {
-    /// Looks up a user by name.
-    pub(crate) fn named(name: &str) -> Result<Self, ServiceError> {
-        Self::find(name, &Databases::read()?)
+    /// Looks up the user that a client has selected for a command, in the format of
+    /// [`Account::of_image`]. The default is root.
+    pub(crate) fn of_command(text: Option<&str>) -> Result<Self, ServiceError> {
+        Self::find_of_command(text, &Databases::read()?)
+    }
+
+    /// Implements [`Account::of_command`] for these databases.
+    fn find_of_command(text: Option<&str>, databases: &Databases) -> Result<Self, ServiceError> {
+        // An empty user is a mistake of the client, and the command must not run as root then.
+        if text.is_some_and(|text| text.is_empty() || text.starts_with(':')) {
+            return Err(absent("user", ""));
+        }
+        Self::find_of_image(text.unwrap_or_default(), databases)
     }
 
     /// Looks up a user in the format of an image: `USER` or `USER:GROUP`, each as a name or a
@@ -226,6 +236,17 @@ mod tests {
         assert_eq!(ids("5000:users"), (5000, vec![100], home("/")));
         for text in ["other", "web:other", "-1", "4294967296"] {
             Account::find_of_image(text, &databases()).unwrap_err();
+        }
+        // A command has the same format, but an empty user is an error.
+        for text in ["web", "1000", "5000:users"] {
+            let of_command = Account::find_of_command(Some(text), &databases());
+            let of_image = Account::find_of_image(text, &databases());
+            assert_eq!(of_command.unwrap(), of_image.unwrap());
+        }
+        let default = Account::find_of_command(None, &databases()).unwrap();
+        assert_eq!(default.name, "root");
+        for text in ["", ":users", "other"] {
+            Account::find_of_command(Some(text), &databases()).unwrap_err();
         }
         // An image without users has only root.
         let empty = Account::find_of_image("root", &Databases::default()).unwrap();

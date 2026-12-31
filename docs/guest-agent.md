@@ -231,7 +231,8 @@ except `program`, and `terminal`. A `terminal` needs both of its fields:
 { "attach_running": { "terminal": { "rows": 24, "columns": 80 } } }
 ```
 
-`name` is the name given to the copy if `path` is a directory. If `name` is empty, the agent refuses
+`user` is a name or an ID, optionally with a group, such as `1000:1000`. The agent of Kiln 1.0 accepts
+only a name. `name` is the name given to the copy if `path` is a directory. If `name` is empty, the agent refuses
 a directory as `path`. The root of the copy is an entry with no names in its `path`, and the
 contents of a directory follow the directory's entry:
 

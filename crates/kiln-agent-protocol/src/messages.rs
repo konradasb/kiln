@@ -226,7 +226,8 @@ pub struct Command {
     /// The working directory. The default is the home directory of the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory: Option<String>,
-    /// The name of the user in the guest. The default is root.
+    /// The user in the guest, as `USER` or `USER:GROUP`, each a name or an ID. The default is root.
+    /// Agents of Kiln 1.0 accept only a user name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     /// The terminal size, or `None` for a command without a terminal.

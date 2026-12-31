@@ -44,7 +44,8 @@ type Cmd struct {
 	// Dir is the working directory. The default is the home directory of the user.
 	Dir string
 
-	// User is the name of the user in the guest. The default is root.
+	// User is the user in the guest: a name or an ID, optionally with a group,
+	// such as "1000:1000". The default is root.
 	User string
 
 	// Terminal gives the command a terminal of this size. All output is then

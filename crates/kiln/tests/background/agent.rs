@@ -82,6 +82,12 @@ fn exec_preserves_streams_and_exit_codes() {
     let user = user_with_agent();
     // The guest is still booting.
     assert_eq!(user.kiln(&["exec", "web", "--", "echo", "a  b"]), "a  b\n");
+    // The user needs no entry in the database of the guest.
+    let ids = "echo $(busybox id -u) $(busybox id -g) $(busybox id -G)";
+    let ids = user.kiln(&["exec", "--user=4000:50", "web", "--", "sh", "-c", ids]);
+    assert_eq!(ids, "4000 50 50\n");
+    let nobody = user.try_kiln(&["exec", "--user=", "web", "--", "true"]);
+    assert_eq!(nobody.code, Some(125));
 
     let both = [
         "exec",

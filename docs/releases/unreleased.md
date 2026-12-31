@@ -1023,3 +1023,5 @@ the release page on GitHub shows this text.
   its successor is available.
 - A vhost-user back end that breaks the protocol again and again, but never closes its connections,
   can no longer use up the file descriptors of the VM process.
+- `kiln exec --user` and the SDKs accept a user ID and a group, such as `1000:1000`, like `kiln run`.
+  This needs an agent of this release in the guest.

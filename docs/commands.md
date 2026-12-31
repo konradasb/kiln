@@ -579,7 +579,7 @@ kiln exec [OPTIONS] <VM> -- <COMMAND>...
 
 | Option | Description |
 |---|---|
-| `-u`, `--user <NAME>` | Guest user that runs the command [default: root]. |
+| `-u`, `--user <USER[:GROUP]>` | Guest user that runs the command: a name or an ID, optionally with a group, such as `1000:1000` [default: root]. |
 | `-d`, `--directory <PATH>` | Working directory in the guest [default: the user's home directory]. |
 | `-e`, `--env <NAME=VALUE>` | Set an environment variable. Can be repeated. |
 | `-t`, `--terminal <WHEN>` | Allocate a terminal in the guest. `auto` does so if standard input and output are a terminal. Default: `auto`. |

@@ -39,8 +39,9 @@ command. Exit code 125 means that Kiln itself failed. If `kiln exec` is terminat
 Ctrl-C, the command is terminated too. With a terminal, all keys go to the command except Ctrl-],
 which terminates it.")]
 pub(crate) struct Exec {
-    /// Guest user that runs the command [default: root].
-    #[arg(short, long, value_name = "NAME")]
+    /// Guest user that runs the command: a name or an ID, optionally with a group, such as
+    /// `1000:1000` [default: root].
+    #[arg(short, long, value_name = "USER[:GROUP]")]
     user: Option<String>,
     /// Working directory in the guest [default: the user's home directory].
     #[arg(short, long, value_name = "PATH")]

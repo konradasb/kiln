@@ -355,7 +355,7 @@ Parameters:
 - `input`: The standard input.
 - `env`: Environment variables in addition to `PATH`, `HOME`, `USER`, `LOGNAME` and `TERM`, which the agent sets.
 - `cwd`: The working directory. The default is the home directory of the user.
-- `user`: The name of the user in the guest. The default is root.
+- `user`: The user in the guest: a name or an ID, optionally with a group, such as `1000:1000`. The default is root.
 - `check`: Whether to raise a `subprocess.CalledProcessError` if the command fails.
 - `timeout`: The time limit in seconds. After that, the command is killed, and a `subprocess.TimeoutExpired` is raised.
 - `max_output`: The maximum size in bytes of the standard output and the standard error together. The default is 16 MiB, and None means no limit. If the command writes more, it is killed, and a [`OutputTooLargeError`](#OutputTooLargeError) with the first part of the output is raised.
