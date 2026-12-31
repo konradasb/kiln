@@ -16,7 +16,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::{collections::BTreeMap, process};
 
-use kiln_api::{HostProcess, Vm, VmState};
+use kiln_api::{HostProcess, Stop, StopReason, Vm, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{UnknownFields, VmSpec};
 use serde::{Deserialize, Serialize};
@@ -46,17 +46,32 @@ pub(super) struct VmRecord {
     pub(super) host: Option<String>,
     /// The process of the VM, unless it had ended already.
     pub(super) process: Option<ProcessIdentity>,
+    /// Whether the VM has migrated, and must not start again here. An earlier version of Kiln
+    /// refuses a record with this field, and does not start the VM either.
+    #[serde(default, skip_serializing_if = "is_false")]
+    has_migrated: bool,
     /// The spec, with all defaults filled in. It can contain secrets, for example in the metadata.
     spec: VmSpec,
+}
+
+/// Returns whether a value is the default, which is not written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl VmRecord {
     /// Returns the record of a VM in a runtime directory.
     fn of(vm: &Vm, runtime_directory: &Path) -> Self {
+        let stop = vm.stop.as_ref();
         Self {
             runtime_directory: runtime_directory.to_owned(),
             host: host_identity::of_this_host(),
             process: ProcessIdentity::of(vm.process.id).ok(),
+            has_migrated: stop.is_some_and(|stop| stop.reason == StopReason::Migrated),
             spec: vm.spec.clone(),
         }
     }
@@ -68,10 +83,15 @@ impl VmRecord {
 
     /// Returns the VM, whose process has ended.
     pub(super) fn into_vm(self, name: &str) -> Vm {
+        let stop = self.has_migrated.then_some(Stop {
+            reason: StopReason::Migrated,
+            problem: None,
+            exit_code: None,
+        });
         Vm {
             name: name.to_owned(),
             state: VmState::Stopped,
-            stop: None,
+            stop,
             panicked: false,
             memory: None,
             cpu: None,
@@ -159,7 +179,12 @@ impl RecordPlace {
             if path.exists() {
                 file.sync_all()?;
             }
-            fs::rename(&unfinished, &path)
+            fs::rename(&unfinished, &path)?;
+            // Without this, the guest could run twice after a crash of the host.
+            if record.has_migrated {
+                File::open(&self.directory)?.sync_all()?;
+            }
+            Ok(())
         };
         write().map_err(|error| not_usable(&path, &error))
     }

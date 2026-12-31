@@ -8,7 +8,7 @@ use std::os::unix::net::UnixListener;
 use std::process;
 use std::time::{Duration, Instant, SystemTime};
 
-use kiln_api::{HostProcess, Vm, VmState};
+use kiln_api::{HostProcess, StopReason, Vm, VmState};
 use kiln_spec::VmSpec;
 use kiln_test_files::TestDirectory;
 use serde_json::json;

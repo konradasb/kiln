@@ -28,6 +28,9 @@ killed, so all commands work without a special case.
 - **A change of the VM replaces the record atomically**, for example after a fork, which makes the
   overlay a layer. If this fails, the command fails. A failure for a new VM is only a warning,
   because the VM can run without a record.
+- **The record of a migrated VM has a marker**, `has_migrated`, with which `kiln start` refuses the
+  VM. `kiln migrate` waits until the marker is on the disk before it removes the VM. Otherwise, a
+  second copy of the guest could start after a crash of the source host.
 - **The lock of the runtime directory also protects the record.** `kiln rm` removes the record while
   it holds the lock, and a command that creates the directory again reads the record after it has
   acquired the lock. A removed VM therefore cannot return.
@@ -74,6 +77,7 @@ A VM that `kiln run` runs in the foreground has no record, because it ends with 
   of a new VM from a container image, without which the VM cannot start again.
 - VMs from earlier versions of Kiln have no record until `kiln start` creates their process again.
 - After a restart, the stop reason of every VM is `failed`, even if its guest had shut down before.
+  Only the reason `migrated` remains.
 - A file that was passed as a descriptor (`/dev/fd/N`) no longer exists, so `kiln start` fails.
 - The records are in the directory that `KILN_IMAGES` selects. Commands with another value do not
   find them after a restart.

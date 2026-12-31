@@ -120,6 +120,23 @@ fn a_record_follows_the_changes_of_the_vm() {
 }
 
 #[test]
+fn a_migrated_vm_does_not_start_after_a_restart() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let find = || BackgroundVm::new(host.runtime.0.find("web").unwrap());
+    find().record_migration().unwrap();
+    host.restart();
+    // A later change keeps the marker.
+    let directory = host.runtime.0.find("web").unwrap();
+    directory.write_vm(&directory.read_vm().unwrap()).unwrap();
+    host.restart();
+    let stop = find().vm().unwrap().stop.unwrap();
+    assert_eq!(stop.reason, StopReason::Migrated);
+    let failure = find().start().unwrap_err();
+    assert!(failure.detail.contains("has migrated"), "{failure:?}");
+}
+
+#[test]
 fn a_vm_in_the_foreground_has_no_record() {
     let host = Host::new();
     host.runtime.add("web");
