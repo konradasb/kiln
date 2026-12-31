@@ -1105,8 +1105,6 @@ the release page on GitHub shows this text.
   moved, also without a further access of the guest.
 - The events of a VM are complete if its guest stops or reboots during `kiln reclaim`. Before,
   `kiln events` never reported this change.
-- The destination of a migration refuses an open file that does not allow the writes of the guest before
-  the transfer of the memory. Before, the migration failed after the transfer.
 - `kiln stop` with several VMs treats each of them independently. Before, a VM that did not respond
   delayed the repeated shutdown requests to the others, and their guests could be killed after a
   single request.
