@@ -213,6 +213,11 @@ impl MemoryLayout {
         }
     }
 
+    /// Returns whether all memory is allocated before the guest runs.
+    pub(crate) fn is_prefaulted(&self) -> bool {
+        self.prefault
+    }
+
     /// Allocates the pages of restored memory if the spec requests this.
     ///
     /// # Errors

@@ -288,6 +288,16 @@ fn all_memory_is_allocated_by_several_threads() {
 }
 
 #[test]
+fn an_unwanted_allocation_ends_early() {
+    let boot = x86_64_layout(ByteSize::from_mib(150));
+    let memory = GuestMemory::new(&boot, Backing::SmallPages).unwrap();
+    memory.allocate_while(&|| false).unwrap();
+    assert_eq!(memory.resident_size(boot[0]).unwrap(), ByteSize::ZERO);
+    memory.allocate_while(&|| true).unwrap();
+    assert_eq!(memory.resident_size(boot[0]).unwrap(), boot[0].size);
+}
+
+#[test]
 fn a_file_is_read_into_ram_only() {
     use std::io::Write;
 

@@ -15,6 +15,7 @@ use kiln_snapshot::Description;
 
 mod arrival;
 mod connection;
+mod early_allocation;
 mod memory_transfer;
 mod outline;
 mod overlay_sender;

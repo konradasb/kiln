@@ -4,7 +4,8 @@ mod copied_overlays;
 
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::thread;
+use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 use kiln_error_codes::ErrorCode;
 use kiln_hypervisor::{Hypervisor, Vcpu};
@@ -17,11 +18,23 @@ use super::*;
 /// Offers a VM with this processor and this counter frequency to a destination on this host.
 /// Returns the code of its refusal, or `None` if the destination has accepted the VM.
 fn offer(processor: &Value, counter_hz: Option<u64>) -> Option<String> {
+    let spec = json!({ "boot": { "kernel": "/unused" } });
+    offer_spec(&spec, processor, counter_hz, || {})
+}
+
+/// Like [`offer`], but with this spec. If the destination accepts the VM, `after_acceptance` is
+/// called before the end of the connection.
+fn offer_spec(
+    spec: &Value,
+    processor: &Value,
+    counter_hz: Option<u64>,
+    after_acceptance: impl FnOnce(),
+) -> Option<String> {
     let (source, destination) = UnixStream::pair().unwrap();
     let outline = json!({
         "kiln": "1.2.3",
         "architecture": ARCH,
-        "spec": { "boot": { "kernel": "/unused" } },
+        "spec": spec,
         "processor": processor,
     });
     let destination = thread::spawn(move || {
@@ -34,7 +47,10 @@ fn offer(processor: &Value, counter_hz: Option<u64>) -> Option<String> {
     };
     // The refusal is the answer to the offer, so the source has not sent any memory.
     let refusal = match DepartingVm::offer(&source, &source, &offer) {
-        Ok(_) => None,
+        Ok(_) => {
+            after_acceptance();
+            None
+        }
         Err(MigrationError::Refused(refusal)) => Some(refusal.code),
         Err(error) => panic!("the destination has not answered: {error}"),
     };
@@ -185,4 +201,37 @@ fn the_final_state_needs_only_the_checked_resources() {
     assert!(is_damaged_by(|spec| {
         spec.lifecycle.panic_dump = Some("/etc/passwd".into());
     }));
+}
+
+/// Returns whether this process has a mapping of `mebibytes` whose pages are all allocated.
+fn has_resident_mapping(mebibytes: u64) -> bool {
+    let maps = fs::read_to_string("/proc/self/smaps").unwrap();
+    maps.split("\nSize:").skip(1).any(|mapping| {
+        let mut lines = mapping.lines();
+        let kibibytes = |text: &str| text.trim().strip_suffix(" kB")?.parse::<u64>().ok();
+        let size = lines.next().and_then(kibibytes).unwrap();
+        let resident = lines.find_map(|line| line.strip_prefix("Rss:"));
+        // Linux can merge an adjacent buffer into the mapping.
+        let expected = mebibytes << 10;
+        (expected..expected + 1024).contains(&size)
+            && resident.and_then(kibibytes).unwrap() >= expected
+    })
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn prefaulted_memory_is_allocated_during_the_transfer() {
+    let spec = json!({
+        "boot": { "kernel": "/unused" },
+        "memory": { "size": "278MiB", "prefault": true },
+    });
+    // The source sends nothing after the acceptance.
+    let refusal = offer_spec(&spec, &own_processor(), None, || {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !has_resident_mapping(278) {
+            assert!(Instant::now() < deadline, "the memory is not allocated");
+            thread::sleep(Duration::from_millis(10));
+        }
+    });
+    assert_eq!(refusal, None);
 }

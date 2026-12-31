@@ -22,6 +22,7 @@ use kiln_snapshot::STATE_FILE;
 use kiln_spec::{HostResources, SavedClock, SpecError, SpecOverrides, VmSpec};
 
 use super::connection::Cancellation;
+use super::early_allocation::EarlyAllocation;
 use super::received_overlays::ReceivedOverlays;
 use super::{MigrationConnection, Outline};
 use crate::machine::{MemoryLayout, RestoredDisks, check_images, check_interrupt_state};
@@ -300,8 +301,10 @@ impl Contents {
     /// Receives all contents. On return, the copied overlays are durable. Returns the machine state
     /// too.
     fn fill(mut self, connection: &mut Connection) -> Result<(Vec<u8>, Self), RestoreError> {
+        let allocation = EarlyAllocation::begin(&self.layout, &self.memory);
         let state = connection.read_contents(&mut self)?;
         self.overlays.complete()?;
+        allocation.wait();
         self.layout.prefault(&self.memory)?;
         Ok((state, self))
     }

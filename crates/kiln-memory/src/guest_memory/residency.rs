@@ -29,6 +29,27 @@ impl GuestMemory {
     ///
     /// Fails if the host has too little memory.
     pub fn allocate_all(&self, max_threads: NonZeroUsize) -> Result<(), MemoryError> {
+        self.allocate(max_threads, &|| true)
+    }
+
+    /// Like [`Self::allocate_all`] with one thread, but stops early once `is_wanted` returns false.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host has too little memory.
+    pub fn allocate_while(
+        &self,
+        is_wanted: &(impl Fn() -> bool + Sync),
+    ) -> Result<(), MemoryError> {
+        self.allocate(NonZeroUsize::MIN, is_wanted)
+    }
+
+    /// Allocates all memory with at most this number of threads, while `is_wanted` returns true.
+    fn allocate(
+        &self,
+        max_threads: NonZeroUsize,
+        is_wanted: &(impl Fn() -> bool + Sync),
+    ) -> Result<(), MemoryError> {
         // Two threads that need the same page would wait for each other.
         let page_sizes = self
             .shared
@@ -43,6 +64,9 @@ impl GuestMemory {
         let next = AtomicUsize::new(0);
         let allocate = || {
             while let Some(share) = shares.get(next.fetch_add(1, Ordering::Relaxed)) {
+                if !is_wanted() {
+                    break;
+                }
                 self.touch(*share)?;
             }
             Ok(())
