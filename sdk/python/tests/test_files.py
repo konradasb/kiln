@@ -312,6 +312,21 @@ class DeviceTest(FakeTest):
             self.kiln(lambda _: b"").add_disk("web", disk)
         self.assertEqual(self.names(), ["image", "overlay"])
 
+    def test_a_disk_without_a_request_leaves_no_overlay(self) -> None:
+        image, overlay = self.directory / "image", self.directory / "overlay"
+        image.touch()
+        disk = kiln.DiskSpec(id="data", path=str(image), overlay=str(overlay))
+        client = kiln.Client(self.directory / "socket")
+        # Linux continues to connect while the accept queue of the process is full.
+        for reason in (TimeoutError, KeyboardInterrupt):
+            with (
+                self.subTest(reason),
+                mock.patch("kiln._connection._connect", side_effect=reason),
+                self.assertRaises(reason),
+            ):
+                client.add_disk("web", disk)
+            self.assertEqual(self.names(), ["image"])
+
     @unittest.skipUnless(sys.platform == "linux", "requires SOCK_SEQPACKET")
     def test_a_disk_is_added_with_a_connection_to_its_server(self) -> None:
         path, overlay = self.directory / "server", self.directory / "overlay"

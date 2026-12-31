@@ -766,15 +766,19 @@ class Client:
         self._require_local()
         if disk.id is None:
             disk = dataclasses.replace(disk, id=free_id(self.vm(name), "disk"))
+        path = _path(name, "disks", disk.id or "")
         with NewDevice() as device:
-            path = _path(name, "disks", disk.id or "")
+            may_be_sent = False
             try:
                 body = to_json(device.disk(disk))
-                return self._ask("PUT", path, Vm, body, device.files)
-            except (ProblemError, OSError) as error:
-                # In these cases, the VM may use the overlay.
-                is_unknown = isinstance(error, (TimeoutError, ConnectionLostError))
-                if device.new_overlay and not is_unknown:
+                with self._connect() as connection:
+                    may_be_sent = True
+                    response = connection.request("PUT", path, {}, body, device.files)
+                    return read_document(response, Vm)
+            except BaseException as error:
+                # After any other error, the VM may use the overlay.
+                is_unused = not may_be_sent or isinstance(error, ProblemError)
+                if device.new_overlay and is_unused:
                     device.new_overlay.unlink(missing_ok=True)
                 raise
 

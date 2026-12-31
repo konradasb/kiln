@@ -60,7 +60,6 @@ import {
 import { storeDump, withNewFile } from "./dumps.js";
 import {
   ConnectionLostError,
-  DiskServerError,
   InvalidResponseError,
   NotConnectedError,
   ProblemError,
@@ -685,13 +684,19 @@ export class Client {
       const document = await device.disk({ ...disk, id });
       isSent = true;
       const path = pathOf(name, "disks", id);
-      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
+      const request: HttpRequest = {
+        method: "PUT",
+        path,
+        document,
+        files: device.files,
+        onNotSent: () => {
+          isSent = false;
+        },
+      };
       return await this.#fetch<Vm>("Vm", request, options);
     } catch (error) {
       // After any other error, the VM may use the overlay.
-      const isRefused = [ProblemError, NotConnectedError, DiskServerError].some(
-        (type) => error instanceof type,
-      );
+      const isRefused = error instanceof ProblemError || error instanceof NotConnectedError;
       if (!isSent || isRefused) {
         await device.removeOverlay();
       }

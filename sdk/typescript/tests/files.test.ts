@@ -314,6 +314,21 @@ describe("devices", () => {
     assert.deepEqual(await names(directory), ["image"]);
   });
 
+  test("a disk without a request leaves no overlay", async (t) => {
+    const directory = await newDirectory(t);
+    const image = join(directory, "image");
+    await writeFile(image, "");
+    const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
+    const disk = { id: "data", path: image, overlay: join(directory, "overlay") };
+    const signal = AbortSignal.abort();
+    await assert.rejects(client.addDisk("web", disk, { signal }), { name: "AbortError" });
+    assert.deepEqual(await names(directory), ["image"]);
+    const withoutRelay = new Client("/socket", { command: ["/nothing"] });
+    await assert.rejects(withoutRelay.addDisk("web", disk), /cannot start \/nothing/);
+    assert.deepEqual(await names(directory), ["image"]);
+    assert.deepEqual(requests, []);
+  });
+
   test("an open network is added", async (t) => {
     const device = await open(join(await newDirectory(t), "tap"), "w");
     t.after(() => device.close());

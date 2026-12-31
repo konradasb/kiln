@@ -1066,3 +1066,5 @@ the release page on GitHub shows this text.
   device.
 - Python SDK: An exception from a signal handler during `create_networks()`, such as Ctrl-C, removes the
   new networks. Before, they could exist until the end of the program.
+- Python and TypeScript SDKs: A call that adds a disk removes its new overlay if the request was not
+  sent, for example because the time limit ended before.
