@@ -1,9 +1,9 @@
 /** Commands that run in a guest. */
 
-import { constants } from "node:os";
 import { Readable, Writable } from "node:stream";
 
 import { AgentError, KilnError, OutputTooLargeError } from "./errors.js";
+import { linuxSignal } from "./linux-signals.js";
 import {
   type AgentConnection,
   MAX_CONTENT_SIZE,
@@ -24,7 +24,7 @@ export interface TerminalSize {
 export interface CommandEnding {
   /** The exit code, unless a signal ended the command. */
   exitCode: number | null;
-  /** The number of the signal that ended the command, if one did. */
+  /** The number in Linux of the signal that ended the command, if one did. */
   signal: number | null;
 }
 
@@ -129,10 +129,12 @@ export class Command {
   /**
    * Sends the command a signal, `SIGTERM` by default. This does nothing if it has ended. While the
    * command does not read its input, the signal waits behind this input.
+   *
+   * A number is that of Linux, which can differ from the one on this host. The promise is rejected
+   * with a `RangeError` for 0 and for real-time signals.
    */
   async kill(signal: NodeJS.Signals | number = "SIGTERM"): Promise<void> {
-    const number = typeof signal === "number" ? signal : constants.signals[signal];
-    await this.#control({ signal: number });
+    await this.#control({ signal: linuxSignal(signal) });
   }
 
   /** Changes the size of the terminal. */

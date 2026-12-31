@@ -1502,6 +1502,8 @@ func (c *Cmd) Signal(signal syscall.Signal) error
 
 Signal sends a signal to the command. It has no effect if the command has ended. While the command does not read its input, the signal waits behind this input.
 
+The signal has the number of this host, such as [syscall.SIGUSR1](https://pkg.go.dev/syscall#SIGUSR1). The function fails for zero, for real-time signals, and for signals that Linux does not have.
+
 <a name="kiln.Cmd.Start"></a>
 #### func (\*Cmd) Start
 
@@ -2461,7 +2463,8 @@ type ExitError struct {
     // Code is the exit code, if the command exited.
     Code int
 
-    // Signal is the number of the signal that killed the command, or zero.
+    // Signal is the number in Linux of the signal that killed the command, or
+    // zero.
     Signal int
 
     // Stderr is the beginning of the standard error, if the command was run by

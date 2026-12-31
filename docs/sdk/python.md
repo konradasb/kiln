@@ -1431,7 +1431,7 @@ A `with` statement kills the command at its end if it is still running.
 
 | Attribute | Type or value | Description |
 |---|---|---|
-| <a name="Command.returncode"></a>`returncode` | `int \| None` | The exit code, or the negative number of the signal that killed the command. It is None while the command is running. |
+| <a name="Command.returncode"></a>`returncode` | `int \| None` | The exit code, or the negative number in Linux of the signal that killed the command. It is None while the command is running. |
 
 <a name="Command.close"></a>
 #### Command.close()
@@ -1465,7 +1465,11 @@ successful nevertheless, this raises the error of the read.
 send_signal(signal: int) -> None
 ```
 
-Sends a signal to the command, by its number in Linux. It has no effect after the end.
+Sends a signal to the command. It has no effect after the end.
+
+The signal is a member of `signal.Signals` or a number in Linux, which can differ from the
+one on this host. A `ValueError` is raised for 0, for real-time signals, and for
+signals that Linux does not have.
 
 While the command does not read its input, the signal waits behind this input.
 

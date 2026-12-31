@@ -1525,6 +1525,9 @@ Ends the command at once, with all of its processes. [wait](#wait-1) then reject
 Sends the command a signal, `SIGTERM` by default. This does nothing if it has ended. While the
 command does not read its input, the signal waits behind this input.
 
+A number is that of Linux, which can differ from the one on this host. The promise is rejected
+with a `RangeError` for 0 and for real-time signals.
+
 ###### Parameters
 
 | Parameter | Type | Default value |
@@ -2079,7 +2082,7 @@ How a command ended. One of the two is a number.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-exitcode"></a> `exitCode` | `number` \| `null` | The exit code, unless a signal ended the command. |
-| <a id="property-signal"></a> `signal` | `number` \| `null` | The number of the signal that ended the command, if one did. |
+| <a id="property-signal"></a> `signal` | `number` \| `null` | The number in Linux of the signal that ended the command, if one did. |
 
 ***
 

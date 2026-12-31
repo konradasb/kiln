@@ -964,3 +964,6 @@ the release page on GitHub shows this text.
   guest opens as a file.
 - `kiln image import` accepts a name with a digest, such as `alpine@sha256:...`, only for the image
   with this digest. A complete digest never selects an image by its name.
+- Go, Python and TypeScript SDK on macOS: a signal for a command in the guest, such as `SIGUSR1` or
+  `SIGCONT`, has its number in Linux. Previously, `SIGCONT` stopped the command. On all hosts, the
+  SDKs refuse 0 and real-time signals, which ended the command.

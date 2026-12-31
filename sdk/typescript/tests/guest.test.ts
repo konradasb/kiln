@@ -301,11 +301,21 @@ describe("commands", () => {
       const terminal = { rows: 24, columns: 80 };
       await guest.expect(Request, { run: { program: "top", terminal } });
       await guest.expect(Control, { resize: { rows: 50, columns: 132 } });
-      await guest.expect(Control, { signal: 15 });
+      for (const signal of [10, 18, 28, 15]) {
+        await guest.expect(Control, { signal });
+      }
       await guest.say(Ended, { signalled: 15 });
     });
     await using command = await agent.start(["top"], { terminal: { rows: 24, columns: 80 } });
     await command.resize({ rows: 50, columns: 132 });
+    // The first two have other numbers on macOS.
+    await command.kill("SIGUSR1");
+    await command.kill("SIGCONT");
+    await command.kill(28);
+    // The agent would end the command.
+    for (const invalid of [0, 34, 1.5, "SIGINFO"] as const) {
+      await assert.rejects(command.kill(invalid), RangeError);
+    }
     await command.kill();
     assert.deepEqual(await command.wait(), { exitCode: null, signal: 15 });
     await command.kill();

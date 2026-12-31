@@ -261,7 +261,8 @@ pub struct AttachedProgram {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Control {
-    /// A signal, by its Linux number.
+    /// A signal, by its Linux number from 1 to 31. The agent ends the command after any other
+    /// number.
     Signal(u8),
     /// A new terminal size.
     Resize(TerminalSize),

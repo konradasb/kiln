@@ -251,13 +251,21 @@ class CommandTest(FakeTest):
             guest.expect(Kind.INPUT, b"")
             is_ready.set()
             guest.expect(Kind.CONTROL, {"resize": {"rows": 50, "columns": 132}})
-            guest.expect(Kind.CONTROL, {"signal": 15})
+            for number in (10, 18, 28, 15):
+                guest.expect(Kind.CONTROL, {"signal": number})
             guest.say(Kind.ENDED, {"signalled": 15})
 
         with self.agent(converse).start(["top"], terminal=kiln.TerminalSize(24, 80)) as command:
             self.assertTrue(is_ready.wait(10))
             self.assertIsNone(command.returncode)
             command.resize(kiln.TerminalSize(50, 132))
+            # The first two have other numbers on macOS.
+            for number in (signal.SIGUSR1, signal.SIGCONT, 28):
+                command.send_signal(number)
+            # The agent would end the command.
+            for invalid in (0, 34, -1):
+                with self.assertRaises(ValueError):
+                    command.send_signal(invalid)
             command.send_signal(signal.SIGTERM)
             self.assertEqual(command.wait(10), -15)
             command.send_signal(signal.SIGTERM)

@@ -5,6 +5,7 @@ import threading
 from typing import Any, NamedTuple, Protocol
 
 from ._connection import Connection
+from ._linux_signals import linux_signal
 from ._messages import MAX_CONTENT_SIZE, Kind, fail, read_document, receive, send, send_document
 from .errors import AgentError, OutputTooLargeError
 
@@ -86,7 +87,7 @@ class Command:
 
     @property
     def returncode(self) -> int | None:
-        """The exit code, or the negative number of the signal that killed the command.
+        """The exit code, or the negative number in Linux of the signal that killed the command.
 
         It is None while the command is running.
         """
@@ -111,11 +112,15 @@ class Command:
         return self._code
 
     def send_signal(self, signal: int) -> None:
-        """Sends a signal to the command, by its number in Linux. It has no effect after the end.
+        """Sends a signal to the command. It has no effect after the end.
+
+        The signal is a member of ``signal.Signals`` or a number in Linux, which can differ from the
+        one on this host. A :class:`ValueError` is raised for 0, for real-time signals, and for
+        signals that Linux does not have.
 
         While the command does not read its input, the signal waits behind this input.
         """
-        self._control({"signal": int(signal)})
+        self._control({"signal": linux_signal(signal)})
 
     def resize(self, size: TerminalSize) -> None:
         """Changes the size of the terminal."""
