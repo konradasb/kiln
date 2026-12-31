@@ -543,3 +543,33 @@ func FuzzSnapshotStream(f *testing.F) {
 		}
 	})
 }
+
+func TestTheEventsOfARemoteVMEndOnlyWithTheVM(t *testing.T) {
+	for _, isCut := range []bool{false, true} {
+		client := remoteClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			io.WriteString(conn, "HTTP/1.1 200 X\r\nConnection: close\r\n\r\ndata:{\"id\":1}\n\n")
+			if isCut {
+				// This omits the message of TLS for the end.
+				conn = conn.(*tls.Conn).NetConn()
+			}
+			conn.Close()
+		})
+		count := 0
+		var failure error
+		for _, err := range client.Events(t.Context(), "web", 0) {
+			if err != nil {
+				failure = err
+				break
+			}
+			count++
+		}
+		if count != 1 || errors.Is(failure, ErrInterrupted) != isCut {
+			t.Errorf("cut: %v, events: %d, error: %v", isCut, count, failure)
+		}
+	}
+}

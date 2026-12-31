@@ -67,7 +67,7 @@ func (c *upgradedConn) Close() error {
 		err = encrypted.CloseWrite()
 	}
 	if err == nil {
-		err = encrypted.NetConn().(*net.TCPConn).CloseWrite()
+		err = encrypted.NetConn().(hostConn).CloseWrite()
 	}
 	if err != nil {
 		return errors.Join(err, c.body.Close())

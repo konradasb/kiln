@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"regexp"
@@ -169,12 +170,32 @@ func (h *remoteHost) dial(ctx context.Context) (net.Conn, error) {
 	if err != nil {
 		return nil, h.notReached(err)
 	}
-	encrypted := tls.Client(conn, h.config)
+	encrypted := tls.Client(hostConn{conn.(*net.TCPConn)}, h.config)
 	if err := encrypted.HandshakeContext(attempt); err != nil {
 		conn.Close()
 		return nil, h.notReached(err)
 	}
 	return encrypted, nil
+}
+
+// errCut is the error of a TLS connection that ended without the message of TLS
+// for its end.
+var errCut = errors.New("the connection was cut")
+
+// hostConn is the TCP connection below a TLS connection. After the message of TLS
+// for the end, the TLS package does not read from it any more. It treats [io.EOF]
+// like this message, so a cut connection needs another error.
+type hostConn struct {
+	*net.TCPConn
+}
+
+// Read reads encrypted data.
+func (c hostConn) Read(data []byte) (int, error) {
+	count, err := c.TCPConn.Read(data)
+	if err == io.EOF {
+		err = errCut
+	}
+	return count, err
 }
 
 // notReached returns the error for a connection that failed.
