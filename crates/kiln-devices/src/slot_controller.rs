@@ -89,7 +89,8 @@ pub struct SlotControllerState {
     inserted: SlotSet,
     /// The slots with a requested removal that the guest has not read yet.
     requested: SlotSet,
-    /// The slots with a requested removal whose device the guest has not ejected yet.
+    /// The slots with a requested removal whose device the guest has not ejected yet, and those
+    /// with an ejected device that was too busy for its removal.
     leaving: SlotSet,
     /// The slots that the guest has ejected, but whose device still exists.
     ejected: SlotSet,
@@ -176,6 +177,12 @@ impl SlotController {
         for slot in slots {
             state.ejected.insert(slot);
         }
+    }
+
+    /// Records that the device of an ejected slot stays, because it is busy. [`Self::leaving`] then
+    /// contains the slot, and the observer still learns of further ejections.
+    pub fn keep_leaving(&self, slot: u8) {
+        self.state().leaving.insert(slot);
     }
 
     /// Discards all events of a slot, whose device has been removed.
@@ -362,6 +369,21 @@ mod tests {
         eject(&controller, 1 << 20);
         assert!(controller.take_ejected().iter().eq([4, 20]));
         assert!(controller.take_ejected().is_empty());
+    }
+
+    #[test]
+    fn a_busy_device_that_was_ejected_is_leaving() {
+        let (controller, interrupts, ejections) = controller(SlotControllerState::default());
+        eject(&controller, 1 << 4);
+        assert!(controller.take_ejected().contains(4));
+        assert!(controller.leaving().is_empty());
+        controller.keep_leaving(4);
+        assert!(controller.leaving().iter().eq([4]));
+        // The guest is not asked for a device that it has ejected already.
+        assert_eq!(read(&controller, SlotController::REQUESTED), 0);
+        assert_eq!(interrupts.get(), 0);
+        eject(&controller, 1 << 20);
+        assert_eq!(ejections.get(), 2);
     }
 
     #[test]

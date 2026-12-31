@@ -223,6 +223,8 @@ impl Parts {
     /// afterwards, so missing pages are no longer necessary.
     pub(super) fn reset(&mut self) -> Result<(), MachineError> {
         self.remove_leaving();
+        // A busy device stays. Only the reset of the board ends its requests.
+        let busy = self.board.leaving();
         match self.board.reset() {
             // The device may be waiting for missing memory.
             Err(MachineError::DeviceStuck { .. }) if self.give_up_missing_memory() => {
@@ -230,6 +232,7 @@ impl Parts {
             }
             result => result.map_err(|error| self.with_name(error))?,
         }
+        self.unplug(busy).finish(Some(self));
         self.io_devices.forget_guest();
         self.memory_devices.reset()?;
         self.pager = None;

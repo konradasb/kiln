@@ -342,8 +342,21 @@ fn a_guest_that_ejects_busy_devices_does_not_delay_the_control_thread() {
         longest = longest.max(asked.elapsed());
     }
     assert!(longest < Duration::from_secs(1), "{longest:?}");
-    drop(stuck);
-    assert_eq!(ask(&socket, "echo alive"), "alive\n\nexit 0\n");
+
+    // A stop completes the removals, although the storage responds only later.
+    thread::scope(|scope| {
+        let restart = scope.spawn(|| {
+            vm.call(|vm| {
+                vm.kill();
+                vm.act(Action::Start).unwrap();
+            });
+        });
+        thread::sleep(Duration::from_secs(1));
+        drop(stuck);
+        restart.join().unwrap();
+    });
+    assert_eq!(vm.disks(), ["disk0"]);
+    wait_for(&socket, LIST_DISKS, NO_DISKS);
 }
 
 #[test]

@@ -823,6 +823,8 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- A reboot or a stop of a VM also completes the removal of a device that is busy for more than 100 ms.
+  Previously, the next guest had the device again, and its files stayed locked.
 - A migration no longer fails after 10 s if a temporary overlay contains many consecutive GiB of
   zeros. The guest was paused during this time.
 - The destination of a migration no longer allocates memory for pages that the guest has filled with

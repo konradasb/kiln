@@ -158,7 +158,8 @@ impl Board {
     ///
     /// # Errors
     ///
-    /// Fails if requests of the device remain in flight at the deadline. The device then stays.
+    /// Fails if requests of the device remain in flight at the deadline. The device then stays
+    /// until the next reset, and [`Self::leaving`] contains it.
     pub(in crate::machine) fn unplug(
         &mut self,
         position: usize,
@@ -172,6 +173,9 @@ impl Board {
         let paused = transport.pause().wait(left);
         let paused = paused.map_err(|pausing: PausingTransport| {
             drop(pausing.cancel());
+            if let Some(controller) = self.platform.slot_controller() {
+                controller.keep_leaving(slot.number());
+            }
             MachineError::DeviceStuck {
                 slot: slot.number(),
                 device: None,
