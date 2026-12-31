@@ -34,8 +34,9 @@ const CONTIGUOUS_FILE: u8 = b'7';
 /// Type: a sparse file in the format of GNU tar.
 pub(super) const GNU_SPARSE: u8 = b'S';
 
-/// The magic number and the version of a header in the POSIX formats.
-const POSIX_MAGIC: &[u8; 8] = b"ustar\x0000";
+/// The magic number of a header in the POSIX formats. The version `00` follows, but some programs
+/// write another one, which has no effect in the Go library and GNU tar either.
+const POSIX_MAGIC: &[u8] = b"ustar\0";
 
 /// The end of a header from the program `star`, whose `prefix` is shorter.
 const STAR_MAGIC: &[u8; 4] = b"tar\0";
@@ -155,7 +156,7 @@ impl Header {
     /// Returns the path of the file.
     pub(super) fn path(&self) -> Vec<u8> {
         let name = text(&self.fields.name);
-        if self.fields.magic != *POSIX_MAGIC {
+        if !self.fields.magic.starts_with(POSIX_MAGIC) {
             return name.to_vec();
         }
         let is_star = self.block.ends_with(STAR_MAGIC);

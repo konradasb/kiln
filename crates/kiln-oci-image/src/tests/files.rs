@@ -298,6 +298,25 @@ fn a_device_number_that_linux_does_not_support_is_refused() {
     assert!(error.contains(expected), "{error}");
 }
 
+/// Like the Go library and GNU tar, Kiln ignores the version of the format.
+#[test]
+fn a_long_path_has_its_start_in_another_field() {
+    for (magic, path) in [
+        (b"ustar\x0000", "start/end"),
+        (b"ustar\0\0\0", "start/end"),
+        // The field has another meaning in the format of GNU tar.
+        (b"ustar  \0", "end"),
+    ] {
+        let mut archive = layer(&[file("end", "")]);
+        archive[257..265].copy_from_slice(magic);
+        archive[345..350].copy_from_slice(b"start");
+        archive[148..156].fill(b' ');
+        let sum: u32 = archive[..512].iter().map(|byte| u32::from(*byte)).sum();
+        archive[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        assert_eq!(paths(&convert(&[archive]).unwrap()), [path]);
+    }
+}
+
 /// Otherwise, the memory for one file would have no limit.
 #[test]
 fn a_pax_header_replaces_an_earlier_one() {
