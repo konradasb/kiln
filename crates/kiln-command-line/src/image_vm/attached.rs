@@ -73,10 +73,14 @@ pub(crate) fn run_attached(
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
     let files = vm.files()?;
+    let is_forkable = vm.spec.lifecycle.forkable;
     let vm = RemovedOnDrop(NamedVm::Background(vm.create()?));
     vm.0.client().start()?;
-    // The process of the VM has opened them. If this process is killed, no file remains.
-    files.remove()?;
+    // The process of the VM has opened them. If this process is killed, no file remains. The
+    // children of a fork need the initramfs for a later start, and the last of them removes it.
+    if !is_forkable {
+        files.remove()?;
+    }
     let Some(command) = attach(&vm.0, streams.terminal_size(), &signals)? else {
         return Err(killed());
     };

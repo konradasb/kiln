@@ -818,6 +818,8 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- A child of a VM that `kiln run IMAGE` runs in the foreground can be stopped and started again.
+  Previously, `kiln start` failed, because the initramfs had been deleted.
 - A background VM that arrives with the name of its source, on a host with the same image store, still
   exists after a restart of the host. Previously, it had no record, and `kiln rm` on the first host
   could delete its files.

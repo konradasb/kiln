@@ -54,6 +54,33 @@ fn an_unprivileged_user_runs_a_program() {
     expect(&user, &outcome, 0, "again\n");
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn a_child_of_a_vm_in_the_foreground_can_be_started_again() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let how = ["run", "--name=web", "--set=lifecycle.forkable=true"];
+    let program = [IMAGE, "sh", "-c", "echo READY; exec sleep 1000"];
+    let mut command = user.command(&[&how[..], &program].concat());
+    let mut kiln = command.stdout(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    let output = kiln.stdout.take().unwrap();
+    BufReader::new(output).read_line(&mut line).unwrap();
+    assert_eq!(line, "READY\n");
+    user.kiln(&["fork", "web"]);
+    user.kiln(&["rm", "--force", "web"]);
+    end_of(&mut kiln).unwrap();
+    user.kiln(&["stop", "--force", "web-1"]);
+    user.kiln(&["start", "web-1"]);
+    assert_eq!(
+        user.kiln(&["exec", "web-1", "--", "echo", "again"]),
+        "again\n"
+    );
+    user.kiln(&["rm", "--force", "web-1"]);
+    user.expect_no_vms();
+    assert_eq!(vms_with_files(&user), 0);
+}
+
 /// An unprivileged user without an image needs only one command.
 #[test]
 #[ignore = "needs a lab host"]
