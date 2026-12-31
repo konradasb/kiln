@@ -19,6 +19,8 @@ migration then failed.
 - **The kernel syncs in the background,** with the asynchronous I/O interface that the loader thread
   [already uses](0164-concurrent-syncs-of-a-snapshot.md). A confined thread can neither start another
   thread nor create an `io_uring`.
+- **A paused VM has no passes.** The source syncs its disks after the copy of the memory, with the
+  same messages. The sync comes before the state, because the destination accepts no memory after it.
 - **A cancellation does not abandon a sync.** Linux reports a write error once for each open file.
   Without the result of the sync, a later snapshot would succeed although data was lost. For the same
   reason, a failed sync fails the migration.

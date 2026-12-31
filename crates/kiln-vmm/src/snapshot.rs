@@ -13,6 +13,7 @@
 //! runs meanwhile, except during the copy of the last pages.
 
 mod chain;
+mod disk_sync;
 mod error;
 mod files;
 mod job;

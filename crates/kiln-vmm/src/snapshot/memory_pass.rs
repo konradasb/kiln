@@ -8,7 +8,6 @@
 //! durable, because the destination opens the same files. The pause needs to wait only for the last
 //! writes of the guest.
 
-use std::iter;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,18 +15,15 @@ use std::time::{Duration, Instant};
 
 use kiln_memory::{FilePlace, GuestMemory, JointSync, fill_small_gaps};
 use kiln_migration::DepartingVm;
-use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
+use kiln_snapshot::{PageSet, SnapshotId};
 
+use super::disk_sync::sync_other_disks;
 use super::job::{OtherDisk, not_written, positions_of, size_of};
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
 use crate::events::EventSender;
 use crate::migration::{MemorySender, MigrationConnection, OverlayPass, OverlaySender, ZeroPages};
 use crate::{MachineEvent, MigrationTarget};
-
-/// The interval of the messages to the destination during a sync. The destination gives up after
-/// 10 s without a message.
-const MESSAGE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A pass over the memory, for a snapshot in files or a migration.
 #[derive(Debug)]
@@ -161,7 +157,8 @@ impl MemoryPass {
         let memory_time = started.elapsed();
         let started = Instant::now();
         if sent.is_continue() {
-            self.write_other_disks(vm, joint_sync)?;
+            let is_wanted = || self.is_wanted();
+            sync_other_disks(vm, &self.memory, &self.other_disks, joint_sync, is_wanted)?;
         }
         transfer.note_disk_time(started.elapsed());
         transfer.note_speed(memory_size, memory_time);
@@ -195,39 +192,6 @@ impl MemoryPass {
             total: started.elapsed(),
             sync: sync_started.elapsed(),
         })))
-    }
-
-    /// Makes the other disks durable while the guest is running.
-    fn write_other_disks(
-        &self,
-        vm: &mut DepartingVm<MigrationConnection, MigrationConnection>,
-        joint_sync: &mut JointSync,
-    ) -> Result<(), SnapshotError> {
-        let mut last_message = Instant::now();
-        let mut sent = Ok(());
-        for disk in &self.other_disks {
-            let written = disk.writer.write_ahead(joint_sync, || {
-                if sent.is_ok() && last_message.elapsed() >= MESSAGE_INTERVAL {
-                    sent = self.repeat_first_page(vm);
-                    last_message = Instant::now();
-                }
-                sent.is_ok() && self.is_wanted()
-            });
-            written.map_err(|source| disk.not_written(source))?;
-            if sent.is_err() || !self.is_wanted() {
-                break;
-            }
-        }
-        sent
-    }
-
-    /// Sends the first page again, only to show the destination that this host still exists.
-    fn repeat_first_page(
-        &self,
-        vm: &mut DepartingVm<MigrationConnection, MigrationConnection>,
-    ) -> Result<(), SnapshotError> {
-        let first = iter::once(0..PAGE_SIZE).collect();
-        MemorySender::send(vm, &self.memory, first, ZeroPages::Named, |_| true).map(drop)
     }
 
     /// Returns a function to call before each piece of a pass, with the size of the piece. The

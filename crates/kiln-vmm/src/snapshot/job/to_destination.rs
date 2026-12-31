@@ -2,12 +2,14 @@
 
 use std::time::Instant;
 
+use kiln_memory::JointSync;
 use kiln_migration::MigrationError;
 
 use super::{CopiedDisk, SavedContents, SnapshotJob, size_of};
 use crate::events::EventSender;
 use crate::migration::{MemorySender, MigrationTarget, OverlaySender, SentVm, ZeroPages};
 use crate::snapshot::SnapshotError;
+use crate::snapshot::disk_sync::sync_other_disks;
 
 impl SnapshotJob {
     /// Sends the rest of the overlays and the memory, this state and the disks. On return, the
@@ -17,8 +19,9 @@ impl SnapshotJob {
         target: &MigrationTarget,
         state: &[u8],
         events: &EventSender,
+        joint_sync: &mut JointSync,
     ) -> Result<SentVm, SnapshotError> {
-        let sent = self.send_contents(target, state, events);
+        let sent = self.send_contents(target, state, events, joint_sync);
         // A cancellation also causes an error of the connection, which is not the actual reason.
         if self.is_wanted() {
             sent
@@ -33,12 +36,15 @@ impl SnapshotJob {
         target: &MigrationTarget,
         state: &[u8],
         events: &EventSender,
+        joint_sync: &mut JointSync,
     ) -> Result<SentVm, SnapshotError> {
         let started = Instant::now();
         let SavedContents {
             memory,
             overlays,
             disks,
+            other_disks,
+            layers,
             ..
         } = &self.contents;
         let mut transfer = target.transfer()?;
@@ -61,6 +67,16 @@ impl SnapshotJob {
         if sent.is_break() {
             return Err(SnapshotError::Interrupted);
         }
+        if self.contents.live_copy.is_none() {
+            let all = other_disks.iter().chain(layers);
+            sync_other_disks(&mut vm, memory, all, joint_sync, || self.is_wanted())?;
+        }
+        // The rest is short, also after a live copy, whose passes have written most of the data.
+        self.write_other_disks(other_disks)?;
+        self.write_other_disks(layers)?;
+        if !self.is_wanted() {
+            return Err(SnapshotError::Interrupted);
+        }
         vm.send_state(state)?;
         for CopiedDisk { id, copy } in disks {
             vm.begin_disk(id, copy.file_size())?;
@@ -79,10 +95,7 @@ impl SnapshotJob {
                 return Err(SnapshotError::Interrupted);
             }
         }
-        let _ = may_continue(0);
-        // The passes have waited for the layers already, so this is short.
-        self.write_other_disks(&self.contents.layers)?;
-        if !self.is_wanted() {
+        if !may_continue(0) {
             return Err(SnapshotError::Interrupted);
         }
         let sent = vm.finish()?;
@@ -93,3 +106,6 @@ impl SnapshotJob {
         Ok(sent)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -225,7 +225,10 @@ impl SnapshotJob {
             let dump = self.write_dump(target, events)?;
             return Ok(Written::Complete(Saved::Dump(dump)));
         }
-        self.write_other_disks(&self.contents.other_disks)?;
+        // A migration writes them while the destination waits.
+        if !matches!(&*self.target, SnapshotTarget::Migration(_)) {
+            self.write_other_disks(&self.contents.other_disks)?;
+        }
         let changes = &self.contents.changes;
         let changed_pages = self.description.parent.map(|_| changes.to_bytes());
         let changed_pages = changed_pages.as_deref();
@@ -240,7 +243,7 @@ impl SnapshotJob {
                 self.write_to_stream(stream, &state, changed_pages, events)?;
             }
             SnapshotTarget::Migration(migration) => {
-                let vm = self.send_to_destination(migration, &state, events)?;
+                let vm = self.send_to_destination(migration, &state, events, joint_sync)?;
                 return Ok(Written::Sent(self.description, Box::new(vm)));
             }
             // Written above, without the state of the devices.

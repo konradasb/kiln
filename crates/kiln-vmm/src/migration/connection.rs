@@ -100,6 +100,12 @@ impl MigrationConnection {
         })
     }
 
+    /// Changes the maximum wait for the other side.
+    #[cfg(test)]
+    pub(crate) fn with_patience(self, patience: Duration) -> Self {
+        Self { patience, ..self }
+    }
+
     /// Also ends each read, and each wait for the other side, after this cancellation. A write
     /// without a wait still succeeds, so that the other side can learn the reason.
     pub(super) fn cancelled_by(self, cancellation: Option<Arc<Cancellation>>) -> Self {
