@@ -35,7 +35,7 @@ fn is_cached(file: &File, part: usize) -> bool {
 
 /// Writes the content of a file to the storage and removes it from the page cache.
 fn evict(file: &File) {
-    file.sync_all().unwrap();
+    kiln_file_sync::sync_all(file).unwrap();
     fadvise(file, 0, None, Advice::DontNeed).unwrap();
 }
 

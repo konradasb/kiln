@@ -13,6 +13,7 @@ kiln-confinement.workspace = true
 kiln-direct-io.workspace = true
 kiln-event.workspace = true
 kiln-event-loop.workspace = true
+kiln-file-sync.workspace = true
 kiln-image.workspace = true
 kiln-image-formats.workspace = true
 kiln-memory.workspace = true

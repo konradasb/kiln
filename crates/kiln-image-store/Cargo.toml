@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 kiln-confinement.workspace = true
 kiln-error-codes.workspace = true
+kiln-file-sync.workspace = true
 kiln-fork.workspace = true
 kiln-oci-image.workspace = true
 kiln-registry.workspace = true

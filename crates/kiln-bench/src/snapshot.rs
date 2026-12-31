@@ -184,11 +184,11 @@ fn make_durable(vmm: Vmm, directory: &Path) -> Result<(), SnapshotError> {
         for entry in entries {
             let path = entry.map_err(|source| failed(directory, source))?.path();
             File::open(&path)
-                .and_then(|file| file.sync_all())
+                .and_then(|file| kiln_file_sync::sync_all(&file))
                 .map_err(|source| failed(&path, source))?;
         }
     }
     File::open(directory)
-        .and_then(|file| file.sync_all())
+        .and_then(|file| kiln_file_sync::sync_all(&file))
         .map_err(|source| failed(directory, source))
 }

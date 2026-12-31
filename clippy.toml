@@ -2,3 +2,13 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true
 doc-valid-idents = ["NVMe", ".."]
+
+[[disallowed-methods]]
+path = "std::fs::File::sync_all"
+reason = "it fails on some file systems of macOS"
+replacement = "kiln_file_sync::sync_all"
+
+[[disallowed-methods]]
+path = "std::fs::File::sync_data"
+reason = "it fails on some file systems of macOS"
+replacement = "kiln_file_sync::sync_data"

@@ -43,7 +43,7 @@ impl SnapshotJob {
         let file = &files.state;
         let written = file
             .write_all_at(device_state, 0)
-            .and_then(|()| file.sync_data());
+            .and_then(|()| kiln_file_sync::sync_data(file));
         written.map_err(not_written(SnapshotFile::State))
     }
 
@@ -147,7 +147,7 @@ fn sync_before_state(
     written.map_err(not_written(SnapshotFile::State))?;
     let [memory, changed_pages] = match &files.incremental {
         Some(incremental) => joint_sync.sync(&files.memory, &incremental.changed_pages),
-        None => [files.memory.sync_all(), Ok(())],
+        None => [kiln_file_sync::sync_all(&files.memory), Ok(())],
     };
     memory.map_err(not_written(SnapshotFile::Memory))?;
     changed_pages.map_err(not_written(SnapshotFile::ChangedPages))

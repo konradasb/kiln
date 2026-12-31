@@ -167,7 +167,7 @@ impl ReceivedOverlayFile {
         }
         self.unsynced = 0;
         // After an error, the caller gives up, so no later sync hides it.
-        self.file.sync_data()
+        kiln_file_sync::sync_data(&self.file)
     }
 }
 

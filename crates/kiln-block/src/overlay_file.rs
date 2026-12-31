@@ -401,7 +401,7 @@ impl OverlayFile {
     /// Makes all content of the file durable. This does not use the writable descriptor: see
     /// `disk_writer`.
     fn sync_readable(&self) -> io::Result<()> {
-        self.note_result(self.file.readable.sync_all())
+        self.note_result(kiln_file_sync::sync_all(&self.file.readable))
     }
 
     /// Records whether a sync through the read-only descriptor has failed.

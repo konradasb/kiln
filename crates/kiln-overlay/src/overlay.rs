@@ -77,7 +77,7 @@ impl Storage for File {
     }
 
     fn sync(&self) -> io::Result<()> {
-        self.sync_all()
+        kiln_file_sync::sync_all(self)
     }
 }
 

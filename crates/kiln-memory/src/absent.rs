@@ -141,7 +141,10 @@ pub struct JointSync(());
 impl JointSync {
     /// Syncs both files, and returns both results.
     pub fn sync(&mut self, first: &File, second: &File) -> [io::Result<()>; 2] {
-        [first.sync_all(), second.sync_all()]
+        [
+            kiln_file_sync::sync_all(first),
+            kiln_file_sync::sync_all(second),
+        ]
     }
 
     /// Syncs a file, and calls `work` once before.
@@ -151,7 +154,7 @@ impl JointSync {
     /// Fails if the host cannot write the file.
     pub fn sync_during(&mut self, file: &File, work: &mut dyn FnMut()) -> io::Result<()> {
         work();
-        file.sync_all()
+        kiln_file_sync::sync_all(file)
     }
 }
 

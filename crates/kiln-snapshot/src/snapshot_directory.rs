@@ -100,7 +100,7 @@ impl SnapshotDirectory {
             return Err(failed(io::ErrorKind::NotFound.into()).into());
         };
         write(file)?;
-        Ok(file.sync_all().map_err(failed)?)
+        Ok(kiln_file_sync::sync_all(file).map_err(failed)?)
     }
 
     /// Keeps the directory. All files must be complete and durable.
@@ -134,7 +134,7 @@ pub fn add_file<T, E: From<FileError>>(
     let options = options.write(true).create_new(true).mode(0o600);
     let file = options.open(&unfinished).map_err(of_file(&unfinished))?;
     let written = write(&file).and_then(|written| {
-        let synced = file.sync_all();
+        let synced = kiln_file_sync::sync_all(&file);
         synced.map_err(of_file(&unfinished))?;
         fs::rename(&unfinished, &path).map_err(of_file(&path))?;
         sync_entries(directory)?;
@@ -148,7 +148,7 @@ pub fn add_file<T, E: From<FileError>>(
 
 /// Makes the names of the files in a directory durable.
 fn sync_entries(directory: &Path) -> Result<(), FileError> {
-    let synced = File::open(directory).and_then(|directory| directory.sync_all());
+    let synced = File::open(directory).and_then(|directory| kiln_file_sync::sync_all(&directory));
     synced.map_err(of_file(directory))
 }
 

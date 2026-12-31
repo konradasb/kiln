@@ -10,7 +10,7 @@ use std::os::fd::{AsRawFd, BorrowedFd};
 use kiln_memory::IoBuffers;
 use kiln_units::ByteSize;
 use rustix::event::PollFlags;
-use rustix::fs::{fcntl_fullfsync, fstat, fsync};
+use rustix::fs::fstat;
 use rustix::io::{Errno, ioctl_fionread, pwrite};
 
 use crate::ring::Clearing;
@@ -37,10 +37,10 @@ pub(crate) fn write(
     bytes: &[u8],
     position: u64,
     is_durable: bool,
-) -> Result<usize, Errno> {
+) -> io::Result<usize> {
     let count = pwrite(file, bytes, position)?;
     if is_durable {
-        sync_data(file)?;
+        kiln_file_sync::sync_data(&file)?;
     }
     Ok(count)
 }
@@ -63,7 +63,7 @@ pub(crate) fn write_from_guest(
     let size = unsafe { libc::pwritev(file.as_raw_fd(), vectors.as_ptr(), count, position) };
     let size = usize::try_from(size).map_err(|_| io::Error::last_os_error())?;
     if is_durable {
-        sync_data(file)?;
+        kiln_file_sync::sync_data(&file)?;
     }
     Ok(size)
 }
@@ -128,27 +128,4 @@ fn write_zeros(file: BorrowedFd<'_>, mut range: Range<u64>) -> Result<(), Errno>
 /// reports a pipe without a writer as readable.
 pub(crate) fn has_data(pipe: &PipeReader, _results: PollFlags) -> bool {
     ioctl_fionread(pipe).is_ok_and(|size| size > 0)
-}
-
-/// Makes the data of a file durable. `fsync` of this system leaves the data in the volatile cache
-/// of the drive. Some file systems, such as SMB with some servers, support nothing else.
-pub(crate) fn sync_data(file: BorrowedFd<'_>) -> Result<(), Errno> {
-    match fcntl_fullfsync(file) {
-        Err(Errno::NOTSUP | Errno::NODEV) => fsync(file),
-        result => result,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::os::fd::AsFd;
-
-    use super::*;
-
-    #[test]
-    fn a_file_without_support_for_a_full_sync_can_be_synced() {
-        let file = File::open("/dev/null").unwrap();
-        assert_eq!(fcntl_fullfsync(&file), Err(Errno::NODEV));
-        assert_eq!(sync_data(file.as_fd()), Ok(()));
-    }
 }

@@ -631,6 +631,7 @@ name = "kiln-bench"
 version = "1.0.1"
 dependencies = [
  "clap",
+ "kiln-file-sync",
  "kiln-test-files",
  "kiln-unix-socket",
  "rustix",
@@ -649,6 +650,7 @@ dependencies = [
  "kiln-disk-protocol",
  "kiln-event",
  "kiln-event-loop",
+ "kiln-file-sync",
  "kiln-fork",
  "kiln-image",
  "kiln-image-formats",
@@ -720,6 +722,7 @@ dependencies = [
  "kiln-crash-report",
  "kiln-error-codes",
  "kiln-event",
+ "kiln-file-sync",
  "kiln-hypervisor",
  "kiln-image-store",
  "kiln-jailer",
@@ -990,6 +993,7 @@ name = "kiln-file-server"
 version = "1.0.1"
 dependencies = [
  "kiln-confinement",
+ "kiln-file-sync",
  "kiln-fork",
  "kiln-test-files",
  "kiln-units",
@@ -1002,6 +1006,14 @@ dependencies = [
  "serde_json",
  "vmm-sys-util",
  "zerocopy",
+]
+
+[[package]]
+name = "kiln-file-sync"
+version = "1.0.1"
+dependencies = [
+ "kiln-test-files",
+ "rustix",
 ]
 
 [[package]]
@@ -1132,6 +1144,7 @@ name = "kiln-image"
 version = "1.0.1"
 dependencies = [
  "kiln-direct-io",
+ "kiln-file-sync",
  "kiln-test-files",
  "kiln-units",
  "libc",
@@ -1145,6 +1158,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-crc32c",
  "kiln-direct-io",
+ "kiln-file-sync",
  "kiln-test-files",
  "kiln-units",
  "miniz_oxide",
@@ -1160,6 +1174,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-error-codes",
+ "kiln-file-sync",
  "kiln-fork",
  "kiln-oci-image",
  "kiln-registry",
@@ -1238,6 +1253,7 @@ name = "kiln-memory"
 version = "1.0.1"
 dependencies = [
  "kiln-event",
+ "kiln-file-sync",
  "kiln-fork",
  "kiln-test-files",
  "kiln-units",
@@ -1362,6 +1378,7 @@ name = "kiln-overlay"
 version = "1.0.1"
 dependencies = [
  "kiln-direct-io",
+ "kiln-file-sync",
  "kiln-random",
  "kiln-test-files",
  "proptest",
@@ -1445,6 +1462,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-event",
  "kiln-event-loop",
+ "kiln-file-sync",
  "kiln-image",
  "kiln-memory",
  "kiln-metrics",
@@ -1572,6 +1590,7 @@ version = "1.0.1"
 dependencies = [
  "crc32fast",
  "kiln-error-codes",
+ "kiln-file-sync",
  "kiln-test-files",
  "proptest",
  "serde",
@@ -1808,6 +1827,7 @@ dependencies = [
  "kiln-event",
  "kiln-event-loop",
  "kiln-file-server",
+ "kiln-file-sync",
  "kiln-fork",
  "kiln-host-network",
  "kiln-hypervisor",

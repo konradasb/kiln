@@ -199,9 +199,9 @@ impl Layers {
         if header.state()? == State::Freezing {
             header.set_state(State::Frozen);
             // The map may not be durable yet either.
-            file.sync_all()?;
+            kiln_file_sync::sync_all(file)?;
             kiln_direct_io::write_all_at(file, header.as_bytes(), 0)?;
-            file.sync_all()?;
+            kiln_file_sync::sync_all(file)?;
         }
         Ok(())
     }

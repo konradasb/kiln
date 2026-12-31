@@ -214,7 +214,7 @@ impl ImageStore {
             ..record
         };
         // After a crash of the host, a disk with its final name must be complete.
-        partial.file.sync_all().map_err(&failed)?;
+        kiln_file_sync::sync_all(&partial.file).map_err(&failed)?;
         let _lock = Lock::of_store(&self.directory)?;
         // The disk comes last, because an image without a disk does not exist.
         write_document(&name.record(&self.directory), &record)?;
@@ -472,7 +472,7 @@ fn remove_file(path: &Path) -> Result<(), StoreError> {
 
 /// Makes the names of new files in a directory durable.
 fn sync_directory(directory: &Path) -> io::Result<()> {
-    File::open(directory)?.sync_all()
+    kiln_file_sync::sync_all(&File::open(directory)?)
 }
 
 /// Replaces a JSON document in the store. A reader finds the old or the new one, and never a part
@@ -483,7 +483,7 @@ fn write_document(path: &Path, document: &impl serde::Serialize) -> Result<(), S
         let mut content = serde_json::to_vec_pretty(document)?;
         content.extend(iter::once(b'\n'));
         fs::write(&unfinished, content)?;
-        File::open(&unfinished)?.sync_all()?;
+        kiln_file_sync::sync_all(&File::open(&unfinished)?)?;
         fs::rename(&unfinished, path)?;
         path.parent().map_or(Ok(()), sync_directory)
     };

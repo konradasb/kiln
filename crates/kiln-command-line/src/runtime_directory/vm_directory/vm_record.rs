@@ -178,12 +178,12 @@ impl RecordPlace {
             // After a power failure, the file could otherwise be empty. That of a new VM is not
             // worth the wait for the disk, which a fork into many VMs would multiply.
             if path.exists() {
-                file.sync_all()?;
+                kiln_file_sync::sync_all(&file)?;
             }
             fs::rename(&unfinished, &path)?;
             // Without this, the guest could run twice after a crash of the host.
             if record.has_migrated {
-                File::open(&self.directory)?.sync_all()?;
+                kiln_file_sync::sync_all(&File::open(&self.directory)?)?;
             }
             Ok(())
         };

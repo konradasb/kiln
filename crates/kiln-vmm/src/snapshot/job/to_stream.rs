@@ -63,7 +63,7 @@ impl SnapshotJob {
         // Only a regular file can be synchronized. For a pipe, the reader is responsible.
         let output = &target.output;
         if system::type_and_size(output).is_ok_and(|(kind, _)| kind.is_file()) {
-            output.sync_all().map_err(failed)?;
+            kiln_file_sync::sync_all(output).map_err(failed)?;
         }
         Ok(())
     }

@@ -152,13 +152,14 @@ impl Bounce {
             let blocks = self.blocks();
             let count = match stage {
                 Stage::Read | Stage::ReadOld => {
-                    preadv(file, &mut [IoSliceMut::new(blocks)], position)
+                    let read = preadv(file, &mut [IoSliceMut::new(blocks)], position);
+                    read.map_err(io::Error::from)
                 }
                 Stage::Write => system::write(file, blocks, position, is_durable),
             };
             // The buffer is much smaller than 4 GiB.
             let count = count.map(|count| u32::try_from(count).unwrap_or(0));
-            if let Some(result) = self.end_stage(count.map_err(io::Error::from), guest) {
+            if let Some(result) = self.end_stage(count, guest) {
                 return result;
             }
         }

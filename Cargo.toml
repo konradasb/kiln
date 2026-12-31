@@ -49,6 +49,7 @@ kiln-event = { path = "crates/kiln-event" }
 kiln-event-loop = { path = "crates/kiln-event-loop" }
 kiln-file-copy = { path = "crates/kiln-file-copy" }
 kiln-file-server = { path = "crates/kiln-file-server" }
+kiln-file-sync = { path = "crates/kiln-file-sync" }
 kiln-fork = { path = "crates/kiln-fork" }
 kiln-host-network = { path = "crates/kiln-host-network" }
 kiln-hypervisor = { path = "crates/kiln-hypervisor" }
@@ -256,6 +257,9 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.kiln-file-copy]
+opt-level = "z"
+
+[profile.release.package.kiln-file-sync]
 opt-level = "z"
 
 [profile.release.package.kiln-fork]

@@ -74,7 +74,7 @@ pub(crate) fn execute(
             0
         }
         Operation::Flush { .. } => {
-            system::sync_data(file)?;
+            kiln_file_sync::sync_data(&file)?;
             0
         }
     };

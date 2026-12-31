@@ -219,7 +219,9 @@ impl Settler {
 
     /// Syncs the overlay through the second descriptor, if there is one.
     fn check(&self) -> io::Result<()> {
-        self.checked.as_ref().map_or(Ok(()), |file| file.sync_all())
+        self.checked
+            .as_ref()
+            .map_or(Ok(()), kiln_file_sync::sync_all)
     }
 }
 

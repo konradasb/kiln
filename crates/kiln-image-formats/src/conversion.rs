@@ -85,7 +85,7 @@ pub fn convert_to_raw(
         }
         next = end;
     }
-    raw.sync_all().map_err(ConversionError::Write)
+    kiln_file_sync::sync_all(raw).map_err(ConversionError::Write)
 }
 
 /// Fills `buffer` with the bytes at `position` in the file with this index.

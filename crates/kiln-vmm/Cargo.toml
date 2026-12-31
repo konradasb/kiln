@@ -23,6 +23,7 @@ kiln-error-codes.workspace = true
 kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-file-server.workspace = true
+kiln-file-sync.workspace = true
 kiln-fork.workspace = true
 kiln-host-network.workspace = true
 kiln-random.workspace = true

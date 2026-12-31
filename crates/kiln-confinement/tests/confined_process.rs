@@ -200,7 +200,7 @@ fn work_of_a_confined_process() {
     open.read_to_string(&mut text).unwrap();
     assert_eq!(text, "content");
     open.write_all(b"more").unwrap();
-    open.sync_all().unwrap();
+    rustix::fs::fsync(&open).unwrap();
     client.write_all(b"request").unwrap();
     let (mut connection, _) = listener.accept().unwrap();
     let mut request = [0; 7];

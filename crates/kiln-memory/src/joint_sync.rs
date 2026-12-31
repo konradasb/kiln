@@ -173,10 +173,13 @@ impl JointSync {
     /// background, this method syncs one file after the other.
     pub fn sync(&mut self, first: &File, second: &File) -> [io::Result<()>; 2] {
         match self.begin(second) {
-            Ok(queue) => [first.sync_all(), queue.finish(None)],
+            Ok(queue) => [kiln_file_sync::sync_all(first), queue.finish(None)],
             Err(error) => {
                 log::debug!("cannot sync a file in the background: {error}");
-                [first.sync_all(), second.sync_all()]
+                [
+                    kiln_file_sync::sync_all(first),
+                    kiln_file_sync::sync_all(second),
+                ]
             }
         }
     }
@@ -193,7 +196,7 @@ impl JointSync {
             Err(error) => {
                 log::debug!("cannot sync a file in the background: {error}");
                 work();
-                file.sync_all()
+                kiln_file_sync::sync_all(file)
             }
         }
     }

@@ -356,6 +356,7 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-thread` | Threads with stacks smaller than a huge page, and their CPU time |
 | `kiln-trace` | Trace spans for the operations of a VM, in the data model of OpenTelemetry |
 | `kiln-direct-io` | Direct I/O to disk images: alignment, transfers through aligned buffers, and the order of writes to a block |
+| `kiln-file-sync` | Durable writes to files, also through the volatile cache of a drive |
 | `kiln-crc32c` | CRC-32C, the checksum of ext4 and VHDX metadata |
 | `kiln-units` | `GuestAddress`, `ByteSize` and other quantities with units |
 

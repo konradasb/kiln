@@ -8,16 +8,13 @@
 //! The descriptors are separate from those that serve the guest: see [`Image::synced_file`].
 
 use std::io;
-use std::os::fd::AsFd;
 use std::sync::Arc;
 
 use kiln_image::{Image, SyncedFile};
 use kiln_memory::JointSync;
-use rustix::io::retry_on_intr;
 
 use crate::overlay_file::OverlayFile;
 use crate::settling::{Settlement, Settling};
-use crate::system;
 
 /// Writes the state that only the device knows to the files of a disk, and makes the content
 /// durable.
@@ -100,8 +97,7 @@ impl DiskWriter {
         let overlay = match &self.0 {
             WrittenTo::Nothing => return Ok(()),
             WrittenTo::Disk(file) => {
-                return file
-                    .sync_with(|file| Ok(retry_on_intr(|| system::sync_data(file.as_fd()))?));
+                return file.sync_with(kiln_file_sync::sync_data);
             }
             WrittenTo::Layers(layers) => return layers.wait(is_wanted).map(drop),
             WrittenTo::Overlay(overlay) => overlay,

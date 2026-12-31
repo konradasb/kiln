@@ -22,8 +22,8 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
 use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, XattrFlags, chmodat, fchmod, fcntl_fullfsync, fcntl_getfl,
-    fcntl_setfl, fsetxattr, fstat, fsync, ftruncate, mkfifoat, openat,
+    AtFlags, FileType, Mode, OFlags, XattrFlags, chmodat, fchmod, fcntl_getfl, fcntl_setfl,
+    fsetxattr, fstat, ftruncate, mkfifoat, openat,
 };
 use rustix::io::{Errno, write};
 use rustix::net::sockopt::{set_socket_recv_buffer_size, set_socket_send_buffer_size};
@@ -103,15 +103,10 @@ pub(crate) fn synchronize_data(file: &OwnedFd) -> Result<(), Errno> {
     synchronize(file)
 }
 
-/// Makes a file durable, or the entries of a directory. `fsync` of this system leaves the data in
-/// the volatile cache of the drive, unlike that of Linux. Some file systems support nothing else.
+/// Makes a file durable, or the entries of a directory.
 pub(crate) fn synchronize(file: &OwnedFd) -> Result<(), Errno> {
-    match fcntl_fullfsync(file) {
-        Err(Errno::NOTSUP | Errno::OPNOTSUPP | Errno::NODEV | Errno::INVAL | Errno::NOTTY) => {
-            fsync(file)
-        }
-        result => result,
-    }
+    let synced = kiln_file_sync::sync_all(file);
+    synced.map_err(|error| Errno::from_io_error(&error).unwrap_or(Errno::IO))
 }
 
 /// Makes all changes in the file system of a directory durable.

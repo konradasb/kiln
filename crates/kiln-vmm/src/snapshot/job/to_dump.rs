@@ -94,7 +94,7 @@ impl SnapshotJob {
         let written = file
             .write_all_at(index.as_bytes(), INDEX_POSITION)
             .and_then(|()| file.write_all_at(&header(MACHINE, &index), 0))
-            .and_then(|()| file.sync_all());
+            .and_then(|()| kiln_file_sync::sync_all(file));
         written.map_err(failed)?;
         Ok(description(note.as_deref()))
     }

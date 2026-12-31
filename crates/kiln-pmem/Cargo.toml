@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 kiln-event.workspace = true
 kiln-event-loop.workspace = true
+kiln-file-sync.workspace = true
 kiln-image.workspace = true
 kiln-memory.workspace = true
 kiln-metrics.workspace = true

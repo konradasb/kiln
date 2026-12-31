@@ -109,7 +109,9 @@ impl Decompress {
 /// once `is_wanted` returns false. No new file remains after a failure.
 fn write_new(path: &Path, content: &[u8], is_wanted: impl Fn() -> bool) -> io::Result<()> {
     let mut file = File::create_new(path)?;
-    let written = file.write_all(content).and_then(|()| file.sync_all());
+    let written = file
+        .write_all(content)
+        .and_then(|()| kiln_file_sync::sync_all(&file));
     let written = written.and_then(|()| {
         if is_wanted() {
             Ok(())

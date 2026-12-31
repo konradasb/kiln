@@ -148,19 +148,19 @@ fn a_failed_sync_is_remembered() {
     for (open, is_flush_affected) in images {
         let image = open();
         let synced = image.synced_file().unwrap();
-        synced.sync_with(File::sync_all).unwrap();
+        synced.sync_with(kiln_file_sync::sync_all).unwrap();
         image.check_flush().unwrap();
         let lost = synced.sync_with(|_| Err(io::Error::from_raw_os_error(libc::EIO)));
         assert_eq!(lost.unwrap_err().raw_os_error(), Some(libc::EIO));
         // The host reports the lost data only once, so another sync would succeed.
-        synced.sync_with(File::sync_all).unwrap_err();
+        synced.sync_with(kiln_file_sync::sync_all).unwrap_err();
         assert_eq!(image.check_flush().is_err(), is_flush_affected);
         // Another process or device can share the image.
         let shared = image.share().unwrap();
         shared
             .synced_file()
             .unwrap()
-            .sync_with(File::sync_all)
+            .sync_with(kiln_file_sync::sync_all)
             .unwrap_err();
     }
 }

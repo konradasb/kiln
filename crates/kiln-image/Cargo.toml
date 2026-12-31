@@ -16,6 +16,7 @@ rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-file-sync.workspace = true
 kiln-test-files.workspace = true
 
 [lints]

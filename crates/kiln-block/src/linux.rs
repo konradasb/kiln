@@ -9,7 +9,7 @@ use kiln_memory::IoBuffers;
 use kiln_units::ByteSize;
 use rustix::event::PollFlags;
 pub(crate) use rustix::fs::copy_file_range;
-use rustix::fs::{FallocateFlags, FileType, fallocate, fdatasync, fstat, fstatfs};
+use rustix::fs::{FallocateFlags, FileType, fallocate, fstat, fstatfs};
 use rustix::io::{Errno, ReadWriteFlags, pwritev2};
 
 use crate::ring::Clearing;
@@ -29,13 +29,13 @@ pub(crate) fn write(
     bytes: &[u8],
     position: u64,
     is_durable: bool,
-) -> Result<usize, Errno> {
+) -> io::Result<usize> {
     let flags = if is_durable {
         ReadWriteFlags::DSYNC
     } else {
         ReadWriteFlags::empty()
     };
-    pwritev2(file, &[IoSlice::new(bytes)], position, flags)
+    Ok(pwritev2(file, &[IoSlice::new(bytes)], position, flags)?)
 }
 
 /// Writes the content of buffers in guest memory at a position of a file. Returns the number of
@@ -67,11 +67,6 @@ pub(crate) fn clear(
     clearing: Clearing,
 ) -> Result<(), Errno> {
     fallocate(file, mode_of(clearing), position, size.as_u64())
-}
-
-/// Makes the data of a file durable.
-pub(crate) fn sync_data(file: BorrowedFd<'_>) -> Result<(), Errno> {
-    fdatasync(file)
 }
 
 /// Returns whether a pipe contains data, after a `poll` with these results.

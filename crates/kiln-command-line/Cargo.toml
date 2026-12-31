@@ -29,6 +29,7 @@ kiln-cpu.workspace = true
 kiln-crash-report.workspace = true
 kiln-error-codes.workspace = true
 kiln-event.workspace = true
+kiln-file-sync.workspace = true
 kiln-hypervisor.workspace = true
 kiln-image-store.workspace = true
 kiln-jailer.workspace = true

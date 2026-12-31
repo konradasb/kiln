@@ -47,7 +47,8 @@ impl ControlledVmm<'_> {
         let files = names.iter().map(|name| new_file(&directory.join(name)));
         let files: Vec<_> = files.collect::<Result<_, _>>()?;
         if !files.is_empty() {
-            let synced = File::open(directory).and_then(|directory| directory.sync_all());
+            let synced =
+                File::open(directory).and_then(|directory| kiln_file_sync::sync_all(&directory));
             synced.map_err(ControlError::SnapshotFile)?;
         }
         Ok(SnapshotTarget {

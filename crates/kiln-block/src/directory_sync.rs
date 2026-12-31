@@ -18,7 +18,7 @@ pub(crate) fn sync_directory_of(path: &Path) -> io::Result<()> {
         Some(directory) if directory != Path::new("") => directory,
         _ => Path::new("."),
     };
-    File::open(directory)?.sync_all()
+    kiln_file_sync::sync_all(&File::open(directory)?)
 }
 
 /// Like [`sync_directory_of`], but succeeds if the file system cannot sync directories, or if this
