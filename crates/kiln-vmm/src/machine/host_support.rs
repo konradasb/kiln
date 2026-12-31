@@ -63,8 +63,15 @@ impl Display for HostFeature {
     }
 }
 
+/// Checks a spec before anything is created from it: its values, and that the operating system
+/// offers all features that it uses.
+pub(crate) fn check_spec(spec: &VmSpec) -> Result<(), MachineError> {
+    spec.validate()?;
+    check_features(spec)
+}
+
 /// Checks that the operating system offers all features that a spec uses.
-pub(super) fn check_spec(spec: &VmSpec) -> Result<(), MachineError> {
+pub(crate) fn check_features(spec: &VmSpec) -> Result<(), MachineError> {
     used_features(spec).try_for_each(HostFeature::require)
 }
 
@@ -126,7 +133,7 @@ mod tests {
             ..NetworkSpec::default()
         });
         assert_eq!(used_features(&spec).next(), None);
-        check_spec(&spec).unwrap();
+        check_features(&spec).unwrap();
 
         spec.networks[0].socket = Some("passt.sock".into());
         spec.networks.push(NetworkSpec::default());

@@ -21,7 +21,7 @@ use super::chain::{Chain, DiskLayers};
 use super::saved_directory::{SavedDirectory, cannot_open, is_directory};
 use super::served_disks;
 use super::stream_files::StreamInput;
-use crate::machine::MemoryLayout;
+use crate::machine::{MemoryLayout, check_spec};
 use crate::{MachineError, MachineState, PassedFiles, Provisions, RestoredMemory, Vm};
 
 /// A VM in a snapshot.
@@ -182,6 +182,7 @@ impl SavedVm {
         clock: SavedClock,
         provisions: impl Into<Provisions>,
     ) -> Result<Vm, RestoreError> {
+        check_spec(&self.state.spec)?;
         if let Some(stream) = self.stream.take() {
             return self.restore_from_stream(stream, memory, clock, provisions.into());
         }

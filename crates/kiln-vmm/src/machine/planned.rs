@@ -74,7 +74,6 @@ impl PlannedMachine {
         spec: &mut VmSpec,
         provisions: impl Into<Provisions>,
     ) -> Result<Self, MachineError> {
-        spec.validate()?;
         host_support::check_spec(spec)?;
         let Provisions {
             terminal,

@@ -11,7 +11,7 @@ use kiln_vfio_files::HostDeviceFiles;
 use thiserror::Error;
 
 use super::{Phase, StopReason, Vm, VmState};
-use crate::machine::{Parts, UnpluggedDevice};
+use crate::machine::{Parts, UnpluggedDevice, check_features};
 use crate::{ChildNetwork, DiskFiles, MachineError};
 
 mod device_changes;
@@ -148,7 +148,7 @@ impl Vm {
         check_id(&spec, disk.id.as_deref())?;
         spec.disks.push(disk);
         spec.name_devices();
-        spec.validate()?;
+        check_new(&spec)?;
         let disk = spec.disks.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_disk(spec, disk, files))?;
@@ -187,7 +187,7 @@ impl Vm {
         check_id(&spec, card.id.as_deref())?;
         spec.networks.push(card);
         spec.name_devices();
-        spec.validate()?;
+        check_new(&spec)?;
         let card = spec.networks.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_network(spec, card, network))?;
@@ -247,7 +247,7 @@ impl Vm {
         check_tag(&spec, share.tag.as_deref())?;
         spec.shares.push(share);
         spec.name_devices();
-        spec.validate()?;
+        check_new(&spec)?;
         let share = spec.shares.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_share(spec, share, directory))?;
@@ -292,7 +292,7 @@ impl Vm {
         check_id(&spec, device.id.as_deref())?;
         spec.host_devices.push(device);
         spec.name_devices();
-        spec.validate()?;
+        check_new(&spec)?;
         let device = spec.host_devices.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.take_host_device(spec, device, files))?;
@@ -439,6 +439,12 @@ fn create<T>(create: impl FnOnce() -> Result<T, MachineError>) -> Result<T, Hotp
 /// no span is in progress.
 fn request_removal(request: impl FnOnce() -> Result<(), MachineError>) -> Result<(), HotplugError> {
     Ok(try_in_span("device.request_removal", request)?)
+}
+
+/// Checks a spec with a new device, before anything is created for the device.
+fn check_new(spec: &VmSpec) -> Result<(), HotplugError> {
+    spec.validate()?;
+    Ok(check_features(spec)?)
 }
 
 /// Checks that no removable device has the explicit ID of a new device. The tag of a shared

@@ -29,7 +29,7 @@ use super::provisions::{Groundwork, Provisions};
 use super::restored_disks::RestoredDisks;
 use super::restored_memory::RestoredMemory;
 use super::state::MachineState;
-use super::{IoDevices, MachineError, Parts, PausedMachine, shares};
+use super::{IoDevices, MachineError, Parts, PausedMachine, host_support, shares};
 use crate::PausedVcpus;
 use crate::VcpuActivity;
 pub(super) use restoring::Origin;
@@ -98,7 +98,7 @@ impl RestingMachine {
         provisions: impl Into<Provisions>,
     ) -> Result<Self, MachineError> {
         state.board.check_hypervisor()?;
-        state.spec.validate()?;
+        host_support::check_spec(&state.spec)?;
         let Provisions {
             terminal,
             groundwork,

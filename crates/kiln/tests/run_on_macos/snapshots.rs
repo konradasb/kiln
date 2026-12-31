@@ -156,6 +156,21 @@ fn a_guest_with_two_vcpus_continues_after_a_restore() {
     a_guest_continues_with(2);
 }
 
+/// The error names the feature, as for a new VM, and not a failed system call.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_restore_refuses_a_feature_that_macos_lacks() {
+    let host = Host::new();
+    host.start_shell("web", &[]);
+    host.output_of(&["snapshot", "create", "web", "snapshot"]);
+    let change = "--set=memory.huge_pages=reserved-2MiB";
+    let mut restore = host.kiln(&["snapshot", "restore", "--name=other", change, "snapshot"]);
+    let output = restore.output().unwrap();
+    assert!(!output.status.success());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("reserved huge pages"), "{message}");
+}
+
 /// The guest loses its memory in a reboot, and not that of the snapshot.
 #[test]
 #[ignore = "needs a Mac with the guest of the lab"]

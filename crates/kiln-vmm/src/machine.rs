@@ -73,7 +73,7 @@ pub(crate) use forking::{confine_with_helper, settle, settle_in_the_background};
 pub(crate) use free_memory::HintedMemory;
 pub use host_hypervisor::open_hypervisor;
 pub use host_support::HostFeature;
-pub(crate) use host_support::check_interrupt_state;
+pub(crate) use host_support::{check_features, check_interrupt_state, check_spec};
 pub use hotplug::BackEndFiles;
 pub(crate) use hotplug::UnpluggedDevice;
 pub(crate) use image_check::check_images;

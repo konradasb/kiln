@@ -4,7 +4,7 @@ use std::os::fd::OwnedFd;
 
 use kiln_spec::PmemSpec;
 
-use super::{HotplugError, check_id, create, find, request_removal};
+use super::{HotplugError, check_id, check_new, create, find, request_removal};
 use crate::Vm;
 
 impl Vm {
@@ -25,7 +25,7 @@ impl Vm {
         check_id(&spec, device.id.as_deref())?;
         spec.pmem.push(device);
         spec.name_devices();
-        spec.validate()?;
+        check_new(&spec)?;
         let device = spec.pmem.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_pmem(spec, device, image))?;

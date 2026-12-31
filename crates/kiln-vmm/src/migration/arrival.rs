@@ -25,7 +25,9 @@ use super::connection::Cancellation;
 use super::early_allocation::EarlyAllocation;
 use super::received_overlays::ReceivedOverlays;
 use super::{MigrationConnection, Outline};
-use crate::machine::{MemoryLayout, RestoredDisks, check_images, check_interrupt_state};
+use crate::machine::{
+    MemoryLayout, RestoredDisks, check_images, check_interrupt_state, check_spec,
+};
 use crate::snapshot::{TemporaryFile, read_machine};
 use crate::{
     Action, ActionError, Groundwork, MachineError, PassedFiles, Provisions, RestoreError,
@@ -271,6 +273,7 @@ struct Contents {
 impl Contents {
     /// Checks the images, and allocates the memory.
     fn prepare(outline: &Outline, passed: &PassedFiles) -> Result<Self, RestoreError> {
+        check_spec(&outline.spec)?;
         check_images(&outline.spec, passed, |disk| {
             outline.copies_overlay_of(disk)
         })?;

@@ -2,7 +2,7 @@
 
 use kiln_spec::VhostUserSpec;
 
-use super::{HotplugError, check_id, create, find, request_removal};
+use super::{HotplugError, check_id, check_new, create, find, request_removal};
 use crate::{BackEndFiles, Vm};
 
 impl Vm {
@@ -27,7 +27,7 @@ impl Vm {
         check_id(&spec, device.id.as_deref())?;
         spec.vhost_user.push(device);
         spec.name_devices();
-        spec.validate()?;
+        check_new(&spec)?;
         let device = spec.vhost_user.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_vhost_user(spec, device, back_end))?;
