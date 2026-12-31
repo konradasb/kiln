@@ -12,12 +12,14 @@ use kiln_confinement::ThreadKind;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::DiskSpec;
 use kiln_units::ByteSize;
-use kiln_vmm::{Child, ChildVsock, NewOverlay, Vm};
+use kiln_vmm::{Action, Child, ChildVsock, NewOverlay, SnapshotError, Vm};
 use serde_json::json;
 
 use crate::confined_vm::{ConfinedVm, wait_for};
+use crate::copied_overlays::copying;
 use crate::forks::{child, confine, end, no_console};
 use crate::hotplug::{EJECT, with_overlay};
+use crate::migration::{LONG_PAUSE, connection};
 use crate::network_block_device::NetworkBlockDevice;
 use crate::overlays::{empty_disk, serving, start};
 use crate::own_process::{fork, has_run_alone};
@@ -273,6 +275,49 @@ fn a_vm_answers_while_the_overlay_of_an_ejected_disk_is_written() {
     vm.call(move |vm| vm.add_disk(disk, opened)).unwrap();
     let read = "busybox dd if=/dev/vdb bs=512 skip=8 count=1 2>/dev/null | busybox head -c 4";
     wait_for(&socket, read, "LAST");
+    drop(vm);
+}
+
+/// A paused VM sends no more changes after its description, which must therefore lack the disk.
+#[test]
+#[ignore = "needs a lab host"]
+fn the_overlay_of_an_ejected_disk_is_not_migrated() {
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(SIZE, SIZE);
+    let mounted = Mounted::new("ejected-copy-storage");
+    let base = empty_disk("ejected-copy-base");
+    let directory = Directory::new("ejected-copy");
+    let socket = directory.0.join("socket");
+    let mut spec = serving(base.path(), &mounted.0.0.join("overlay"), &socket);
+    spec.lifecycle.hotplug = true;
+    let vm = ConfinedVm::new(start(spec), ThreadKind::HotplugControl);
+    change(&socket, "earlier");
+    mounted.sync();
+    // The overlay lacks this sector until a flush, and the guest does not flush the disk.
+    let write = "echo LAST | busybox dd of=/dev/vdb bs=512 seek=8 conv=sync oflag=direct";
+    ask(&socket, write);
+
+    let (target, _destination) = connection(LONG_PAUSE);
+    let refused = thread::scope(|scope| {
+        let (locked, is_stuck) = channel();
+        let served = &served;
+        scope.spawn(move || {
+            let _stuck = served.lock().unwrap();
+            locked.send(()).unwrap();
+            thread::sleep(Duration::from_secs(2));
+        });
+        is_stuck.recv().unwrap();
+        assert_eq!(ask(&socket, EJECT), "\nexit 0\n");
+        vm.call(|vm| vm.act(Action::Pause)).unwrap();
+        assert_eq!(vm.disks(), ["disk0", DISK]);
+        vm.call(move |vm| vm.save(copying(target)))
+    });
+    let error = refused.unwrap_err();
+    assert!(
+        matches!(error, SnapshotError::OverlayNotCopyable { .. }),
+        "{error}"
+    );
+    assert_eq!(vm.disks(), ["disk0"]);
     drop(vm);
 }
 

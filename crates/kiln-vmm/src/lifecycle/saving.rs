@@ -120,6 +120,12 @@ impl Vm {
     pub fn save(&mut self, target: impl Into<SnapshotTarget>) -> Result<(), SnapshotError> {
         let target = target.into();
         target.check()?;
+        let is_paused = matches!(self.phase, Phase::Paused(_));
+        if is_paused && self.unfinished_snapshot.is_none() && !target.is_dump() {
+            // The checks and the outline of a migration must not contain a disk that the state
+            // lacks. The devices of a running guest are removed at the pause.
+            self.remove_all_ejected();
+        }
         target.check_disks(&self.spec.disks)?;
         if !target.is_dump() {
             self.check_state_outside()?;
