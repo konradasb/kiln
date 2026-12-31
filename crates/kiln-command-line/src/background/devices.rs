@@ -82,8 +82,7 @@ impl BackgroundVm {
             log::warn!("cannot remove {}: {error}", path.display());
         }
         added.map_err(|error| self.client.failure(error))?;
-        recorded.spec.disks.retain(|other| other.id != disk.id);
-        recorded.spec.disks.push(disk);
+        replace(&mut recorded.spec.disks, disk, |disk| &disk.id);
         self.directory.write_vm(&recorded)
     }
 
@@ -108,9 +107,7 @@ impl BackgroundVm {
         // address causes no action on the host.
         let added = now.networks.iter().find(|other| other.id == card.id);
         card.mac = card.mac.or(added.and_then(|added| added.mac));
-        let networks = &mut recorded.spec.networks;
-        networks.retain(|other| other.id != card.id);
-        networks.push(card);
+        replace(&mut recorded.spec.networks, card, |card| &card.id);
         self.directory.write_vm(&recorded)
     }
 
@@ -119,9 +116,7 @@ impl BackgroundVm {
         let mut recorded = self.recorded_before_addition()?;
         let added = self.client.add_share(open_share(share.clone())?);
         added.map_err(|error| self.client.failure(error))?;
-        let shares = &mut recorded.spec.shares;
-        shares.retain(|other| other.tag != share.tag);
-        shares.push(share);
+        replace(&mut recorded.spec.shares, share, |share| &share.tag);
         self.directory.write_vm(&recorded)
     }
 
@@ -133,9 +128,7 @@ impl BackgroundVm {
         // The address of a network card, as above.
         let added = now.vhost_user.iter().find(|other| other.id == device.id);
         device.mac = device.mac.or(added.and_then(|added| added.mac));
-        let devices = &mut recorded.spec.vhost_user;
-        devices.retain(|other| other.id != device.id);
-        devices.push(device);
+        replace(&mut recorded.spec.vhost_user, device, |device| &device.id);
         self.directory.write_vm(&recorded)
     }
 
@@ -144,9 +137,7 @@ impl BackgroundVm {
         let mut recorded = self.recorded_before_addition()?;
         let added = self.client.add_pmem(open_pmem(device.clone())?);
         added.map_err(|error| self.client.failure(error))?;
-        let devices = &mut recorded.spec.pmem;
-        devices.retain(|other| other.id != device.id);
-        devices.push(device);
+        replace(&mut recorded.spec.pmem, device, |device| &device.id);
         self.directory.write_vm(&recorded)
     }
 
@@ -157,9 +148,7 @@ impl BackgroundVm {
             .client
             .add_host_device(open_host_device(device.clone())?);
         added.map_err(|error| self.client.failure(error))?;
-        let devices = &mut recorded.spec.host_devices;
-        devices.retain(|other| other.id != device.id);
-        devices.push(device);
+        replace(&mut recorded.spec.host_devices, device, |device| &device.id);
         self.directory.write_vm(&recorded)
     }
 
@@ -189,24 +178,30 @@ impl BackgroundVm {
     }
 }
 
+/// Adds a device to a list, in place of another one with the same ID.
+fn replace<T>(devices: &mut Vec<T>, new: T, id_of: fn(&T) -> &Option<String>) {
+    devices.retain(|other| id_of(other) != id_of(&new));
+    devices.push(new);
+}
+
 /// Removes the devices from a recorded spec that the VM no longer has.
 fn remove_released(recorded: &mut VmSpec, now: &VmSpec) {
-    let disks: BTreeSet<_> = now.disks.iter().map(|disk| &disk.id).collect();
-    recorded.disks.retain(|disk| disks.contains(&disk.id));
-    let networks: BTreeSet<_> = now.networks.iter().map(|card| &card.id).collect();
-    recorded.networks.retain(|card| networks.contains(&card.id));
-    let shares: BTreeSet<_> = now.shares.iter().map(|share| &share.tag).collect();
-    recorded.shares.retain(|share| shares.contains(&share.tag));
-    let vhost_user: BTreeSet<_> = now.vhost_user.iter().map(|device| &device.id).collect();
-    recorded
-        .vhost_user
-        .retain(|device| vhost_user.contains(&device.id));
-    let pmem: BTreeSet<_> = now.pmem.iter().map(|device| &device.id).collect();
-    recorded.pmem.retain(|device| pmem.contains(&device.id));
-    let hosts: BTreeSet<_> = now.host_devices.iter().map(|device| &device.id).collect();
-    recorded
-        .host_devices
-        .retain(|device| hosts.contains(&device.id));
+    keep_present(&mut recorded.disks, &now.disks, |disk| &disk.id);
+    keep_present(&mut recorded.networks, &now.networks, |card| &card.id);
+    keep_present(&mut recorded.shares, &now.shares, |share| &share.tag);
+    keep_present(&mut recorded.vhost_user, &now.vhost_user, |device| {
+        &device.id
+    });
+    keep_present(&mut recorded.pmem, &now.pmem, |device| &device.id);
+    keep_present(&mut recorded.host_devices, &now.host_devices, |device| {
+        &device.id
+    });
+}
+
+/// Removes the devices from a list that are not in `now`.
+fn keep_present<T>(recorded: &mut Vec<T>, now: &[T], id_of: fn(&T) -> &Option<String>) {
+    let present: BTreeSet<_> = now.iter().map(id_of).collect();
+    recorded.retain(|device| present.contains(id_of(device)));
 }
 
 #[cfg(test)]

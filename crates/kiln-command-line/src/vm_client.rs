@@ -18,6 +18,7 @@ use kiln_sdk::MigrationOptions;
 use kiln_sdk::{Client, Error as ClientError, Events, GuestAgent, SnapshotOptions};
 use kiln_spec::VmSpec;
 use kiln_units::ByteSize;
+use kiln_vmm::DeviceKind;
 
 use crate::failure::Failure;
 
@@ -117,21 +118,13 @@ impl VmClient {
     /// Requests the guest to release a device in the spec of the VM. An unknown ID is reported by
     /// the VM. An ID takes precedence over the same tag of a shared directory.
     pub(crate) fn request_removal(&self, id: &str, spec: &VmSpec) -> Result<(), Failure> {
-        let is_it = |other: &Option<String>| other.as_deref() == Some(id);
-        let removed = self.request(|client, name| {
-            if spec.networks.iter().any(|card| is_it(&card.id)) {
-                client.remove_network(name, id)
-            } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
-                client.remove_host_device(name, id)
-            } else if spec.vhost_user.iter().any(|device| is_it(&device.id)) {
-                client.remove_vhost_user(name, id)
-            } else if spec.pmem.iter().any(|device| is_it(&device.id)) {
-                client.remove_pmem(name, id)
-            } else if is_share(id, spec) {
-                client.remove_share(name, id)
-            } else {
-                client.remove_disk(name, id)
-            }
+        let removed = self.request(|client, name| match kind_of(id, spec) {
+            Some(DeviceKind::Network) => client.remove_network(name, id),
+            Some(DeviceKind::Host) => client.remove_host_device(name, id),
+            Some(DeviceKind::VhostUser) => client.remove_vhost_user(name, id),
+            Some(DeviceKind::Pmem) => client.remove_pmem(name, id),
+            Some(DeviceKind::Share) => client.remove_share(name, id),
+            Some(DeviceKind::Disk) | None => client.remove_disk(name, id),
         });
         removed.map(drop)
     }
@@ -144,7 +137,7 @@ impl VmClient {
         timeout: Duration,
     ) -> Result<(), ClientError> {
         let client = self.quick();
-        if is_share(id, spec) {
+        if kind_of(id, spec) == Some(DeviceKind::Share) {
             client.wait_for_share_removal(&self.name, id, timeout)
         } else {
             client.wait_for_removal(&self.name, id, timeout)
@@ -245,16 +238,26 @@ impl VmClient {
     }
 }
 
-/// Returns whether an ID is the tag of a shared directory, and not the ID of another removable
-/// device.
-fn is_share(id: &str, spec: &VmSpec) -> bool {
+/// Returns the kind of the device with this ID, if there is one. The ID of any other device takes
+/// precedence over the same tag of a shared directory.
+fn kind_of(id: &str, spec: &VmSpec) -> Option<DeviceKind> {
     let is_it = |other: &Option<String>| other.as_deref() == Some(id);
-    spec.shares.iter().any(|share| is_it(&share.tag))
-        && !spec.disks.iter().any(|disk| is_it(&disk.id))
-        && !spec.networks.iter().any(|card| is_it(&card.id))
-        && !spec.vhost_user.iter().any(|device| is_it(&device.id))
-        && !spec.pmem.iter().any(|device| is_it(&device.id))
-        && !spec.host_devices.iter().any(|device| is_it(&device.id))
+    if spec.disks.iter().any(|disk| is_it(&disk.id)) {
+        Some(DeviceKind::Disk)
+    } else if spec.networks.iter().any(|card| is_it(&card.id)) {
+        Some(DeviceKind::Network)
+    } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
+        Some(DeviceKind::Host)
+    } else if spec.vhost_user.iter().any(|device| is_it(&device.id)) {
+        Some(DeviceKind::VhostUser)
+    } else if spec.pmem.iter().any(|device| is_it(&device.id)) {
+        Some(DeviceKind::Pmem)
+    } else {
+        let mut shares = spec.shares.iter();
+        shares
+            .any(|share| is_it(&share.tag))
+            .then_some(DeviceKind::Share)
+    }
 }
 
 /// Requests with files of this host, for its own VMs.
@@ -406,7 +409,35 @@ pub(crate) fn leaves_files_unused(error: &ClientError) -> bool {
 mod tests {
     use std::cell::RefCell;
 
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn an_id_takes_precedence_over_the_same_tag() {
+        let shares = ["data", "net0", "fast", "tools", "host0", "src"];
+        let shares = shares.map(|tag| json!({ "tag": tag, "path": "/src" }));
+        let spec = json!({
+            "disks": [{ "id": "data", "path": "/data" }],
+            "networks": [{ "id": "net0", "tap": "tap0" }],
+            "vhost_user": [{ "id": "fast", "type": "block", "socket": "/socket" }],
+            "pmem": [{ "id": "tools", "path": "/tools" }],
+            "host_devices": [{ "id": "host0", "address": "0000:01:00.0" }],
+            "shares": shares,
+        });
+        let spec: VmSpec = serde_json::from_value(spec).unwrap();
+        for (id, kind) in [
+            ("data", Some(DeviceKind::Disk)),
+            ("net0", Some(DeviceKind::Network)),
+            ("fast", Some(DeviceKind::VhostUser)),
+            ("tools", Some(DeviceKind::Pmem)),
+            ("host0", Some(DeviceKind::Host)),
+            ("src", Some(DeviceKind::Share)),
+            ("missing", None),
+        ] {
+            assert_eq!(kind_of(id, &spec), kind, "{id}");
+        }
+    }
 
     #[test]
     fn a_failure_before_a_repeated_request_does_not_hide_the_first_one() {
