@@ -636,8 +636,10 @@ export class Client {
   async fork(name: string, children: readonly Child[], options: ForkOptions = {}): Promise<Forks> {
     socketOf(this.#target());
     const vm = await this.vm(name, options);
+    const { timeoutMs: _, ...patient } = this.#options;
     const forking = await Forking.prepare({
       parent: this,
+      patientParent: new Client(this.#server, patient),
       vm: await withoutUnacceptedVhost(vm, () => this.version(options)),
       children,
       overlays: options.overlays ?? {},

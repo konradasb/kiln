@@ -33,6 +33,8 @@ const PATIENCE_MS = 5000;
 export interface ForkPlan {
   /** The client for the parent. */
   parent: Client;
+  /** A client for the parent without a time limit for its requests. */
+  patientParent: Client;
   /** The parent. */
   vm: Vm;
   /** The children. */
@@ -133,18 +135,18 @@ export class Forking {
    * request waits while the child is being created.
    */
   async #deleteChildren(): Promise<void> {
-    const { parent, children } = this.#plan;
+    const { patientParent, children } = this.#plan;
     for (const child of children) {
       const signal = AbortSignal.timeout(PATIENCE_MS);
-      await ignoreFailure(parent.withSocket(child.socket).delete(child.name, { signal }));
+      await ignoreFailure(patientParent.withSocket(child.socket).delete(child.name, { signal }));
     }
   }
 
   /** Removes the files, except for overlays that the VM itself may write to now. */
   async #removeUnused(): Promise<void> {
-    const { parent, vm } = this.#plan;
+    const { patientParent, vm } = this.#plan;
     const signal = AbortSignal.timeout(PATIENCE_MS);
-    const now = await ignoreFailure(parent.vm(vm.name, { signal }));
+    const now = await ignoreFailure(patientParent.vm(vm.name, { signal }));
     // A VM that does not answer in time is still busy, possibly with the fork.
     const own = signal.aborted ? overlayPaths(this.#request.disks) : [];
     const used = now === undefined ? new Set(own) : overlaysOf(now);

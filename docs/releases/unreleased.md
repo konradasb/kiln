@@ -1039,3 +1039,5 @@ the release page on GitHub shows this text.
   command creates with the same name at that moment.
 - A VM restored with `--load eager` from an incremental snapshot can move to another host if its guest
   gave back hotplug memory between the snapshots. Before, every migration of this VM failed.
+- TypeScript SDK: The cleanup after a failed `fork()` no longer uses the `timeoutMs` of the client. With
+  a short limit, a child could remain, and a busy parent could lose the file of its new overlay.

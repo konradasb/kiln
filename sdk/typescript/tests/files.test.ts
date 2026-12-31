@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { constants, truncateSync } from "node:fs";
-import { mkdir, open, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { describe, type TestContext, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 
 import { storeDump } from "../src/dumps.js";
 import {
   BackEndError,
   type Child,
-  type Client,
+  Client,
   ConnectionLostError,
   DiskServerError,
   InvalidResponseError,
@@ -21,7 +23,19 @@ import {
 import { NewDevice } from "../src/new-device.js";
 import { findVfioFiles } from "../src/vfio.js";
 import { withoutUnacceptedVhost } from "../src/vhost.js";
-import { type Answer, fakeKiln, NOT_FOUND, newDirectory, vmDocument } from "./fakes.js";
+import {
+  type Answer,
+  FAKE_PROGRAM,
+  fakeKiln,
+  NOT_FOUND,
+  newDirectory,
+  vmDocument,
+} from "./fakes.js";
+
+/** Returns a client whose requests end after half a second. */
+function impatient(socket = ""): Client {
+  return new Client(socket, { timeoutMs: 500, command: FAKE_PROGRAM });
+}
 
 const SNAPSHOT = {
   id: "s2",
@@ -613,29 +627,60 @@ describe("forks", () => {
     await assert.rejects(client.fork("web", [child]), /at most 253 fit/);
   });
 
-  test("a fork by a busy parent keeps the empty overlays", async (t) => {
+  for (const limit of ["signal", "client"]) {
+    test(`a fork by a busy parent keeps the empty overlays after the limit of the ${limit}`, async (t) => {
+      const directory = await newDirectory(t);
+      const path = (name: string) => join(directory, name);
+      const vm = vmDocument([{ id: "disk0", path: "/root", overlay: path("o") }]);
+      // The parent responds neither to the fork nor to the question for its overlays.
+      const { client, requests } = await fakeKiln(t, () => {
+        if (requests.length === 1) {
+          return [200, vm];
+        }
+        // The fake relay has written to the overlays.
+        truncateSync(path("o.1"));
+        truncateSync(path("a.o"));
+        return new Promise<never>(() => {});
+      });
+      const child: Child = {
+        name: "a",
+        socket: path("a.s"),
+        disks: { disk0: { path: path("a.o") } },
+      };
+      const forked =
+        limit === "signal"
+          ? client.fork("web", [child], { signal: AbortSignal.timeout(500) })
+          : impatient(client.socket).fork("web", [child]);
+      await assert.rejects(forked, { name: "TimeoutError" });
+      // The parent may continue with this overlay.
+      assert.deepEqual(await names(directory), ["o.1"]);
+    });
+  }
+
+  test("a child that responds late is deleted after a fork without a response", async (t) => {
     const directory = await newDirectory(t);
-    const path = (name: string) => join(directory, name);
-    const vm = vmDocument([{ id: "disk0", path: "/root", overlay: path("o") }]);
-    // The parent responds neither to the fork nor to the question for its overlays.
-    const { client, requests } = await fakeKiln(t, () => {
-      if (requests.length === 1) {
-        return [200, vm];
+    const socket = join(directory, "a.s");
+    let isDeleted = false;
+    const { client, requests } = await fakeKiln(t, async () => {
+      if (requests.length !== 2) {
+        return [200, vmDocument()];
       }
-      // The fake relay has written to the overlays.
-      truncateSync(path("o.1"));
-      truncateSync(path("a.o"));
+      // The child takes the place of the fake relay, which listens there.
+      await rm(socket);
+      const server = createServer((connection) => {
+        connection.on("data", async () => {
+          await setTimeout(1000);
+          isDeleted = connection.writable;
+          connection.end("HTTP/1.1 204 X\r\n\r\n");
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(socket, resolve));
+      t.after(() => server.close());
       return new Promise<never>(() => {});
     });
-    const child: Child = {
-      name: "a",
-      socket: path("a.s"),
-      disks: { disk0: { path: path("a.o") } },
-    };
-    const signal = AbortSignal.timeout(500);
-    await assert.rejects(client.fork("web", [child], { signal }), { name: "TimeoutError" });
-    // The parent may continue with this overlay.
-    assert.deepEqual(await names(directory), ["o.1"]);
+    const forked = impatient(client.socket).fork("web", [{ name: "a", socket }]);
+    await assert.rejects(forked, { name: "TimeoutError" });
+    assert.ok(isDeleted);
   });
 
   test("a fork without a response keeps the layers of the parent", async (t) => {
