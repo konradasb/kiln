@@ -3,14 +3,13 @@
 //! Initially all memory except unplugged blocks is one missing range. A server can provide the
 //! pages in any order.
 
+use std::cmp::min;
 use std::collections::BTreeMap;
 use std::iter::once;
 use std::ops::Range;
 
 use kiln_memory_protocol::PIECE_SIZE;
 use kiln_units::ByteSize;
-
-use super::overlap;
 
 /// The missing ranges.
 #[derive(Debug)]
@@ -99,6 +98,12 @@ impl MissingParts {
             }
         }
     }
+}
+
+/// Returns the intersection of two ranges, unless it is empty.
+pub(super) fn overlap(one: &Range<u64>, other: &Range<u64>) -> Option<Range<u64>> {
+    let both = one.start.max(other.start)..min(one.end, other.end);
+    (!both.is_empty()).then_some(both)
 }
 
 #[cfg(test)]

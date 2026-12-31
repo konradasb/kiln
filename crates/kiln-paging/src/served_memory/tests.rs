@@ -7,7 +7,7 @@ use std::sync::mpsc::channel;
 use std::thread;
 
 use kiln_memory::{Backing, MemoryState, PluggableRange, RamRange};
-use kiln_memory_protocol::Client;
+use kiln_memory_protocol::{Client, PIECE_SIZE};
 use kiln_units::{ByteSize, GuestAddress};
 use rustix::event::{EventfdFlags, eventfd};
 use rustix::fs::{MemfdFlags, memfd_create};
@@ -217,7 +217,7 @@ fn a_range_is_not_requested_if_it_is_already_offered() {
         listen(&mut client)
     });
     let mut served = served.unwrap();
-    while served.offers.is_empty() {
+    while !served.schedule.has_offers() {
         served.receive().unwrap();
     }
     // The first and the last page of the offer, and the pages around it.

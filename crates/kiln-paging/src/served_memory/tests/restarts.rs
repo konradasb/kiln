@@ -180,13 +180,13 @@ fn the_wait_of_an_offer_does_not_shorten_that_for_another_server() {
         });
     });
     served.want(0..SIZE);
-    while served.offers.is_empty() {
+    while !served.schedule.has_offers() {
         served.receive().unwrap();
     }
     thread::sleep(timeout);
     served.check_patience().unwrap();
     sender.send(()).unwrap();
-    while !served.offers.is_empty() {
+    while served.schedule.has_offers() {
         served.receive().unwrap();
     }
     served.provide_all().unwrap();

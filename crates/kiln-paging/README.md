@@ -189,7 +189,8 @@ this crate.
 | `mapped_files.rs` | `map_files` and the limit on mappings |
 | `lazy_memory.rs` | `LazyMemory`: the userfaultfd loop for snapshot files |
 | `pieces.rs` | division of guest memory into 2 MiB pieces; which pieces a snapshot holds |
-| `served_memory.rs` | `ServedMemory`: the protocol state machine, wants, offers and timeouts |
+| `served_memory.rs` | `ServedMemory`: the protocol state machine |
+| `served_memory/schedule.rs` | the ranges with waiting threads, the offers, the next piece and the time limit |
 | `served_memory/link.rs` | the connection: the agreement with the server, and new connections after a restart |
 | `served_memory/destination.rs` | delivery into guest memory, directly or through staging memory |
 | `served_memory/missing_parts.rs` | interval set of the byte ranges that are still missing |
