@@ -1015,3 +1015,5 @@ the release page on GitHub shows this text.
 - A snapshot or migration soon after a fork waits until the frozen overlay of the parent is on the
   storage, and fails if the host cannot write it. Before, a loss of power or a storage error could
   leave a snapshot whose disk was older than its memory. The guest runs during this wait of a snapshot.
+- `kiln cp` and the copies of the SDKs from a guest contain only files of the copied directory, also if
+  a program in the guest replaces a directory by a link during the copy.

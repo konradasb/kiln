@@ -47,6 +47,9 @@ flowchart LR
 - **Each directory of a path is opened separately,** relative to the previous one, with the flag
   `O_NOFOLLOW`. If a component is a link, the kernel returns an error. Check and use are the same
   operation, so nothing can change between them.
+- **The sender opens files in the same way.** The guest agent sends as root, and another user of the
+  guest could otherwise replace a directory by a link during the copy. The copy would then contain
+  files that this user cannot read.
 - **Existing files are removed and created again,** never opened for writing. The receiver therefore
   does not write through an existing link, or to a device.
 - **Setuid, setgid and sticky bits are not copied.** The other permission bits are.
@@ -95,7 +98,7 @@ cargo test -p kiln-file-copy
 ```
 
 The tests copy a tree and compare the result, send a file through a link that was sent before it,
-and replace existing files. A property test sends arbitrary names, and checks that nothing is
+replace existing files, and replace a directory by a link during its copy. A property test sends arbitrary names, and checks that nothing is
 created outside the destination.
 
 ## Design decisions

@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use kiln_agent_protocol::{Entry, EntryKind};
 use kiln_test_files::TestDirectory;
 use proptest::prelude::*;
+use rustix::fs::{AtFlags, CWD};
 
+use super::source::Source;
 use super::*;
 
 /// A directory that is removed on drop.
@@ -124,6 +126,53 @@ fn a_file_replaces_a_file_and_no_directory() {
     fs::create_dir_all(scratch.at("directory/from")).unwrap();
     let error = copy(&from, &scratch.at("directory"), "from").unwrap_err();
     assert!(matches!(error, CopyError::IsDirectory(_)), "{error}");
+}
+
+/// The guest agent sends as root, and another user can change the files during the copy.
+#[test]
+fn a_replaced_directory_does_not_lead_out_of_the_copy() {
+    let scratch = Scratch::new("replaced");
+    let (from, private) = (scratch.at("from"), scratch.at("private"));
+    for directory in [&from.join("sub"), &private] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    for name in ["one", "other"] {
+        fs::write(from.join("sub").join(name), "public").unwrap();
+        fs::write(private.join(name), "private").unwrap();
+    }
+    // The replacement comes after the directory has been sent, or after its first file.
+    for moment in [2, 3] {
+        let (mut entries, mut content) = (0, Vec::new());
+        let sent = send(&from, |piece| {
+            match piece {
+                Piece::Entry(_) => entries += 1,
+                Piece::Content(bytes) => content.extend_from_slice(bytes),
+            }
+            if entries == moment && !scratch.at("moved").exists() {
+                fs::rename(from.join("sub"), scratch.at("moved")).unwrap();
+                symlink(&private, from.join("sub")).unwrap();
+            }
+            Ok::<_, CopyError>(())
+        });
+        sent.unwrap();
+        assert_eq!((entries, &*content), (4, &b"publicpublic"[..]));
+        fs::remove_file(from.join("sub")).unwrap();
+        fs::rename(scratch.at("moved"), from.join("sub")).unwrap();
+    }
+}
+
+#[test]
+fn only_the_copied_path_itself_can_be_a_link() {
+    let scratch = Scratch::new("links");
+    let (file, link) = (scratch.at("file"), scratch.at("link"));
+    fs::write(&file, "content").unwrap();
+    symlink("file", &link).unwrap();
+    let open = |links| Source::open(CWD, &link, &link, links).unwrap();
+    assert!(matches!(open(AtFlags::empty()), Source::File(..)));
+    let target = open(AtFlags::SYMLINK_NOFOLLOW);
+    assert!(matches!(&target, Source::Link(target) if target == "file"));
+    copy(&link, &scratch.at("copy"), "link").unwrap();
+    assert_eq!(fs::read(scratch.at("copy")).unwrap(), b"content");
 }
 
 #[test]
