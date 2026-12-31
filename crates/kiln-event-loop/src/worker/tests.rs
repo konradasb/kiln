@@ -27,7 +27,7 @@ impl Task for Reporter {
 
     fn run(&mut self, wakeup: Wakeup) -> Progress {
         let _ = self.wakeups.send(wakeup);
-        if self.is_stopping {
+        if self.is_stopping && wakeup != Wakeup::Continue {
             self.in_flight = self.in_flight.saturating_sub(1);
         }
         if self.rounds > 0 {
@@ -196,10 +196,12 @@ fn a_task_stops_once_nothing_is_in_flight() {
     let (task, reports) = run(&worker, &events, 0, 2);
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     let output = task.stop();
+    // The stop can create new work.
+    assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     for _ in 0..2 {
         assert!(output.recv_timeout(Duration::from_millis(20)).is_err());
         events[0].signal();
-        assert!(reports.recv_timeout(DEADLINE).is_ok());
+        assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Ready(Token(0))));
     }
     assert_eq!(output.recv_timeout(DEADLINE), Ok("finished"));
 }

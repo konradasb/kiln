@@ -38,7 +38,9 @@ front end, the crate `kiln-vhost-user`, implements all of them.
 
   In any other case, a device with outstanding requests reports `DEVICE_NEEDS_RESET`.
 - **A driver reset, a reboot and a stop of the VM do not wait for a lost back end.** A pause and a
-  snapshot do, and can be cancelled.
+  snapshot do, and can be cancelled. *Update:* A process can listen long before it answers. The
+  thread therefore waits for the first answer in steps of 100 ms, between which it executes such
+  commands.
 - **The next guest does not boot while a failed back end keeps its connection open.** A back end that
   violated the protocol or did not reply in time can still write to the guest memory. *Update:* Kiln
   shuts down its half of the connection, waits up to 5 s for the end of the other half, and otherwise

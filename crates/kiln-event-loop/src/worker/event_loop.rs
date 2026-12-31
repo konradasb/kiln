@@ -57,10 +57,14 @@ impl RunState {
         }
     }
 
-    /// Asks the task to stop.
+    /// Asks the task to stop. If the task is not idle then, it runs again, because the request may
+    /// have created new work, such as a new connection.
     fn stop(&mut self) {
         self.task.begin_stop();
         self.is_stopping = true;
+        if !self.task.is_idle() {
+            self.progress = Progress::More;
+        }
     }
 
     /// Cancels the stop of the task.

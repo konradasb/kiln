@@ -175,6 +175,20 @@ impl Connection {
         self.receive_reply(request, deadline)
     }
 
+    /// Sends a request that has a reply, for [`Self::receive_reply`]. Returns the deadline for the
+    /// reply.
+    pub(crate) fn begin_exchange(&mut self, request: Request) -> Result<Instant, BackEndError> {
+        self.send(request, Answer::NotNeeded, &[], &[])
+    }
+
+    /// Waits until the back end has sent something or closed the connection, or until this time.
+    /// Returns whether it has.
+    pub(crate) fn has_answer_by(&self, end: Instant) -> Result<bool, BackEndError> {
+        let mut files = [PollFd::new(&*self.socket, PollFlags::IN)];
+        wait(&mut files, end).map_err(BackEndError::Connection)?;
+        Ok(!files[0].revents().is_empty())
+    }
+
     /// Waits until the back end has executed all requests, if it does not report their results.
     pub(crate) fn settle(&mut self) -> Result<(), BackEndError> {
         if !self.has_results {
@@ -287,7 +301,7 @@ impl Connection {
     }
 
     /// Receives the reply to a request.
-    fn receive_reply(
+    pub(crate) fn receive_reply(
         &mut self,
         request: Request,
         deadline: Instant,

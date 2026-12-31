@@ -1017,3 +1017,9 @@ the release page on GitHub shows this text.
   leave a snapshot whose disk was older than its memory. The guest runs during this wait of a snapshot.
 - `kiln cp` and the copies of the SDKs from a guest contain only files of the copied directory, also if
   a program in the guest replaces a directory by a link during the copy.
+- A reset or reboot of a guest no longer fails while a new vhost-user back end listens, but does not
+  answer yet. The VM could end with an error.
+- A pause or snapshot no longer fails after 5 s if a vhost-user back end exits at the same moment and
+  its successor is available.
+- A vhost-user back end that breaks the protocol again and again, but never closes its connections,
+  can no longer use up the file descriptors of the VM process.

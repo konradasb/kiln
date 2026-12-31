@@ -1,6 +1,7 @@
 //! A connected back end, as a sequence of exchanges.
 
 use std::os::fd::{AsFd, OwnedFd};
+use std::time::{Duration, Instant};
 
 use kiln_event::Event;
 use kiln_memory::GuestMemory;
@@ -42,6 +43,16 @@ pub(crate) struct BackEnd {
     pub(crate) may_have_requests: bool,
 }
 
+/// A connection to a back end that has not answered yet. A process can listen long before it
+/// answers, for example while it opens its disks.
+#[derive(Debug)]
+pub(crate) struct ContactedBackEnd {
+    /// The connection.
+    connection: Connection,
+    /// The time limit for the first answer.
+    deadline: Instant,
+}
+
 /// A record of the requests in flight, which a new back end needs to continue the work of an old
 /// one. Only the back ends know its content.
 #[derive(Debug)]
@@ -69,11 +80,57 @@ pub(crate) struct ServedQueue<'a> {
     pub(crate) is_enabled: bool,
 }
 
+impl ContactedBackEnd {
+    /// Sends the first request over a new connection.
+    pub(crate) fn contact(mut connection: Connection) -> Result<Self, BackEndError> {
+        connection.tell(Request::Begin, &[], &[])?;
+        let deadline = connection.begin_exchange(Request::Features)?;
+        Ok(Self {
+            connection,
+            deadline,
+        })
+    }
+
+    /// Waits for the first answer, but no longer than `time`. Returns whether it has arrived.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection has failed, or if the time limit for the answer is over.
+    pub(crate) fn has_answered_within(&self, time: Duration) -> Result<bool, BackEndError> {
+        let now = Instant::now();
+        let end = now.checked_add(time).unwrap_or(now);
+        if self.connection.has_answer_by(end)? {
+            return Ok(true);
+        }
+        if now < self.deadline {
+            return Ok(false);
+        }
+        Err(BackEndError::Timeout {
+            request: Request::Features.name(),
+        })
+    }
+
+    /// Limits the duration of the whole handshake, including the first answer.
+    pub(crate) fn finish_by(&mut self, end: Option<Instant>) {
+        self.connection.finish_by(end);
+        self.deadline = end.unwrap_or(self.deadline);
+    }
+}
+
 impl BackEnd {
     /// Agrees on the features of the protocol over a new connection.
-    pub(crate) fn negotiate(mut connection: Connection) -> Result<Self, BackEndError> {
-        connection.tell(Request::Begin, &[], &[])?;
-        let features = number(&connection.ask(Request::Features, &[])?)?;
+    pub(crate) fn negotiate(connection: Connection) -> Result<Self, BackEndError> {
+        Self::negotiate_with(ContactedBackEnd::contact(connection)?)
+    }
+
+    /// Agrees on the features of the protocol. Waits for the first answer if necessary.
+    pub(crate) fn negotiate_with(contacted: ContactedBackEnd) -> Result<Self, BackEndError> {
+        let ContactedBackEnd {
+            mut connection,
+            deadline,
+        } = contacted;
+        let reply = connection.receive_reply(Request::Features, deadline)?;
+        let features = number(&reply.payload)?;
         if features & HAS_PROTOCOL_FEATURES == 0 {
             let what = "negotiation of protocol features (`VHOST_USER_F_PROTOCOL_FEATURES`)";
             return Err(BackEndError::Unsupported { what });

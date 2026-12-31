@@ -78,6 +78,8 @@ struct Controls {
     state_fault: Mutex<Option<StateFault>>,
     /// Whether the thread violates the protocol, and does nothing afterwards.
     has_failed: AtomicBool,
+    /// Whether the back end closes the connection at the next stop of a queue.
+    leaves_at_stop: AtomicBool,
     /// Whether the thread has to end.
     has_ended: AtomicBool,
 }
@@ -139,6 +141,7 @@ impl TestBackEnd {
             enabled: Mutex::default(),
             state_fault: Mutex::default(),
             has_failed: AtomicBool::new(false),
+            leaves_at_stop: AtomicBool::new(false),
             has_ended: AtomicBool::new(false),
         });
         let thread = thread::Builder::new().name("back-end".to_owned());
@@ -228,6 +231,11 @@ impl TestBackEnd {
     /// Makes the back end violate the protocol without closing its connection, or ends this state.
     pub fn set_failed(&self, has_failed: bool) {
         self.controls.has_failed.store(has_failed, Ordering::SeqCst);
+    }
+
+    /// Makes the back end close the connection once, instead of stopping a queue.
+    pub fn leave_at_stop(&self) {
+        self.controls.leaves_at_stop.store(true, Ordering::SeqCst);
     }
 
     /// Changes the size of the disk, and notifies the front end, which must be connected.
@@ -403,6 +411,9 @@ impl<'a> FrontEnd<'a> {
                 enabled.remove(&index);
             }
         } else if is(Request::StopQueue) {
+            if controls.leaves_at_stop.swap(false, Ordering::SeqCst) {
+                return None;
+            }
             let QueueNumber { index, .. } = number(&payload);
             let number = self.queues.stop(index).into();
             reply = Some(QueueNumber { index, number }.as_bytes().to_vec());

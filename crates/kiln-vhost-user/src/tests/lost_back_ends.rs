@@ -1,6 +1,10 @@
 //! Tests of back ends that end and start again while the guest uses the device.
 
+use std::os::unix::net::{UnixListener, UnixStream};
+
 use super::*;
+use crate::connection::Connection;
+use crate::device::MAX_LOST;
 
 /// The time in which a device that must not stop is observed.
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -165,6 +169,72 @@ fn a_pause_waits_for_a_new_back_end() {
     assert_eq!(queues[0].queue.state().unwrap().position, 1);
     device.answers(0, 1);
     assert_sector(&device, 0, 1);
+}
+
+#[test]
+fn a_pause_survives_the_loss_of_the_back_end_at_its_stop() {
+    let path = socket("loss-at-stop");
+    let back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let mut device = start(path, DeviceKind::Block);
+    back_end.wait_for_queues(1);
+    back_end.hold_requests(true);
+    read_sector(&mut device, 0, 1);
+    back_end.wait_for_held(1);
+    back_end.leave_at_stop();
+    let mut stopping = device.device.stop();
+    back_end.wait_for_connections(2);
+    back_end.hold_requests(false);
+    let queues = stopping.wait(Duration::from_secs(10)).unwrap();
+    assert_eq!(queues[0].queue.state().unwrap().position, 1);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+}
+
+/// A process can listen long before it answers, for example while it opens its disks.
+#[test]
+fn a_silent_back_end_delays_no_reset() {
+    let (mut device, service, path) = disk_with_lost_request("silent");
+    let silent = UnixListener::bind(&path).unwrap();
+    let (connection, _) = silent.accept().unwrap();
+    std::thread::sleep(PATIENCE);
+    // A pause waits for the back end, but its cancellation does not.
+    let mut stopping = device.device.stop();
+    assert!(stopping.wait(PATIENCE).is_none());
+    let started = Instant::now();
+    device.device.cancel_stop(stopping).unwrap();
+    device.device.abandon_requests();
+    let mut stopping = device.device.stop();
+    let queues = stopping.wait(Duration::from_secs(10)).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    // The device keeps its connection, because some back ends exit at the end of the first one.
+    device.resume(queues);
+    std::thread::sleep(PATIENCE);
+    silent.set_nonblocking(true).unwrap();
+    assert!(silent.accept().is_err());
+    drop((silent, connection));
+    let _back_end = TestBackEnd::start(&path, service, FEATURES);
+    read_sector(&mut device, 1, 2);
+    device.answers(0, 1);
+}
+
+#[test]
+fn lost_back_ends_cannot_use_up_the_files_of_the_process() {
+    let path = socket("many-lost");
+    let _back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let device = start(path, DeviceKind::Block);
+    let shared = device.device.shared();
+    let mut others: Vec<_> = (0..MAX_LOST)
+        .map(|_| {
+            let (own, other) = UnixStream::pair().unwrap();
+            shared.record_loss(Connection::new(own, DEADLINE).give_up());
+            other
+        })
+        .collect();
+    let refused = shared.contact().unwrap_err();
+    assert!(matches!(refused, BackEndError::StillRunning), "{refused}");
+    others.pop();
+    shared.contact().unwrap();
 }
 
 #[test]

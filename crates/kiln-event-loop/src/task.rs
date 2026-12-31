@@ -14,8 +14,8 @@ pub trait Task: Send + 'static {
     /// Does the pending work, up to a bounded amount.
     fn run(&mut self, wakeup: Wakeup) -> Progress;
 
-    /// Asks the task to start no new operations. It is still woken up while operations are in
-    /// flight.
+    /// Asks the task to start no new operations. While operations are in flight, the task is still
+    /// woken up. It also runs once soon after this call.
     fn begin_stop(&mut self) {}
 
     /// Reverts [`Self::begin_stop`]. The task runs soon afterwards, and must then check all its

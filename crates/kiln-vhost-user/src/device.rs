@@ -14,7 +14,7 @@ use kiln_virtio::network_queues::{CONTROL_QUEUE, MULTIQUEUE};
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, features, read_registers};
 
 use crate::BackEndError;
-use crate::back_end::{BackEnd, NO_WRITE_LOG, RequestRecord};
+use crate::back_end::{BackEnd, ContactedBackEnd, NO_WRITE_LOG, RequestRecord};
 use crate::back_end_socket::{BackEndSocket, PassedBackEnd};
 use crate::connection::{Connection, LostConnection};
 use crate::device_state::NO_STATE_TRANSFER;
@@ -29,6 +29,14 @@ use crate::session::SessionTask;
 /// The time limit for the handshake with a back end that is added to a running VM. The thread that
 /// adds the device also serves other clients.
 const LIMIT_WHILE_RUNNING: Duration = Duration::from_secs(5);
+
+/// The time limit for the handshake with the successor of a lost back end, after its first answer.
+/// It is shorter than the time that a pause or a reset of the VM waits for its devices.
+const LIMIT_OF_HANDSHAKE: Duration = Duration::from_secs(2);
+
+/// The maximum number of lost back ends that keep their connections open. Kiln connects to no new
+/// one until one of them closes its connection.
+pub(crate) const MAX_LOST: usize = 8;
 
 /// The name of the thread of a device.
 const THREAD_NAME: &str = "vhost-user";
@@ -97,6 +105,8 @@ pub(crate) struct Shared {
 pub(crate) struct Resting {
     /// The back end, unless the connection has failed.
     pub(crate) back_end: Option<BackEnd>,
+    /// A new back end that has not answered yet. Some back ends exit if a front end leaves them.
+    pub(crate) contacted: Option<ContactedBackEnd>,
     /// The record of the requests in flight, for the same driver.
     pub(crate) record: Option<RequestRecord>,
 }
@@ -191,6 +201,7 @@ impl VhostUser {
                 can_transfer_state: AtomicBool::new(back_end.can_transfer_state()),
                 resting: Mutex::new(Resting {
                     back_end: Some(back_end),
+                    contacted: None,
                     record: None,
                 }),
                 lost: Mutex::default(),
@@ -200,6 +211,12 @@ impl VhostUser {
             }),
             runner: SessionRunner::new(worker),
         })
+    }
+
+    /// Returns the state that the task of a session shares with the device.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn shared(&self) -> &Shared {
+        &self.shared
     }
 
     /// Returns the settings.
@@ -346,10 +363,33 @@ impl Shared {
         self.lost.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Connects to a new back end, which has to continue the work of the previous one. The driver
-    /// has accepted `accepted`.
-    pub(crate) fn connect_again(&self, accepted: u64) -> Result<BackEnd, BackEndError> {
-        let back_end = BackEnd::negotiate(self.socket.connect()?)?;
+    /// Connects to a new back end, without a wait for its answer.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no back end listens, or if too many earlier ones keep their connections open. Each
+    /// of them occupies a file of this process.
+    pub(crate) fn contact(&self) -> Result<ContactedBackEnd, BackEndError> {
+        let mut lost = self.lost();
+        let now = Instant::now();
+        lost.retain(|connection| !connection.wait_until_closed(now));
+        if lost.len() >= MAX_LOST {
+            return Err(BackEndError::StillRunning);
+        }
+        drop(lost);
+        ContactedBackEnd::contact(self.socket.connect()?)
+    }
+
+    /// Completes the handshake with a new back end, which has to continue the work of the previous
+    /// one. The driver has accepted `accepted`.
+    pub(crate) fn negotiate_again(
+        &self,
+        mut contacted: ContactedBackEnd,
+        accepted: u64,
+    ) -> Result<BackEnd, BackEndError> {
+        contacted.finish_by(Instant::now().checked_add(LIMIT_OF_HANDSHAKE));
+        let mut back_end = BackEnd::negotiate_with(contacted)?;
+        back_end.connection.finish_by(None);
         check(&back_end, &self.settings)?;
         // The check of the queues shows whether the back end supports as many pairs.
         let needed = self.features_of_back_end(accepted) & !MULTIQUEUE;

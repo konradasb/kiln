@@ -24,7 +24,7 @@ use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
 use kiln_virtio::{ActiveQueue, DriverSignal, Session, SessionOrigin};
 
 use crate::BackEndError;
-use crate::back_end::{BackEnd, RequestRecord, ServedQueue};
+use crate::back_end::{BackEnd, ContactedBackEnd, RequestRecord, ServedQueue};
 use crate::device::Shared;
 use crate::kinds::is_in_order;
 use crate::memory_updates::Progress as MemoryProgress;
@@ -70,6 +70,8 @@ pub(crate) struct SessionTask {
     is_stopping: bool,
     /// The back end, if it is connected.
     back_end: Option<BackEnd>,
+    /// A new back end that has not answered yet.
+    contacted: Option<ContactedBackEnd>,
     /// The record of the requests in flight.
     record: Option<RequestRecord>,
     /// The sockets of the back end, which stay registered as long as they exist.
@@ -124,6 +126,7 @@ impl SessionTask {
             phase: Phase::Resting,
             is_stopping: false,
             back_end: None,
+            contacted: None,
             record: None,
             sockets: Vec::new(),
             is_loss_logged: false,
@@ -141,6 +144,7 @@ impl SessionTask {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         self.back_end = resting.back_end.take();
+        self.contacted = resting.contacted.take();
         self.record = resting.record.take();
         if origin == SessionOrigin::NewDriver {
             // The record describes requests of the previous driver.
@@ -152,33 +156,33 @@ impl SessionTask {
     /// the next attempt takes place later.
     fn start(&mut self) -> Progress {
         match self.try_to_start() {
-            Ok(()) => {
+            Ok(progress) => {
                 if self.is_loss_logged && self.phase == Phase::Serving {
                     let name = &self.shared.settings.name;
                     log::info!("connected to the vhost-user back end of `{name}` again");
                     self.is_loss_logged = false;
                 }
-                Progress::Waiting
+                progress
             }
             Err(error) => {
                 self.lose(&error);
-                let time = Instant::now().checked_add(RETRY_INTERVAL);
-                time.map_or(Progress::Waiting, Progress::Paused)
+                retry_later()
             }
         }
     }
 
-    /// Passes the queues to the back end, and connects to a new one if necessary.
-    fn try_to_start(&mut self) -> Result<(), BackEndError> {
-        if self.back_end.is_none() {
-            self.connect()?;
+    /// Passes the queues to the back end, and connects to a new one if necessary. If that has not
+    /// answered yet, the task has to run again.
+    fn try_to_start(&mut self) -> Result<Progress, BackEndError> {
+        if self.back_end.is_none() && !self.connect()? {
+            return Ok(Progress::More);
         }
         let is_continued = self.phase == Phase::Lost;
         if is_continued {
             self.complete_write_log();
         }
         let Some(back_end) = &mut self.back_end else {
-            return Ok(());
+            return Ok(Progress::Waiting);
         };
         if is_continued {
             let has_record = self.record.is_some() && back_end.has_records();
@@ -188,7 +192,7 @@ impl SessionTask {
                 log::error!("the device `{name}` cannot continue: {error}");
                 self.phase = Phase::Broken;
                 self.signal.report_broken();
-                return Ok(());
+                return Ok(Progress::Waiting);
             }
         }
         if !back_end.has_records() {
@@ -201,7 +205,7 @@ impl SessionTask {
         let Some(memory) = self.queues.first().map(|queue| queue.queue.memory()) else {
             // The driver has not enabled a queue.
             self.phase = Phase::Serving;
-            return Ok(());
+            return Ok(Progress::Waiting);
         };
         let no_interrupt = &self.shared.no_interrupt;
         let interrupts = self.queues.iter().map(|active| {
@@ -226,17 +230,27 @@ impl SessionTask {
                 queue.interrupt.signal();
             }
         }
-        self.watch()
+        self.watch()?;
+        Ok(Progress::Waiting)
     }
 
-    /// Connects to a new back end.
-    fn connect(&mut self) -> Result<(), BackEndError> {
-        let mut back_end = self.shared.connect_again(self.features)?;
+    /// Connects to a new back end. Returns `false` if it has not answered yet. The task does not
+    /// wait for the answer any longer, because a reset of the device must not wait for it.
+    fn connect(&mut self) -> Result<bool, BackEndError> {
+        let contacted = match self.contacted.take() {
+            Some(contacted) => contacted,
+            None => self.shared.contact()?,
+        };
+        if !contacted.has_answered_within(RETRY_INTERVAL)? {
+            self.contacted = Some(contacted);
+            return Ok(false);
+        }
+        let mut back_end = self.shared.negotiate_again(contacted, self.features)?;
         if self.shared.refresh_registers(&mut back_end)? {
             self.signal.configuration_changed();
         }
         self.back_end = Some(back_end);
-        Ok(())
+        Ok(true)
     }
 
     /// Watches the sockets of the back end.
@@ -397,6 +411,12 @@ impl SessionTask {
     }
 }
 
+/// Returns the progress of a task that connects again after [`RETRY_INTERVAL`].
+fn retry_later() -> Progress {
+    let time = Instant::now().checked_add(RETRY_INTERVAL);
+    time.map_or(Progress::Waiting, Progress::Paused)
+}
+
 /// Returns the descriptions of the queues for the back end. `interrupts` contains the interrupt of
 /// each queue.
 fn served_queues<'queue>(
@@ -443,7 +463,11 @@ impl Task for SessionTask {
         };
         if self.is_stopping {
             self.come_to_rest();
-            return progress;
+            return match progress {
+                // The new back end was lost too.
+                Progress::Waiting if self.phase == Phase::Lost => retry_later(),
+                progress => progress,
+            };
         }
         let of_commands = self.serve_commands();
         progress.and(of_commands).and(self.progress_of_changes())
@@ -470,6 +494,7 @@ impl Task for SessionTask {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             resting.back_end = self.back_end;
+            resting.contacted = self.contacted;
             resting.record = self.record;
         }
         let commands = self.commands.map(CommandQueue::into_queue);
