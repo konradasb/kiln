@@ -284,12 +284,21 @@ impl BackgroundVm {
         }
     }
 
-    /// Returns whether the VM has stopped or no longer exists.
+    /// Returns whether the VM has stopped or no longer exists. A VM that does not respond may still
+    /// be running.
     pub(crate) fn has_stopped(&self) -> bool {
-        // A VM that does not respond may still be running.
+        self.current_state() == Some(VmState::Stopped)
+    }
+
+    /// Returns the state, which is that of a stopped VM if the VM no longer exists. Returns `None`
+    /// if the VM does not respond.
+    pub(crate) fn current_state(&self) -> Option<VmState> {
         match self.vm_within(SHORT_PATIENCE) {
-            Ok(vm) => vm.state == VmState::Stopped,
-            Err(failure) => failure.code == ErrorCode::RuntimeDirectoryNotUsable,
+            Ok(vm) => Some(vm.state),
+            Err(failure) => {
+                let is_gone = failure.code == ErrorCode::RuntimeDirectoryNotUsable;
+                is_gone.then_some(VmState::Stopped)
+            }
         }
     }
 }

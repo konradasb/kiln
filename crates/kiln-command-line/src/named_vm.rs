@@ -120,20 +120,29 @@ impl NamedVm {
         }
     }
 
-    /// Returns whether the VM has stopped or no longer exists.
+    /// Returns whether the VM has stopped or no longer exists. A VM that does not respond may still
+    /// be running.
     pub(crate) fn has_stopped(&self) -> bool {
-        match self {
-            Self::Background(vm) => vm.has_stopped(),
-            Self::Remote(client) => match client.vm(LOOK_TIMEOUT) {
-                Ok(vm) => vm.state == VmState::Stopped,
-                // `kiln expose` ends with the VM process, but a gateway continues to answer. Other
-                // errors do not show the state of the VM, which may still be running.
-                Err(ClientError::HostNotReached { source, .. }) => {
-                    source.kind() == ErrorKind::ConnectionRefused
-                }
-                Err(error) => error.code() == Some(ErrorCode::VmNotFound),
-            },
-        }
+        self.current_state() == Some(VmState::Stopped)
+    }
+
+    /// Returns the state, which is that of a stopped VM if the VM no longer exists. Returns `None`
+    /// if the VM does not respond.
+    pub(crate) fn current_state(&self) -> Option<VmState> {
+        let client = match self {
+            Self::Background(vm) => return vm.current_state(),
+            Self::Remote(client) => client,
+        };
+        let is_gone = match client.vm(LOOK_TIMEOUT) {
+            Ok(vm) => return Some(vm.state),
+            // `kiln expose` ends with the VM process, but a gateway continues to answer. Other
+            // errors do not show the state of the VM.
+            Err(ClientError::HostNotReached { source, .. }) => {
+                source.kind() == ErrorKind::ConnectionRefused
+            }
+            Err(error) => error.code() == Some(ErrorCode::VmNotFound),
+        };
+        is_gone.then_some(VmState::Stopped)
     }
 
     /// Returns whether the VM stops within this time.

@@ -8,7 +8,6 @@ use std::thread;
 use std::time::Duration;
 
 use clap::Args;
-use kiln_api::Change;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{SerialOutput, descriptor_in};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -16,6 +15,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use crate::Error;
 use crate::background::BackgroundVm;
 use crate::diagnostics::tell;
+use crate::events::is_last;
 use crate::failure::Failure;
 use crate::log_file::LogFile;
 use crate::session_threads::start_thread;
@@ -125,10 +125,9 @@ fn wait_for_stop(vm: &BackgroundVm) {
     while !vm.has_stopped() {
         if let Ok(events) = vm.client().events() {
             let mut changes = events.map_while(Result::ok).map(|event| event.change);
-            // A VM that has started again in the same process still has the event of its stop.
-            let is_stop = |change| matches!(change, Change::Stopped { .. }) && vm.has_stopped();
-            if changes.any(is_stop) {
-                return;
+            if changes.any(|change| is_last(&change, || vm.current_state())) {
+                // The VM may still run if it has not responded.
+                continue;
             }
         }
         thread::sleep(RECONNECT_INTERVAL);

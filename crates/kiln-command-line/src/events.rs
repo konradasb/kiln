@@ -1,9 +1,11 @@
 //! `kiln events`: the events of a VM.
 
 use std::io::{self, Write};
+use std::thread;
+use std::time::Duration;
 
 use clap::Args;
-use kiln_api::{Change, Event, Stop};
+use kiln_api::{Change, Event, Stop, VmState};
 use kiln_units::ByteSize;
 
 use crate::Error;
@@ -11,6 +13,12 @@ use crate::failure::Failure;
 use crate::named_vm::NamedVm;
 use crate::output_format::Format;
 use crate::terminal_text::{escape, escape_line};
+
+/// The number of requests for the state of a VM after the event of its stop.
+const STATE_REQUESTS: usize = 5;
+
+/// The interval between these requests.
+const REQUEST_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The arguments of `kiln events`.
 #[derive(Debug, Args)]
@@ -43,13 +51,31 @@ impl Events {
                 }
             }
             output.flush()?;
-            // A VM that has started again in the same process still has the event of its stop.
-            if matches!(event.change, Change::Stopped { .. }) && vm.has_stopped() {
+            if is_last(&event.change, || vm.current_state()) {
                 break;
             }
         }
         Ok(())
     }
+}
+
+/// Returns whether an event is the last one of a VM. `state` requests the state, and returns `None`
+/// if the VM does not respond.
+///
+/// A VM that has started again in the same process still has the event of its stop. A stopped VM
+/// without a response, for example on an overloaded host, sends no further event, so nobody may
+/// wait for one.
+pub(crate) fn is_last(change: &Change, state: impl Fn() -> Option<VmState>) -> bool {
+    if !matches!(change, Change::Stopped { .. }) {
+        return false;
+    }
+    for _ in 0..STATE_REQUESTS {
+        if let Some(state) = state() {
+            return state == VmState::Stopped;
+        }
+        thread::sleep(REQUEST_INTERVAL);
+    }
+    true
 }
 
 /// Writes an event as text.
@@ -121,5 +147,34 @@ fn describe(stop: &Stop) -> String {
         (Some(problem), _) => format!("stopped ({reason}): {}", problem.detail),
         (None, Some(code)) => format!("stopped ({reason}): exit code {code}"),
         (None, None) => format!("stopped ({reason})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use kiln_api::StopReason;
+
+    use super::*;
+
+    #[test]
+    fn events_end_with_the_stop_of_a_vm_that_does_not_run_again() {
+        let stop = Stop {
+            reason: StopReason::Killed,
+            problem: None,
+            exit_code: None,
+        };
+        let stopped = Change::Stopped { stop };
+        let last_after = |change: &Change, answers: &[Option<VmState>]| {
+            let answers = RefCell::new(answers.iter().copied());
+            is_last(change, || answers.borrow_mut().next().flatten())
+        };
+        assert!(last_after(&stopped, &[Some(VmState::Stopped)]));
+        assert!(!last_after(&stopped, &[Some(VmState::Running)]));
+        assert!(!last_after(&stopped, &[None, None, Some(VmState::Running)]));
+        // The VM never responds.
+        assert!(last_after(&stopped, &[]));
+        assert!(!last_after(&Change::Started, &[Some(VmState::Stopped)]));
     }
 }
