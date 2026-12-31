@@ -92,11 +92,12 @@ func (s *Server) converse(
 	if err != nil {
 		return err
 	}
+	// From the welcome on, the fetches must not end with another VM.
+	client := image.attach(s.Log)
+	defer image.detach(client)
 	if err := welcomeTo(connection, image); err != nil {
 		return err
 	}
-	client := image.attach(s.Log)
-	defer image.detach(client)
 	for {
 		for _, news := range image.newsFor(client) {
 			if err := connection.Send(image.message(news), nil); err != nil {
