@@ -932,3 +932,5 @@ the release page on GitHub shows this text.
 - A remote console, or a remote connection to a program in the guest, of the Python SDK delivers all
   input from before its close, also if output still arrives. Previously, the last input could be lost.
 - The `timeout` of a remote client in the Python SDK includes the lookup of the host name.
+- A remote console, or a remote connection to a program in the guest, of the Go SDK delivers all input
+  from before `Close`, also if output still arrives. Previously, the last input could be lost.

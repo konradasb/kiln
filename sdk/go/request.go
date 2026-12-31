@@ -2,7 +2,6 @@ package kiln
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -217,45 +216,6 @@ func (c *Client) dial(ctx context.Context, r request) (net.Conn, error) {
 		return nil, err
 	}
 	return &fileConn{UnixConn: conn, files: r.files, descriptors: r.descriptors}, nil
-}
-
-// upgradedConn is a connection that has switched from HTTP to another protocol.
-type upgradedConn struct {
-	net.Conn
-
-	// body reads what follows the response, including the bytes that arrived with
-	// it.
-	body io.ReadWriteCloser
-}
-
-// Read reads data of the other protocol.
-func (c *upgradedConn) Read(data []byte) (int, error) { return c.body.Read(data) }
-
-// Close closes the connection.
-func (c *upgradedConn) Close() error { return c.body.Close() }
-
-// CloseWrite closes the writing side. The peer can still send data.
-func (c *upgradedConn) CloseWrite() error {
-	return c.Conn.(interface{ CloseWrite() error }).CloseWrite()
-}
-
-// upgrade switches a new connection to another protocol with a request, whose
-// default method is GET. The context applies only until upgrade returns.
-func (c *Client) upgrade(ctx context.Context, r request, protocol string) (net.Conn, error) {
-	var conn net.Conn
-	r.method = cmp.Or(r.method, http.MethodGet)
-	r.header = http.Header{"Connection": {"Upgrade"}, "Upgrade": {protocol}}
-	r.connected = func(opened net.Conn) { conn = opened }
-	response, err := c.send(ctx, r)
-	if err != nil {
-		return nil, err
-	}
-	body, isConnection := response.Body.(io.ReadWriteCloser)
-	if response.StatusCode != http.StatusSwitchingProtocols || !isConnection {
-		response.Body.Close()
-		return nil, ErrInvalidResponse
-	}
-	return &upgradedConn{Conn: conn, body: body}, nil
 }
 
 // dialUnix connects to a Unix socket.

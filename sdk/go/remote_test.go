@@ -187,6 +187,48 @@ func TestARemoteConsoleGoesBothWays(t *testing.T) {
 	}
 }
 
+func TestARemoteHostReceivesTheInputFromBeforeTheClose(t *testing.T) {
+	const size = 4 << 20
+	received := make(chan int64, 1)
+	client := remoteClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		conn, input, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\n"+
+			"Upgrade: kiln-console\r\n\r\n")
+		// All buffers are full until the end, because the host reads slowly.
+		count := int64(0)
+		for {
+			piece, err := input.Read(make([]byte, 64<<10))
+			count += int64(piece)
+			if err != nil {
+				break
+			}
+			// Nobody reads this output.
+			io.WriteString(conn, "output")
+			time.Sleep(100 * time.Microsecond)
+		}
+		received <- count
+	})
+	console, err := client.Console(t.Context(), "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := console.Write(make([]byte, size)); err != nil {
+		t.Error(err)
+	}
+	console.Close()
+	if count := <-received; count != size {
+		t.Errorf("the host received %d bytes", count)
+	}
+	if _, err := console.Read(make([]byte, 1)); err == nil {
+		t.Error("the closed connection returned output")
+	}
+}
+
 func TestProgramsInARemoteGuestAreReachable(t *testing.T) {
 	answers := []string{"refused port-closed\n", "connected\n"}
 	client := remoteClient(t, func(w http.ResponseWriter, r *http.Request) {
