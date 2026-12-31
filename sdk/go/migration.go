@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -9,8 +10,15 @@ import (
 	"time"
 )
 
-// migrationProtocol is the protocol of a migration after the upgrade.
-const migrationProtocol = "kiln-migration"
+const (
+	// migrationProtocol is the protocol of a migration after the upgrade.
+	migrationProtocol = "kiln-migration"
+
+	// outcomeTimeout is the time limit for the outcome of a cancelled migration,
+	// which can be too late to cancel. Kiln itself waits for the destination for
+	// no more than ten seconds.
+	outcomeTimeout = 15 * time.Second
+)
 
 // receiveVM is a request to receive a VM from another process.
 type receiveVM struct {
@@ -79,8 +87,9 @@ func WithCopiedOverlays(disks ...string) MigrationOption {
 // such as the paths of sockets. For a destination on another host, all data
 // passes through this program, which must exist until the end.
 //
-// The end of the context cancels the migration. After an error, the guest
-// continues to run at the source, except if the error is
+// The end of the context cancels the migration. If it is too late for that,
+// Migrate waits for the outcome for up to 15 s, and returns it. After an error,
+// the guest continues to run at the source, except if the error is
 // [ErrMigrationOutcomeUnknown].
 func (c *Client) Migrate(
 	ctx context.Context, name string, destination *Client, options ...MigrationOption,
@@ -106,9 +115,39 @@ func (c *Client) Migrate(
 		Connection: files.add(socket), MaxPauseMS: chosen.maxPause.Milliseconds(),
 		CopyOverlays: chosen.copyOverlays,
 	}
-	return do[VM](ctx, c, request{
+	return c.sendMigration(ctx, request{
 		method: http.MethodPost, path: vmPath(name, "migrations"), body: body, files: files,
 	})
+}
+
+// sendMigration requests a migration. If the context ends before the response,
+// it ends the sending direction of the connection. Kiln then cancels the
+// migration if possible, and otherwise completes it. It responds in both cases.
+func (c *Client) sendMigration(ctx context.Context, r request) (*VM, error) {
+	open, abandon := context.WithCancel(context.WithoutCancel(ctx))
+	defer abandon()
+	connected := make(chan net.Conn, 1)
+	r.connected = func(conn net.Conn) { connected <- conn }
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case conn := <-connected:
+			// After an error, the connection has ended, and so does the request.
+			_ = conn.(interface{ CloseWrite() error }).CloseWrite()
+			time.AfterFunc(outcomeTimeout, abandon)
+		default:
+			abandon()
+		}
+	})
+	defer stop()
+	vm, err := do[VM](open, c, r)
+	if ctx.Err() == nil || err == nil {
+		return vm, err
+	}
+	var problem *Error
+	if errors.As(err, &problem) && problem.Code != ErrMigrationInterrupted {
+		return nil, err
+	}
+	return nil, context.Cause(ctx)
 }
 
 // receive prepares the process for the arrival of a VM. It returns the

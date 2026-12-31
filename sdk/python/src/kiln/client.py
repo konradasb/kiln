@@ -14,7 +14,14 @@ from typing import Any, Protocol, TypeVar
 from urllib.parse import quote
 
 from . import _dumps, _snapshot_stream, _snapshots
-from ._connection import Connection, Deadline, check_file_count, read_body, read_document
+from ._connection import (
+    Connection,
+    ConnectionToOutcome,
+    Deadline,
+    check_file_count,
+    read_body,
+    read_document,
+)
 from ._descriptors import descriptors
 from ._devices import NewDevice, direct_flag, free_id, has_device, has_share
 from ._documents import from_json, to_json
@@ -26,6 +33,7 @@ from ._models import (
     CreateVm,
     DiskSpec,
     Dump,
+    ErrorCode,
     Event,
     EventType,
     HostDeviceSpec,
@@ -67,6 +75,7 @@ from .agent import Agent
 from .errors import (
     ConnectionLostError,
     InvalidResponseError,
+    KilnError,
     NotConnectedError,
     NotPossibleRemotelyError,
     ProblemError,
@@ -681,7 +690,8 @@ class Client:
         passes through this program, which must exist until the end.
 
         After an error, the guest continues to run at the source, except if the code is
-        :attr:`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`. A timeout cancels the migration.
+        :attr:`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`. A timeout cancels the migration. If it is too
+        late for that, this method waits for the outcome for up to 15 seconds, and returns it.
 
         Args:
             name: The name of the VM.
@@ -705,7 +715,24 @@ class Client:
         if copy_overlays:
             request.copy_overlays = list(copy_overlays)
         with destination._receive(overrides or SpecOverrides()) as connection:
-            return self._post(_path(name, "migrations"), Vm, request, [connection.fileno()])
+            return self._send_migration(_path(name, "migrations"), request, connection.fileno())
+
+    def _send_migration(self, path: str, request: MigrateVm, file: int) -> Vm:
+        """Requests a migration. After a timeout, the result is still that of the migration."""
+        deadline = Deadline(self.timeout)
+        connection = ConnectionToOutcome(self._target, deadline, self._headers)
+        with connection:
+            try:
+                response = connection.request("POST", path, {}, to_json(request), [file])
+                return read_document(response, Vm)
+            except KilnError as error:
+                has_outcome = (
+                    isinstance(error, ProblemError)
+                    and error.code != ErrorCode.MIGRATION_INTERRUPTED
+                )
+                if not connection.is_cancelled or has_outcome:
+                    raise
+                raise TimeoutError("the time limit was exceeded") from error
 
     def _receive(self, overrides: SpecOverrides) -> socket.socket:
         """Prepares the process for the arrival of a VM, and returns the connection for it."""

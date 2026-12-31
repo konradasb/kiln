@@ -35,6 +35,10 @@ MAX_PASSED_FILES = 253
 
 _BUSY_INTERVAL = 0.001
 
+_OUTCOME_TIMEOUT = 15.0
+"""The time limit for the outcome of a cancelled operation, in seconds. Kiln itself waits for the
+destination of a migration for no more than ten seconds."""
+
 _MAX_CHUNK_LINE_SIZE = 4 << 10
 _CHUNK_LINE = re.compile(rb"([0-9A-Fa-f]+)[ \t]*(?:;.*)?\r?\n")
 """The size of a chunk, and extensions, which have no meaning here."""
@@ -216,6 +220,28 @@ class Connection:
         if response.status >= 300:
             raise _error_in(response)
         return response
+
+
+class ConnectionToOutcome(Connection):
+    """A connection for a request that can be too late to cancel, such as a migration.
+
+    At the end of the time limit, it ends its sending direction. Kiln then cancels the operation if
+    possible, and otherwise completes it. It responds in both cases, except for Kiln 1.0.
+    """
+
+    is_cancelled = False
+
+    def receive(self, size: int) -> bytes:
+        try:
+            return super().receive(size)
+        except TimeoutError:
+            if self.is_cancelled:
+                raise
+        self.is_cancelled = True
+        self.deadline = Deadline(_OUTCOME_TIMEOUT)
+        with contextlib.suppress(OSError):
+            self.socket.shutdown(socket.SHUT_WR)
+        return super().receive(size)
 
 
 class _Response(http.client.HTTPResponse):

@@ -79,20 +79,24 @@ func fakeKiln(
 		}
 		requests <- append(<-requests, request)
 		status, body := respond(request)
-		if status == 0 {
-			return
+		if status != 0 {
+			writeAnswer(conn, status, body)
 		}
-		answer := http.Response{
-			StatusCode: status, ProtoMajor: 1, ProtoMinor: 1,
-			ContentLength: int64(len(body)), Body: io.NopCloser(strings.NewReader(body)),
-		}
-		_ = answer.Write(conn)
 	})
 	return NewClient(socket), func() []fakeRequest {
 		all := <-requests
 		requests <- all
 		return all
 	}
+}
+
+// writeAnswer answers a request.
+func writeAnswer(conn net.Conn, status int, body string) {
+	answer := http.Response{
+		StatusCode: status, ProtoMajor: 1, ProtoMinor: 1,
+		ContentLength: int64(len(body)), Body: io.NopCloser(strings.NewReader(body)),
+	}
+	_ = answer.Write(conn)
 }
 
 // largeSpec returns a spec that does not fit into the buffers of a connection.

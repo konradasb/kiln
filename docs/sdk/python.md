@@ -1190,7 +1190,8 @@ overlays in `copy_overlays`, which are copied. For a destination on another host
 passes through this program, which must exist until the end.
 
 After an error, the guest continues to run at the source, except if the code is
-[`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`](#ErrorCode.MIGRATION_OUTCOME_UNKNOWN). A timeout cancels the migration.
+[`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`](#ErrorCode.MIGRATION_OUTCOME_UNKNOWN). A timeout cancels the migration. If it is too
+late for that, this method waits for the outcome for up to 15 seconds, and returns it.
 
 Parameters:
 

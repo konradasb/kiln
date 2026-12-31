@@ -818,6 +818,9 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- `Client.Migrate` of the Go SDK and `Client.migrate` of the Python SDK return the outcome of a
+  migration that is cancelled after the release of the VM. Previously, they reported a cancellation,
+  although the VM ran at the destination.
 - A migration syncs the disks that both hosts share while the guest runs, and not only during the
   pause. Previously, the pause could last seconds longer than `--max-pause` if the host had not
   written much of the guest's data yet, and the migration failed after 10 s.

@@ -329,6 +329,35 @@ class ClientTest(FakeTest):
         expected = {"connection": {"fd": 0}, "max_pause_ms": 50, "copy_overlays": ["root"]}
         self.assertEqual(self.requests[1].body, expected)
 
+    def cancelled_migration(self, status: int, document: object) -> kiln.Vm:
+        """Answers a migration only after its timeout has ended the request."""
+
+        def serve(connection: socket.socket) -> None:
+            is_migration = b"/migrations " in connection.recv(4096)
+            if is_migration:
+                self.assertEqual(connection.recv(4096), b"")
+            body = json.dumps(document if is_migration else vm_document()).encode()
+            head = f"HTTP/1.1 {status if is_migration else 200} X\r\n"
+            connection.sendall(f"{head}Content-Length: {len(body)}\r\n\r\n".encode() + body)
+
+        def receive(connection: socket.socket) -> None:
+            connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 101 X\r\nUpgrade: kiln-migration\r\n\r\n")
+
+        source = kiln.Client(self.serve(serve), timeout=0.5)
+        return source.migrate("web", kiln.Client(self.serve(receive), timeout=10))
+
+    def test_a_migration_that_is_cancelled_too_late_has_an_outcome(self) -> None:
+        self.assertEqual(self.cancelled_migration(200, vm_document()).name, "web")
+        problem = {**NOT_FOUND, "status": 409}
+        unknown = kiln.ErrorCode.MIGRATION_OUTCOME_UNKNOWN
+        with self.assertRaises(kiln.ProblemError) as raised:
+            self.cancelled_migration(409, {**problem, "code": unknown})
+        self.assertEqual(raised.exception.code, unknown)
+        interrupted = {**problem, "code": kiln.ErrorCode.MIGRATION_INTERRUPTED}
+        with self.assertRaises(TimeoutError):
+            self.cancelled_migration(409, interrupted)
+
     def test_restore_sends_the_overrides(self) -> None:
         client = self.kiln(lambda _: (201, vm_document()))
         client.restore("/s")

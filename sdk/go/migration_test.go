@@ -1,7 +1,9 @@
 package kiln
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -89,5 +91,47 @@ func TestADestinationWaitsForNoMissingVM(t *testing.T) {
 	_, err := source.Migrate(t.Context(), "web", destination)
 	if !errors.Is(err, ErrVMNotFound) || len(requests()) != 0 {
 		t.Errorf("got %v, %v", err, requests())
+	}
+}
+
+var errEnough = errors.New("enough")
+
+// cancelledMigration cancels a migration after the source has received the
+// request. The source answers only the end of the request with this response.
+func cancelledMigration(t *testing.T, status int, body string) (*VM, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	source := NewClient(serveConnections(t, func(conn *net.UnixConn) {
+		request, _ := readFakeRequest(t, conn)
+		if request.line != "POST /v1/vms/web/migrations" {
+			writeAnswer(conn, 200, vmDocument("[]"))
+			return
+		}
+		cancel(errEnough)
+		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("got %v", err)
+		}
+		writeAnswer(conn, status, body)
+	}))
+	destination := NewClient(serveConnections(t, func(conn *net.UnixConn) {
+		readFakeRequest(t, conn)
+		io.WriteString(conn, migrationSwitch)
+	}))
+	return source.Migrate(ctx, "web", destination)
+}
+
+func TestACancelledMigrationHasAnOutcome(t *testing.T) {
+	if vm, err := cancelledMigration(t, 200, vmDocument("[]")); err != nil || vm.Name != "web" {
+		t.Errorf("got %v, %v", vm, err)
+	}
+	problem := `{"code":"%s","detail":"No","status":409}`
+	unknown := fmt.Sprintf(problem, ErrMigrationOutcomeUnknown)
+	if _, err := cancelledMigration(t, 409, unknown); !errors.Is(err, ErrMigrationOutcomeUnknown) {
+		t.Errorf("got %v", err)
+	}
+	interrupted := fmt.Sprintf(problem, ErrMigrationInterrupted)
+	if _, err := cancelledMigration(t, 409, interrupted); err != errEnough {
+		t.Errorf("got %v", err)
 	}
 }
