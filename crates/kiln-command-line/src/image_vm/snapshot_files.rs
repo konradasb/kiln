@@ -87,7 +87,8 @@ impl RestoredFiles {
             && overrides.boot.initramfs.is_none()
         {
             // The original path can belong to a new VM with the same name, and thus contain the
-            // command and the environment of another program. Only a stream has no other source.
+            // command and the environment of another program. A stream has no other source. The
+            // snapshots of the API and of a panic have no copy.
             let copy = directory.map(|directory| directory.join(SAVED_INITRAMFS));
             let source = copy.as_deref().unwrap_or(original);
             let content = read(source).inspect_err(|error| {

@@ -137,7 +137,9 @@ impl VmFiles {
             detail: format!(
                 "the VM could not start again, because the destination cannot open its initramfs \
                  {}: {error}. Copy this file to the destination first, and pass \
-                 `--set=boot.initramfs=PATH` if its path differs there",
+                 `--set=boot.initramfs=PATH` if its path differs there. If the source lacks the \
+                 file too, the VM cannot start again on any host: pass the path of any other file \
+                 to migrate it nevertheless",
                 path.display()
             ),
             fix: None,
