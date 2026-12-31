@@ -153,6 +153,9 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
         let sent = self
             .messages
             .write_record(&Message::ZeroSectors { disk, parts });
+        // Nothing may follow for a long time, because the source can read many zeros before the
+        // next record.
+        let sent = sent.and_then(|()| self.messages.flush());
         self.explained(sent)
     }
 
@@ -346,5 +349,16 @@ mod tests {
             .map(|position: u64| format!("{{\"data\":{{\"position\":{position},\"bytes\":0}}}}\n"));
         let start = "{\"disk\":{\"id\":\"root\",\"bytes\":3145728}}\n";
         assert_eq!(messages, format!("{start}{}", blocks.concat()));
+    }
+
+    #[test]
+    fn sectors_of_zeros_are_reported_at_once() {
+        let (mut destination, source) = UnixStream::pair().unwrap();
+        let mut vm = DepartingVm::new(io::empty(), source, Duration::MAX);
+        destination.set_nonblocking(true).unwrap();
+        for sectors in [0..2048, 2048..4096] {
+            vm.send_zero_sectors(0, &[sectors]).unwrap();
+            assert!(destination.read(&mut [0; 1024]).unwrap() > 0);
+        }
     }
 }
