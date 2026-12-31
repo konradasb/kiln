@@ -16,6 +16,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
+use kiln_fork::end_of;
 use kiln_units::ByteSize;
 use nix::sys::signal::{SigSet, SigmaskHow, Signal as NixSignal};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -144,7 +145,7 @@ unsafe fn run_in_fork(
             Err(StoreError::Cancelled)
         }
     };
-    let process = system::end_of(child).map_err(StoreError::Process);
+    let process = end_of_child(child).map_err(StoreError::Process);
     let message = process.and_then(|end| wait_for_end(&end, messages.into(), &may_continue));
     if message.is_err() {
         // The process can only have ended already, and remains as a zombie until the next step.
@@ -152,6 +153,15 @@ unsafe fn run_in_fork(
     }
     let status = wait(child).map_err(|error| StoreError::Process(error.into()))?;
     result(status, &message?)
+}
+
+/// Returns a file that becomes readable when a child process ends.
+fn end_of_child(child: Pid) -> io::Result<OwnedFd> {
+    match end_of(child)? {
+        Some(end) => Ok(end),
+        // A pipe without a writer is always readable.
+        None => Ok(io::pipe()?.0.into()),
+    }
 }
 
 /// Confines the new process permanently.

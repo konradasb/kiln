@@ -30,6 +30,7 @@ mod open_files;
 pub mod port_channel;
 #[expect(unsafe_code, reason = "no safe library provides these functions")]
 mod process;
+mod process_end;
 mod threads;
 
 #[cfg(target_os = "linux")]
@@ -39,4 +40,5 @@ use macos as system;
 
 pub use open_files::{Branch, Purpose, SharedOpenFiles, Usage};
 pub use process::{forget_children, fork, remember_children};
+pub use process_end::end_of;
 pub use threads::{allow_forks_with_threads, check_threads, has_other_threads};

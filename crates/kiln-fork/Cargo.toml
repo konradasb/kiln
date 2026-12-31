@@ -14,5 +14,11 @@ libc.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["process"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["event"] }
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["event"] }
+
 [lints]
 workspace = true

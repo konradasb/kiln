@@ -1,4 +1,4 @@
-//! The confinement of the process on macOS, and the observation of its end.
+//! The confinement of the process on macOS, and its limit of memory.
 //!
 //! macOS enforces no limit for the memory of a process: it applies such a limit to the address
 //! space, of which the allocator of the system reserves hundreds of gigabytes in advance. The
@@ -9,42 +9,15 @@
 mod system_calls;
 
 use std::io;
-use std::os::fd::OwnedFd;
 
 use kiln_confinement::{Confinement, ThreadKind};
+use kiln_fork::end_of;
 use kiln_units::ByteSize;
-use nix::errno::Errno;
-use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 use rustix::process::{Pid, getppid};
 
 use super::{MEMORY, NOT_CONFINED, Task};
 pub(crate) use system_calls::ResultMemory;
 use system_calls::exit_after;
-
-/// Returns a file that becomes readable when a child process ends.
-pub(super) fn end_of(child: Pid) -> io::Result<OwnedFd> {
-    match watch(child) {
-        Ok(queue) => Ok(queue.into()),
-        // The process has ended already. A pipe without a writer is always readable.
-        Err(Errno::ESRCH) => Ok(io::pipe()?.0.into()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Returns a queue with an event for the end of a process.
-fn watch(process: Pid) -> Result<Kqueue, Errno> {
-    let queue = Kqueue::new()?;
-    let end = KEvent::new(
-        usize::try_from(process.as_raw_pid()).map_err(|_| Errno::ESRCH)?,
-        EventFilter::EVFILT_PROC,
-        EvFlags::EV_ADD,
-        FilterFlag::NOTE_EXIT,
-        0,
-        0,
-    );
-    queue.kevent(&[end], &mut [], None)?;
-    Ok(queue)
-}
 
 /// Returns whether a child process uses more memory than it may.
 pub(super) fn exceeds_memory(child: Pid) -> bool {
@@ -65,12 +38,12 @@ pub(super) fn confine(task: Task, parent: Pid) -> io::Result<()> {
 /// Starts a thread that ends this process when its parent ends.
 fn end_with(parent: Pid) -> io::Result<()> {
     let ended = || io::Error::other("the parent process has ended");
-    let queue = watch(parent).map_err(|_| ended())?;
+    let end = end_of(parent)?.ok_or_else(ended)?;
     // Another process could have the number of the parent by now.
     if getppid() != Some(parent) {
         return Err(ended());
     }
-    exit_after(queue, NOT_CONFINED)
+    exit_after(end, NOT_CONFINED)
 }
 
 #[cfg(test)]
@@ -79,8 +52,6 @@ mod tests {
     use std::hint::black_box;
     use std::net::TcpListener;
     use std::process::Command;
-
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     use super::super::tests::{run, run_task};
     use super::*;
@@ -131,15 +102,5 @@ mod tests {
         let mut memory = ResultMemory::new(10).unwrap();
         let error = memory.write(&[7; 11]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
-    }
-
-    #[test]
-    fn the_end_of_a_process_is_known_afterwards() {
-        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
-        let process = Pid::from_child(&child);
-        child.wait().unwrap();
-        let end = end_of(process).unwrap();
-        let mut files = [PollFd::new(&end, PollFlags::IN)];
-        assert_eq!(poll(&mut files, Some(&Timespec::default())), Ok(1));
     }
 }

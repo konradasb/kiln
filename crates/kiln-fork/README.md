@@ -119,6 +119,7 @@ restore from a snapshot on disk, in a new process.
 |---|---|
 | `lib.rs` | exports |
 | `process.rs` | `fork`, `forget_children` and `remember_children` |
+| `process_end.rs` | `end_of`: a file that becomes readable when a process ends |
 | `linux.rs`, `macos.rs` | the open files and the threads of a process |
 | `port_channel.rs` | on macOS, a channel that transfers Mach rights to a forked process |
 | `open_files.rs` | `SharedOpenFiles`: the division of a server's open files among the VMs of a family |
@@ -135,6 +136,7 @@ cargo test -p kiln-fork
 
 - A child with 20 inherited pipes has only the two that it was given, and its writes to memory do
   not reach the parent.
+- The file for the end of a process becomes readable only when the process ends.
 - A panic in the child does not reach the parent.
 - After `forget_children`, a wait for a child fails until `remember_children`.
 - `check_threads` fails in a process with two threads until the program has allowed forks, and

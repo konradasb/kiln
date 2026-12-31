@@ -1,11 +1,9 @@
 //! System calls without a safe interface in a library.
 
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
-use std::ptr;
+use std::os::fd::{AsRawFd, OwnedFd};
 
 use libc::{c_int, off_t};
 use rustix::io::Errno;
-use rustix::process::Pid;
 
 /// The flag of [`fsync_volume_np`] that also empties the volatile cache of the drive.
 const SYNC_VOLUME_FULLSYNC: c_int = 1;
@@ -74,24 +72,4 @@ pub(super) fn punch_hole(file: &OwnedFd, offset: off_t, size: off_t) -> Result<(
     // SAFETY: the kernel reads the structure, which this command expects.
     let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_PUNCHHOLE, &raw const request) };
     check(result).map(drop)
-}
-
-/// Returns a queue that becomes readable when a process exits.
-pub(super) fn watch_process(process: Pid) -> Result<OwnedFd, Errno> {
-    let queue = rustix::event::kqueue::kqueue()?;
-    let raw: RawFd = queue.as_raw_fd();
-    let process = usize::try_from(process.as_raw_pid()).map_err(|_| Errno::SRCH)?;
-    let change = libc::kevent {
-        ident: process,
-        filter: libc::EVFILT_PROC,
-        flags: libc::EV_ADD | libc::EV_ONESHOT,
-        fflags: libc::NOTE_EXIT,
-        data: 0,
-        udata: ptr::null_mut(),
-    };
-    // SAFETY: the kernel reads one change, and writes no events.
-    let result =
-        unsafe { libc::kevent(raw, &raw const change, 1, ptr::null_mut(), 0, ptr::null()) };
-    check(result)?;
-    Ok(queue)
 }

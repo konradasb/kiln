@@ -33,7 +33,7 @@ pub(crate) use numbers::{
     open_flags_for_guest, open_flags_from_guest, rename_flags_from_guest,
 };
 pub(crate) use process::{
-    Barrier, MAX_DESCRIPTORS, confine, confine_starter, end_of, raise_open_file_limit,
+    Barrier, MAX_DESCRIPTORS, confine, confine_starter, raise_open_file_limit,
 };
 
 /// The error for a missing extended attribute.

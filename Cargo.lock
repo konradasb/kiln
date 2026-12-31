@@ -1011,6 +1011,7 @@ dependencies = [
  "kiln-unix-socket",
  "libc",
  "log",
+ "nix",
  "rustix",
 ]
 

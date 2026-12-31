@@ -1,13 +1,11 @@
-//! The process of a server on Linux: its confinement, its limit of open files and its end.
+//! The process of a server on Linux: its confinement and its limit of open files.
 
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, OwnedFd};
 
 use kiln_confinement::{Confinement, FileAccess, PathRulesSupport, ThreadKind, path_rules_support};
 use rustix::io::Errno;
-use rustix::process::{
-    Pid, PidfdFlags, Resource, Rlimit, chroot, fchdir, getrlimit, pidfd_open, setrlimit,
-};
+use rustix::process::{Resource, Rlimit, chroot, fchdir, getrlimit, setrlimit};
 use rustix::thread::{CapabilitySet, CapabilitySets, capabilities, set_capabilities, set_name};
 
 use crate::Access;
@@ -73,16 +71,6 @@ pub(crate) fn raise_open_file_limit() -> io::Result<usize> {
     setrlimit(Resource::Nofile, limit)?;
     let limit = limit.current.and_then(|limit| usize::try_from(limit).ok());
     Ok(limit.unwrap_or(usize::MAX))
-}
-
-/// Returns a file that becomes readable when a process exits. Returns `None` if it has exited
-/// already.
-pub(crate) fn end_of(process: Pid) -> io::Result<Option<OwnedFd>> {
-    match pidfd_open(process, PidfdFlags::empty()) {
-        Ok(process) => Ok(Some(process)),
-        Err(Errno::SRCH) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
 }
 
 /// Confines the starter of file servers.

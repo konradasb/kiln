@@ -1,15 +1,13 @@
-//! The confinement of the process on Linux, and the observation of its end.
+//! The confinement of the process on Linux.
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::fs::FileExt;
 
 use kiln_confinement::{Confinement, FileAccess, ThreadKind};
 use rustix::fs::{MemfdFlags, memfd_create};
-use rustix::process::{
-    Pid, PidfdFlags, Resource, Signal, getppid, pidfd_open, set_parent_process_death_signal,
-};
+use rustix::process::{Pid, Resource, Signal, getppid, set_parent_process_death_signal};
 use rustix::thread::{CapabilitySet, CapabilitySets, set_capabilities};
 
 use super::{MEMORY, Task, limit};
@@ -54,11 +52,6 @@ impl ResultMemory {
         (&self.file).take(self.max_size).read_to_end(&mut result)?;
         Ok(result)
     }
-}
-
-/// Returns a file that becomes readable when a child process ends.
-pub(super) fn end_of(child: Pid) -> io::Result<OwnedFd> {
-    Ok(pidfd_open(child, PidfdFlags::empty())?)
 }
 
 /// Returns false, because the kernel enforces the limit.

@@ -32,7 +32,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
+use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage, end_of};
 use kiln_unix_socket::{ReceivedMessage, receive_message, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
@@ -310,7 +310,7 @@ fn start_server(
         &request.socket,
         Some(privileges),
     )?;
-    match system::end_of(process) {
+    match end_of(process) {
         Ok(end) => Ok(end),
         // The server is usable, so the VM must not regard the request as refused.
         Err(error) => {
