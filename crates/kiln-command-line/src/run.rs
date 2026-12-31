@@ -181,28 +181,7 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
     let mut vm = OneVm::of(vm);
     vm.start()?;
     trace.end();
-    let turn = loop {
-        let turn = take_turns_until(OneVm::is_over, &signals, server.as_mut(), &mut vm)?;
-        // The guest has stopped, so the user gets the terminal back.
-        if let Some(terminal) = &terminal {
-            terminal.release();
-        }
-        if turn != Turn::Done || vm.is_finished() {
-            break turn;
-        }
-        tell(format_args!(
-            "the VM has stopped; press Ctrl-C or run `kiln rm` to remove it"
-        ));
-        let is_enough = |vm: &OneVm| vm.is_finished() || !vm.is_over();
-        let turn = take_turns_until(is_enough, &signals, server.as_mut(), &mut vm)?;
-        if turn != Turn::Done || vm.is_finished() {
-            break turn;
-        }
-        // Another command has started the VM again.
-        if let Some(terminal) = &terminal {
-            terminal.use_again(CONSOLE_NOTICE);
-        }
-    };
+    let turn = take_turns(&mut vm, server.as_mut(), &signals, terminal.as_ref())?;
     let result = vm.conclude();
     let was_killed = tell_if_killed(&result);
     let has_ended_by_itself = turn == Turn::Done && !was_killed;
@@ -214,6 +193,37 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         wait_for_last_output(&written, &signals)?;
     }
     result.map(drop)
+}
+
+/// Serves the VM until it ends, or a signal ends the command. The guest has the terminal only while
+/// it runs, because a VM with `on_stop=stay` remains after its stop.
+fn take_turns(
+    vm: &mut OneVm,
+    mut server: Option<&mut Server>,
+    signals: &EndSignals,
+    terminal: Option<&Terminal>,
+) -> Result<Turn, Failure> {
+    loop {
+        let turn = take_turns_until(OneVm::is_over, signals, server.as_deref_mut(), vm)?;
+        if let Some(terminal) = terminal {
+            terminal.release();
+        }
+        if turn != Turn::Done || vm.is_finished() {
+            return Ok(turn);
+        }
+        tell(format_args!(
+            "the VM has stopped; press Ctrl-C or run `kiln rm` to remove it"
+        ));
+        let is_enough = |vm: &OneVm| vm.is_finished() || !vm.is_over();
+        let turn = take_turns_until(is_enough, signals, server.as_deref_mut(), vm)?;
+        if turn != Turn::Done || vm.is_finished() {
+            return Ok(turn);
+        }
+        // Another command has started the VM again.
+        if let Some(terminal) = terminal {
+            terminal.use_again(CONSOLE_NOTICE);
+        }
+    }
 }
 
 /// Tells the user if the VM was killed, and returns whether it was.
