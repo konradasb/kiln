@@ -215,8 +215,9 @@ class Agent:
     ) -> None:
         """Writes a file in the guest with this content and these permissions.
 
-        Text is written in UTF-8. An existing file is replaced. The directory must exist. After an
-        error, a part of the file may exist. To read a file, :meth:`run` ``cat``.
+        The umask of the guest agent, usually ``0o022``, removes some of the permissions. Text is
+        written in UTF-8. An existing file is replaced. The directory must exist. After an error, a
+        part of the file may exist. To read a file, :meth:`run` ``cat``.
         """
         data = content.encode() if isinstance(content, str) else content
         with self._connect() as connection:

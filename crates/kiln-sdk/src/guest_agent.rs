@@ -312,9 +312,9 @@ impl GuestAgent {
         })
     }
 
-    /// Writes a file in the guest with this content and these permissions, such as `0o644`. An
-    /// existing file is replaced. The directory must exist. To read a file, [`run`](Self::run)
-    /// `cat`.
+    /// Writes a file in the guest with this content and these permissions, such as `0o644`. The
+    /// umask of the guest agent, usually `0o022`, removes some of them. An existing file is
+    /// replaced. The directory must exist. To read a file, [`run`](Self::run) `cat`.
     ///
     /// # Errors
     ///

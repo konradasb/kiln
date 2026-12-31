@@ -324,7 +324,7 @@ func (a *Agent) WriteFile(
 ) error
 ```
 
-WriteFile writes a file in the guest with this content and these permissions, like [os.WriteFile](https://pkg.go.dev/os#WriteFile). It replaces an existing file. The directory must exist. After an error, a part of the file may exist. To read a file, run cat.
+WriteFile writes a file in the guest with this content and these permissions, like [os.WriteFile](https://pkg.go.dev/os#WriteFile). The umask of the guest agent, usually 0o022, removes some of the permissions. The call replaces an existing file. The directory must exist. After an error, a part of the file may exist. To read a file, run cat.
 
 <a name="kiln.AgentError"></a>
 ### type AgentError

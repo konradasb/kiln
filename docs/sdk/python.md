@@ -416,8 +416,9 @@ write_file(
 
 Writes a file in the guest with this content and these permissions.
 
-Text is written in UTF-8. An existing file is replaced. The directory must exist. After an
-error, a part of the file may exist. To read a file, [`Agent.run`](#Agent.run) `cat`.
+The umask of the guest agent, usually `0o022`, removes some of the permissions. Text is
+written in UTF-8. An existing file is replaced. The directory must exist. After an error, a
+part of the file may exist. To read a file, [`Agent.run`](#Agent.run) `cat`.
 
 <a name="Agent.copy_out"></a>
 #### Agent.copy_out()

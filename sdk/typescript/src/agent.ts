@@ -45,7 +45,10 @@ export interface CopyOutOptions extends RequestOptions {
 
 /** The options of {@link Agent.writeFile}. */
 export interface WriteFileOptions extends RequestOptions {
-  /** The permissions of the file. The default is `0o644`. */
+  /**
+   * The permissions of the file. The default is `0o644`. The umask of the guest agent, usually
+   * `0o022`, removes some of them.
+   */
   mode?: number;
 }
 

@@ -27,8 +27,9 @@ func (a *Agent) CopyIn(ctx context.Context, from, to string) error {
 }
 
 // WriteFile writes a file in the guest with this content and these permissions,
-// like [os.WriteFile]. It replaces an existing file. The directory must exist.
-// After an error, a part of the file may exist. To read a file, run cat.
+// like [os.WriteFile]. The umask of the guest agent, usually 0o022, removes some
+// of the permissions. The call replaces an existing file. The directory must
+// exist. After an error, a part of the file may exist. To read a file, run cat.
 func (a *Agent) WriteFile(
 	ctx context.Context, path string, content []byte, mode fs.FileMode,
 ) error {

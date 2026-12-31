@@ -3287,7 +3287,7 @@ The options of [Agent.writeFile](#writefile).
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-mode"></a> `mode?` | `number` | The permissions of the file. The default is `0o644`. |
+| <a id="property-mode"></a> `mode?` | `number` | The permissions of the file. The default is `0o644`. The umask of the guest agent, usually `0o022`, removes some of them. |
 
 ## Type Aliases
 
