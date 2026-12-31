@@ -315,6 +315,7 @@ mod tests {
     use super::*;
     use crate::framework::{ThreadVcpu, VirtualMachine};
     use crate::interrupt_controller::message_interrupts;
+    use crate::only_vm;
 
     #[test]
     fn registers_have_the_numbers_of_the_framework() {
@@ -404,6 +405,7 @@ mod tests {
     #[test]
     #[ignore = "needs Hypervisor.framework"]
     fn the_state_contains_every_register_of_the_framework() {
+        let _only = only_vm();
         let vm = VirtualMachine::create(36).unwrap();
         let addresses = GicAddresses {
             distributor: GuestAddress::new(0x0800_0000),

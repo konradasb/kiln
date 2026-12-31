@@ -224,13 +224,14 @@ impl GuestMappings {
         Ok(())
     }
 
-    /// Starts to record the writes of the guest, with an empty record.
+    /// Starts to record the writes of the guest, with an empty record. After an error, some ranges
+    /// can lack a record. The next call adds it.
     pub(crate) fn track_written_pages(
         &mut self,
         vm: &VirtualMachine,
     ) -> Result<(), HypervisorError> {
         if self.is_recording {
-            return self.take_written_pages(vm).map(drop);
+            self.take_written_pages(vm)?;
         }
         self.is_recording = true;
         for mapping in &mut self.mappings {
@@ -249,6 +250,8 @@ impl GuestMappings {
         vm: &VirtualMachine,
     ) -> Result<(), HypervisorError> {
         self.is_recording = false;
+        // The guest can write to all pages again, so a vCPU must repeat a write that has failed.
+        self.generation = self.generation.wrapping_add(1);
         for mapping in &mut self.mappings {
             if mapping.log.is_some() {
                 let RamRange { start, size } = mapping.range;
@@ -349,9 +352,11 @@ fn overlap(first: RamRange, second: RamRange) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use kiln_memory::Backing;
     use kiln_units::ByteSize;
 
     use super::*;
+    use crate::only_vm;
 
     #[test]
     fn adjacent_ranges_do_not_overlap() {
@@ -364,5 +369,32 @@ mod tests {
         assert!(overlap(range(0x1000, 8), range(0x2000, 4)));
         assert!(overlap(range(0x2000, 4), range(0x1000, 8)));
         assert!(overlap(range(0x1000, 4), range(0x1000, 4)));
+    }
+
+    #[test]
+    #[ignore = "needs Hypervisor.framework"]
+    fn a_second_start_completes_a_record_whose_start_has_failed() {
+        let _only = only_vm();
+        let vm = VirtualMachine::create(36).unwrap();
+        let ranges = [0x4000_0000, 0x5000_0000].map(|start| RamRange {
+            start: GuestAddress::new(start),
+            size: ByteSize::from_kib(64),
+        });
+        let memory = GuestMemory::new(&ranges, Backing::Private).unwrap();
+        let mut mappings = GuestMappings::default();
+        let access = GuestAccess::ReadWrite;
+        for range in ranges {
+            mappings.add(&vm, &memory, range, access).unwrap();
+        }
+        // The framework cannot protect a range that is not mapped.
+        let last = ranges[1];
+        vm.unmap(last.start, last.size).unwrap();
+        mappings.track_written_pages(&vm).unwrap_err();
+        let host = memory.host_range(last.start, last.size).unwrap();
+        // SAFETY: `memory` exists until the VM no longer exists.
+        unsafe { vm.map(host.as_ptr(), last.start, last.size, access) }.unwrap();
+        mappings.track_written_pages(&vm).unwrap();
+        assert_eq!(mappings.take_written_pages(&vm).unwrap().len(), 2);
+        vm.destroy().unwrap();
     }
 }

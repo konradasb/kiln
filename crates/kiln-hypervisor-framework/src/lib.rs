@@ -25,3 +25,12 @@ mod vm;
 mod write_log;
 
 pub use hypervisor::HypervisorFramework;
+
+/// Waits until no other unit test has a VM, because a process can have only one.
+#[cfg(test)]
+fn only_vm() -> std::sync::MutexGuard<'static, ()> {
+    static ONLY_VM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONLY_VM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

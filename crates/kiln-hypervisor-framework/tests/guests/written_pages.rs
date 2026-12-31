@@ -193,3 +193,18 @@ fn two_vcpus_can_write_to_the_same_address() {
         assert_eq!(vcpu.interrupt(), (VcpuStop::Interrupted, vec![]));
     }
 }
+
+/// Whenever the record ends, the vCPU can have failed to write to a page that it can write again.
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn a_record_can_start_and_end_while_the_guest_writes() {
+    let mut guest = Guest::without_interrupt_controller(&[write_forever()]);
+    let vm = guest.vm.clone();
+    guest.start_interrupt_controller();
+    let vcpu = guest.run_on_thread();
+    for _ in 0..20_000 {
+        recorder(&*vm).track_written_pages().unwrap();
+        recorder(&*vm).stop_tracking_written_pages().unwrap();
+    }
+    assert_eq!(vcpu.interrupt(), (VcpuStop::Interrupted, vec![]));
+}
