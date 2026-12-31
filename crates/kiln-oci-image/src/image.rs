@@ -18,7 +18,7 @@ use crate::error::ImageError;
 use crate::limits::MAX_LAYERS;
 use crate::reference::ImageReference;
 pub use selection::Selection;
-use selection::{check_only_image, display, references, select_name};
+use selection::{display, references, select_image, select_name};
 pub(crate) use selection::{is_same_name, select_platform};
 
 /// The maximum number of indexes between a layout and a manifest. Docker writes two.
@@ -125,10 +125,9 @@ impl Image {
     ) -> Result<Self, ImageError> {
         let index = parse::<Index>(index, "index")?;
         let mut candidates = index.manifests;
-        candidates.retain(|manifest| !manifest.is_attestation());
+        candidates.retain(|manifest| !manifest.is_no_image());
         let selected = select_name(candidates, selection)?;
-        let mut descriptor = select_platform(selected.clone(), selection.architecture)?;
-        check_only_image(&selected, &descriptor, selection.architecture)?;
+        let mut descriptor = select_image(&selected, source, selection.architecture)?;
         let names = references(&selected, &descriptor);
         let mut origins = Vec::new();
         for _ in 0..MAX_INDEX_DEPTH {

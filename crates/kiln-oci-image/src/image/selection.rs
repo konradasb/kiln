@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use super::OPERATING_SYSTEM;
 use crate::architecture::Architecture;
-use crate::documents::{Descriptor, Platform};
+use crate::blob_source::{BlobSource, read_document};
+use crate::documents::{Descriptor, Index, MediaType, Platform};
 use crate::error::ImageError;
 use crate::reference::ImageReference;
 
@@ -69,10 +70,45 @@ pub(super) fn select_name(
     Ok(manifests)
 }
 
+/// Returns the best of these manifests for an architecture.
+///
+/// # Errors
+///
+/// Fails if there is no manifest for the architecture, or if there are several images for it.
+pub(super) fn select_image(
+    manifests: &[Descriptor],
+    source: &impl BlobSource,
+    architecture: Architecture,
+) -> Result<Descriptor, ImageError> {
+    let select = |manifests: &[Descriptor]| {
+        let best = select_platform(manifests.to_vec(), architecture)?;
+        check_only_image(manifests, &best, architecture).map(|()| best)
+    };
+    match select(manifests) {
+        Err(ImageError::SeveralImages(_)) => select(&without_parts(manifests, source)),
+        result => result,
+    }
+}
+
+/// Returns the manifests that no listed index contains. `oras cp` lists the index of an image, and
+/// also the manifest of each platform.
+fn without_parts(manifests: &[Descriptor], source: &impl BlobSource) -> Vec<Descriptor> {
+    let indexes = manifests.iter().filter(|it| it.kind() == MediaType::Index);
+    let parts: BTreeSet<_> = indexes
+        // A layout can lack the content of an index that is not selected.
+        .filter_map(|index| read_document(source, &index.digest, "index").ok())
+        .filter_map(|content| serde_json::from_slice::<Index>(&content).ok())
+        .flat_map(|index| index.manifests)
+        .map(|manifest| manifest.digest)
+        .collect();
+    let is_whole = |manifest: &&Descriptor| !parts.contains(&manifest.digest);
+    manifests.iter().filter(is_whole).cloned().collect()
+}
+
 /// Fails if another manifest fits the architecture as well as the best one. The manifests are then
 /// not the platforms of one image. For example, `skopeo copy` keeps a replaced image in a layout,
 /// and removes only its name.
-pub(super) fn check_only_image(
+fn check_only_image(
     manifests: &[Descriptor],
     best: &Descriptor,
     architecture: Architecture,
@@ -132,9 +168,7 @@ pub(crate) fn select_platform(
     manifests: Vec<Descriptor>,
     architecture: Architecture,
 ) -> Result<Descriptor, ImageError> {
-    let platforms = manifests
-        .iter()
-        .filter(|manifest| !manifest.is_attestation());
+    let platforms = manifests.iter().filter(|manifest| !manifest.is_no_image());
     let available = platforms.filter_map(|manifest| manifest.platform.as_ref().map(display));
     let available = available.collect();
     // The best manifest is the first one with the lowest rank.
@@ -153,7 +187,7 @@ pub(crate) fn select_platform(
 
 /// Returns how well a manifest fits, from 0 for the best, or nothing if it does not.
 fn rank(manifest: &Descriptor, architecture: Architecture) -> Option<u8> {
-    if manifest.is_attestation() {
+    if manifest.is_no_image() {
         return None;
     }
     let Some(platform) = &manifest.platform else {

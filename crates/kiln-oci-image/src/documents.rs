@@ -19,6 +19,15 @@ const FULL_NAME_ANNOTATION: &str = "io.containerd.image.name";
 /// The annotation of a manifest that describes another one, such as its provenance.
 const REFERENCE_ANNOTATION: &str = "vnd.docker.reference.type";
 
+/// The annotation with which cosign states what a manifest in a layout contains.
+const COSIGN_ANNOTATION: &str = "kind";
+
+/// The start of the values of this annotation.
+const COSIGN_KINDS: &str = "dev.cosignproject.cosign/";
+
+/// The values for images, after this start. Others are signatures and attestations.
+const COSIGN_IMAGES: [&str; 2] = ["image", "imageIndex"];
+
 /// The media types of an index.
 const INDEX_TYPES: [&str; 2] = [
     "application/vnd.oci.image.index.v1+json",
@@ -75,6 +84,10 @@ pub(crate) struct Descriptor {
     pub(crate) size: u64,
     /// The platform of an image.
     pub(crate) platform: Option<Platform>,
+    /// The type of the content of a manifest that is not an image. For an image, some tools state
+    /// the type of its configuration.
+    #[serde(default)]
+    pub(crate) artifact_type: Option<String>,
     /// Further properties.
     #[serde(default)]
     pub(crate) annotations: Option<BTreeMap<String, String>>,
@@ -105,9 +118,16 @@ impl Descriptor {
         self.annotations.as_ref()?.get(name).map(String::as_str)
     }
 
-    /// Returns whether the content is not an image, but describes one.
-    pub(crate) fn is_attestation(&self) -> bool {
-        self.annotation(REFERENCE_ANNOTATION).is_some()
+    /// Returns whether the content is not an image, but for example a signature or a list of the
+    /// packages of one.
+    pub(crate) fn is_no_image(&self) -> bool {
+        let artifact_type = self.artifact_type.as_deref().unwrap_or_default();
+        let is_artifact =
+            !artifact_type.is_empty() && !CONFIGURATION_TYPES.contains(&artifact_type);
+        let kind = self.annotation(COSIGN_ANNOTATION);
+        let kind = kind.and_then(|kind| kind.strip_prefix(COSIGN_KINDS));
+        let is_signature = kind.is_some_and(|kind| !COSIGN_IMAGES.contains(&kind));
+        self.annotation(REFERENCE_ANNOTATION).is_some() || is_artifact || is_signature
     }
 
     /// Returns the complete name of the image. The name in a layout is often only a tag.

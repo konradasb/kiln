@@ -199,6 +199,54 @@ fn a_replaced_image_in_a_layout_is_another_image() {
     assert_eq!(find(&platforms, Selection::default()).unwrap().0, new);
 }
 
+/// `oras cp --to-oci-layout` lists the index with the tag, and then each of its manifests.
+#[test]
+fn a_layout_can_list_an_index_and_its_manifests() {
+    let mut store = image("app");
+    let manifest = store.manifest.clone();
+    let app = store.add(&manifest);
+    let other = store.add(b"{}");
+    let platforms = [
+        descriptor(MANIFEST, other, &platform(OTHER, "")),
+        descriptor(MANIFEST, app, &platform(Architecture::HOST, "")),
+    ];
+    let whole = store.add(&index(&platforms));
+    let tag = r#","annotations":{"org.opencontainers.image.ref.name":"3"}"#;
+    let [first, second] = platforms;
+    let mut manifests = vec![descriptor(INDEX, whole, tag), first, second];
+    let find =
+        |manifests: &[String]| Image::from_index(&index(manifests), &store, &Selection::default());
+    assert_eq!(*find(&manifests).unwrap().digest(), app);
+    // A further image is not a part of this one.
+    manifests.push(descriptor(MANIFEST, Digest::of(b"another image"), ""));
+    let error = find(&manifests).unwrap_err();
+    assert!(matches!(error, ImageError::SeveralImages(_)), "{error}");
+}
+
+/// `cosign save` adds signatures and attestations, and `oras cp --recursive` other documents.
+#[test]
+fn documents_about_an_image_are_not_images() {
+    let mut store = image("app");
+    let manifest = store.manifest.clone();
+    let app = store.add(&manifest);
+    let kind = |kind| format!(r#","annotations":{{"kind":"dev.cosignproject.cosign/{kind}"}}"#);
+    let artifact = |media_type| format!(r#","artifactType":"{media_type}""#);
+    let document = |properties: &str| descriptor(MANIFEST, Digest::of(b"document"), properties);
+    for (image, document) in [
+        (kind("image"), document(&kind("sigs"))),
+        (kind("image"), document(&kind("atts"))),
+        (String::new(), document(&artifact("application/spdx+json"))),
+        (
+            artifact("application/vnd.oci.image.config.v1+json"),
+            document(&artifact("application/spdx+json")),
+        ),
+    ] {
+        let layout = index(&[document, descriptor(MANIFEST, app, &image)]);
+        let found = Image::from_index(&layout, &store, &Selection::default()).unwrap();
+        assert_eq!(*found.digest(), app);
+    }
+}
+
 #[test]
 fn a_tag_of_several_images_selects_none() {
     let mut store = image("old");
