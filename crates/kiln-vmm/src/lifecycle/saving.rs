@@ -1,6 +1,7 @@
 //! Snapshots of a VM. Most of the memory is copied while the VM is running. The VM is paused only
 //! for the rest, and resumes while the disks are copied and the files are made durable.
 
+mod live_copy;
 mod postponed_stop;
 
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use kiln_trace::{Span, enter};
 use super::panic_reaction::PanicReaction;
 use super::rest::{Released, Restless};
 use super::{Action, ActionError, Phase, Vm};
-use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, LiveCopyStep, SavingMachine};
+use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, SavingMachine};
 use crate::snapshot::{Saved, SnapshotError, SnapshotProgress, SnapshotTarget};
 use postponed_stop::Postponed;
 
@@ -154,26 +155,6 @@ impl Vm {
         Ok(())
     }
 
-    /// Starts to copy the memory if the VM is running and has no snapshot in progress. Returns
-    /// `None` if the VM must be paused for the whole snapshot.
-    fn begin_live_copy(
-        &mut self,
-        target: &Arc<SnapshotTarget>,
-    ) -> Result<Option<LiveCopy>, SnapshotError> {
-        if self.unfinished_snapshot.is_some() || !matches!(self.phase, Phase::Running(_)) {
-            return Ok(None);
-        }
-        let begun = self.change_memory(|parts| parts.begin_live_copy(target));
-        let live_copy = begun.transpose()?.flatten();
-        if let Some(live_copy) = live_copy {
-            if matches!(self.phase, Phase::Running(_)) {
-                return Ok(Some(live_copy));
-            }
-            live_copy.cancel(self.parts());
-        }
-        Ok(None)
-    }
-
     /// Checks that no device has state outside this process that a snapshot cannot contain.
     pub(super) fn check_state_outside(&self) -> Result<(), SnapshotError> {
         if let Some(device) = self.spec.host_devices.first() {
@@ -187,61 +168,6 @@ impl Vm {
             return Err(SnapshotError::StateInBackEnd { device });
         }
         Ok(())
-    }
-
-    /// Continues a snapshot after a copy pass over the memory.
-    pub(super) fn go_on_with_live_copy(
-        &mut self,
-        id: SnapshotId,
-        result: Result<u64, SnapshotError>,
-    ) {
-        let live_copy = match self.unfinished_snapshot.take() {
-            Some(UnfinishedSnapshot::Memory(live_copy)) if live_copy.id() == id => live_copy,
-            // The snapshot was cancelled.
-            unfinished => {
-                self.unfinished_snapshot = unfinished;
-                return;
-            }
-        };
-        let target = Arc::clone(live_copy.target());
-        if let Err(error) = self.try_live_copy(live_copy, result) {
-            // The loader thread no longer writes to this target, and has cleared the files only
-            // after its own errors.
-            target.clear_after_error();
-            self.snapshot_outcome = Some(Err(error));
-        }
-    }
-
-    /// Starts another copy pass, or pauses the VM for the rest of the memory.
-    fn try_live_copy(
-        &mut self,
-        mut live_copy: LiveCopy,
-        result: Result<u64, SnapshotError>,
-    ) -> Result<(), SnapshotError> {
-        let Some(parts) = self.parts_mut() else {
-            return Err(SnapshotError::Interrupted);
-        };
-        let step = result.and_then(|copied| live_copy.go_on(parts, copied));
-        match step {
-            Ok(LiveCopyStep::Pass) => {
-                self.unfinished_snapshot = Some(UnfinishedSnapshot::Memory(live_copy));
-                Ok(())
-            }
-            Ok(LiveCopyStep::Rest) => {
-                let target = Arc::clone(live_copy.target());
-                let saved = self.halt_and_save(target, Some(live_copy));
-                if saved.is_err()
-                    && let Some(parts) = self.parts()
-                {
-                    parts.end_write_log();
-                }
-                saved
-            }
-            Err(error) => {
-                live_copy.cancel(Some(parts));
-                Err(error)
-            }
-        }
     }
 
     /// Pauses the VM, and starts writing the snapshot. `live_copy` is the part of the memory that
