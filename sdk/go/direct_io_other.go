@@ -2,5 +2,5 @@
 
 package kiln
 
-// directFlag has no effect, because VMs run only on Linux.
+// directFlag has no effect, because Kiln supports direct I/O only on Linux.
 const directFlag = 0
