@@ -1042,3 +1042,5 @@ the release page on GitHub shows this text.
 - TypeScript SDK: The cleanup after a failed `fork()` no longer uses the `timeoutMs` of the client. With
   a short limit, a child could remain, and a busy parent could lose the file of its new overlay.
 - Go, Python and TypeScript SDKs: Recording a working set always writes to a new file.
+- An error message of `kiln run IMAGE` with the end of the console log no longer reads the whole log
+  into memory.

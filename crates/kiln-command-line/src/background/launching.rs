@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::{env, fs, io};
+use std::{env, io};
 
 use kiln_api::{CreateVm, VmOrigin};
 use kiln_error_codes::ErrorCode;
@@ -19,12 +19,10 @@ use crate::diagnostics::{self, message_of_line};
 use crate::failure::{Failure, host_failure};
 use crate::image_vm::RestoredFiles;
 use crate::inherited_files::check_inherited;
+use crate::log_file;
 use crate::parent_process::Dependence;
 use crate::runtime_directory::{Lock, RuntimeDirectory, VmDirectory};
 use crate::snapshot::{Contents, SnapshotSource};
-
-/// The maximum size of the log excerpt in an error, in bytes.
-const MAX_LAST_WORDS: usize = 2048;
 
 impl BackgroundVm {
     /// Creates the VM for a spec with a name, without starting it.
@@ -214,9 +212,7 @@ impl BackgroundVm {
 
 /// Returns the end of a process's log as an error text.
 pub(super) fn last_words(log: &Path) -> String {
-    let text = fs::read(log).unwrap_or_default();
-    let start = text.len().saturating_sub(MAX_LAST_WORDS);
-    let words = String::from_utf8_lossy(text.get(start..).unwrap_or_default());
+    let words = log_file::last_words(log);
     let words: Vec<_> = words.trim().lines().map(message_of_line).collect();
     let words = words.join("\n");
     if words.is_empty() {

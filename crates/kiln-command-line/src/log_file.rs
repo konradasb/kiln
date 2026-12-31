@@ -4,7 +4,7 @@
 //! file, which would read as zeros.
 
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -13,6 +13,23 @@ use rustix::io::Errno;
 
 /// The size of a single read.
 const READ_SIZE: usize = 64 << 10;
+
+/// The maximum size of a log excerpt in an error, in bytes.
+const MAX_LAST_WORDS: u64 = 2048;
+
+/// Returns the end of a log for an error text, or nothing if the file cannot be read. The size of a
+/// log has no limit, so the start is not read.
+pub(crate) fn last_words(log: &Path) -> String {
+    let read = || {
+        let file = File::open(log)?;
+        let start = file.metadata()?.len().saturating_sub(MAX_LAST_WORDS);
+        let mut words = Vec::new();
+        seek(&file, SeekFrom::Start(start))?;
+        file.take(MAX_LAST_WORDS).read_to_end(&mut words)?;
+        io::Result::Ok(words)
+    };
+    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+}
 
 /// A log file with the current position.
 #[derive(Debug)]
@@ -65,7 +82,23 @@ impl LogFile {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
+
+    #[test]
+    fn only_the_end_of_a_log_is_read() {
+        let files = TestDirectory::new("last-words");
+        let path = files.join("log");
+        assert_eq!(last_words(&path), "");
+        let log = File::create(&path).unwrap();
+        log.write_all_at(b"short", 0).unwrap();
+        assert_eq!(last_words(&path), "short");
+        // This hole would not fit into the memory.
+        let end = "end".repeat(1000);
+        log.write_all_at(end.as_bytes(), 1 << 42).unwrap();
+        assert_eq!(last_words(&path), end[end.len() - 2048..]);
+    }
 
     /// On macOS, this device refuses the search for data, as HFS+ does.
     #[test]

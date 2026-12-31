@@ -5,7 +5,6 @@
 //! size of the user's one. The serial console could provide neither. When the program ends, the VM
 //! is removed.
 
-use std::fs;
 use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
@@ -19,6 +18,7 @@ use crate::diagnostics::{tell, tell_in_time};
 use crate::exec::session::{End, OnInputEnd, OnSignal, Session};
 use crate::exec::{NOT_EXECUTED, Streams, result_of};
 use crate::failure::{Failure, host_failure};
+use crate::log_file;
 use crate::named_vm::NamedVm;
 use crate::removable::Removable;
 use crate::signals::EndSignals;
@@ -46,9 +46,6 @@ const NOT_FOUND: u8 = 127;
 
 /// The exit code if the program cannot be executed, as in Docker.
 const NOT_EXECUTABLE: u8 = 126;
-
-/// The maximum amount of the console log in an error message, in bytes.
-const MAX_LAST_WORDS: usize = 2048;
 
 /// Removes a VM on drop, with its files. Until then, a snapshot needs the initramfs, and so do the
 /// children of a fork afterwards. If this process is killed, they remain until the next VM with
@@ -195,9 +192,7 @@ fn guest_failed(vm: &NamedVm, problem: &str) -> Failure {
 
 /// Returns the end of the console log of a VM.
 fn last_words(vm: &BackgroundVm) -> String {
-    let log = fs::read(vm.directory().console_log()).unwrap_or_default();
-    let start = log.len().saturating_sub(MAX_LAST_WORDS);
-    let text = String::from_utf8_lossy(log.get(start..).unwrap_or_default());
+    let text = log_file::last_words(&vm.directory().console_log());
     let lines: Vec<_> = text.trim().lines().map(escape).collect();
     lines.join("\n")
 }
