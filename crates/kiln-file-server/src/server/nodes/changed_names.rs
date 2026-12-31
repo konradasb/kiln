@@ -4,6 +4,7 @@
 //! with several hard links also has others. The node remembers the previous one, so that the file
 //! keeps a name if the guest removes the current one. A snapshot can then still contain the node.
 
+use std::collections::BTreeSet;
 use std::ffi::CStr;
 use std::mem;
 use std::rc::Rc;
@@ -121,8 +122,32 @@ impl Nodes {
     }
 
     /// Records that the guest has replaced a name of a node, which consists of a directory and the
-    /// name in it, by another one.
+    /// name in it, by another one. This also applies to other nodes that refer to the file under
+    /// the old name.
     pub(in crate::server) fn renamed(&mut self, id: u64, old: (u64, &CStr), new: (u64, &CStr)) {
+        let mut nodes = self.nodes_named_like(id, old);
+        nodes.insert(id);
+        for id in nodes {
+            self.rename_node(id, old, new);
+        }
+    }
+
+    /// Returns the nodes that refer to the same file as this one, and have this name.
+    fn nodes_named_like(&self, id: u64, (parent, name): (u64, &CStr)) -> BTreeSet<u64> {
+        let node = self.by_number.get(&id);
+        let Some((inode, kind)) = node.and_then(|node| Some((node.inode?, node.kind))) else {
+            return BTreeSet::new();
+        };
+        let same = self.by_inode.range((inode, u64::MIN)..=(inode, u64::MAX));
+        let is_named = |id: &u64| {
+            let node = self.by_number.get(id);
+            node.is_some_and(|node| node.kind == kind && node.is_named(parent, name))
+        };
+        same.map(|(_, id)| *id).filter(is_named).collect()
+    }
+
+    /// Replaces a name of a node by another one.
+    fn rename_node(&mut self, id: u64, old: (u64, &CStr), new: (u64, &CStr)) {
         let Some(node) = self.by_number.get_mut(&id) else {
             return;
         };

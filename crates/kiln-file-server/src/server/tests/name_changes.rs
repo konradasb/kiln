@@ -167,9 +167,14 @@ proptest! {
 /// The restored server knows two nodes with the name `d`: the open file, and one that lost this
 /// name on the host before the snapshot.
 #[test]
-fn an_open_file_with_the_name_of_a_lost_one_can_be_replaced() {
+fn an_open_file_with_the_name_of_a_lost_one_can_be_changed() {
     let replace = Step::Rename(0, 3);
-    for last in [replace, Step::Remove(3)] {
+    for last in [
+        replace,
+        Step::Remove(3),
+        Step::Rename(3, 1),
+        Step::Exchange(3, 0),
+    ] {
         let mut share = Share::new(Access::ReadWrite);
         let mut model = Model::default();
         for step in [
