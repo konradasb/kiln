@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::mem;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
@@ -26,17 +25,13 @@ use super::disk_files::warn_about_format;
 use super::empty_vm::EmptyVm;
 use super::forking::require_helper;
 use super::host_files::{DiskOrigin, HostFiles, Servers};
-use super::hotplug::EjectedDisks;
 use super::large_bar_window::LargeBarWindow;
-use super::loader::{BootFiles, LateFiles, Loader};
+use super::loader::{BootFiles, Loader};
 use super::memory_layout::MemoryLayout;
-use super::parts::Parts;
 use super::pmem_files::attach_images;
 use super::provisions::{Groundwork, Provisions};
-use super::restored_memory::NOT_RESTORED;
 use super::vcpu_threads::new_vcpu_threads;
 use super::virtio_devices::generate_mac_addresses;
-use super::working_set::EarlyUse;
 use super::{MachineError, PausedMachine, host_support, shares};
 use crate::events::{EventSender, MachineEvents};
 use crate::open_files::prepare_open_files;
@@ -210,14 +205,7 @@ impl PlannedMachine {
         let host = files.groundwork.take_host_processor()?;
         let vcpu_thread = files.groundwork.vcpu_thread.take();
         let board = Board::new(empty, memory, &sender, &new)?;
-        let host_devices = mem::take(&mut files.devices.host_devices);
-        let mut assembly = Assembly::new(&mut spec, board, files, &sender, &new)?;
-        for device in assembly.devices {
-            assembly.board.add_virtio(device.device)?;
-        }
-        for device in host_devices {
-            assembly.board.add_host_device(device)?;
-        }
+        let mut assembly = Assembly::with_devices_in_slots(&mut spec, board, files, &sender, &new)?;
         // KVM often waits here for about 2 ms after the creation of a VM (decision 0150).
         assembly.board.complete_vm()?;
         assembly.board.prepare_enumeration();
@@ -234,33 +222,14 @@ impl PlannedMachine {
         entry.apply(&**first)?;
         let vcpus = new_vcpu_threads(&spec, vcpu_thread, vcpus, &assembly.board, sender.clone())?
             .into_paused();
-        let parts = Parts {
+        let parts = assembly.into_parts(
             spec,
-            address_limit: AddressLimit::of_processors(&processors, &*hypervisor),
             processors,
-            stopped_clocks: None,
-            paused_at: None,
-            events,
-            sender,
-            board: assembly.board,
-            io_devices: assembly.io_devices,
-            memory_devices: assembly.memory_devices,
             hypervisor,
             loader,
-            workers: assembly.workers,
-            host_rules: assembly.host_rules,
-            addresses: assembly.addresses,
-            console: assembly.console,
-            late_files: LateFiles::default(),
             panic_target,
-            changes: None,
-            earlier_disk_changes: Vec::new(),
-            pager: None,
-            read_ahead: None,
-            ejected_disks: EjectedDisks::default(),
-            early_use: EarlyUse::Unknown(NOT_RESTORED),
-            held_vcpus: Vec::new(),
-        };
+            (sender, events),
+        );
         Ok(PausedMachine { vcpus, parts })
     }
 
