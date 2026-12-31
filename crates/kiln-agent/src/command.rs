@@ -48,11 +48,14 @@ fn directory_of(command: &Command, account: &Account) -> Result<PathBuf, Service
         // The home directory of many service users does not exist.
         return Ok(if home.is_dir() { home } else { "/".into() });
     };
-    if !Path::new(directory).is_dir() {
+    // The launcher enters the directory before it executes the program, whose path can be relative
+    // to the directory.
+    let path = Path::new("/").join(directory);
+    if !path.is_dir() {
         let message = format!("the directory {directory} does not exist in the guest");
         return Err(ServiceError::new(Reason::NotFound, message));
     }
-    Ok(directory.into())
+    Ok(path)
 }
 
 /// Returns the environment of a command. It does not include the environment of the agent.
@@ -133,6 +136,17 @@ mod tests {
         assert_eq!(reason(find("sh", "/nowhere")), Reason::NotFound);
         assert_eq!(reason(find("", "/bin")), Reason::NotPermitted);
         assert_eq!(reason(find("/proc/version", "")), Reason::NotPermitted);
+    }
+
+    #[test]
+    fn a_relative_directory_is_below_the_root() {
+        let command = Command {
+            directory: Some("proc/self".to_owned()),
+            ..Command::default()
+        };
+        let account = Account::of_command(None).unwrap();
+        let directory = directory_of(&command, &account).unwrap();
+        assert_eq!(directory, Path::new("/proc/self"));
     }
 
     #[test]

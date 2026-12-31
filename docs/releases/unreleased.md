@@ -1086,3 +1086,5 @@ the release page on GitHub shows this text.
 - `kiln exec --terminal=always` and the SDKs end a command with a terminal when its input ends without
   a line feed. Before, a command such as `cat` waited forever. This requires the new guest agent.
 - The guest agent refuses the user and group ID 4294967295, which Linux does not support.
+- `kiln exec --directory` with a relative path runs a program with a relative path, too. Both are
+  relative to the root directory of the guest.
