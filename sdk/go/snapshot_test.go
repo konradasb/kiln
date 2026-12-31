@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -203,6 +204,25 @@ func TestRestoreSendsWhatIsDifferent(t *testing.T) {
 		"disk_server":{"socket":"/d","on_timeout":"stop"},
 		"clock":"continue","overrides":{"name":"web-2","memory":{"track_changes":false},
 		"disks":{"disk0":{"overlay":"/o"}}}}}`)
+}
+
+// An empty list or map removes the saved values, and nil keeps them.
+func TestAnEmptyOverrideIsSent(t *testing.T) {
+	document := func(overrides Overrides) string {
+		encoded, err := json.Marshal(overrides)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(encoded)
+	}
+	expectJSON(t, document(Overrides{
+		Disks: map[string]DiskOverrides{"disk0": {Layers: []string{}, ReferencedFiles: []string{}}},
+		Vsock: &VsockOverrides{HostPorts: map[uint32]string{}},
+	}), `{"disks":{"disk0":{"layers":[],"referenced_files":[]}},"vsock":{"host_ports":{}}}`)
+	expectJSON(t, document(Overrides{
+		Disks: map[string]DiskOverrides{"disk0": {}},
+		Vsock: &VsockOverrides{},
+	}), `{"disks":{"disk0":{}},"vsock":{}}`)
 }
 
 // endingReader returns no data, and ends the context at the same time.

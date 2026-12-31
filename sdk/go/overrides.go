@@ -98,16 +98,17 @@ type DiskOverrides struct {
 	// VM. The snapshot must contain the writes to the disk.
 	TemporaryOverlay string `json:"temporary_overlay,omitempty"`
 
-	// Layers contains all layers below the overlay that are not in a snapshot.
-	Layers []string `json:"layers,omitempty"`
+	// Layers contains all layers below the overlay that are not in a snapshot. Nil
+	// leaves them unchanged.
+	Layers []string `json:"layers,omitzero"`
 
 	// LayerServer replaces the disk server of the layers. Layers that came from the
 	// former server then come from this one, under the same names.
 	LayerServer *LayerServer `json:"layer_server,omitempty"`
 
 	// ReferencedFiles contains all further files of an image that is not raw, such
-	// as backing files.
-	ReferencedFiles []string `json:"referenced_files,omitempty"`
+	// as backing files. Nil leaves them unchanged.
+	ReferencedFiles []string `json:"referenced_files,omitzero"`
 
 	// DirectIO determines whether the disk bypasses the page cache of the host. The
 	// default is the setting of the saved VM. The files of a snapshot on a tmpfs
@@ -190,8 +191,8 @@ type VsockOverrides struct {
 	CID uint32 `json:"cid,omitempty"`
 
 	// HostPorts contains all sockets on the host that the guest can connect to, by
-	// port.
-	HostPorts map[uint32]string `json:"host_ports,omitempty"`
+	// port. Nil leaves them unchanged.
+	HostPorts map[uint32]string `json:"host_ports,omitzero"`
 }
 
 // LifecycleOverrides contains the lifecycle settings of a restored VM.
