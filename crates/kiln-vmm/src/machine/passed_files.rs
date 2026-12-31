@@ -24,10 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kiln_block::LayerFile;
-use kiln_image::{AlignmentError, ImageError, PageCache};
+use kiln_image::{ImageError, PageCache};
 use kiln_spec::PassedPath;
 use rustix::fs::{OFlags, fcntl_getfl};
-use rustix::io::Errno;
 
 use crate::regular_files::{open_regular, open_regular_in, require_regular};
 use crate::system;
@@ -154,9 +153,9 @@ impl PassedFiles {
             Some(name) => open_regular_in(passed, name, page_cache),
             None => open_unchanging(passed, page_cache),
         };
-        let layer = layer.map_err(|error| match (page_cache, Errno::from_io_error(&error)) {
-            (PageCache::Bypassed, Some(Errno::INVAL)) => AlignmentError::NotSupported.into(),
-            _ => ImageError::Open(error),
+        let layer = layer.map_err(|error| match page_cache.cause_of(&error) {
+            Some(cause) => cause.into(),
+            None => ImageError::Open(error),
         })?;
         Ok(LayerFile::Open {
             path: path.to_owned(),
@@ -347,7 +346,7 @@ mod tests {
                     assert_eq!(PageCache::of(&file), PageCache::Bypassed);
                     assert!(!fcntl_getfl(&file).unwrap().contains(OFlags::NONBLOCK));
                 }
-                Err(ImageError::DirectIo(AlignmentError::NotSupported)) => {}
+                Err(ImageError::DirectIo(kiln_image::AlignmentError::NotSupported)) => {}
                 other => panic!("{other:?}"),
             }
         }

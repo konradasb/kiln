@@ -1,7 +1,7 @@
 //! The alignment that a file requires for direct I/O.
 
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 
 use thiserror::Error;
@@ -41,6 +41,15 @@ impl PageCache {
             Self::Used => options,
             Self::Bypassed => options.custom_flags(self.custom_flags()),
         }
+    }
+
+    /// Returns the cause of a failed open with this use, if the file does not support direct I/O.
+    #[must_use]
+    pub fn cause_of(self, error: &io::Error) -> Option<AlignmentError> {
+        // Linux has no other reason for `EINVAL` with the options of Kiln. The standard library
+        // uses the same kind for a path with a zero, but without a number.
+        let is_invalid = error.kind() == ErrorKind::InvalidInput && error.raw_os_error().is_some();
+        (self == Self::Bypassed && is_invalid).then_some(AlignmentError::NotSupported)
     }
 
     /// Returns the custom flags for an open with this use.
@@ -168,6 +177,16 @@ mod tests {
             ));
         }
         assert_eq!(Alignment::new(4096, 4096).unwrap(), Alignment::MAX);
+    }
+
+    #[test]
+    fn only_a_refusal_of_the_kernel_means_no_support() {
+        // The number of `EINVAL` is the same on all systems.
+        let refused = io::Error::from_raw_os_error(22);
+        assert!(PageCache::Bypassed.cause_of(&refused).is_some());
+        assert!(PageCache::Used.cause_of(&refused).is_none());
+        let invalid_path = File::open("a\0b").unwrap_err();
+        assert!(PageCache::Bypassed.cause_of(&invalid_path).is_none());
     }
 
     #[test]

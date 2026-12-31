@@ -55,12 +55,9 @@ pub(crate) fn create(
 fn open_unchecked(options: &OpenOptions, path: &Path, page_cache: PageCache) -> io::Result<File> {
     options
         .open(path)
-        .map_err(|error| match (page_cache, error.kind()) {
-            // Linux refuses the flag `O_DIRECT` this way.
-            (PageCache::Bypassed, ErrorKind::InvalidInput) => {
-                refusal(&AlignmentError::NotSupported)
-            }
-            _ => error,
+        .map_err(|error| match page_cache.cause_of(&error) {
+            Some(cause) => refusal(&cause),
+            None => error,
         })
 }
 

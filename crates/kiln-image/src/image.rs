@@ -371,10 +371,9 @@ pub fn open_file(
     page_cache: PageCache,
 ) -> Result<File, ImageError> {
     let file = page_cache.apply_to(options).open(path);
-    file.map_err(|error| match (page_cache, error.raw_os_error()) {
-        // Linux has no other reason for this error with the options of Kiln.
-        (PageCache::Bypassed, Some(libc::EINVAL)) => AlignmentError::NotSupported.into(),
-        _ => ImageError::Open(error),
+    file.map_err(|error| match page_cache.cause_of(&error) {
+        Some(cause) => cause.into(),
+        None => ImageError::Open(error),
     })
 }
 
