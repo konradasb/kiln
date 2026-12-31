@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
 
-use kiln_api::{HostProcess, NewChild, NewNetwork, NewVsock, Vm};
+use kiln_api::{HostProcess, NewChild, NewNetwork, NewVsock, Vm, VmState};
 use kiln_sdk::fork_files::{OverlayNames, listen, open_vhost_of_child};
 use kiln_spec::{NetworkBackend, OnStop, SerialOutput, SerialSpec, VmSpec};
 
@@ -105,10 +105,10 @@ impl NewVm {
     }
 
     /// Records the child. Of `answer`, which is from the untrusted VM process, this uses only
-    /// values that cause no action on the host.
+    /// values that cause no action on the host. A child that does not respond has no answer.
     pub(super) fn write_down(
         &self,
-        answer: &Vm,
+        answer: Option<&Vm>,
         process: HostProcess,
         parent: &VmSpec,
     ) -> Result<(), Failure> {
@@ -133,12 +133,13 @@ impl NewVm {
         }
         if let Some(vsock) = &mut spec.vsock {
             vsock.socket = Some(directory.vsock_socket());
-            vsock.cid = answer.spec.vsock.as_ref().map_or(vsock.cid, |now| now.cid);
+            let now = answer.and_then(|answer| answer.spec.vsock.as_ref());
+            vsock.cid = now.map_or(vsock.cid, |now| now.cid);
         }
         self.overlays.describe(&mut spec);
         let recorded = directory.write_background_vm(&Vm {
             name: directory.name().to_owned(),
-            state: answer.state,
+            state: answer.map_or(VmState::Paused, |answer| answer.state),
             stop: None,
             panicked: false,
             memory: None,
@@ -161,9 +162,33 @@ impl NewVm {
     }
 
     /// Kills the process of the child, if it exists, and removes the resources of the child.
-    pub(super) fn abandon(self) {
-        if let Err(failure) = self.vm().client.delete() {
-            log::debug!("{}", failure.detail);
+    ///
+    /// If the process does not end, this records and keeps the child instead, so that the user can
+    /// remove it later. `process` is the process, if it is known.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the process does not end.
+    pub(super) fn abandon(
+        self,
+        process: Option<HostProcess>,
+        parent: &VmSpec,
+    ) -> Result<(), Failure> {
+        let Err(failure) = self.vm().client.delete() else {
+            return Ok(());
+        };
+        let process = process.unwrap_or(HostProcess { id: 0 });
+        if let Err(failure) = self.write_down(None, process, parent) {
+            log::error!("{}", failure.detail);
         }
+        let name = self.keep();
+        Err(Failure {
+            detail: format!(
+                "the process of the child `{name}` does not end: {}",
+                failure.detail
+            ),
+            fix: Some(format!("remove the child with `kiln rm {name}`")),
+            ..failure
+        })
     }
 }

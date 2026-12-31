@@ -155,7 +155,7 @@ impl BackgroundVm {
             && let Err(failure) = self.directory.write_vm(recorded)
         {
             // The overlays of the children are removed, so their processes must end first.
-            children.into_iter().for_each(NewVm::abandon);
+            abandon_all(children, &recorded.spec);
             return Err(failure);
         }
         match forked {
@@ -167,7 +167,7 @@ impl BackgroundVm {
                     .collect())
             }
             Err(error) => {
-                children.into_iter().for_each(NewVm::abandon);
+                abandon_all(children, &recorded.spec);
                 Err(self.client.failure(error))
             }
         }
@@ -228,21 +228,31 @@ fn outcomes_of(
     Ok(outcomes)
 }
 
+/// Removes the children of a failed fork, and logs which of them remain.
+fn abandon_all(children: Vec<NewVm>, parent: &VmSpec) {
+    for child in children {
+        if let Err(failure) = child.abandon(None, parent) {
+            let fix = failure.fix.unwrap_or_default();
+            log::error!("{}; {fix}", failure.detail);
+        }
+    }
+}
+
 /// Records a child once it responds, and returns its name. `forked` is the result from the process
-/// of the VM, which can lack a child. All resources of a child without a responding process are
-/// removed.
+/// of the VM, which can lack a child. All resources of a child that fails are removed, unless its
+/// process does not end.
 fn finish(child: NewVm, forked: Option<ForkedChild>, parent: &VmSpec) -> Result<String, Failure> {
     let vm = child.vm();
     let (process, problem) = forked.map_or((None, None), |child| (child.process, child.problem));
     let Some(process) = process else {
-        child.abandon();
+        child.abandon(None, parent)?;
         let problem = problem.map(|problem| ClientError::Problem(Box::new(problem)));
         let unknown = || not_started(vm.directory.name(), "no process was created");
         return Err(problem.map_or_else(unknown, Into::into));
     };
     let answer = vm.client.vm(PATIENCE);
     let recorded = match answer {
-        Ok(answer) => child.write_down(&answer, process, parent),
+        Ok(answer) => child.write_down(Some(&answer), process.clone(), parent),
         Err(ClientError::Interrupted(_) | ClientError::NotConnected { .. }) => {
             let reason = last_words(&vm.directory.kiln_log());
             Err(not_started(vm.directory.name(), &reason))
@@ -252,7 +262,7 @@ fn finish(child: NewVm, forked: Option<ForkedChild>, parent: &VmSpec) -> Result<
     match recorded {
         Ok(()) => Ok(child.keep()),
         Err(failure) => {
-            child.abandon();
+            child.abandon(Some(process), parent)?;
             Err(failure)
         }
     }

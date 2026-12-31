@@ -161,6 +161,58 @@ fn a_child_that_the_process_does_not_report_has_failed() {
 }
 
 #[test]
+fn a_child_whose_process_does_not_end_remains_for_its_removal() {
+    let files = TestDirectory::new("forking");
+    let runtime = RuntimeDirectory::at(files.join("runtime"));
+    let directory = runtime.vm("web");
+    let claim = directory.clone().claim().unwrap();
+    let mut recorded = running_vm(VmSpec::default());
+    let child = runtime.vm("web-1");
+
+    let listener = UnixListener::bind(directory.api_socket()).unwrap();
+    let forked = json!([{ "name": "web-1", "process": { "id": 7 } }]);
+    let body = json!({ "vm": recorded, "children": forked }).to_string();
+    let process = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut passed = Vec::new();
+        receive_with_files(&connection, &mut [0; 4096], &mut passed).unwrap();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+        connection.write_all((head + &body).as_bytes()).unwrap();
+        // The child serves its socket, but answers neither the first request nor the one to end.
+        let is_socket = |file: &UnixListener| file.local_addr().is_ok();
+        let of_child = passed.into_iter().map(UnixListener::from).find(is_socket);
+        let of_child = of_child.unwrap();
+        of_child.set_nonblocking(false).unwrap();
+        for connection in of_child.incoming().take(2) {
+            let mut connection = connection.unwrap();
+            connection.read_exact(&mut [0]).unwrap();
+            connection.write_all(b"unknown\r\n\r\n").unwrap();
+        }
+    });
+    let claims = vec![(0, child.clone().claim().unwrap())];
+    let vm = BackgroundVm::new(directory);
+    let names = &mut OverlayNames::default();
+    let outcomes = vm.fork_once(claims, &no_children(), &mut recorded, names);
+    let failure = outcomes.unwrap().remove(0).unwrap_err();
+    process.join().unwrap();
+    assert!(
+        failure
+            .detail
+            .starts_with("the process of the child `web-1` does not end"),
+        "{}",
+        failure.detail
+    );
+    assert_eq!(
+        failure.fix.as_deref(),
+        Some("remove the child with `kiln rm web-1`")
+    );
+    // The user finds the child, and its files still exist.
+    assert_eq!(child.read_vm().unwrap().process.id, 7);
+    assert!(child.api_socket().exists());
+    drop(claim);
+}
+
+#[test]
 fn a_new_overlay_with_data_survives_the_end_of_the_process() {
     let files = TestDirectory::new("forking");
     let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");

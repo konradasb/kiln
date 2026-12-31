@@ -1077,3 +1077,6 @@ the release page on GitHub shows this text.
   values disabled it.
 - `kiln exec`, `kiln cp`, `kiln forward`, `kiln attach` and `kiln snapshot create` use the paths that Kiln
   recorded for a background VM.
+- `kiln fork` keeps a child whose process does not respond and does not end, and the error names it.
+  `kiln ps` lists the child, and `kiln rm` removes it. Before, its process could continue to run without
+  a record.
