@@ -1,10 +1,11 @@
 //! Connections to a passt process that somebody else has started.
 
+use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 use kiln_net::FrameStream;
+use kiln_unix_socket::connect_now;
 use rustix::net::SocketType;
 use rustix::net::sockopt::socket_type;
 
@@ -15,12 +16,18 @@ use crate::{UserNetworkError, refused};
 ///
 /// # Errors
 ///
-/// Fails if no program listens on the socket, or if this process may not connect to it.
+/// Fails if no program listens on the socket, if this process may not connect to it, or if the
+/// program does not accept the connection because it does not respond.
 pub fn connect_to_passt(socket: &Path) -> Result<FrameStream, UserNetworkError> {
-    let stream = UnixStream::connect(socket).and_then(FrameStream::new);
-    stream.map_err(|source| UserNetworkError::NotConnected {
+    let stream = connect_now(socket).and_then(|connection| FrameStream::new(connection.into()));
+    stream.map_err(|error| UserNetworkError::NotConnected {
         socket: socket.to_owned(),
-        source,
+        source: match error.kind() {
+            ErrorKind::WouldBlock => {
+                io::Error::other("the program does not accept connections at present")
+            }
+            _ => error,
+        },
     })
 }
 
@@ -39,7 +46,10 @@ pub fn use_connection(connection: OwnedFd) -> Result<FrameStream, UserNetworkErr
 #[cfg(test)]
 mod tests {
     use std::fs::File;
-    use std::os::unix::net::UnixDatagram;
+    use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
+    use std::{env, fs, iter, process};
+
+    use rustix::net::listen;
 
     use super::*;
 
@@ -51,6 +61,19 @@ mod tests {
             message.starts_with("cannot connect to /nothing/passt.sock: "),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_program_that_does_not_respond_is_reported() {
+        let path = env::temp_dir().join(format!("kiln-passt-{}", process::id()));
+        let listener = UnixListener::bind(&path).unwrap();
+        // The standard library lets thousands of connections wait on Linux.
+        listen(&listener, 1).unwrap();
+        let _waiting: Vec<_> = iter::from_fn(|| connect_now(&path).ok()).collect();
+        let error = connect_to_passt(&path).unwrap_err();
+        fs::remove_file(&path).unwrap();
+        let expected = "the program does not accept connections at present";
+        assert!(error.to_string().ends_with(expected), "{error}");
     }
 
     #[test]

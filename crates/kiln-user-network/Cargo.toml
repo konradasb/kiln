@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 kiln-net.workspace = true
 kiln-spec.workspace = true
+kiln-unix-socket.workspace = true
 rustix = { workspace = true, features = ["fs", "net"] }
 thiserror.workspace = true
 

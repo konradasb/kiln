@@ -1735,6 +1735,7 @@ dependencies = [
  "kiln-net",
  "kiln-random",
  "kiln-spec",
+ "kiln-unix-socket",
  "rustix",
  "serde_json",
  "thiserror",
