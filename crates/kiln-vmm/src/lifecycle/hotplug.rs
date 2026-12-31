@@ -1,132 +1,26 @@
 //! Hotplug of disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
 //! devices of the host.
 
-use std::collections::BTreeMap;
 use std::mem;
 use std::os::fd::OwnedFd;
 
-use kiln_error_codes::ErrorCode;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, SpecError, VmSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, VmSpec};
 use kiln_trace::try_in_span;
 use kiln_vfio_files::HostDeviceFiles;
-use thiserror::Error;
 
 use super::{Phase, StopReason, Vm, VmState};
 use crate::machine::{Parts, UnpluggedDevice, check_features};
 use crate::{ChildNetwork, DiskFiles, MachineError};
 
 mod device_changes;
+mod ejected_devices;
+mod error;
 mod pmem_devices;
 mod vhost_user_devices;
 
 use device_changes::changes_between;
 pub use device_changes::{DeviceChange, DeviceKind, PlugChange};
-
-/// The reason why a device cannot be added or removed.
-#[derive(Debug, Error)]
-#[non_exhaustive]
-pub enum HotplugError {
-    /// The VM was not created for hotplug.
-    #[error("the VM does not support hotplug")]
-    NotHotpluggable,
-    /// The guest is not running.
-    #[error("the VM is {state}, and devices can be changed only in a running or paused VM")]
-    NoGuest {
-        /// The state of the VM.
-        state: VmState,
-    },
-    /// A snapshot is in progress, and a new device would contradict it.
-    #[error("a snapshot of the VM is in progress")]
-    SnapshotInProgress,
-    /// A debugger is attached to the VM, and controls when the guest runs.
-    #[error("a debugger is attached to the VM")]
-    DebuggerAttached,
-    /// The device does not exist.
-    #[error("the VM has no {kind} `{id}`; it has {known}")]
-    NoDevice {
-        /// The kind of the device.
-        kind: &'static str,
-        /// The requested ID.
-        id: String,
-        /// The existing IDs.
-        known: String,
-    },
-    /// The VM already has a device with this ID.
-    #[error("the VM already has a device with the ID `{id}`")]
-    Exists {
-        /// The ID.
-        id: String,
-    },
-    /// The disk has layers, whose files cannot be passed.
-    #[error("a disk with `layers` cannot be added to a running VM")]
-    Layers,
-    /// The image of the disk consists of several files, and the client passes only one.
-    #[error(
-        "a disk with `referenced_files` cannot be added to a running VM; convert its image with `kiln \
-         disk convert`"
-    )]
-    ReferencedFiles,
-    /// The network has a wrong number of files for vhost-net.
-    #[error(
-        "the network card requires {expected} open files of vhost-net, but its network has {given}"
-    )]
-    Vhost {
-        /// The number of queue pairs, or 0 if the card does not have `vhost`.
-        expected: usize,
-        /// The number of files.
-        given: usize,
-    },
-    /// The network has another number of queue pairs than the spec of the card.
-    #[error("the network card has {expected} queue pairs, but its network has {given}")]
-    Queues {
-        /// The number of queue pairs in the spec.
-        expected: u32,
-        /// The number of queue pairs of the network.
-        given: usize,
-    },
-    /// The spec of the device is invalid, or contradicts the spec of the VM.
-    #[error(transparent)]
-    Invalid(#[from] SpecError),
-    /// The host cannot provide the device.
-    #[error(transparent)]
-    Machine(#[from] MachineError),
-    /// The machine has failed, and the VM has stopped.
-    #[error("the VM has stopped")]
-    Ended,
-}
-
-impl HotplugError {
-    /// Returns the error code.
-    #[must_use]
-    pub fn code(&self) -> ErrorCode {
-        match self {
-            Self::NotHotpluggable => ErrorCode::NotHotpluggable,
-            Self::NoGuest { .. } | Self::Ended => ErrorCode::StateNotAllowed,
-            Self::SnapshotInProgress => ErrorCode::SnapshotInProgress,
-            Self::DebuggerAttached => ErrorCode::DebuggerAttached,
-            Self::NoDevice { .. } => ErrorCode::DeviceNotFound,
-            Self::Exists { .. } => ErrorCode::DeviceExists,
-            Self::Layers | Self::ReferencedFiles | Self::Queues { .. } | Self::Vhost { .. } => {
-                ErrorCode::InvalidValue
-            }
-            Self::Invalid(error) => error.code(),
-            Self::Machine(error) => error.code(),
-        }
-    }
-
-    /// Returns the fix, if the text of the error does not contain it.
-    #[must_use]
-    pub fn fix(&self) -> Option<String> {
-        match self {
-            Self::NotHotpluggable => {
-                Some("create the VM with `lifecycle.hotplug = true` in its spec".to_owned())
-            }
-            Self::Invalid(error) => error.fix(),
-            Self::Machine(error) => error.fix(),
-            _ => None,
-        }
-    }
-}
+pub use error::HotplugError;
 
 impl Vm {
     /// Adds a disk to the running guest, which detects it without a rescan. The spec of the VM
@@ -316,53 +210,6 @@ impl Vm {
         let index = find("host device", id, ids)?;
         let parts = self.parts().ok_or(HotplugError::Ended)?;
         request_removal(|| parts.request_host_device_removal(index))
-    }
-
-    /// Removes the devices that the guest has ejected, with or without a request. During a
-    /// snapshot or a debugger session, the devices stay until its end. If the overlay of a disk is
-    /// incomplete, the devices stay until an event reports that the overlay was written.
-    pub(super) fn remove_ejected(&mut self) {
-        if !self.spec.lifecycle.hotplug || self.is_being_saved() || self.has_debugger() {
-            return;
-        }
-        let ejected = self.parts_mut().map_or_default(Parts::take_ejected);
-        if ejected.is_empty() {
-            return;
-        }
-        let mut removal = None;
-        self.with_paused_vcpus(|parts| removal = Some(parts.unplug(ejected)));
-        if let Some(removal) = removal {
-            let errors = removal.finish(self.parts());
-            self.note_lost_writes(errors);
-        }
-    }
-
-    /// Records the removed disks whose overlays lack the last writes.
-    fn note_lost_writes(&mut self, errors: Vec<MachineError>) {
-        for error in errors {
-            if let MachineError::LastWritesLost { id, .. } = &error {
-                self.lost_writes.insert(id.clone(), error);
-            }
-        }
-    }
-
-    /// Returns the removed disks whose overlays lack writes that the guest had not flushed, with
-    /// the ID and the error of each. A disk is no longer included after a device with its ID was
-    /// added.
-    #[must_use]
-    pub fn lost_writes(&self) -> &BTreeMap<String, MachineError> {
-        &self.lost_writes
-    }
-
-    /// Does the same as [`Self::remove_ejected`], but waits for the overlays, for an operation that
-    /// needs the final list of devices.
-    pub(super) fn remove_all_ejected(&mut self) {
-        self.remove_ejected();
-        // The guest may have ejected another disk while the first overlay was written. It is paused
-        // now, so the next round finds all of its disks.
-        while self.parts_mut().is_some_and(Parts::await_writes_of_ejected) {
-            self.remove_ejected();
-        }
     }
 
     /// Copies the values from the machine that hotplug can change.
