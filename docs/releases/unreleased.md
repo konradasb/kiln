@@ -953,3 +953,5 @@ the release page on GitHub shows this text.
 - Go SDK: an override with an empty `HostPorts`, `Layers` or `ReferencedFiles` removes the saved
   values. Previously, the SDK did not send it, so a restored guest kept its access to all saved
   sockets of the host.
+- `kiln run` with `lifecycle.on_stop=stay` connects the terminal to the guest again when another
+  command starts the VM again. Previously, Ctrl-C then ended Kiln instead of going to the guest.

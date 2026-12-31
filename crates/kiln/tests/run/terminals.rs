@@ -221,6 +221,35 @@ fn a_stopped_vm_can_keep_its_process() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_vm_that_starts_again_gets_the_terminal_back() {
+    let directory = TestDirectory::new("restart");
+    let mut command = kiln_run_with_root();
+    command.args(["--name=web", "--set=lifecycle.on_stop=stay"]);
+    command.args(["--extra-arguments", SHELL]);
+    command.env("XDG_RUNTIME_DIR", &*directory);
+    let mut session = Session::start(command);
+    for _ in 0..2 {
+        session.wait_for("# ");
+        assert!(!session.is_in_normal_mode());
+        session.type_keys(b"busybox poweroff -f\n");
+        session.wait_for("run `kiln rm`");
+        assert!(session.is_in_normal_mode());
+        session.seen.clear();
+        let mut start = Command::new(kiln_program());
+        start.args(["start", "web"]);
+        start.env("XDG_RUNTIME_DIR", &*directory);
+        printed(&run_program(&mut start).unwrap(), 0);
+        session.wait_for("press Ctrl-]");
+    }
+    session.type_keys(&[0x1d]);
+    // The process stays after this stop too.
+    session.wait_for("run `kiln rm`");
+    session.send(Signal::INT);
+    assert!(end_of(&mut session.kiln).unwrap().success());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn the_removal_of_a_stopped_vm_keeps_the_reason_for_its_end() {
     // The kernel panics if the init process exits.
     for (keys, code) in [(&b"busybox poweroff -f\n"[..], 0), (b"exit 1\n", 10)] {
