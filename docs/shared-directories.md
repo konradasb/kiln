@@ -117,6 +117,8 @@ kiln snapshot restore warm --share share0=/srv/copy
 - It also returns `ESTALE` if the host has replaced the file since the snapshot, for example with
   `mv`. In a copy of the directory, and on file systems without creation times such as overlayfs,
   Kiln identifies files by name and uses the new file.
+- If Kiln does not run as root, a file that the guest has open for writing returns `EACCES` after the
+  restore if its mode does not permit writing, for example `0444`.
 - The guest may have cached pages of files that have changed since the snapshot. It uses the new
   content after it opens the file again. To be safe, unmount the directory before the snapshot.
 

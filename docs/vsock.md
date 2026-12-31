@@ -70,6 +70,10 @@ client:
 program = client.connect_to_guest("web", 1024, timeout=5)
 ```
 
+A connection from another host uses TLS, and cannot end only one of its directions. If the program
+in the guest ends its output, for example with `shutdown(SHUT_WR)`, the whole connection ends, and
+data that the client sends afterwards is lost. Use a protocol that marks the end of the data itself.
+
 ## Pause, snapshot and fork
 
 Connections persist while a VM is paused, and in a VM that is snapshotted or forked and then

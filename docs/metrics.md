@@ -31,6 +31,10 @@ Prometheus scrapes only HTTP servers, and a VM's API is on a Unix socket. There 
   TLS. Set `metrics_path: /v1/metrics` and `scheme: https`, and give Prometheus a certificate in
   `tls_config`. Anyone who holds such a certificate can also stop the VM.
 
+`kiln metrics` also accepts the URL of a remote VM. If a [gateway](remote-access.md#access-tokens)
+serves several VMs at one path, the output contains all metrics that the gateway returns for this
+path, whichever VM the URL names.
+
 ## Metric reference
 
 Every metric has a `vm` label with the name of the VM. Counters start at zero when a process creates
