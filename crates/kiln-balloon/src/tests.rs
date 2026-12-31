@@ -202,6 +202,27 @@ fn a_restored_balloon_has_its_saved_size() {
 }
 
 #[test]
+fn a_restored_driver_learns_the_end_of_a_hinting_run() {
+    let commands = [
+        (hinting::STOP, hinting::STOP),
+        (hinting::DONE, hinting::DONE),
+        // The run of the original VM.
+        (7, hinting::DONE),
+    ];
+    for (saved, expected) in commands {
+        let original = balloon(1);
+        original.registers.set_hinting_command(saved);
+        let mut registers = [0; 12];
+        original.read_configuration(0, &mut registers);
+        let copy = balloon(1);
+        copy.restore_configuration(&registers);
+        let mut command = [0; 4];
+        copy.read_configuration(8, &mut command);
+        assert_eq!(u32::from_le_bytes(command), expected);
+    }
+}
+
+#[test]
 fn statistics_are_requested_from_the_driver_on_demand() {
     let mut guest = start(ALL_FEATURES);
     // These statistics precede the request.

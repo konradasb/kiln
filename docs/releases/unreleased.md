@@ -796,6 +796,8 @@ the release page on GitHub shows this text.
   a frequency exactly at the lower limit of the tolerance.
 - A snapshot or a fork of an x86-64 guest contains its memory type registers (MTRRs), and a reboot
   resets them. Previously, a restored guest found its memory types disabled.
+- A snapshot or a fork directly after `kiln reclaim` no longer keeps the free memory of the guest
+  occupied until the next reclaim.
 - A snapshot or a fork of a guest that runs nested guests contains the correct address of a pending
   page fault, and the correct cause of a pending debug exception.
 - A reboot discards the addresses that the previous guest had looked up for rules with domain names.

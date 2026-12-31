@@ -98,13 +98,20 @@ impl Registers {
         }
     }
 
-    /// Restores the saved registers. The target size can differ from the saved one. No hinting run
-    /// is active in a snapshot.
+    /// Restores the saved registers. The target size can differ from the saved one.
+    ///
+    /// A saved hinting run has ended, because it belongs to the original VM. The driver may not
+    /// know this yet, even if the end preceded the snapshot, and must still read
+    /// [`DONE`](hinting::DONE). Without it, Linux would keep the free pages of the run.
     pub(crate) fn restore(&self, saved: &[u8]) {
-        if let Ok(([target, actual], _)) = <[u32; 2]>::read_from_prefix(saved) {
+        if let Ok(([target, actual], rest)) = <[u32; 2]>::read_from_prefix(saved) {
             self.announced
                 .store(u32::from_le(target), Ordering::Relaxed);
             self.actual.store(u32::from_le(actual), Ordering::Relaxed);
+            let command = u32::read_from_prefix(rest);
+            if command.is_ok_and(|(command, _)| u32::from_le(command) != hinting::STOP) {
+                self.set_hinting_command(hinting::DONE);
+            }
         }
     }
 
