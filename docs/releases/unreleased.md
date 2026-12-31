@@ -797,6 +797,8 @@ the release page on GitHub shows this text.
 - A snapshot or a fork of an x86-64 guest contains its memory type registers (MTRRs), and a reboot
   resets them. Previously, a restored guest found its memory types disabled.
 - A reboot discards the addresses that the previous guest had looked up for rules with domain names.
+- If a disk or a vhost-user back end does not respond at the end of a VM, the overlays of the other
+  disks still receive the writes that the guest has not flushed. The same applies to a failed reboot.
 - A VM does not reboot while a vhost-user back end that violated the protocol or did not reply in time
   keeps its connection open, because it could write to the memory of the next guest. The VM stops
   with an error after 5 s.

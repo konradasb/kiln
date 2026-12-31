@@ -10,8 +10,8 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{mem, thread};
 
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::MEMORY_FILE;
@@ -26,8 +26,10 @@ use crate::hotplug::{self, LIST_DISKS, NO_DISKS, disk_with, hotplug_spec, only_i
 use crate::machine::spec_with_root;
 use crate::network_block_device::NetworkBlockDevice;
 use crate::network_namespace::enter_with_tap;
-use crate::overlays::{serving, start};
+use crate::overlays::{READ, empty_disk, serving, start, write};
+use crate::own_process::has_run_alone;
 use crate::restore::moved;
+use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome, save_paused};
 use crate::vsock::ask;
 
@@ -233,6 +235,50 @@ fn a_vm_continues_if_its_storage_does_not_respond_in_time() {
     vm.act(Action::Resume).unwrap();
     let read = "echo 3 >/proc/sys/vm/drop_caches; busybox head -c 4 /dev/vdb";
     assert_eq!(ask(&socket, read), "KILN\nexit 0\n");
+}
+
+/// The guest does not flush its write, so only Kiln knows where the overlay contains it.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_stuck_disk_does_not_affect_the_overlay_of_another_disk() {
+    // A dropped machine leaves its stuck disk open until the end of the process.
+    if has_run_alone() {
+        return;
+    }
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(1 << 20, 1 << 20);
+    let base = empty_disk("beside-stuck-base");
+    let [overlay, socket] = ["beside-stuck-overlay", "beside-stuck-socket"].map(ScratchFile::new);
+    let spec = serving(base.path(), overlay.path(), socket.path());
+    let mut with_stuck = spec.clone();
+    let stuck = DiskSpec::new(NetworkBlockDevice::path());
+    with_stuck.disks.push(stuck);
+    let mut vm = start(with_stuck);
+    let written = ask(socket.path(), &write("written"));
+    assert!(written.ends_with("exit 0\n"), "{written}");
+
+    thread::scope(|scope| {
+        let (sender, is_stuck) = channel();
+        // The kernel ends the threads of the disk only after the last response.
+        scope.spawn(move || {
+            let _stuck = served.lock().unwrap();
+            sender.send(()).unwrap();
+            thread::sleep(Duration::from_secs(9));
+        });
+        is_stuck.recv().unwrap();
+        let flush = "(echo KILN | dd of=/dev/vdc bs=512 conv=fsync,sync) \
+            </dev/null >/dev/null 2>&1 &";
+        ask(socket.path(), flush);
+        ask(socket.path(), "sleep 0.3");
+        vm.kill();
+    });
+    // The machine was dropped because of the stuck disk.
+    vm.act(Action::Start).unwrap_err();
+    drop(vm);
+
+    let _vm = start(spec);
+    assert_eq!(ask(socket.path(), READ), "written\nexit 0\n");
+    mem::forget(storage);
 }
 
 /// The guest writes directly to the eject register, because its kernel ejects a device only after

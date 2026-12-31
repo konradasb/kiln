@@ -18,7 +18,9 @@ use kiln_interrupts::InterruptRouter;
 use kiln_memory::GuestMemory;
 use kiln_passthrough::DmaSpace;
 use kiln_pci::{BarWindow, ConfigurationMemory, PciBus, Slot};
-use kiln_virtio::{Device, PausedTransport, PciTransport, PciTransportState, TransportHost};
+use kiln_virtio::{
+    Device, PausedTransport, PausingTransport, PciTransport, PciTransportState, TransportHost,
+};
 
 use host_devices::HostDevices;
 
@@ -35,7 +37,7 @@ use crate::events::EventSender;
 use crate::{Devices, MachineEvent};
 
 /// The time limit for all devices together to complete the requests of the guest.
-const REST_DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const REST_DEADLINE: Duration = Duration::from_secs(5);
 
 /// The parts that every machine has.
 pub(super) struct Board {
@@ -337,20 +339,7 @@ impl Board {
     ///
     /// Fails if a device exceeds the time limit. All devices resume in this case.
     pub(super) fn rest(&mut self) -> Result<Vec<RestingDevice>, MachineError> {
-        // All devices are stopped before the first wait.
-        let transports = mem::take(&mut self.transports);
-        let pausing: Vec<_> = transports
-            .into_iter()
-            .map(|(slot, transport)| (slot, transport.pause()))
-            .collect();
-        let deadline = Instant::now() + REST_DEADLINE;
-        let paused: Vec<_> = pausing
-            .into_iter()
-            .map(|(slot, transport)| {
-                let left = deadline.saturating_duration_since(Instant::now());
-                (slot, transport.wait(left))
-            })
-            .collect();
+        let paused = self.pause_transports(REST_DEADLINE);
         let stuck = paused.iter().find(|(_, result)| result.is_err());
         let Some(slot) = stuck.map(|(slot, _)| slot.number()) else {
             let resting = paused.into_iter().filter_map(|(slot, result)| {
@@ -368,6 +357,27 @@ impl Board {
             self.transports.push((slot, transport));
         }
         Err(MachineError::DeviceStuck { slot, device: None })
+    }
+
+    /// Pauses all virtio devices, and waits for them together for at most `limit`. The caller owns
+    /// the devices afterwards, in the order of the spec. The result is an error for each device
+    /// that still has requests.
+    pub(super) fn pause_transports(
+        &mut self,
+        limit: Duration,
+    ) -> Vec<(Slot, Result<PausedTransport, PausingTransport>)> {
+        // All devices are stopped before the first wait.
+        let transports = mem::take(&mut self.transports);
+        let pausing: Vec<_> = transports
+            .into_iter()
+            .map(|(slot, transport)| (slot, transport.pause()))
+            .collect();
+        let deadline = Instant::now() + limit;
+        let paused = pausing.into_iter().map(|(slot, transport)| {
+            let left = deadline.saturating_duration_since(Instant::now());
+            (slot, transport.wait(left))
+        });
+        paused.collect()
     }
 
     /// Allows the devices to drop the requests that they cannot complete at present. The guest must

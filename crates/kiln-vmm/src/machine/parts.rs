@@ -32,6 +32,10 @@ use crate::events::{EventSender, MachineEvents};
 use crate::snapshot::SnapshotTarget;
 use crate::vcpus::PAUSE_TIMEOUT;
 
+/// The time limit for the devices of a failed machine to complete their requests. A device that
+/// caused the failure has already exceeded a longer limit, and the others need far less time.
+pub(super) const RESCUE_DEADLINE: Duration = Duration::from_secs(1);
+
 /// The parts of a machine except the vCPUs. They do not depend on the state of the vCPUs.
 pub(crate) struct Parts {
     /// The spec, including all generated values.
@@ -222,10 +226,25 @@ impl Parts {
         Ok(())
     }
 
+    /// Like [`Self::reset`], but writes the data of the guest to the overlays after an error. The
+    /// machine is then dropped.
+    pub(super) fn reset_or_rescue(&mut self) -> Result<(), MachineError> {
+        let reset = self.reset();
+        reset.inspect_err(|_| self.rescue_disks(RESCUE_DEADLINE))
+    }
+
     /// Writes all data of the guest to the overlays, including data that the guest has not flushed.
     /// The devices must be at rest. This method waits for the completion.
     pub(super) fn write_disks(&self) -> Result<(), MachineError> {
-        let writers = self.io_devices.disks.iter().map(|disk| disk.disk_writer());
+        self.write_disks_except(&[])
+    }
+
+    /// Like [`Self::write_disks`], but leaves out the disks at these indexes, which need not be at
+    /// rest.
+    fn write_disks_except(&self, excluded: &[usize]) -> Result<(), MachineError> {
+        let disks = self.io_devices.disks.iter().enumerate();
+        let disks = disks.filter(|(index, _)| !excluded.contains(index));
+        let writers = disks.map(|(_, disk)| disk.disk_writer());
         let writers: Vec<_> = writers.filter(DiskWriter::has_changes).collect();
         if writers.is_empty() {
             return Ok(());
@@ -233,28 +252,38 @@ impl Parts {
         self.loader.write_disks(writers).wait()
     }
 
-    /// Writes all data of the guest to the overlays before the machine is dropped because of a vCPU
-    /// that does not pause. The vCPUs must have been interrupted, so that the guest submits no more
-    /// requests.
-    pub(super) fn rescue_disks(&mut self) {
+    /// Writes the data of the guest to the overlays before the machine is dropped because of an
+    /// error. The vCPUs must be paused or interrupted, so that the guest submits no more requests.
+    ///
+    /// The devices have the time `limit` to complete their requests. A disk that needs longer keeps
+    /// only the data that the guest has flushed. The other disks do not depend on this disk.
+    pub(super) fn rescue_disks(&mut self, limit: Duration) {
         if self.spec.disks.iter().all(|disk| disk.overlay.is_none()) {
             return;
         }
         self.board.abandon_requests();
-        let written = self.rest_devices().and_then(|_resting| self.write_disks());
-        if let Err(error) = written {
+        // The end of a stuck device can take long, so the disks are written before the devices end.
+        let paused = self.board.pause_transports(limit);
+        // The disks are the first devices of a machine.
+        let stuck = paused.iter().enumerate();
+        let stuck: Vec<_> = stuck
+            .filter(|(_, (_, result))| result.is_err())
+            .map(|(position, _)| position)
+            .collect();
+        if let Err(error) = self.write_disks_except(&stuck) {
             log::warn!("cannot write the last data of the guest to its overlays: {error}");
         }
     }
 
     /// Loads the boot files again, and sets the vCPUs to the entry point.
-    pub(super) fn boot(self, vcpus: PausedVcpus) -> Result<PausedMachine, MachineError> {
+    pub(super) fn boot(mut self, vcpus: PausedVcpus) -> Result<PausedMachine, MachineError> {
         // The number may have changed since the reset of the board.
         if let Some(controller) = self.board.processor_controller() {
             controller.reset();
         }
         self.loader.load_again(self.spec.cpu.count);
-        let entry = self.loader.wait()?;
+        let entry = self.loader.wait();
+        let entry = entry.inspect_err(|_| self.rescue_disks(RESCUE_DEADLINE))?;
         let vcpus = vcpus.reset(move |first| entry.apply(first))?;
         Ok(PausedMachine { vcpus, parts: self })
     }

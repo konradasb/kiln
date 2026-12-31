@@ -104,6 +104,8 @@ use crate::{PauseProgress, PausedVcpus, RunningVcpus};
 #[cfg(target_arch = "aarch64")]
 use aarch64 as architecture;
 use architecture::{PauseStart, end_pause};
+use board::REST_DEADLINE;
+use parts::RESCUE_DEADLINE;
 #[cfg(target_arch = "x86_64")]
 use x86_64 as architecture;
 
@@ -217,10 +219,11 @@ impl PausedMachine {
     /// # Errors
     ///
     /// Fails if a device does not come to rest, or if the boot files can no longer be read. The
-    /// machine is dropped in these cases.
+    /// machine is dropped in these cases, like in [`Self::turn_off`].
     pub(crate) fn restart(mut self) -> Result<Self, MachineError> {
-        self.parts.reset()?;
-        self.parts.io_devices.release_memory(&self.parts.spec)?;
+        self.parts.reset_or_rescue()?;
+        let released = self.parts.io_devices.release_memory(&self.parts.spec);
+        released.inspect_err(|_| self.parts.rescue_disks(RESCUE_DEADLINE))?;
         self.parts.boot(self.vcpus)
     }
 
@@ -229,12 +232,13 @@ impl PausedMachine {
     ///
     /// # Errors
     ///
-    /// Fails if a device does not come to rest. The machine is dropped in this case.
+    /// Fails if a device does not come to rest. The machine is dropped in this case, after the
+    /// writes of the guest have reached the overlays of the other disks.
     pub(crate) fn turn_off(mut self) -> Result<StoppedMachine, MachineError> {
         if let Some(console) = &mut self.parts.console {
             console.stop();
         }
-        self.parts.reset()?;
+        self.parts.reset_or_rescue()?;
         self.parts.write_disks()?;
         self.parts.io_devices.release_memory(&self.parts.spec)?;
         self.parts.loader.clear_memory();
@@ -384,7 +388,7 @@ impl RunningMachine {
         let vcpus = match paused {
             Ok(vcpus) => vcpus,
             Err(error) => {
-                self.parts.rescue_disks();
+                self.parts.rescue_disks(REST_DEADLINE);
                 return Err(error.into());
             }
         };

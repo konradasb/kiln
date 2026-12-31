@@ -72,7 +72,11 @@ impl NetworkBlockDevice {
     pub(crate) fn new() -> Self {
         let lock = File::create(lab_directory().join(LOCK_FILE)).unwrap();
         lock.lock().unwrap();
-        assert!(!Path::new(PATH).exists(), "{PATH} is already in use");
+        // A test whose process ends with a stuck disk cannot remove the module itself.
+        assert!(
+            !Path::new(PATH).exists() || removes_module(),
+            "{PATH} is already in use"
+        );
         assert!(modprobe(&["nbd", "nbds_max=1", "max_part=0"]));
         let device = Self {
             _lock: lock,
@@ -129,16 +133,23 @@ impl Drop for NetworkBlockDevice {
         for thread in self.threads.drain(..) {
             let _ = thread.join();
         }
-        // Host services open a changed device briefly.
-        let started = Instant::now();
-        while !modprobe(&["--remove", "--quiet", "nbd"]) {
-            if started.elapsed() > PATIENCE {
-                eprintln!("cannot remove the module nbd");
-                return;
-            }
-            thread::sleep(Duration::from_millis(20));
+        if !removes_module() {
+            eprintln!("cannot remove the module nbd");
         }
     }
+}
+
+/// Removes the module once nobody uses the device. Returns whether this succeeded.
+fn removes_module() -> bool {
+    // Host services open a changed device briefly.
+    let started = Instant::now();
+    while !modprobe(&["--remove", "--quiet", "nbd"]) {
+        if started.elapsed() > PATIENCE {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 /// Loads or removes a module. Returns whether the command succeeded.
