@@ -195,7 +195,10 @@ def _launch(
     # A pipe would break when this program ends before Kiln does.
     with tempfile.TemporaryFile() as messages:
         options.setdefault("stderr", messages)
-        process = subprocess.Popen(arguments, **options)
+        try:
+            process = subprocess.Popen(arguments, **options)
+        except OSError as error:
+            raise LaunchError(f"cannot start {arguments[0]}: {error}") from error
         try:
             _wait_until_it_serves(process, path, Deadline(patience))
         except BaseException as error:

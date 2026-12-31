@@ -5,7 +5,7 @@ import struct
 from enum import IntEnum
 from typing import Any, NoReturn
 
-from ._connection import Connection
+from ._connection import Connection, is_ended_by_peer
 from .errors import (
     AgentError,
     ConnectionLostError,
@@ -51,6 +51,18 @@ def send(connection: Connection, kind: Kind, content: bytes) -> None:
 def send_document(connection: Connection, kind: Kind, document: dict[str, Any]) -> None:
     """Sends a message with JSON content."""
     send(connection, kind, json.dumps(document, separators=(",", ":")).encode())
+
+
+def send_request(connection: Connection, request: dict[str, Any]) -> None:
+    """Sends a request, unless the agent has closed the connection.
+
+    The agent has then probably sent the reason, which the caller receives next.
+    """
+    try:
+        send_document(connection, Kind.REQUEST, request)
+    except OSError as error:
+        if not is_ended_by_peer(error):
+            raise
 
 
 def receive(connection: Connection) -> tuple[int, bytes]:

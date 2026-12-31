@@ -431,6 +431,11 @@ class LaunchTest(FakeTest):
         with self.assertRaisesRegex(kiln.LaunchError, "in time$"):
             self.launch("sleep", patience=0.1, stdout=subprocess.DEVNULL)
 
+    def test_launch_reports_a_missing_program(self) -> None:
+        with self.assertRaisesRegex(kiln.LaunchError, "cannot start /missing: ") as raised:
+            kiln.launch(self.directory / "api.sock", command=["/missing"])
+        self.assertIsInstance(raised.exception.__cause__, FileNotFoundError)
+
     def test_a_socket_can_begin_with_a_hyphen(self) -> None:
         command = [sys.executable, "-c", "import sys; sys.exit(' '.join(sys.argv[1:]))"]
         with self.assertRaisesRegex(kiln.LaunchError, "serve --socket=-web.sock$"):

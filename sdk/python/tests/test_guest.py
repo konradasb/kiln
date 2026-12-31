@@ -20,9 +20,10 @@ from fakes import FakeGuest, FakeTest, client_may_leave, connection_of
 
 import kiln
 from kiln._connection import Connection, Deadline
-from kiln._messages import MAX_CONTENT_SIZE, Kind
+from kiln._copies import copy_out
+from kiln._messages import MAX_CONTENT_SIZE, Kind, message_of
 from kiln.guest import open_port
-from kiln.guest_connection import GuestConnection
+from kiln.guest_connection import GuestConnection, connect_to_server
 
 
 def time_for_one_attempt() -> contextlib.AbstractContextManager[Any]:
@@ -201,6 +202,24 @@ class GuestConnectionTest(FakeTest):
         silent.patience = 0.05
         with self.assertRaises(TimeoutError):
             silent.connect(80)
+
+    def test_a_refusal_of_the_agent_can_precede_the_request(self) -> None:
+        def closed(answer: bytes) -> Connection:
+            client, server = socket.socketpair()
+            with server:
+                server.sendall(answer)
+            return connection_of(client, Deadline(10))
+
+        refused = message_of(Kind.REFUSED, b'{"reason":"failed","message":"too many connections"}')
+        target = str(self.directory / "copy")
+        for request in (
+            lambda connection: connect_to_server(connection, 80),
+            lambda connection: copy_out(connection, "/etc/hosts", target, None),
+        ):
+            with self.assertRaisesRegex(kiln.AgentError, "too many connections"):
+                request(closed(refused))
+            with self.assertRaisesRegex(kiln.AgentError, "ended early"):
+                request(closed(b""))
 
     def test_an_http_client_can_use_a_connection(self) -> None:
         def converse(guest: FakeGuest) -> None:

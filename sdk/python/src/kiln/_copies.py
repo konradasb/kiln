@@ -12,7 +12,16 @@ from collections.abc import Callable, Iterator
 from typing import Any, TypeGuard
 
 from ._connection import Connection, is_ended_by_peer
-from ._messages import MAX_CONTENT_SIZE, Kind, fail, read_document, receive, send, send_document
+from ._messages import (
+    MAX_CONTENT_SIZE,
+    Kind,
+    fail,
+    read_document,
+    receive,
+    send,
+    send_document,
+    send_request,
+)
 from .errors import AgentError, CopyTooLargeError
 
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
@@ -74,7 +83,7 @@ def copy_out(connection: Connection, source: str, target: str, max_size: int | N
     """Receives a file or directory from the guest."""
     name = _checked_name(posixpath.basename(posixpath.normpath(source)))
     with contextlib.closing(_Destination(target, name, max_size)) as destination:
-        send_document(connection, Kind.REQUEST, {"read_files": {"path": source}})
+        send_request(connection, {"read_files": {"path": source}})
         while True:
             kind, content = receive(connection)
             if kind == Kind.ENTRY:

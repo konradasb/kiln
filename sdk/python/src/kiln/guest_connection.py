@@ -20,7 +20,7 @@ from ._messages import (
     message_of,
     read_document,
     receive,
-    send_document,
+    send_request,
 )
 from .errors import AgentError, AgentTooOldError, ConnectionLostError
 
@@ -254,7 +254,7 @@ class _File(io.RawIOBase):
 def connect_to_server(connection: Connection, port: int) -> GuestConnection:
     """Requests a connection to a TCP port, and closes ``connection`` if that fails."""
     try:
-        send_document(connection, Kind.REQUEST, {"connect": {"port": port}})
+        send_request(connection, {"connect": {"port": port}})
         kind, content = receive(connection)
         if kind != Kind.CONNECTED:
             if kind == Kind.REFUSED and read_document(content).get("reason") == "invalid-request":

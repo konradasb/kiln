@@ -968,3 +968,6 @@ the release page on GitHub shows this text.
 - Go, Python and TypeScript SDK on macOS: a signal for a command in the guest, such as `SIGUSR1` or
   `SIGCONT`, has its number in Linux. Previously, `SIGCONT` stopped the command. On all hosts, the
   SDKs refuse 0 and real-time signals, which ended the command.
+- Python SDK: `launch` raises a `LaunchError` if the program does not exist, instead of a
+  `FileNotFoundError`. A connection to a port of the guest and a copy from it report the reason of
+  the agent if it refuses them early, instead of a `BrokenPipeError`.
