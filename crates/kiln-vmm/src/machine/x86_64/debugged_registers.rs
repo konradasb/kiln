@@ -39,48 +39,21 @@ impl Values {
     }
 
     /// Returns the value of a register, or `None` if the vCPU does not have it.
-    fn value(&self, name: &str) -> Option<u128> {
+    fn value(&mut self, name: &str) -> Option<u128> {
         if let Some(register) = extended_register(name) {
             return register.value(&self.extended);
         }
-        let (general, system) = (&self.general, &self.system);
-        let value = match name {
-            "rax" => general.rax,
-            "rbx" => general.rbx,
-            "rcx" => general.rcx,
-            "rdx" => general.rdx,
-            "rsi" => general.rsi,
-            "rdi" => general.rdi,
-            "rbp" => general.rbp,
-            "rsp" => general.rsp,
-            "r8" => general.r8,
-            "r9" => general.r9,
-            "r10" => general.r10,
-            "r11" => general.r11,
-            "r12" => general.r12,
-            "r13" => general.r13,
-            "r14" => general.r14,
-            "r15" => general.r15,
-            "rip" => general.rip,
-            "eflags" => general.rflags,
-            "cs" => system.cs.selector.into(),
-            "ss" => system.ss.selector.into(),
-            "ds" => system.ds.selector.into(),
-            "es" => system.es.selector.into(),
-            "fs" => system.fs.selector.into(),
-            "gs" => system.gs.selector.into(),
-            "fs_base" => system.fs.base,
-            "gs_base" => system.gs.base,
-            "k_gs_base" => self.kernel_gs_base,
-            "cr0" => system.cr0,
-            "cr2" => system.cr2,
-            "cr3" => system.cr3,
-            "cr4" => system.cr4,
-            "cr8" => system.cr8,
-            "efer" => system.efer,
-            _ => return None,
+        let system = &self.system;
+        let segment = match name {
+            "cs" => system.cs,
+            "ss" => system.ss,
+            "ds" => system.ds,
+            "es" => system.es,
+            "fs" => system.fs,
+            "gs" => system.gs,
+            _ => return self.place(name).map(|place| (*place).into()),
         };
-        Some(value.into())
+        Some(segment.selector.into())
     }
 
     /// Changes the value of a register. Returns whether a debugger can change it.
@@ -138,7 +111,7 @@ impl Values {
 pub(in crate::machine) fn debugged_registers(
     vcpu: &dyn Vcpu,
 ) -> Result<Registers, HypervisorError> {
-    let values = Values::read(vcpu)?;
+    let mut values = Values::read(vcpu)?;
     Registers::read(DEBUGGED_ARCHITECTURE, |name| Ok(values.value(name)))
 }
 
