@@ -23,6 +23,26 @@ fn a_new_back_end_continues_an_idle_disk() {
     assert_sector(&device, 1, 2);
 }
 
+/// The driver of a network card can enable only its control queue.
+#[test]
+fn a_device_without_data_queues_connects_again_and_stops() {
+    let path = socket("no-queues");
+    let back_end = TestBackEnd::start(&path, Service::Network, FEATURES);
+    let device = start(path.clone(), DeviceKind::Network);
+    let _ = device.stop();
+    device.resume(Vec::new());
+    drop(back_end);
+    // The device notices the loss at the next request, and cannot connect yet.
+    let _ = device.device.update_memory();
+    std::thread::sleep(PATIENCE);
+    let back_end = TestBackEnd::start(&path, Service::Network, FEATURES);
+    back_end.wait_for_connections(1);
+    drop(back_end);
+    let _ = device.device.update_memory();
+    std::thread::sleep(PATIENCE);
+    assert_eq!(device.stop().len(), 0);
+}
+
 #[test]
 fn a_new_back_end_repeats_only_the_requests_in_flight() {
     let path = socket("record");

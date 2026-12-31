@@ -268,6 +268,9 @@ impl SessionTask {
         {
             self.phase = Phase::Lost;
             self.shared.record_loss(back_end.connection.give_up());
+        } else if self.phase == Phase::Serving {
+            // Without data queues, the back end has received no request.
+            self.phase = Phase::Resting;
         }
         self.shared.memory_updates.report(MemoryProgress::Unused);
     }
