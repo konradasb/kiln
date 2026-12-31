@@ -320,6 +320,25 @@ fn a_client_gets_all_that_the_vm_said_before_its_end() {
 }
 
 #[test]
+fn a_client_that_ends_its_input_late_gets_the_last_data() {
+    let fixture = Fixture::new();
+    let mut client = fixture.client();
+    client.write_all(b"1").unwrap();
+    let mut vm = fixture.accept();
+    assert_eq!(read_exactly(&mut vm, 1), b"1");
+    let count = say_all_that_fits(&mut vm);
+    drop(vm);
+    client.conn.send_close_notify();
+    client.flush().unwrap();
+    // The gateway receives the end of the input during this time.
+    thread::sleep(Duration::from_millis(50));
+    let mut said = Vec::new();
+    client.read_to_end(&mut said).unwrap();
+    assert_eq!(said.len(), count);
+    fixture.finish();
+}
+
+#[test]
 fn a_client_gets_the_answer_of_a_vm_that_does_not_read_everything() {
     let fixture = Fixture::new();
     let mut client = fixture.client();

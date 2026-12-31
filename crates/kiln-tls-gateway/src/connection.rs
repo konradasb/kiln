@@ -262,8 +262,12 @@ impl Connection {
                 return Ok(Progress::None);
             }
             self.input = Input::Ended;
-            vm.shutdown(Shutdown::Write)?;
-            return Ok(Progress::Made);
+            return match vm.shutdown(Shutdown::Write) {
+                // macOS reports this if the VM has closed the connection. Its last data can still
+                // be on the way to the client.
+                Err(error) if error.kind() != ErrorKind::NotConnected => Err(error),
+                _ => Ok(Progress::Made),
+            };
         }
         match vm.write(&self.for_vm) {
             Ok(count) => {
