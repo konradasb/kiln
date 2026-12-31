@@ -148,8 +148,11 @@ impl Vm {
         confine_with_helper(&self.spec, confinement, confine)
     }
 
-    /// Replaces the spec. The machine has its own copy for snapshots and children, so both copies
-    /// must be changed together, and only by this method.
+    /// Replaces the spec after a change of a setting. The machine has its own copy for snapshots
+    /// and children, so this method changes both.
+    ///
+    /// In the other direction, the machine itself changes its disks in a fork or a merge of layers,
+    /// and its devices in hotplug. The callers of these operations copy the result to `self.spec`.
     fn set_spec(&mut self, spec: VmSpec) {
         if let Some(parts) = self.parts_mut() {
             parts.set_spec(spec.clone());
