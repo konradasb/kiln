@@ -1,7 +1,7 @@
 //! A timer with which the kernel ends this process.
 //!
 //! No thread of the process has to run for this. The interval timer of the process sends `SIGALRM`,
-//! which ends the process, because Kiln has no handler for it. A forked process does not inherit
+//! whose default action ends the process. A forked process does not inherit
 //! the timer.
 #![expect(unsafe_code, reason = "interval timers have no safe interface")]
 
@@ -11,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use libc::{itimerval, suseconds_t, time_t, timeval};
+use nix::sys::signal::{SigSet, Signal};
 
 /// The longest time that the kernel accepts in seconds, about three years.
 const MAX_SECONDS: time_t = 100_000_000;
@@ -30,6 +31,7 @@ impl KillTimer {
     /// Starts a timer.
     pub(crate) fn start(time: Duration) -> io::Result<Self> {
         let mut current = CURRENT.lock().unwrap_or_else(PoisonError::into_inner);
+        accept_alarm()?;
         let seconds = time_t::try_from(time.as_secs()).unwrap_or(MAX_SECONDS);
         // A value of zero would disarm the timer.
         let microseconds = suseconds_t::try_from(time.subsec_micros()).unwrap_or_default();
@@ -53,6 +55,17 @@ impl Drop for KillTimer {
             });
         }
     }
+}
+
+/// Lets `SIGALRM` end this process. The program that has started Kiln can have ignored or blocked
+/// it, and a process inherits both.
+fn accept_alarm() -> io::Result<()> {
+    // SAFETY: the default action is not a function.
+    if unsafe { libc::signal(libc::SIGALRM, libc::SIG_DFL) } == libc::SIG_ERR {
+        return Err(io::Error::last_os_error());
+    }
+    // One thread that accepts the signal is sufficient.
+    Ok(SigSet::from(Signal::SIGALRM).thread_unblock()?)
 }
 
 /// Sets the interval timer of the process to expire once.
@@ -93,10 +106,14 @@ mod tests {
             let second = KillTimer::start(Duration::from_secs(60)).unwrap();
             thread::sleep(Duration::from_millis(100));
             drop(second);
+            // The program that starts Kiln can pass on both states.
+            // SAFETY: the action is not a function.
+            unsafe { libc::signal(libc::SIGALRM, libc::SIG_IGN) };
+            SigSet::from(Signal::SIGALRM).thread_block().unwrap();
             println!("survived");
             let _timer = KillTimer::start(Duration::from_millis(1)).unwrap();
             drop(first);
-            thread::sleep(Duration::from_secs(60));
+            thread::sleep(Duration::from_secs(5));
             return;
         }
         let output = Command::new(env::current_exe().unwrap())
