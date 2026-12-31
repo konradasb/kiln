@@ -9,6 +9,7 @@ use std::time::Duration;
 use kiln_test_files::TestDirectory;
 use kiln_tls::TestAuthority;
 use kiln_tls_gateway::{Gateway, VmPresence};
+use rustix::event::poll;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
 #[test]
@@ -21,6 +22,10 @@ fn a_gateway_without_file_descriptors_waits_before_it_accepts_again() {
     let mut gateway = Gateway::open(anywhere, &credentials, &socket).unwrap();
     let address = gateway.address().unwrap();
     let first = TcpStream::connect(address).unwrap();
+    // The host can report the connection to the client before the listener has it.
+    let mut listener: Vec<_> = gateway.files().take(1).collect();
+    assert_eq!(poll(&mut listener, None).unwrap(), 1);
+    drop(listener);
     let limit = getrlimit(Resource::Nofile);
     // The standard streams are open, so no further descriptor is available.
     let exhausted = Rlimit {
