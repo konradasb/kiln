@@ -3750,6 +3750,9 @@ This retries until a program in the guest listens on the port. After an abort, i
 not respond. The signal does not apply to the established connection. For a VM on another host, use
 `Client.connectToGuest`.
 
+As usual in Node.js, the connection ends when the guest ends its output. To write after that, set
+`allowHalfOpen` of the connection to `true`, and call `end` later.
+
 #### Parameters
 
 | Parameter | Type |

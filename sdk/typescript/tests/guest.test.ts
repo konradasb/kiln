@@ -77,6 +77,23 @@ describe("connections", () => {
     assert.equal((await connection.toArray()).join(""), "hello");
   });
 
+  test("a connection can outlive the output of the guest", async (t) => {
+    const received = new EventEmitter();
+    const socket = await serve(t, (connection) => {
+      connection.allowHalfOpen = true;
+      connection.once("data", async () => {
+        connection.end("connected\n");
+        received.emit("input", (await connection.toArray()).join(""));
+      });
+    });
+    const connection = await connectToGuest(socket, 80);
+    connection.allowHalfOpen = true;
+    const input = once(received, "input");
+    await once(connection.resume(), "end");
+    connection.end("late");
+    assert.deepEqual(await input, ["late"]);
+  });
+
   test("a failed connection reports the reason", async (t) => {
     const closed = await answering(t, "refused port-closed\n");
     const signal = AbortSignal.timeout(500);

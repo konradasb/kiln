@@ -35,6 +35,9 @@ export function vsockAt(path: string): GuestVsock {
  * {@link PortClosedError} if the guest is running, and with the reason of the signal if the guest does
  * not respond. The signal does not apply to the established connection. For a VM on another host, use
  * `Client.connectToGuest`.
+ *
+ * As usual in Node.js, the connection ends when the guest ends its output. To write after that, set
+ * `allowHalfOpen` of the connection to `true`, and call `end` later.
  */
 export function connectToGuest(
   vsock: string,
