@@ -124,9 +124,10 @@ pub struct Block {
     queue_sizes: Vec<u16>,
     /// The I/O statistics of each queue.
     counters: Vec<Arc<DiskCounters>>,
-    /// Wakes the task of each queue when another task has committed its writes. A single queue has
-    /// no event. The events exist before a driver activates the device, because the confined vCPU
-    /// thread that starts the tasks cannot create files.
+    /// Wakes the task of each queue when another task has committed its writes, or when a snapshot
+    /// has copied the sectors of held writes. A single queue has no event. The events exist before
+    /// a driver activates the device, because the confined vCPU thread that starts the tasks cannot
+    /// create files.
     commit_wakeups: Vec<Arc<Event>>,
     /// Wakes the task of each queue when a read from a disk server can continue. Without a server,
     /// there is no event. The events exist early for the same reason.

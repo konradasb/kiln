@@ -49,7 +49,8 @@ pub(crate) struct SharedOverlay {
     state: Mutex<State>,
     /// The lifetime of the overlay.
     lifetime: Lifetime,
-    /// Wakes the task of each queue after a commit that another task executed.
+    /// Wakes the task of each queue after a commit that another task executed, and when held writes
+    /// may be submitted. Empty for a single queue.
     wakeups: Vec<Arc<Event>>,
 }
 
@@ -204,10 +205,14 @@ impl Overlaid {
         wakeups: &[Arc<Event>],
     ) -> io::Result<Vec<Self>> {
         let mut in_use = file.in_use();
+        let guard = file.copy_guard();
+        if let Some(guard) = &guard {
+            guard.wake_tasks(wakeups);
+        }
         let state = State {
             overlay: file.take()?,
             below: file.below().cloned(),
-            guard: file.copy_guard(),
+            guard,
             committer: None,
             has_earlier_sync: file.has_earlier_sync(),
             queues: (0..count).map(|_| DurableRequests::default()).collect(),
@@ -235,8 +240,8 @@ impl Overlaid {
         }
     }
 
-    /// Returns the event that another task signals at the end of its commit, if there are other
-    /// tasks.
+    /// Returns the event that another task signals at the end of its commit, and a snapshot when
+    /// held writes may be submitted, if there are other tasks.
     pub(crate) fn wakeup(&self) -> Option<Arc<Event>> {
         self.shared.wakeups.get(self.index).cloned()
     }
@@ -248,8 +253,12 @@ impl Overlaid {
         state.below.as_ref().map(Settling::duplicate).transpose()
     }
 
-    /// Returns a descriptor that becomes readable when held writes may be submitted.
+    /// Returns a descriptor that becomes readable when held writes may be submitted. If there are
+    /// other tasks, [`Self::wakeup`] is signalled instead.
     pub(crate) fn copy_progress(&self) -> io::Result<Option<Event>> {
+        if !self.shared.wakeups.is_empty() {
+            return Ok(None);
+        }
         let state = self.shared.state();
         state.guard.as_ref().map(CopyGuard::duplicate).transpose()
     }

@@ -21,10 +21,11 @@ pub(super) const COMPLETION: Token = Token(1);
 /// The layer below the overlay is durable, or never will be.
 const SETTLEMENT: Token = Token(2);
 
-/// A snapshot has copied sectors that held writes wait for.
+/// A snapshot has copied sectors that held writes of the only queue wait for.
 const COPY_PROGRESS: Token = Token(3);
 
-/// The task of another queue has ended a commit, or a write to a block that this queue waits for.
+/// The task of another queue has ended a commit, or a write to a block that this queue waits for,
+/// or a snapshot has copied sectors that held writes wait for.
 const COMMIT: Token = Token(4);
 
 /// A read from a disk server can continue.
@@ -37,9 +38,10 @@ pub(super) struct QueueSources {
     _notifications: Source<Arc<Event>>,
     /// The layer below the overlay is durable, or never will be.
     _settlement: Option<Source<OwnedFd>>,
-    /// A snapshot has copied sectors that held writes wait for.
+    /// A snapshot has copied sectors that held writes of the only queue wait for.
     _copy_progress: Option<Source<Event>>,
-    /// The task of another queue has ended a commit, or a write that this queue waits for.
+    /// The task of another queue has ended a commit, or a write that this queue waits for, or a
+    /// snapshot has copied sectors that held writes wait for.
     _commits: Option<Source<Arc<Event>>>,
     /// A read from a disk server can continue.
     _fetched: Option<Source<Arc<Event>>>,

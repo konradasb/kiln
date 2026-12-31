@@ -30,7 +30,7 @@ pub struct CopyGuard(Arc<Shared>);
 struct Shared {
     /// The progress of the copy.
     progress: Mutex<Progress>,
-    /// Wakes the device when it can submit held writes.
+    /// Wakes the task of a device with a single queue when it can submit held writes.
     release: Event,
 }
 
@@ -41,6 +41,9 @@ struct Progress {
     uncopied: UncopiedSectors,
     /// Whether the device holds a write.
     has_held_writes: bool,
+    /// Wake the tasks of a device with several queues. Each task needs its own event, because on
+    /// macOS the first task that observes a signal takes it.
+    wakeups: Vec<Arc<Event>>,
 }
 
 /// The order of a write and the copy.
@@ -60,6 +63,7 @@ impl CopyGuard {
         let progress = Progress {
             uncopied,
             has_held_writes: false,
+            wakeups: Vec::new(),
         };
         Ok(Self(Arc::new(Shared {
             progress: Mutex::new(progress),
@@ -67,8 +71,14 @@ impl CopyGuard {
         })))
     }
 
-    /// Returns whether a write to `sectors` must wait. If so, the event of this guard is signalled
-    /// after the next step of the copy, and the device must check again.
+    /// Signals held writes to `wakeups`, the events of the tasks of a device with several queues,
+    /// instead of the event of this guard.
+    pub(crate) fn wake_tasks(&self, wakeups: &[Arc<Event>]) {
+        self.progress().wakeups = wakeups.to_vec();
+    }
+
+    /// Returns whether a write to `sectors` must wait. If so, the device is woken after the next
+    /// step of the copy, and must check again.
     pub(crate) fn order_write(&self, sectors: Range<u64>) -> WriteOrder {
         let mut progress = self.progress();
         if progress.uncopied.hold(sectors) {
@@ -114,11 +124,17 @@ impl CopyGuard {
     fn release(&self, mut progress: MutexGuard<'_, Progress>) {
         if progress.has_held_writes {
             progress.has_held_writes = false;
-            self.0.release.signal();
+            if progress.wakeups.is_empty() {
+                self.0.release.signal();
+            }
+            for wakeup in &progress.wakeups {
+                wakeup.signal();
+            }
         }
     }
 
-    /// Returns a new descriptor of the event that signals that held writes may be submitted.
+    /// Returns a new descriptor of the event that signals that held writes may be submitted. A
+    /// device with several queues uses [`Self::wake_tasks`] instead.
     pub(crate) fn duplicate(&self) -> io::Result<Event> {
         self.0.release.try_clone()
     }

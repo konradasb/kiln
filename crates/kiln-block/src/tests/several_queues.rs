@@ -109,6 +109,41 @@ fn the_driver_learns_the_number_of_queues() {
 }
 
 #[test]
+fn the_end_of_a_copy_releases_the_held_writes_of_all_queues() {
+    let image = Image::new();
+    let service = (QUEUES, IoMethod::Synchronous);
+    let mut guest = start(&image, Files::Overlay, service);
+    for sector in 0..4 {
+        submit(&mut guest, 0, sector, WRITE, sector);
+    }
+    guest.answers(0, 4);
+    let target = image.overlay().with_extension("copy");
+    // The tasks observe a signal at different times.
+    for round in 0..200 {
+        let queues = guest.stop();
+        let copy = guest.device.disk_copy(SnapshotBasis::ListedLayers).unwrap();
+        guest.device.guard_copy(copy.guard());
+        guest.resume(queues);
+        for queue in 0..QUEUES {
+            let sector = u64::try_from(queue).unwrap();
+            submit(&mut guest, queue, 0, WRITE, sector);
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while copy.guard().next_urgent().is_none() {
+            assert!(Instant::now() < deadline, "round {round}: no write is held");
+            thread::yield_now();
+        }
+        let file = File::create(&target).unwrap();
+        let written = write_copies(&[(&copy, &file)], |_| true).unwrap();
+        assert!(written.is_continue());
+        for queue in 0..QUEUES {
+            guest.answers(queue, 1);
+            assert_eq!(status(&guest, queue, 0), DONE, "round {round}");
+        }
+    }
+}
+
+#[test]
 fn all_queues_reach_the_same_disk() {
     for (files, service) in variants() {
         let image = Image::new();
