@@ -243,7 +243,7 @@ try_one() {
   try_copies
   try_end
 }
-export -f report expect in_guest in_resized_guest unpack start try_services try_vcpus \
+export -f report expect in_guest compare_clocks in_resized_guest unpack start try_services try_vcpus \
   try_memory try_devices try_copies try_end try_one
 
 # Tests one distribution in a network namespace.
