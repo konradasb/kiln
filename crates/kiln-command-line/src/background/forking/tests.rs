@@ -4,35 +4,18 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::{fs, thread};
 
-use kiln_api::HostProcess;
 use kiln_test_files::TestDirectory;
 use kiln_unix_socket::receive_with_files;
 use serde_json::json;
 
 use super::*;
+use crate::background::tests::running_vm;
 
 /// Returns a spec whose devices have IDs.
 fn spec(document: serde_json::Value) -> VmSpec {
     let mut spec: VmSpec = serde_json::from_value(document).unwrap();
     spec.name_devices();
     spec
-}
-
-/// Returns a running VM with the name `web`.
-fn running_vm(spec: VmSpec) -> Vm {
-    Vm {
-        name: "web".to_owned(),
-        state: VmState::Running,
-        stop: None,
-        panicked: false,
-        memory: None,
-        cpu: None,
-        deadline: None,
-        process: HostProcess { id: 1 },
-        addresses: BTreeMap::new(),
-        disks: BTreeMap::new(),
-        spec,
-    }
 }
 
 /// Returns the options of a fork without children.

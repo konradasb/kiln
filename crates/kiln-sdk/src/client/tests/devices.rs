@@ -113,6 +113,28 @@ fn a_disk_for_a_vm_that_does_not_exist_leaves_no_overlay() {
     fs::remove_file(image).unwrap();
 }
 
+/// The file systems of macOS refuse such a path.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_disk_that_no_request_can_describe_leaves_no_overlay() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let (mut image, overlay) = (socket(), socket());
+    // JSON cannot contain this byte.
+    image.as_mut_os_string().push(OsStr::from_bytes(b"\xff"));
+    fs::write(&image, "image").unwrap();
+    let disk = DiskSpec {
+        id: Some("data".to_owned()),
+        overlay: Some(overlay.clone()),
+        ..DiskSpec::new(&image)
+    };
+    let error = Client::new(socket()).add_disk("web", disk).unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)), "{error}");
+    assert!(!overlay.exists());
+    fs::remove_file(image).unwrap();
+}
+
 /// The limit of open files applies to a whole process, so the test repeats itself in a new one.
 #[test]
 fn an_overlay_that_cannot_be_opened_twice_is_removed() {

@@ -299,15 +299,35 @@ fn check_not_migrated(name: &str, stop: Option<&Stop>) -> Result<(), Failure> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
     use std::os::unix::net::UnixListener;
     use std::time::Instant;
 
+    use kiln_api::HostProcess;
+    use kiln_spec::VmSpec;
     use kiln_test_files::TestDirectory;
     use serde_json::json;
 
     use super::*;
+
+    /// Returns a running VM with the name `web`.
+    pub(crate) fn running_vm(spec: VmSpec) -> Vm {
+        Vm {
+            name: "web".to_owned(),
+            state: VmState::Running,
+            stop: None,
+            panicked: false,
+            memory: None,
+            cpu: None,
+            deadline: None,
+            process: HostProcess { id: 1 },
+            addresses: BTreeMap::new(),
+            disks: BTreeMap::new(),
+            spec,
+        }
+    }
 
     #[test]
     fn a_migrated_vm_does_not_start_after_the_end_of_its_process() {

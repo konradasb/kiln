@@ -352,11 +352,28 @@ impl VmClient {
 
 /// Sends a request, and repeats it once if the connection breaks. This occurs if the process is
 /// just ending, and the second attempt then reports its absence. All requests are idempotent.
+///
+/// The error of a second attempt that sent nothing says nothing about the first one, so the result
+/// is then the error of the first one.
 fn ask<T>(request: impl Fn() -> Result<T, ClientError>) -> Result<T, ClientError> {
     match request() {
-        Err(ClientError::Interrupted(_)) => request(),
+        Err(ClientError::Interrupted(first)) => request().map_err(|second| {
+            if is_unsent(&second) {
+                ClientError::Interrupted(first)
+            } else {
+                second
+            }
+        }),
         result => result,
     }
+}
+
+/// Returns whether the client could not prepare the request, so the VM has not received it.
+fn is_unsent(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Overlay { .. } | ClientError::InvalidRequest(_)
+    )
 }
 
 /// Converts the absence of the process to success, for a request with nothing left to do.
@@ -378,8 +395,35 @@ pub(crate) fn is_gone(error: &ClientError) -> bool {
     )
 }
 
-/// Returns whether the VM certainly has no use for the new files in a failed request: it has
-/// refused the request, or it has no process. After any other error, the VM may use the files.
+/// Returns whether the VM certainly has no use for the new files in a failed request: it has not
+/// received or has refused the request, or it has no process. After any other error, the VM may use
+/// the files.
 pub(crate) fn leaves_files_unused(error: &ClientError) -> bool {
-    matches!(error, ClientError::Problem(_)) || is_gone(error)
+    matches!(error, ClientError::Problem(_)) || is_unsent(error) || is_gone(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[test]
+    fn a_failure_before_a_repeated_request_does_not_hide_the_first_one() {
+        let interrupted = || ClientError::Interrupted(io::ErrorKind::ConnectionReset.into());
+        let unsent = || ClientError::Overlay {
+            path: "/merged".into(),
+            source: io::ErrorKind::InvalidInput.into(),
+        };
+        let ask_with = |errors: Vec<ClientError>| {
+            let errors = RefCell::new(errors.into_iter());
+            ask(|| Err::<(), _>(errors.borrow_mut().next().unwrap())).unwrap_err()
+        };
+        assert!(leaves_files_unused(&ask_with(vec![unsent()])));
+        // The VM may have received the first request.
+        assert!(!leaves_files_unused(&ask_with(vec![
+            interrupted(),
+            unsent()
+        ])));
+    }
 }

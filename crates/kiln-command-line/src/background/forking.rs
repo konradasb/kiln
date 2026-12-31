@@ -26,9 +26,10 @@ use super::{BackgroundVm, PATIENCE};
 use crate::failure::Failure;
 use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::{Claim, RuntimeDirectory};
+use crate::vm_client::is_gone;
 use child_networks::check_networks;
 use new_child::NewVm;
-use new_overlays::NewOverlays;
+use new_overlays::{NewOverlays, ParentNow};
 
 pub(crate) use child_networks::ChildNetworks;
 
@@ -143,10 +144,14 @@ impl BackgroundVm {
         // The VM may have new overlays even after a failed fork. Only its process knows: the record
         // still has the old ones.
         let now = match &forked {
-            Ok(forks) => Some(forks.vm.spec.clone()),
-            Err(_) => self.client.vm(PATIENCE).ok().map(|vm| vm.spec),
+            Ok(forks) => ParentNow::Uses(Box::new(forks.vm.spec.clone())),
+            Err(_) => match self.client.vm(PATIENCE) {
+                Ok(vm) => ParentNow::Uses(Box::new(vm.spec)),
+                Err(error) if is_gone(&error) => ParentNow::Ended,
+                Err(_) => ParentNow::Unknown,
+            },
         };
-        if own.settle(&mut recorded.spec, now.as_ref())
+        if own.settle(&mut recorded.spec, &now)
             && let Err(failure) = self.directory.write_vm(recorded)
         {
             // The overlays of the children are removed, so their processes must end first.

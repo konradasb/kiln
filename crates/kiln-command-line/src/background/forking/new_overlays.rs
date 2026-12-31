@@ -26,6 +26,17 @@ fn no_place(disk: &DiskSpec) -> Failure {
     }
 }
 
+/// What a VM does after its fork.
+#[derive(Debug)]
+pub(super) enum ParentNow {
+    /// It uses the overlays in this spec, which its process has reported.
+    Uses(Box<VmSpec>),
+    /// Its process has ended, and can no longer write to an overlay.
+    Ended,
+    /// Its process does not respond, and could still complete the fork.
+    Unknown,
+}
+
 /// The new overlays of one VM. Their files are removed on drop, unless they are kept.
 #[derive(Debug, Default)]
 pub(super) struct NewOverlays {
@@ -73,12 +84,11 @@ impl NewOverlays {
     }
 
     /// Records in the spec of a VM which of these overlays it uses now, and removes the others.
-    /// `now` is the spec that the VM process reports, if it responds. This method uses only the
-    /// choice between the new and the old overlay from it. Returns whether the spec has changed.
+    /// From the spec that the VM process reports, this method uses only the choice between the new
+    /// and the old overlay. Returns whether the spec has changed.
     ///
-    /// Without a response, an empty overlay remains, but is not recorded. The VM process could
-    /// still complete the fork and write to it.
-    pub(super) fn settle(mut self, recorded: &mut VmSpec, now: Option<&VmSpec>) -> bool {
+    /// While the state of the VM is unknown, an empty overlay remains, but is not recorded.
+    pub(super) fn settle(mut self, recorded: &mut VmSpec, now: &ParentNow) -> bool {
         let mut has_changed = false;
         for disk in &mut recorded.disks {
             let id = disk.id.clone().unwrap_or_default();
@@ -86,17 +96,21 @@ impl NewOverlays {
             let Some(OverlayLocation::File(new)) = self.locations.get(&id) else {
                 continue;
             };
-            let now = now.and_then(|spec| spec.disks.iter().find(|now| now.id == disk.id));
-            let is_used = match now {
+            let reported = match now {
+                ParentNow::Uses(spec) => spec.disks.iter().find(|now| now.id == disk.id),
+                ParentNow::Ended | ParentNow::Unknown => None,
+            };
+            let is_used = match (reported, now) {
                 // Another client can have forked the VM since, which makes the overlay a layer.
-                Some(now) => now
+                (Some(now), _) => now
                     .overlay
                     .iter()
                     .chain(&now.layers)
                     .any(|used| used == new),
-                // The state is unknown. An overlay with data must not be lost.
-                None if fs::metadata(new).is_ok_and(|file| file.len() > 0) => true,
-                None => {
+                // An overlay with data must not be lost.
+                (None, _) if fs::metadata(new).is_ok_and(|file| file.len() > 0) => true,
+                (None, ParentNow::Ended) => false,
+                (None, ParentNow::Uses(_) | ParentNow::Unknown) => {
                     log::warn!(
                         "the VM did not say whether it uses {}, so Kiln keeps the file",
                         new.display()
@@ -189,21 +203,26 @@ mod tests {
         let mut parent = spec(&directory.join("web.overlay"));
         let before = parent.clone();
         let new = directory.join("web.overlay.1");
-        let settle = |parent: &mut VmSpec, content: &str| {
+        let settle = |parent: &mut VmSpec, content: &str, now: ParentNow| {
             let mut own = NewOverlays::default();
             own.create(parent, None, &mut OverlayNames::default())
                 .unwrap();
             fs::write(&new, content).unwrap();
-            own.settle(parent, None)
+            own.settle(parent, &now)
         };
 
         // The VM can still switch to the empty one.
-        assert!(!settle(&mut parent, ""));
+        assert!(!settle(&mut parent, "", ParentNow::Unknown));
         assert_eq!(parent, before);
         assert!(new.exists());
         fs::remove_file(&new).unwrap();
 
-        assert!(settle(&mut parent, "data"));
+        // Without its process, it cannot.
+        assert!(!settle(&mut parent, "", ParentNow::Ended));
+        assert_eq!(parent, before);
+        assert!(!new.exists());
+
+        assert!(settle(&mut parent, "data", ParentNow::Ended));
         assert_eq!(parent.disks[0].overlay.as_ref(), Some(&new));
         assert!(new.exists());
         fs::remove_dir_all(directory).unwrap();
@@ -230,14 +249,14 @@ mod tests {
         let mut now = parent.clone();
         now.disks[0].overlay = Some("/etc/shadow".into());
         now.disks[0].layers.clear();
-        assert!(!own.settle(&mut parent, Some(&now)));
+        assert!(!own.settle(&mut parent, &ParentNow::Uses(now.clone().into())));
         assert_eq!(parent, spec(&path("web.overlay.7")));
         assert!(!path("web.overlay.2").exists());
 
         let mut own = NewOverlays::default();
         own.create(&parent, None, names).unwrap();
         now.disks[0].overlay = Some(path("web.overlay.4"));
-        assert!(own.settle(&mut parent, Some(&now)));
+        assert!(own.settle(&mut parent, &ParentNow::Uses(now.clone().into())));
         assert_eq!(parent.disks[0].overlay, Some(path("web.overlay.4")));
         let layers = [PathBuf::from("/first"), path("web.overlay.7")];
         assert_eq!(parent.disks[0].layers, layers);
@@ -248,7 +267,7 @@ mod tests {
         own.create(&parent, None, names).unwrap();
         now.disks[0].overlay = Some(path("web.overlay.6"));
         now.disks[0].layers = vec![path("web.overlay.5")];
-        assert!(own.settle(&mut parent.clone(), Some(&now)));
+        assert!(own.settle(&mut parent.clone(), &ParentNow::Uses(now.into())));
         assert!(path("web.overlay.5").exists());
 
         let mut child = parent.clone();

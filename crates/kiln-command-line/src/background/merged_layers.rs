@@ -41,8 +41,24 @@ impl BackgroundVm {
             merge(&disk.layers, merged, signals)?;
             disk.layers.len()
         };
+        self.replace_merged_layers(disk, count, merged)
+    }
+
+    /// Makes the VM use the file `merged` in place of the lowest `count` layers of a disk. Removes
+    /// the file after a failure, unless the VM may use it.
+    fn replace_merged_layers(
+        &self,
+        disk: &DiskSpec,
+        count: usize,
+        merged: &Path,
+    ) -> Result<(), Failure> {
         // A fork replaces the layers too, in the process and in the record.
         let _change = self.begin_change().inspect_err(|_| remove_unused(merged))?;
+        // The process keeps the merged layer, so the record must be able to contain it.
+        let is_writable = self
+            .recorded()
+            .and_then(|recorded| self.directory.check_writable(&recorded));
+        is_writable.inspect_err(|_| remove_unused(merged))?;
         // A VM that has stopped in the meantime has lost its temporary overlays, and must not start
         // with their content. The request then fails.
         let is_in_use = count > disk.layers.len() || !self.has_stopped();
@@ -232,8 +248,30 @@ fn disk_to_merge<'spec>(
 #[cfg(test)]
 mod tests {
     use kiln_spec::LayerServerSpec;
+    use kiln_test_files::TestDirectory;
 
     use super::*;
+    use crate::background::tests::running_vm;
+    use crate::runtime_directory::RuntimeDirectory;
+
+    #[test]
+    fn a_vm_whose_record_cannot_change_keeps_its_layers() {
+        let files = TestDirectory::new("merged-layers");
+        let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+        let claim = directory.clone().claim().unwrap();
+        let recorded = running_vm(spec(&[2]));
+        directory.write_vm(&recorded).unwrap();
+        // A directory in place of the new record simulates a full file system.
+        fs::create_dir(files.join("runtime/web/vm.json.new")).unwrap();
+        let merged = files.join("merged");
+        fs::write(&merged, "merged").unwrap();
+        let vm = BackgroundVm::new(directory);
+        let replaced = vm.replace_merged_layers(&recorded.spec.disks[0], 2, &merged);
+        let code = replaced.unwrap_err().code;
+        assert_eq!(code, ErrorCode::RuntimeDirectoryNotUsable);
+        assert!(!merged.exists());
+        drop(claim);
+    }
 
     /// Returns a spec with disks with these numbers of layers.
     fn spec(layer_counts: &[usize]) -> VmSpec {

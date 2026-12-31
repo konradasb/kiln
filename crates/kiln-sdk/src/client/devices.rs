@@ -56,7 +56,10 @@ impl Client {
         } = open_disk(disk)?;
         let added = self.add_disk_with_files(name, request);
         // After any other error, the VM may use the overlay.
-        let is_unused = matches!(added, Err(Error::Problem(_) | Error::NotConnected { .. }));
+        let is_unused = matches!(
+            added,
+            Err(Error::Problem(_) | Error::NotConnected { .. } | Error::InvalidRequest(_))
+        );
         if let Some(path) = new_overlay.filter(|_| is_unused)
             && let Err(error) = fs::remove_file(&path)
         {
