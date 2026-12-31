@@ -56,18 +56,20 @@ impl Account {
     fn find_of_image(text: &str, databases: &Databases) -> Result<Self, ServiceError> {
         let (user, group) = text.split_once(':').unwrap_or((text, ""));
         let user = if user.is_empty() { "root" } else { user };
-        let mut account = match (Self::find(user, databases), user.parse()) {
-            (Err(_), Ok(number)) => databases
-                .user(|entry| entry.user == number)
-                .unwrap_or(Self {
-                    user: number,
-                    name: number.to_string(),
-                    ..Self::root()
-                }),
+        let mut account = match (Self::find(user, databases), id_of(user)) {
+            (Err(_), Some(number)) => {
+                databases
+                    .user(|entry| entry.user == number)
+                    .unwrap_or(Self {
+                        user: number,
+                        name: number.to_string(),
+                        ..Self::root()
+                    })
+            }
             (result, _) => result?,
         };
         if !group.is_empty() {
-            let number = databases.group(group).or_else(|| group.parse().ok());
+            let number = databases.group(group).or_else(|| id_of(group));
             account.group = number.ok_or_else(|| absent("group", group))?;
             // As in Docker, an explicit group replaces the memberships of the user.
             account.groups = vec![account.group];
@@ -93,6 +95,12 @@ impl Account {
             home: "/".to_owned(),
         }
     }
+}
+
+/// Parses a user or group ID. The kernel has no ID 4294967295: in the system calls that change the
+/// user, it means that the process keeps its user, which is root.
+pub(crate) fn id_of(text: &str) -> Option<u32> {
+    text.parse().ok().filter(|id| *id != u32::MAX)
 }
 
 /// Returns the error for a user or a group that does not exist.
@@ -140,7 +148,7 @@ impl Databases {
                 continue;
             };
             let is_member = members.split(',').any(|member| member == account.name);
-            if let (true, Ok(id)) = (is_member, id.parse())
+            if let (true, Some(id)) = (is_member, id_of(id))
                 && !account.groups.contains(&id)
             {
                 account.groups.push(id);
@@ -154,7 +162,7 @@ impl Databases {
         let mut lines = self.groups.lines().map(|line| line.split(':'));
         let mut fields =
             lines.find_map(|mut fields| (fields.next() == Some(name)).then_some(fields))?;
-        fields.nth(1)?.parse().ok()
+        id_of(fields.nth(1)?)
     }
 }
 
@@ -163,8 +171,8 @@ impl Databases {
 fn user_of_line(line: &str) -> Option<Account> {
     let mut fields = line.split(':');
     let name = fields.next().filter(|name| !name.is_empty())?;
-    let user = fields.nth(1)?.parse().ok()?;
-    let group = fields.next()?.parse().ok()?;
+    let user = id_of(fields.nth(1)?)?;
+    let group = id_of(fields.next()?)?;
     let home = fields.nth(1).filter(|home| !home.is_empty());
     Some(Account {
         name: name.to_owned(),
@@ -180,8 +188,10 @@ mod tests {
     use super::*;
 
     const SOME_USERS: &str = "root:x:0:0:root:/root:/bin/sh\n\
-        web:x:1000:100:Web,,,:/home/web:/bin/sh\nnobody:x:65534:65534:::\nbroken:x:one\n";
-    const SOME_GROUPS: &str = "root:x:0:root\nusers:x:100:\nwheel:x:10:root,web\nold:x:11:webb\n";
+        web:x:1000:100:Web,,,:/home/web:/bin/sh\nnobody:x:65534:65534:::\nbroken:x:one\n\
+        keep:x:4294967295:0::/:/bin/sh\n";
+    const SOME_GROUPS: &str =
+        "root:x:0:root\nusers:x:100:\nwheel:x:10:root,web\nall:x:4294967295:web\nold:x:11:webb\n";
 
     fn databases() -> Databases {
         Databases {
@@ -202,7 +212,7 @@ mod tests {
 
     #[test]
     fn invalid_lines_are_ignored() {
-        for name in ["", "we", "broken", "x"] {
+        for name in ["", "we", "broken", "keep", "x"] {
             Account::find(name, &databases()).unwrap_err();
         }
     }
@@ -234,7 +244,11 @@ mod tests {
         assert_eq!(ids("web:77"), (1000, vec![77], home("/home/web")));
         assert_eq!(ids("5000"), (5000, vec![0], home("/")));
         assert_eq!(ids("5000:users"), (5000, vec![100], home("/")));
-        for text in ["other", "web:other", "-1", "4294967296"] {
+        let none = ["4294967295", "web:4294967295", "4294967295:1000"];
+        for text in ["other", "web:other", "-1", "4294967296"]
+            .into_iter()
+            .chain(none)
+        {
             Account::find_of_image(text, &databases()).unwrap_err();
         }
         // A command has the same format, but an empty user is an error.

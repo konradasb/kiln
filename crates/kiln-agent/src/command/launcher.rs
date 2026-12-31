@@ -20,7 +20,7 @@ use rustix::fs::fchown;
 use rustix::process::{Gid, Uid, ioctl_tiocsctty, setsid};
 use rustix::thread::{set_thread_groups, set_thread_res_gid, set_thread_res_uid};
 
-use crate::accounts::Account;
+use crate::accounts::{Account, id_of};
 
 /// The first argument of a launcher process.
 pub(crate) const WORD: &str = "become-command";
@@ -143,7 +143,7 @@ fn give_streams_to(user: Uid) {
 
 /// Parses a user or group ID.
 fn number(text: &std::ffi::OsStr) -> io::Result<u32> {
-    let number = text.to_str().and_then(|text| text.parse().ok());
+    let number = text.to_str().and_then(id_of);
     number.ok_or_else(|| io::ErrorKind::InvalidInput.into())
 }
 

@@ -1085,3 +1085,4 @@ the release page on GitHub shows this text.
 - An error message from a guest is always printed as one line.
 - `kiln exec --terminal=always` and the SDKs end a command with a terminal when its input ends without
   a line feed. Before, a command such as `cat` waited forever. This requires the new guest agent.
+- The guest agent refuses the user and group ID 4294967295, which Linux does not support.
