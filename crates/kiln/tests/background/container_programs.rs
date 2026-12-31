@@ -11,6 +11,7 @@ use kiln_lab_files::{
 };
 use kiln_oci_image::verification::MemoryImage;
 use kiln_registry::verification::{TestRegistry, serve_image};
+use kiln_test_files::TestDirectory;
 use kiln_unified_kernel::files::efi_program;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -108,6 +109,32 @@ fn a_snapshot_of_a_vm_in_the_foreground_has_its_initramfs() {
     let again = ["exec", "restored", "--", "echo", "again"];
     assert_eq!(user.kiln(&again), "again\n");
     user.kiln(&["rm", "--force", "web", "restored"]);
+    assert_eq!(vms_with_files(&user), 0);
+}
+
+/// Such a VM has no record in the image store, which several runtime directories can share.
+#[test]
+#[ignore = "needs a lab host"]
+fn another_runtime_directory_keeps_the_files_of_a_vm_in_the_foreground() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let script = "echo READY; exec sleep 1000";
+    let (mut kiln, _output) = start(&user, &["--name=web"], script);
+    let initramfs = user.directory.join("images/vms/web/initramfs.cpio");
+    let original = fs::read(&initramfs).unwrap();
+    let service = TestDirectory::new("service");
+    for (arguments, code) in [
+        (&["rm", "web"][..], "KILN-E0403"),
+        (&["run", "--name=web", IMAGE, "true"], "KILN-E0305"),
+    ] {
+        let mut command = user.command(arguments);
+        command.env("XDG_RUNTIME_DIR", &*service);
+        let outcome = Outcome::of(command);
+        assert!(outcome.error.contains(code), "{outcome:?}");
+        assert_eq!(fs::read(&initramfs).unwrap(), original);
+    }
+    user.kiln(&["rm", "--force", "web"]);
+    end_of(&mut kiln).unwrap();
     assert_eq!(vms_with_files(&user), 0);
 }
 

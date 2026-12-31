@@ -308,7 +308,15 @@ impl ImageVm {
         let files = self.files()?;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
             files.write(Some(&self.initramfs))?;
-            Ok(|| files.remove_after_failure())
+            // The process of the VM inherits the lock, and this process releases it on return.
+            let lock = match self.lifetime {
+                Lifetime::OfParent => files.lock_for_child_process(),
+                Lifetime::OfVm => None,
+            };
+            Ok(|| {
+                drop(lock);
+                files.remove_after_failure();
+            })
         });
         Ok(created?.with_signals(signals))
     }

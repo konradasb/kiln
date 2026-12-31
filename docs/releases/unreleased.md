@@ -1119,3 +1119,5 @@ the release page on GitHub shows this text.
   mount point.
 - A VM that loads its memory from a server no longer ends if the guest releases a vCPU that waits for
   the server for more than 5 s.
+- A command with another runtime directory, such as `sudo kiln rm web` outside a login session, no
+  longer removes or replaces the initramfs of a running VM in the foreground with the same name.

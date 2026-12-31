@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
 use kiln_spec::{DiskSpec, VmSpec};
+use rustix::io::{FdFlags, fcntl_setfd};
 
 use super::ROOT_DISK;
 use crate::background::check_unneeded;
@@ -212,11 +213,21 @@ impl VmFiles {
     ///
     /// The directory of an earlier VM can remain, for example if a command was killed. It is
     /// replaced, unless it contains data, the record of a VM in another runtime directory, or the
-    /// initramfs of a child of a fork.
+    /// initramfs of a child of a fork or of a running VM.
     pub(super) fn write(&self, initramfs: Option<&[u8]>) -> Result<(), Failure> {
         let directory = self.directory();
         if directory.exists() {
             check_unneeded(self)?;
+        }
+        if self.is_locked() {
+            return Err(Failure {
+                code: ErrorCode::NameTaken,
+                detail: format!(
+                    "a VM on another host or in another runtime directory uses {}",
+                    directory.display()
+                ),
+                fix: Some("choose another `--name`".to_owned()),
+            });
         }
         let overlays = self.overlays();
         let overlays = overlays.map_err(|error| not_usable(&directory, &error))?;
@@ -252,11 +263,31 @@ impl VmFiles {
         }
     }
 
-    /// Returns whether a running VM uses one of the overlays. It can have another runtime
-    /// directory, or be on another host.
+    /// Locks the initramfs for the next process that this process starts.
+    ///
+    /// A VM in the foreground has no record in the store, and its overlay has no name. Without the
+    /// lock, a command with another runtime directory could remove or replace the initramfs, which
+    /// a snapshot needs. Returns `None` if the file system has no locks.
+    pub(super) fn lock_for_child_process(&self) -> Option<File> {
+        let path = self.initramfs();
+        let lock = || {
+            let file = File::options().read(true).write(true).open(&path)?;
+            file.try_lock()?;
+            fcntl_setfd(&file, FdFlags::empty())?;
+            io::Result::Ok(file)
+        };
+        lock()
+            .inspect_err(|error| log::debug!("cannot lock {}: {error}", path.display()))
+            .ok()
+    }
+
+    /// Returns whether a running VM uses the initramfs or one of the overlays. It can have another
+    /// runtime directory, or be on another host.
     pub(crate) fn is_locked(&self) -> bool {
-        self.overlays()
-            .is_ok_and(|overlays| overlays.iter().any(|overlay| is_locked(overlay)))
+        is_locked(&self.initramfs())
+            || self
+                .overlays()
+                .is_ok_and(|overlays| overlays.iter().any(|overlay| is_locked(overlay)))
     }
 
     /// Removes the files, but not a record. If a child of a fork has used the files after the
@@ -272,10 +303,10 @@ impl VmFiles {
     }
 }
 
-/// Returns whether a VM uses an overlay. An overlay whose lock cannot be checked counts as used.
-fn is_locked(overlay: &Path) -> bool {
+/// Returns whether a VM uses a file. A file whose lock cannot be checked counts as used.
+fn is_locked(file: &Path) -> bool {
     // NFS refuses an exclusive lock through a file that is open only for reading.
-    let file = match File::options().read(true).write(true).open(overlay) {
+    let file = match File::options().read(true).write(true).open(file) {
         Err(error) if error.kind() == ErrorKind::NotFound => return false,
         Err(_) => return true,
         Ok(file) => file,
@@ -418,6 +449,23 @@ mod tests {
         fs::remove_file(&second).unwrap();
         fs::create_dir(&second).unwrap();
         assert!(files.is_locked());
+    }
+
+    #[test]
+    fn a_locked_initramfs_is_not_replaced() {
+        let store = TestDirectory::new("locked-initramfs");
+        let files = VmFiles::of(ImageStore::new(store.to_path_buf()), "web");
+        files.write(Some(b"one")).unwrap();
+        let lock = files.lock_for_child_process().unwrap();
+        assert!(files.is_locked());
+        assert_eq!(
+            files.write(Some(b"two")).unwrap_err().code,
+            ErrorCode::NameTaken
+        );
+        assert_eq!(fs::read(files.initramfs()).unwrap(), b"one");
+        drop(lock);
+        files.write(Some(b"two")).unwrap();
+        assert_eq!(fs::read(files.initramfs()).unwrap(), b"two");
     }
 
     #[test]
