@@ -411,6 +411,15 @@ mod tests {
         ));
     }
 
+    /// KVM accepted the register, and then refused the saved state of the vCPU.
+    #[test]
+    #[ignore = "needs a lab host"]
+    fn a_system_register_in_the_wrong_list_is_refused() {
+        machine_state(include_bytes!(
+            "../regressions/machine_state/efer-in-the-model-specific-registers"
+        ));
+    }
+
     /// The restored machine has the initial registers. The input was found on aarch64.
     #[test]
     #[ignore = "needs a lab host"]

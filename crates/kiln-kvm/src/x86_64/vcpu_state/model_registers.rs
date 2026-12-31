@@ -18,6 +18,10 @@ const HYPER_V_CLOCKS: [u32; 2] = [0x4000_0010, 0x4000_0020];
 /// memory.
 const ASYNCHRONOUS_PAGE_FAULTS: u32 = 0x4b56_4d02;
 
+/// The registers `IA32_APIC_BASE` and `IA32_EFER`. KVM does not list them, because they belong to
+/// the system registers.
+const SYSTEM_REGISTERS: [u32; 2] = [0x1b, 0xc000_0080];
+
 /// Returns whether the guest has enabled notifications about missing memory.
 pub(super) fn has_asynchronous_page_faults(vcpu: &VcpuFd) -> bool {
     // KVM rejects the register if the processor model does not have this feature.
@@ -60,12 +64,16 @@ pub(super) fn read(vcpu: &VcpuFd, indexes: &[u32]) -> Result<Vec<ModelRegister>,
 ///
 /// # Errors
 ///
-/// Fails if KVM rejects a value, with two exceptions:
+/// Fails if a register belongs to the system registers. KVM would accept a value that contradicts
+/// them, and then refuse to restore the saved state of the vCPU.
+///
+/// Also fails if KVM rejects a value, with two exceptions:
 ///
 /// - A read-only register is accepted if it already has the value.
 /// - A register that does not exist on this host is accepted if its value is 0, because the guest
 ///   has not used it.
 pub(super) fn write(vcpu: &VcpuFd, registers: &[ModelRegister]) -> Result<(), HypervisorError> {
+    check(registers)?;
     // KVM interprets a write of 0 as a request for synchronisation with the VM.
     let clock = [TIME_STAMP_COUNTER, TIMER_DEADLINE].map(|index| ModelRegister { index, value: 0 });
     let registers: Vec<_> = clock.iter().chain(registers).copied().collect();
@@ -83,6 +91,17 @@ pub(super) fn write(vcpu: &VcpuFd, registers: &[ModelRegister]) -> Result<(), Hy
             }),
         }
     })
+}
+
+/// Checks that no register belongs to the system registers.
+fn check(registers: &[ModelRegister]) -> Result<(), HypervisorError> {
+    let is_system_register = |register: &ModelRegister| SYSTEM_REGISTERS.contains(&register.index);
+    if registers.iter().any(is_system_register) {
+        return Err(HypervisorError::InvalidState {
+            part: "list of model-specific registers",
+        });
+    }
+    Ok(())
 }
 
 /// Passes registers to KVM in batches of the maximum size. `hand_over` returns the number of
@@ -132,6 +151,17 @@ mod tests {
         let expected: Vec<_> = (0..600).filter(|index| !is_refused(*index)).collect();
         assert_eq!(taken, expected);
         assert_eq!(left_out, [0, 1, 300, 599]);
+    }
+
+    #[test]
+    fn system_registers_are_refused() {
+        // `IA32_STAR` and `IA32_LSTAR`.
+        let valid = [0xc000_0081, 0xc000_0082].map(|index| ModelRegister { index, value: 0 });
+        check(&valid).unwrap();
+        for index in SYSTEM_REGISTERS {
+            let [first, _] = valid;
+            check(&[first, ModelRegister { index, value: 0 }]).unwrap_err();
+        }
     }
 
     #[test]
