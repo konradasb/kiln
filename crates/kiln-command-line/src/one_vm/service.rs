@@ -11,18 +11,13 @@ use kiln_api::{
     VmService, WorkingSet,
 };
 use kiln_error_codes::ErrorCode;
-use kiln_spec::VmSpec;
 use kiln_vmm::{Action, ConsoleClient, DebuggerClient, SnapshotError, Urgency, Vm, VmState};
 
-use super::creation::{duplicate, new_vm, restored_vm};
 use super::documents::{document, working_set_document};
 use super::migration::migration_target;
-use super::reserved_directory::{fit_spec, record};
 use super::snapshot_requests::{dump_target, saved_document, snapshot_id, snapshot_target};
 use super::{OneVm, live_changes, metrics};
 use crate::failure::Failure;
-use crate::parent_process::{Dependence, outlive_parent};
-use crate::runtime_directory::{Claim, VmDirectory};
 
 impl VmService for OneVm {
     fn finish_creation(&mut self) {
@@ -64,35 +59,8 @@ impl VmService for OneVm {
             self.complete_preparations(Urgency::RequestWaits);
         }
         let is_new = matches!(self, Self::Awaited { .. });
-        if let Self::Awaited {
-            own_paths,
-            preparations,
-            reserved,
-            dependence,
-            cancellation,
-        } = self
-        {
-            let files = files.into_iter().collect();
-            let directory = reserved.as_ref();
-            let vm = match &origin {
-                VmOrigin::Spec(spec) => {
-                    let mut spec = VmSpec::clone(spec);
-                    fit_spec(directory, &mut spec)?;
-                    new_vm(spec, preparations.take(), files, networks)?
-                }
-                VmOrigin::Snapshot(saved) => {
-                    let cancellation = duplicate(cancellation)?;
-                    let groundwork = preparations.take();
-                    restored_vm(saved, directory, groundwork, files, networks, cancellation)?
-                }
-            };
-            record(directory, &vm, VmDirectory::write_background_vm)?;
-            if *dependence == Some(Dependence::UntilCreation) {
-                outlive_parent()?;
-            }
-            reserved.take().map(Claim::keep);
-            let unconfined = Some(mem::take(own_paths));
-            *self = Self::present(vm, origin, unconfined);
+        if is_new {
+            self.create_awaited(origin, files.into_iter().collect(), networks)?;
         } else if !matches!(self, Self::Present { requested, .. } if *requested == origin) {
             let detail = "this process already has another VM, and supports only one";
             return Err(Box::new(Problem::new(ErrorCode::VmExists, detail)));

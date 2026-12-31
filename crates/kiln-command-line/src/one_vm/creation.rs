@@ -3,17 +3,20 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
+use std::mem;
 use std::os::fd::{AsFd, OwnedFd};
 
-use kiln_api::{NewNetwork, Problem};
+use kiln_api::{NewNetwork, Problem, VmOrigin};
 use kiln_spec::{OnStop, SerialOutput, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{ConsoleFiles, ConsoleOutput, Groundwork, PassedFiles, Provisions, SavedVm, Vm};
 
+use super::OneVm;
 use super::passed_networks::passed_networks;
-use super::reserved_directory::fit_overrides;
+use super::reserved_directory::{fit_overrides, fit_spec, record};
 use crate::failure::{Failure, host_failure};
-use crate::runtime_directory::Claim;
+use crate::parent_process::{Dependence, outlive_parent};
+use crate::runtime_directory::{Claim, VmDirectory};
 
 /// Returns a console that writes to standard output and has no input, because the process is
 /// usually in the background. If standard output is a file, `keep` is the size of the newest output
@@ -47,9 +50,52 @@ pub(super) fn duplicate(cancellation: &OwnedFd) -> Result<OwnedFd, Failure> {
     duplicate.map_err(|error| host_failure("to duplicate a file descriptor", &error))
 }
 
+impl OneVm {
+    /// Creates the VM of this process and records it, if there is none yet. `files` and `networks`
+    /// are those of the request.
+    pub(super) fn create_awaited(
+        &mut self,
+        origin: VmOrigin,
+        files: PassedFiles,
+        networks: BTreeMap<String, NewNetwork>,
+    ) -> Result<(), Box<Problem>> {
+        let Self::Awaited {
+            own_paths,
+            preparations,
+            reserved,
+            dependence,
+            cancellation,
+        } = self
+        else {
+            return Ok(());
+        };
+        let directory = reserved.as_ref();
+        let vm = match &origin {
+            VmOrigin::Spec(spec) => {
+                let mut spec = VmSpec::clone(spec);
+                fit_spec(directory, &mut spec)?;
+                new_vm(spec, preparations.take(), files, networks)?
+            }
+            VmOrigin::Snapshot(saved) => {
+                let cancellation = duplicate(cancellation)?;
+                let groundwork = preparations.take();
+                restored_vm(saved, directory, groundwork, files, networks, cancellation)?
+            }
+        };
+        record(directory, &vm, VmDirectory::write_background_vm)?;
+        if *dependence == Some(Dependence::UntilCreation) {
+            outlive_parent()?;
+        }
+        reserved.take().map(Claim::keep);
+        let unconfined = Some(mem::take(own_paths));
+        *self = Self::present(vm, origin, unconfined);
+        Ok(())
+    }
+}
+
 /// Creates a VM. Its devices and vCPUs follow after the response. `networks` contains the networks
 /// that the client has created, and refers to `files`.
-pub(super) fn new_vm(
+fn new_vm(
     mut spec: VmSpec,
     groundwork: Option<Groundwork>,
     files: PassedFiles,
@@ -74,7 +120,7 @@ pub(super) fn new_vm(
 
 /// Creates a paused VM from a snapshot. `networks` is like that of [`new_vm`]. The wait for the
 /// data of a stream ends once `cancellation` is readable.
-pub(super) fn restored_vm(
+fn restored_vm(
     request: &kiln_api::SavedVm,
     reserved: Option<&Claim>,
     groundwork: Option<Groundwork>,
