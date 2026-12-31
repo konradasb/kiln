@@ -5,36 +5,17 @@ use std::io::{self, Write};
 use kiln_snapshot::{CHANGED_PAGES_FILE, MEMORY_FILE, STATE_FILE, SavedDisk, StreamWriter};
 
 use super::super::stream_files::StreamOutput;
-use super::{CopiedDisk, SavedContents, SnapshotJob, not_written};
+use super::{CopiedDisk, SavedContents, SerializedState, SnapshotJob, not_written};
 use crate::events::EventSender;
 use crate::snapshot::{SnapshotError, SnapshotFile, StreamTarget};
 use crate::system;
 
 impl SnapshotJob {
-    /// Writes the snapshot with this state and this set of changed pages. On return, the output has
-    /// accepted all data.
+    /// Writes the snapshot with this state. On return, the output has accepted all data.
     pub(super) fn write_to_stream(
         &self,
         target: &StreamTarget,
-        state: &[u8],
-        changed_pages: Option<&[u8]>,
-        events: &EventSender,
-    ) -> Result<(), SnapshotError> {
-        let written = self.send(target, state, changed_pages, events);
-        // A cancellation also causes an error of the output, which is not the actual reason.
-        if self.is_wanted() {
-            written
-        } else {
-            Err(SnapshotError::Interrupted)
-        }
-    }
-
-    /// Writes all records.
-    fn send(
-        &self,
-        target: &StreamTarget,
-        state: &[u8],
-        changed_pages: Option<&[u8]>,
+        state: &SerializedState,
         events: &EventSender,
     ) -> Result<(), SnapshotError> {
         let SavedContents { memory, disks, .. } = &self.contents;
@@ -42,8 +23,9 @@ impl SnapshotJob {
         let mut output = output.map_err(failed)?;
         output.write_all(&target.preamble).map_err(failed)?;
         let mut stream = StreamWriter::new(output).map_err(failed)?;
-        stream.write_file(STATE_FILE, state).map_err(failed)?;
-        if let Some(changed_pages) = changed_pages {
+        let written = stream.write_file(STATE_FILE, &state.device_state);
+        written.map_err(failed)?;
+        if let Some(changed_pages) = &state.changed_pages {
             let written = stream.write_file(CHANGED_PAGES_FILE, changed_pages);
             written.map_err(failed)?;
         }

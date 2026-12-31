@@ -21,23 +21,6 @@ impl SnapshotJob {
         events: &EventSender,
         joint_sync: &mut JointSync,
     ) -> Result<SentVm, SnapshotError> {
-        let sent = self.send_contents(target, state, events, joint_sync);
-        // A cancellation also causes an error of the connection, which is not the actual reason.
-        if self.is_wanted() {
-            sent
-        } else {
-            Err(SnapshotError::Interrupted)
-        }
-    }
-
-    /// Sends all remaining contents.
-    fn send_contents(
-        &self,
-        target: &MigrationTarget,
-        state: &[u8],
-        events: &EventSender,
-        joint_sync: &mut JointSync,
-    ) -> Result<SentVm, SnapshotError> {
         let started = Instant::now();
         let SavedContents {
             memory,

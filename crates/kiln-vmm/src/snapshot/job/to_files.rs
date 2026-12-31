@@ -9,21 +9,23 @@ use kiln_block::write_copies;
 use kiln_memory::{JointSync, begin_write_back, fill_small_gaps};
 use kiln_trace::try_in_span;
 
-use super::{CopiedDisk, MemoryView, SnapshotJob, not_written};
+use super::{CopiedDisk, MemoryView, SerializedState, SnapshotJob, not_written};
 use crate::events::EventSender;
 use crate::snapshot::{SnapshotError, SnapshotFile, SnapshotFiles};
 
 impl SnapshotJob {
-    /// Writes the snapshot with this state and this set of changed pages. On return, all files are
-    /// durable.
+    /// Writes the snapshot with this state. On return, all files are durable.
     pub(super) fn write_to_files(
         &self,
         files: &SnapshotFiles,
-        state: &[u8],
-        changed_pages: Option<&[u8]>,
+        state: &SerializedState,
         events: &EventSender,
         joint_sync: &mut JointSync,
     ) -> Result<(), SnapshotError> {
+        let SerializedState {
+            device_state,
+            changed_pages,
+        } = state;
         self.write_contents(files, events)?;
         if let (Some(incremental), Some(bytes)) = (&files.incremental, changed_pages) {
             let written = write_and_begin(&incremental.changed_pages, bytes);
@@ -32,14 +34,16 @@ impl SnapshotJob {
         // The guest is running again, so this wait does not extend its pause.
         self.write_other_disks(&self.contents.layers)?;
         try_in_span("snapshot.sync", || {
-            sync_before_state(files, state.len(), joint_sync)
+            sync_before_state(files, device_state.len(), joint_sync)
         })?;
         // The snapshot is complete with the state, so the state is last.
         if !self.is_wanted() {
             return Err(SnapshotError::Interrupted);
         }
         let file = &files.state;
-        let written = file.write_all_at(state, 0).and_then(|()| file.sync_data());
+        let written = file
+            .write_all_at(device_state, 0)
+            .and_then(|()| file.sync_data());
         written.map_err(not_written(SnapshotFile::State))
     }
 

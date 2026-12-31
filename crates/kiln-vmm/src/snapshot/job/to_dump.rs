@@ -40,17 +40,11 @@ impl SnapshotJob {
         target: &DumpTarget,
         events: &EventSender,
     ) -> Result<SavedDump, SnapshotError> {
-        let written = match target {
+        match target {
             DumpTarget::File(file) => self.write_dump_to_file(file, events),
             DumpTarget::Stream { output, preamble } => {
                 self.write_dump_to_stream(output, preamble, events)
             }
-        };
-        // A cancellation also causes an error of the output, which is not the actual reason.
-        if self.is_wanted() {
-            written
-        } else {
-            Err(SnapshotError::Interrupted)
         }
     }
 

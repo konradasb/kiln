@@ -43,6 +43,15 @@ pub(crate) struct SnapshotJob {
     is_wanted: Arc<AtomicBool>,
 }
 
+/// The contents of the small files of a snapshot.
+#[derive(Debug)]
+struct SerializedState {
+    /// The state of the devices and the vCPUs, with the description of the snapshot.
+    device_state: Vec<u8>,
+    /// The set of changed pages, for an incremental snapshot.
+    changed_pages: Option<Vec<u8>>,
+}
+
 /// The result of a snapshot.
 #[derive(Debug)]
 pub(crate) enum Written {
@@ -206,50 +215,63 @@ impl SnapshotJob {
     /// accepted all data. Events report the progress of a long snapshot. The caller drops
     /// `joint_sync` after it has reported the result, because the drop is slow.
     pub(crate) fn write(
-        self,
-        events: &EventSender,
-        joint_sync: &mut JointSync,
-    ) -> Result<Written, SnapshotError> {
-        let target = Arc::clone(&self.target);
-        let written = self.write_to_target(events, joint_sync);
-        written.inspect_err(|_| target.clear_after_error())
-    }
-
-    /// Writes the snapshot. After an error, the target can have a part of it.
-    fn write_to_target(
         mut self,
         events: &EventSender,
         joint_sync: &mut JointSync,
     ) -> Result<Written, SnapshotError> {
-        if let SnapshotTarget::Dump(target) = &*self.target {
-            let dump = self.write_dump(target, events)?;
-            return Ok(Written::Complete(Saved::Dump(dump)));
+        let target = Arc::clone(&self.target);
+        let mut written = self.write_to(&target, events, joint_sync);
+        if !self.is_wanted() {
+            // A cancellation also causes errors of the output, which are not the actual reason.
+            written = Err(SnapshotError::Interrupted);
         }
-        // A migration writes them while the destination waits.
-        if !matches!(&*self.target, SnapshotTarget::Migration(_)) {
-            self.write_other_disks(&self.contents.other_disks)?;
-        }
-        let changes = &self.contents.changes;
-        let changed_pages = self.description.parent.map(|_| changes.to_bytes());
-        let changed_pages = changed_pages.as_deref();
-        self.description.changed_pages_crc32 = changed_pages.map(Checksum::of);
-        let mut state = Vec::new();
-        write_state(&mut state, &self.description, &self.contents.state)?;
-        match &*self.target {
+        written.inspect_err(|_| target.clear_after_error())
+    }
+
+    /// Writes the snapshot to its target. After an error, the target can have a part of it.
+    fn write_to(
+        &mut self,
+        target: &SnapshotTarget,
+        events: &EventSender,
+        joint_sync: &mut JointSync,
+    ) -> Result<Written, SnapshotError> {
+        match target {
             SnapshotTarget::Files(files) => {
-                self.write_to_files(files, &state, changed_pages, events, joint_sync)?;
+                self.write_other_disks(&self.contents.other_disks)?;
+                let state = self.serialize_state()?;
+                self.write_to_files(files, &state, events, joint_sync)?;
             }
             SnapshotTarget::Stream(stream) => {
-                self.write_to_stream(stream, &state, changed_pages, events)?;
+                self.write_other_disks(&self.contents.other_disks)?;
+                let state = self.serialize_state()?;
+                self.write_to_stream(stream, &state, events)?;
             }
             SnapshotTarget::Migration(migration) => {
-                let vm = self.send_to_destination(migration, &state, events, joint_sync)?;
-                return Ok(Written::Sent(self.description, Box::new(vm)));
+                let state = self.serialize_state()?;
+                let vm =
+                    self.send_to_destination(migration, &state.device_state, events, joint_sync)?;
+                return Ok(Written::Sent(self.description.clone(), Box::new(vm)));
             }
-            // Written above, without the state of the devices.
-            SnapshotTarget::Dump(_) => {}
+            SnapshotTarget::Dump(dump) => {
+                let saved = self.write_dump(dump, events)?;
+                return Ok(Written::Complete(Saved::Dump(saved)));
+            }
         }
-        Ok(Written::Complete(Saved::Snapshot(self.description)))
+        let description = self.description.clone();
+        Ok(Written::Complete(Saved::Snapshot(description)))
+    }
+
+    /// Serializes the state, and completes the description that it contains.
+    fn serialize_state(&mut self) -> Result<SerializedState, SnapshotError> {
+        let changes = &self.contents.changes;
+        let changed_pages = self.description.parent.map(|_| changes.to_bytes());
+        self.description.changed_pages_crc32 = changed_pages.as_deref().map(Checksum::of);
+        let mut device_state = Vec::new();
+        write_state(&mut device_state, &self.description, &self.contents.state)?;
+        Ok(SerializedState {
+            device_state,
+            changed_pages,
+        })
     }
 
     /// Makes disks or layers durable whose content the snapshot does not contain. Returns early if
