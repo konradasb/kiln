@@ -823,6 +823,10 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- `kiln device add` fails before it adds the device if the runtime directory is full. Previously, the
+  guest had the device, but the VM lost it at its next start.
+- A refused fork or `kiln device add` no longer leaves a hidden file beside a disk with `direct_io`
+  and a temporary overlay, if the file system does not support direct I/O.
 - A guest with an initramfs gets its address by DHCP on a userspace network with `reach`. Previously,
   the policy dropped the requests, and the guest had no network.
 - An entry such as `udp:10.0.0.0/8` in `reach` permits datagrams above the MTU. Previously, only

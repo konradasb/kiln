@@ -225,8 +225,11 @@ fn create_unnamed(directory: &Path, page_cache: PageCache) -> io::Result<(File, 
     // `RandomState` are random, so no other file has the same name.
     let number = RandomState::new().hash_one(process::id());
     let path = directory.join(format!(".kiln-overlay-{number:016x}"));
-    let files = create_twice_opened(&path, page_cache)?;
-    fs::remove_file(path)?;
+    let files = create_twice_opened(&path, page_cache);
+    // The file can exist although the open has failed.
+    let removed = fs::remove_file(path);
+    let files = files?;
+    removed?;
     Ok(files)
 }
 
@@ -302,6 +305,18 @@ fn without_number(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tmpfs before Linux 6.6 refuses direct I/O only after the creation of the file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_temporary_overlay_leaves_no_file() {
+        let directory = Path::new("/dev/shm").join(format!("kiln-unnamed-{}", process::id()));
+        fs::create_dir(&directory).unwrap();
+        let error = create_unnamed(&directory, PageCache::Bypassed).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        // Fails if the directory contains a file.
+        fs::remove_dir(directory).unwrap();
+    }
 
     #[test]
     fn the_number_of_queues_is_limited() {

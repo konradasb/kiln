@@ -9,7 +9,7 @@ use std::process;
 use std::time::{Duration, Instant, SystemTime};
 
 use kiln_api::{HostProcess, Vm, VmState};
-use kiln_spec::VmSpec;
+use kiln_spec::{ShareSpec, VmSpec};
 use kiln_test_files::TestDirectory;
 
 use super::*;
@@ -159,6 +159,23 @@ fn a_check_of_the_record_changes_nothing() {
     // A directory in place of the file simulates a full file system.
     fs::create_dir(scratch.0.path.join("web/vm.json.new")).unwrap();
     let failure = directory.check_writable(&vm("web")).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
+}
+
+#[test]
+fn a_device_that_cannot_be_recorded_is_not_added() {
+    let scratch = Scratch::new();
+    scratch.add("web");
+    fs::create_dir(scratch.0.path.join("web/vm.json.new")).unwrap();
+    let web = BackgroundVm::new(scratch.0.vm("web"));
+    let share = ShareSpec {
+        tag: Some("src".into()),
+        path: "/does-not-exist".into(),
+        read_only: false,
+        extended_attributes: false,
+    };
+    // The check precedes the open of the directory and the request.
+    let failure = web.add_share(share).unwrap_err();
     assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
 }
 
