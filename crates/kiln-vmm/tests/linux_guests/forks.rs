@@ -338,8 +338,10 @@ fn a_snapshot_of_a_child_is_complete() {
         count.parse::<u32>().ok()
     });
     // The child has continued during the snapshot and after it. Its last line can be incomplete,
-    // and then contains a smaller number.
-    let last = counts.max().unwrap_or(printed);
+    // and then contains a smaller number. The restored guest completes this line, but without its
+    // start.
+    let is_incomplete = !output.is_empty() && !output.ends_with('\n');
+    let last = counts.max().unwrap_or(printed) + u32::from(is_incomplete);
 
     let (mut console, files) = Console::new();
     let saved = SavedVm::open(&directory.0).unwrap();
