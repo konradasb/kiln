@@ -34,16 +34,26 @@ const SIZE: usize = 32 << 20;
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Writes 7 letters to the second disk, and waits for a flush in the background.
-const FLUSH: &str = "(echo flushed | busybox dd of=/dev/vdb bs=512 conv=fsync,sync; \
+pub(crate) const FLUSH: &str = "(echo flushed | busybox dd of=/dev/vdb bs=512 conv=fsync,sync; \
     echo ENDED $? >/tmp/end) </dev/null >/dev/null 2>&1 &";
 
 /// The time for the guest to begin the flush.
 const START: &str = "sleep 0.3";
 
-/// An ext4 file system on a block device. A drop unmounts it.
-struct Mounted(Directory);
+/// A mounted file system. A drop unmounts it.
+pub(crate) struct Mounted(pub(crate) Directory);
 
 impl Mounted {
+    /// Mounts a file system of this size, in bytes, in memory.
+    pub(crate) fn in_memory(name: &str, size: usize) -> Self {
+        let directory = Directory::new(name);
+        run(Command::new("mount")
+            .args(["-t", "tmpfs", "-o", &format!("size={size}"), "tmpfs"])
+            .arg(&directory.0));
+        Self(directory)
+    }
+
+    /// Creates and mounts an ext4 file system on a block device.
     fn new(name: &str) -> Self {
         // Nothing may write to the device in the background: a commit of the journal would also
         // block the write of a frozen header.
@@ -106,7 +116,7 @@ fn start_on(mounted: &Mounted, base: &Path, socket: &Path) -> Vm {
 }
 
 /// Returns whether the flush of a guest has ended. It must be successful.
-fn has_ended(socket: &Path) -> bool {
+pub(crate) fn has_ended(socket: &Path) -> bool {
     let answer = ask(socket, "cat /tmp/end 2>/dev/null; true");
     assert!(
         ["\nexit 0\n", "ENDED 0\n\nexit 0\n"].contains(&&*answer),
@@ -116,7 +126,7 @@ fn has_ended(socket: &Path) -> bool {
 }
 
 /// Waits until the flush of a guest has ended.
-fn wait_for_end(socket: &Path) {
+pub(crate) fn wait_for_end(socket: &Path) {
     let deadline = Instant::now() + DEADLINE;
     while !has_ended(socket) {
         assert!(Instant::now() < deadline, "the flush does not end");

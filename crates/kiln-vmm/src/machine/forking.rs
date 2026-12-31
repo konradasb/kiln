@@ -26,7 +26,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kiln_block::{DiskError, FreezeOutcome, NewOverlay, Settler};
+use kiln_block::{DiskError, FreezeOutcome, NewOverlay, Settler, WhenFull, settle_all};
 use kiln_file_server::ServerStarter;
 use kiln_memory::MemoryError;
 use kiln_random::random_bytes;
@@ -319,7 +319,8 @@ pub(crate) unsafe fn settle_in_the_background(settlers: Vec<Settler>) -> Option<
         if let Some(settlers) = &settlers {
             release_input_and_output(settlers);
         }
-        settlers.take().map_or(0, settle)
+        let settlers = settlers.take();
+        settlers.map_or(0, |settlers| settle(settlers, WhenFull::Wait))
     };
     // SAFETY: The function uses only its settlers, whose files are in `kept`, and whose overlays no
     // other thread uses. In addition, it only writes to the log and allocates memory, which the
@@ -331,7 +332,9 @@ pub(crate) unsafe fn settle_in_the_background(settlers: Vec<Settler>) -> Option<
             log::warn!(
                 "cannot fork a process for the disk writes, so the VM waits for them: {error}"
             );
-            settlers.take().map(settle);
+            // A full file system must not block the VM for long.
+            let settlers = settlers.take();
+            settlers.map(|settlers| settle(settlers, WhenFull::Fail));
             None
         }
     }
@@ -350,14 +353,12 @@ fn release_input_and_output(settlers: &[Settler]) {
 
 /// Makes the layers durable, and waits for the completion. Returns the exit code for a separate
 /// process.
-pub(crate) fn settle(settlers: Vec<Settler>) -> u8 {
+fn settle(settlers: Vec<Settler>, when_full: WhenFull) -> u8 {
     let mut code = 0;
-    for settler in settlers {
-        if let Err(error) = settler.run() {
-            log::error!("cannot make the disks of a forked VM durable: {error}");
-            code = 1;
-        }
-    }
+    settle_all(settlers, when_full, |error| {
+        log::error!("cannot make the disks of a forked VM durable: {error}");
+        code = 1;
+    });
     code
 }
 

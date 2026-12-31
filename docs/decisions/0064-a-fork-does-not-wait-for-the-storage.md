@@ -19,11 +19,18 @@ latency has no upper bound.
   layer is durable. All guests learn when that is from a pipe that only the settler can write to: a
   byte means that everything is durable. If the settler exits without sending it, the pipe is closed
   and flushes fail, as they do on a broken disk. Reads and writes continue.
+- **The settler waits for space if the file system is full.** It repeats the writes every second,
+  until no VM needs the layer any more. Flushes wait meanwhile, because a failure would be final for
+  the parent and all children. An error of a sync is final, because Linux may have discarded data.
+  A layer that waits does not delay those of other disks, which can be on another file system.
 - **A snapshot waits after the guest has resumed.** It contains the overlay on top of the layer, but
   only refers to the layer. Its state file, which makes it complete, is therefore written last. A
   migration waits during its passes, while the guest is running.
 - **Settlers run in order.** If a VM is forked again shortly afterwards, the new settler waits for
-  the previous one.
+  the previous one, unless all VMs have ended. The order is then irrelevant, because no flush can
+  complete any more.
+- **The parent does the work itself if it cannot create a process.** It neither waits for space, nor
+  longer than 10 s for an earlier settler. All later flushes then fail.
 - **After a host crash, such a layer is in its last flushed state.** No overlay on top of it can
   hold durable data, so none has lost anything that a guest was promised. Kiln completes the freeze
   the next time the layer is used, and logs that it did so. While any process holds the layer,

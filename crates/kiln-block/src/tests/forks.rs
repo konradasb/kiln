@@ -1,14 +1,20 @@
 //! Tests of disks that a VM shares with its children.
 
+use std::sync::mpsc::{Receiver, channel};
+
 use kiln_memory::JointSync;
 use kiln_overlay::{MAX_LAYERS, OverlayError, WhenNew};
 
 use super::overlays::{COUNT, read_all, write};
+use crate::settling::settle_within;
 
 use super::*;
 
 /// The address of the header of a flush, separate from other requests.
 const FLUSH_AT: u64 = DATA + 0x8_0000;
+
+/// The time limit for a settler that waits for nothing.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Returns the initial content of the disk with other values in some sectors.
 pub(super) fn content_with(changes: &[(usize, u8)]) -> Vec<u8> {
@@ -80,7 +86,7 @@ fn parent_and_child_write_to_separate_overlays() {
     assert!(read_all(&mut parent) == of_parent);
     assert!(read_all(&mut child) == of_child);
 
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     // The shared layer stays read-only, even after both VMs have ended.
     for guest in [&mut parent, &mut child] {
         assert_eq!(ask(guest, FLUSH, 0, 0, 0), (DONE, 1));
@@ -145,13 +151,76 @@ fn only_a_flush_waits_for_the_layers_below() {
     assert_eq!(flushed(&parent), 0xff);
 
     // The second settler waits for the first, regardless of the order of their start.
-    let second = thread::spawn(|| second.run());
+    let second = thread::spawn(|| second.run(WhenFull::Fail));
     thread::sleep(Duration::from_millis(100));
     assert_eq!(flushed(&parent), 0xff);
-    first.run().unwrap();
+    first.run(WhenFull::Fail).unwrap();
     second.join().unwrap().unwrap();
     assert_eq!(parent.answers(0, 1)[0].1, 1);
     assert_eq!(flushed(&parent), DONE);
+}
+
+/// Runs settlers in a thread. Returns the receiver of the number of errors.
+fn settle_later(settlers: Vec<Settler>, limit_below: Duration) -> Receiver<usize> {
+    let (sender, receiver) = channel();
+    thread::spawn(move || {
+        let mut count = 0;
+        settle_within(limit_below, settlers, WhenFull::Wait, |_| count += 1);
+        sender.send(count)
+    });
+    receiver
+}
+
+/// The first settler could wait for space without end, and the second one would keep it running.
+#[test]
+fn no_settler_waits_for_another_one_without_vms() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    let first = freeze(&mut guest, image.create_overlay("second"));
+    write(&mut guest, 2, 0xbb);
+    let second = freeze(&mut guest, image.create_overlay("third"));
+    let second = settle_later(vec![second], Duration::MAX);
+    second.recv_timeout(Duration::from_millis(100)).unwrap_err();
+    drop(guest);
+    assert_eq!(second.recv_timeout(PATIENCE), Ok(0));
+    first.run(WhenFull::Wait).unwrap();
+}
+
+#[test]
+fn a_layer_that_waits_does_not_delay_another_disk() {
+    let images = [Image::new(), Image::new()];
+    let [mut waiting, mut other] = images.each_ref().map(|image| {
+        let mut guest = image.start_overlaid(FEATURE_FLUSH);
+        write(&mut guest, 1, 0xaa);
+        guest
+    });
+    let below = freeze(&mut waiting, images[0].create_overlay("second"));
+    write(&mut waiting, 2, 0xbb);
+    let settlers = vec![
+        freeze(&mut waiting, images[0].create_overlay("third")),
+        freeze(&mut other, images[1].create_overlay("second")),
+    ];
+    let settlers = settle_later(settlers, Duration::MAX);
+    begin_flush(&mut other);
+    assert_eq!(other.answers(0, 1)[0].1, 1);
+    assert_eq!(flushed(&other), DONE);
+    settlers.try_recv().unwrap_err();
+    below.run(WhenFull::Wait).unwrap();
+    assert_eq!(settlers.recv_timeout(PATIENCE), Ok(0));
+}
+
+/// The VM does the work itself if it cannot create a process.
+#[test]
+fn the_wait_for_the_layer_below_can_be_limited() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    let _first = freeze(&mut guest, image.create_overlay("second"));
+    write(&mut guest, 2, 0xbb);
+    let second = freeze(&mut guest, image.create_overlay("third"));
+    let second = settle_later(vec![second], Duration::from_millis(100));
+    assert_eq!(second.recv_timeout(PATIENCE), Ok(1));
 }
 
 #[test]
@@ -171,7 +240,7 @@ fn an_early_sync_waits_for_the_layer_below_until_it_is_cancelled() {
     writer.write_ahead(&mut joint_sync, goes_on).unwrap();
     assert_eq!(count, 3);
 
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     writer.write_ahead(&mut joint_sync, || true).unwrap();
     // The guest continues, and its device still has to write the map.
     write(&mut guest, 3, 0xcc);
@@ -195,7 +264,7 @@ fn a_snapshot_can_wait_for_the_layers_below() {
     layers.write_ahead(&mut joint_sync, || false).unwrap();
     layers.write(|| false).unwrap();
     assert!(layers.has_changes());
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     layers.write_ahead(&mut joint_sync, || true).unwrap();
     layers.write(|| true).unwrap();
     assert!(!layers.has_changes());
@@ -282,7 +351,7 @@ fn a_disk_continues_after_a_failed_freeze() {
         let queues = guest.stop();
         let outcome = guest.device.freeze_overlay(new_overlay()).unwrap();
         guest.resume(queues);
-        settler_of(outcome).run().unwrap();
+        settler_of(outcome).run(WhenFull::Fail).unwrap();
     }
     write(&mut guest, 100, 0xaa);
     let queues = guest.stop();
@@ -337,7 +406,7 @@ fn a_merged_layer_replaces_the_original_layers() {
     }
     for (path, sector) in [(second, 2), (top, 3)] {
         let new = NewOverlay::create(path).unwrap();
-        freeze(&mut guest, new).run().unwrap();
+        freeze(&mut guest, new).run(WhenFull::Fail).unwrap();
         write(&mut guest, sector, 0xbb);
     }
     // The VM with the original layers may still be running.
@@ -384,7 +453,7 @@ fn a_merged_layer_replaces_the_lowest_layers_of_a_used_disk() {
         write(&mut guest, 1, value);
         write(&mut guest, value.into(), value);
         freeze(&mut guest, image.create_overlay(name))
-            .run()
+            .run(WhenFull::Fail)
             .unwrap();
     }
     write(&mut guest, 4, 4);
@@ -458,7 +527,7 @@ fn a_layer_can_be_an_open_file() {
     let mut guest = image.start_overlaid(FEATURE_FLUSH);
     write(&mut guest, 1, 0xaa);
     freeze(&mut guest, image.create_overlay("second"))
-        .run()
+        .run(WhenFull::Fail)
         .unwrap();
     write(&mut guest, 2, 0xbb);
     assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));

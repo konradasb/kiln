@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use super::rest::{Released, Restless};
 use super::{Phase, Vm, VmState};
-use crate::machine::{RestingMachine, settle, settle_in_the_background};
+use crate::machine::{RestingMachine, settle_in_the_background};
 use crate::{Child, ChildNetwork, MachineError};
 
 /// The reason why a VM cannot be forked. The VM continues as before, unless the variant says
@@ -197,7 +197,8 @@ impl Vm {
     /// # Errors
     ///
     /// Fails if the VM is not forkable, is neither running nor paused, or if its state cannot be
-    /// saved. No child exists in these cases.
+    /// saved. No child exists in these cases, but some disks may have new overlays. A process can
+    /// then make the previous ones durable, as after a successful fork.
     ///
     /// # Safety
     ///
@@ -269,19 +270,13 @@ impl Vm {
         self.spec.disks.clone_from(&machine.spec().disks);
         self.phase = Phase::Paused(Box::new(machine));
         self.go_on(afterwards);
-        match children {
-            Ok(children) => Ok(Forked {
-                children,
-                // SAFETY: the caller guarantees that the allocator supports forks.
-                settler: unsafe { settle_in_the_background(settlers) },
-            }),
-            Err(error) => {
-                // The caller does not receive the process IDs, so this process does the work
-                // itself.
-                settle(settlers);
-                Err(error.into())
-            }
-        }
+        // SAFETY: the caller guarantees that the allocator supports forks.
+        let settler = unsafe { settle_in_the_background(settlers) };
+        // Without children, some disks can still have new overlays, whose layers need the settler.
+        Ok(Forked {
+            children: children?,
+            settler,
+        })
     }
 
     /// Checks that the children and this VM have a resource for each of its devices, and no others.

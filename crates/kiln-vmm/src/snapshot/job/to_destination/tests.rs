@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use kiln_block::{
     Block, Disk, DiskWriter, FreezeOutcome, IoMethod, NewOverlay, OverlayOutline, RingSupply,
-    WhenNew,
+    WhenFull, WhenNew,
 };
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
@@ -126,7 +126,7 @@ fn forked_disk(directory: &TestDirectory) -> (Block, JoinHandle<()>) {
     };
     let settling = thread::spawn(move || {
         thread::sleep(DELAY);
-        settler.run().unwrap();
+        settler.run(WhenFull::Fail).unwrap();
     });
     (block, settling)
 }

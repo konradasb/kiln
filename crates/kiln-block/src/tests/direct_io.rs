@@ -309,7 +309,7 @@ fn a_passed_layer_must_bypass_the_page_cache_too() {
     write(&mut guest, 1, 0xaa);
     let queues = guest.stop();
     let frozen = guest.device.freeze_overlay(new_overlay(&image, "second"));
-    settler_of(frozen.unwrap()).run().unwrap();
+    settler_of(frozen.unwrap()).run(WhenFull::Fail).unwrap();
     drop((queues, guest));
 
     let open_with = |flags: OFlags| {
@@ -355,7 +355,7 @@ fn a_fork_requires_an_overlay_without_the_page_cache() {
     let child = parent.device.share_disk(Some(new_overlay(&image, "child")));
     let mut child = start(child.unwrap(), IoMethod::IoUring);
     parent.resume(queues);
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
 
     write(&mut parent, 2, 0xbb);
     write(&mut child, 3, 0xcc);
@@ -374,7 +374,7 @@ fn a_snapshot_reads_overlays_and_layers_without_the_page_cache() {
     write(&mut guest, 9, 0xaa);
     let queues = guest.stop();
     let frozen = guest.device.freeze_overlay(new_overlay(&image, "parent"));
-    settler_of(frozen.unwrap()).run().unwrap();
+    settler_of(frozen.unwrap()).run(WhenFull::Fail).unwrap();
     guest.resume(queues);
     write(&mut guest, 2, 0xbb);
     let _queues = guest.stop();

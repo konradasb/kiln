@@ -130,7 +130,7 @@ fn a_layer_in_the_spec_must_exist_on_the_other_host() {
     let queues = migration.guest.stop();
     let above = migration.image.create_overlay("parent");
     let frozen = migration.guest.device.freeze_overlay(above).unwrap();
-    settler_of(frozen).run().unwrap();
+    settler_of(frozen).run(WhenFull::Fail).unwrap();
     migration.guest.resume(queues);
     write(&mut migration.guest, 2, 0xbb);
 

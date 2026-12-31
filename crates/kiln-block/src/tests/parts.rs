@@ -38,7 +38,7 @@ fn a_child_uses_a_layer_before_it_is_durable() {
     // A flush of the child waits for the layer.
     begin_flush(&mut child);
     assert_eq!(flushed(&child), 0xff);
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     assert_eq!(child.answers(0, 1)[0].1, 1);
     assert_eq!(flushed(&child), DONE);
 

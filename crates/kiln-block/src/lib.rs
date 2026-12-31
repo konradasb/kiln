@@ -101,7 +101,7 @@ use overlaid::Overlaid;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
 pub use received_overlay::ReceivedOverlayFile;
 pub use saving::{CopyError, DiskCopy, write_copies};
-pub use settling::Settler;
+pub use settling::{Settler, WhenFull, settle_all};
 pub use socket_types::SocketTypes;
 use storage::Storage;
 pub use system::rings::RingSupply;

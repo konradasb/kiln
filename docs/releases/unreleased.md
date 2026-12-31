@@ -1121,3 +1121,5 @@ the release page on GitHub shows this text.
   longer removes or replaces the initramfs of a running VM in the foreground with the same name.
 - The console log of a VM continues after its file system was full. Before, one failed write ended
   the log until the end of the VM.
+- A full file system during a fork only delays the flushes of the VM and its children until there is
+  space. Before, all their flushes failed until the VMs were started again.

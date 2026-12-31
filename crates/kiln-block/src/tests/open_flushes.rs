@@ -46,7 +46,7 @@ fn a_waiting_flush_does_not_delay_a_stop() {
     guest.resume(queues);
     write(&mut guest, 3, 0xcc);
     assert_eq!(flushed(&guest), 0xff);
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     assert_eq!(guest.answers(0, 1)[0].1, 1);
     assert_eq!(flushed(&guest), DONE);
     assert_eq!(guest.device.activity().flushes, 1);
@@ -60,7 +60,7 @@ fn a_disk_writer_stops_early_while_the_layer_below_is_not_durable() {
     let writer = guest.device.disk_writer();
     writer.write(|| false).unwrap();
     assert!(writer.has_changes());
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     writer.write(|| true).unwrap();
     assert!(!writer.has_changes());
     guest.resume(queues);
@@ -90,9 +90,9 @@ fn parent_and_child_repeat_an_open_flush() {
         let image = Image::new();
         let (mut guest, [first, second]) = fork_with_open_flush(&image, is_child);
         assert!(read_all(&mut guest) == content_with(&[(1, 0xaa), (2, 0xbb)]));
-        first.run().unwrap();
+        first.run(WhenFull::Fail).unwrap();
         assert_eq!(flushed(&guest), 0xff);
-        second.run().unwrap();
+        second.run(WhenFull::Fail).unwrap();
         assert_eq!(guest.answers(0, 1)[0].1, 1);
         assert_eq!(flushed(&guest), DONE);
     }
@@ -104,7 +104,7 @@ fn an_open_flush_fails_after_a_fork_if_the_layer_cannot_become_durable() {
         let image = Image::new();
         let (mut guest, [first, second]) = fork_with_open_flush(&image, is_child);
         drop(first);
-        second.run().unwrap_err();
+        second.run(WhenFull::Fail).unwrap_err();
         assert_eq!(guest.answers(0, 1)[0].1, 0);
         assert_eq!(flushed(&guest), FAILED);
         assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (FAILED, 0));
@@ -167,7 +167,7 @@ fn a_sync_in_flight_does_not_delay_a_stop() {
     let new = image.create_overlay("parent");
     let settler = settler_of(guest.device.freeze_overlay(new).unwrap());
     guest.resume(queues);
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     guest.answers(0, 1);
     assert_eq!(flushed(&guest), DONE);
 }
@@ -182,7 +182,7 @@ fn a_merged_layer_is_used_after_the_end_of_a_sync() {
     let new = image.create_overlay("parent");
     let settler = settler_of(guest.device.freeze_overlay(new).unwrap());
     guest.resume(queues);
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     let merged = image.new_overlay("merged");
     merge_layers(&[image.overlay()], &merged, || true).unwrap();
     let Some(queues) = stop_during_sync(&mut guest) else {
@@ -344,7 +344,7 @@ fn a_disk_with_a_failed_earlier_sync_has_no_durable_layer_and_no_snapshot() {
         drop(copy);
         let (sender, below) = settling().unwrap();
         let settler = disk.overlay().freeze(sender).unwrap();
-        assert_eq!(settler.run().is_ok(), is_done);
+        assert_eq!(settler.run(WhenFull::Fail).is_ok(), is_done);
         assert_eq!(below.wait(|| true).is_ok(), is_done);
     }
 }

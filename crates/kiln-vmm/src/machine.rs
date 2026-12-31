@@ -69,7 +69,7 @@ pub(crate) use error_code::of_disk as code_of_disk_error;
 pub use forking::{Child, ChildMain, ChildNetwork, ChildVsock};
 #[cfg(target_os = "macos")]
 pub use forking::{MainOfChildren, set_main_of_children};
-pub(crate) use forking::{confine_with_helper, settle, settle_in_the_background};
+pub(crate) use forking::{confine_with_helper, settle_in_the_background};
 pub(crate) use free_memory::HintedMemory;
 pub use host_hypervisor::open_hypervisor;
 pub use host_support::HostFeature;

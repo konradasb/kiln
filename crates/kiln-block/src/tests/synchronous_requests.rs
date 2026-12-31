@@ -61,7 +61,7 @@ fn a_forked_disk_uses_the_same_method() {
     else {
         unreachable!("the overlay is not empty");
     };
-    settler.run().unwrap();
+    settler.run(WhenFull::Fail).unwrap();
     overlays::write(&mut guest, 2, 0xbb);
     assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
     let mut expected = content();

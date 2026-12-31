@@ -4,6 +4,7 @@ use std::env;
 use std::process;
 
 use super::*;
+use crate::WhenFull;
 use crate::settling::settling;
 
 /// The number of sectors of the disk.
@@ -31,7 +32,7 @@ fn becomes_durable(name: &str, has_failed_sync: bool) -> bool {
     let settler = file.freeze(sender).unwrap();
     // The process of the settler keeps the second descriptor.
     assert_eq!(settler.files().count(), 3);
-    let is_durable = settler.run().is_ok();
+    let is_durable = settler.run(WhenFull::Fail).is_ok();
     assert_eq!(below.wait(|| true).is_ok(), is_durable);
     fs::remove_file(&path).unwrap();
     is_durable

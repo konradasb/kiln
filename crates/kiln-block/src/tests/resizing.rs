@@ -217,7 +217,7 @@ fn a_fork_after_a_resize_has_the_new_size() {
         let queues = parent.stop();
         let outcome = parent.device.freeze_overlay(create(name)).unwrap();
         if let FreezeOutcome::Frozen { settler } = outcome {
-            settler.unwrap().run().unwrap();
+            settler.unwrap().run(WhenFull::Fail).unwrap();
         }
         let child = parent.device.share_disk(Some(create("child"))).unwrap();
         parent.resume(queues);

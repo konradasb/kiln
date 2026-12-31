@@ -322,7 +322,7 @@ fn flushes_of_all_queues_wait_for_the_layer_below() {
             assert_eq!(status(&guest, queue, 1), 0xff);
             assert_eq!(status(&guest, queue, 2), DONE);
         }
-        settler.run().unwrap();
+        settler.run(WhenFull::Fail).unwrap();
         for queue in 0..QUEUES {
             guest.answers(queue, 1);
             assert_eq!(status(&guest, queue, 1), DONE);
