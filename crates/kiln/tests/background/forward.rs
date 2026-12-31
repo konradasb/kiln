@@ -70,6 +70,20 @@ impl Forwarding {
     }
 }
 
+impl Drop for Forwarding {
+    fn drop(&mut self) {
+        // The warnings give the reason of a lost connection.
+        if thread::panicking()
+            && let Some(mut stderr) = self.process.stderr.take()
+        {
+            let _ = self.process.kill();
+            let mut warnings = String::new();
+            let _ = stderr.read_to_string(&mut warnings);
+            eprintln!("kiln forward: {warnings}");
+        }
+    }
+}
+
 /// Sends data and its end, and returns the response.
 fn exchange(stream: &TcpStream, input: &[u8]) -> Vec<u8> {
     let mut response = Vec::new();
