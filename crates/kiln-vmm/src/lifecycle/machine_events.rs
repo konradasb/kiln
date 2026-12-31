@@ -9,6 +9,7 @@ use kiln_spec::OnReboot;
 use kiln_trace::{TraceContext, enter};
 
 use super::{Phase, StopReason, Vm};
+use crate::machine::Parts;
 use crate::{MachineError, MachineEvent, MachineEvents, PausedMachine};
 
 impl Vm {
@@ -164,12 +165,7 @@ impl Vm {
     /// VM, whose [`Stop`](super::Stop) contains the panic.
     #[must_use]
     pub fn has_panicked(&self) -> bool {
-        match &self.phase {
-            Phase::Created(machine) | Phase::Paused(machine) => machine.has_panicked(),
-            Phase::Running(machine) => machine.has_panicked(),
-            Phase::Saving(saving) => saving.machine.has_panicked(),
-            Phase::Planned(_) | Phase::Stopped(..) => false,
-        }
+        self.active_parts().is_some_and(Parts::has_panicked)
     }
 
     /// Reboots the guest in the same machine.

@@ -40,7 +40,7 @@ use kiln_spec::VmSpec;
 use kiln_trace::TraceContext;
 use kiln_units::ByteSize;
 
-use crate::machine::confine_with_helper;
+use crate::machine::{Parts, confine_with_helper};
 use crate::{
     AttachError, ConsoleClient, MachineEvents, PausedMachine, PlannedMachine, RunningMachine,
     Saved, SnapshotError, SnapshotProgress, StoppedMachine,
@@ -216,10 +216,7 @@ impl Vm {
     pub fn memory_state(&self) -> Option<MemoryState> {
         let memory = match &self.phase {
             Phase::Planned(machine) => machine.memory(),
-            Phase::Created(machine) | Phase::Paused(machine) => machine.memory(),
-            Phase::Running(machine) => machine.memory(),
-            Phase::Saving(saving) => saving.machine.memory(),
-            Phase::Stopped(..) => return None,
+            _ => self.active_parts()?.memory(),
         };
         Some(memory.state())
     }
@@ -231,12 +228,9 @@ impl Vm {
     ///
     /// Fails if there is no console, or if it has the maximum number of clients.
     pub fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
-        match &self.phase {
-            Phase::Created(machine) | Phase::Paused(machine) => machine.attach_console(client),
-            Phase::Running(machine) => machine.attach_console(client),
-            Phase::Saving(saving) => saving.machine.attach_console(client),
-            Phase::Planned(_) | Phase::Stopped(..) => Err(AttachError::Ended(self.state())),
-        }
+        let parts = self.active_parts();
+        let parts = parts.ok_or_else(|| AttachError::Ended(self.state()))?;
+        parts.attach_console(client)
     }
 
     /// Returns the receiver of machine events, unless the VM has stopped. When the receiver is
@@ -246,10 +240,7 @@ impl Vm {
     pub fn events(&self) -> Option<&MachineEvents> {
         match &self.phase {
             Phase::Planned(machine) => Some(machine.events()),
-            Phase::Created(machine) | Phase::Paused(machine) => Some(machine.events()),
-            Phase::Running(machine) => Some(machine.events()),
-            Phase::Saving(saving) => Some(saving.machine.events()),
-            Phase::Stopped(..) => None,
+            _ => self.active_parts().map(Parts::events),
         }
     }
 

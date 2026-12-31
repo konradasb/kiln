@@ -118,7 +118,7 @@ impl Vm {
         {
             saving.afterwards = Afterwards::StayPaused;
             let left = HANDOVER_TIMEOUT.saturating_sub(started.elapsed());
-            if let Some(event) = saving.machine.events().wait(left) {
+            if let Some(event) = saving.machine.parts().events().wait(left) {
                 self.take_event(event);
             } else {
                 saving.owner = Owner::Unknown;

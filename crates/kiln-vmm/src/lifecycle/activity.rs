@@ -84,6 +84,14 @@ impl Vm {
         })
     }
 
+    /// Returns the machine without its vCPUs, unless the machine has stopped or been dropped.
+    pub(super) fn active_parts(&self) -> Option<&Parts> {
+        match self.phase {
+            Phase::Stopped(..) => None,
+            _ => self.parts(),
+        }
+    }
+
     /// Returns the machine without its vCPUs for a change, unless the machine has been dropped.
     pub(super) fn parts_mut(&mut self) -> Option<&mut Parts> {
         Some(match &mut self.phase {

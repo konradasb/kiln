@@ -20,8 +20,6 @@ use super::overlay_copies::OverlayCopies;
 use super::virtio_devices::error_of_overlay;
 use super::{LiveCopy, MachineError, Parts, PausedMachine, RestingMachine};
 use crate::VcpuActivity;
-use crate::console::{AttachError, ConsoleClient};
-use crate::events::MachineEvents;
 use crate::snapshot::{
     CopiedDisk, FinishedLiveCopy, MemoryView, OtherDisk, SavedContents, SnapshotError, SnapshotJob,
     SnapshotTarget, random_snapshot_id,
@@ -258,11 +256,6 @@ impl SavingMachine {
         self.snapshot
     }
 
-    /// Returns the guest memory.
-    pub(crate) fn memory(&self) -> &GuestMemory {
-        self.machine.memory()
-    }
-
     /// Returns the machine without its vCPUs.
     pub(crate) fn parts(&self) -> &Parts {
         &self.machine.parts
@@ -326,21 +319,6 @@ impl SavingMachine {
         self.is_wanted.store(false, Ordering::Release);
         self.machine.parts.end_write_log();
         self.machine.wake()
-    }
-
-    /// Returns whether the guest kernel has panicked since the boot.
-    pub(crate) fn has_panicked(&self) -> bool {
-        self.machine.parts.board.has_panicked()
-    }
-
-    /// Returns the receiver of machine events.
-    pub(crate) fn events(&self) -> &MachineEvents {
-        &self.machine.parts.events
-    }
-
-    /// Attaches a client to the console.
-    pub(crate) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
-        self.machine.parts.attach_console(client)
     }
 }
 

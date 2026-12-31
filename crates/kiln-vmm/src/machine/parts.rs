@@ -11,7 +11,7 @@ use std::time::Duration;
 use kiln_block::{ChangesSince, DiskWriter};
 use kiln_host_network::HostRules;
 use kiln_hypervisor::Hypervisor;
-use kiln_memory::MemoryState;
+use kiln_memory::{GuestMemory, MemoryState};
 use kiln_rate_limit::RateLimit;
 use kiln_spec::VmSpec;
 
@@ -140,8 +140,23 @@ impl Parts {
         }
     }
 
+    /// Returns the guest memory.
+    pub(crate) fn memory(&self) -> &GuestMemory {
+        self.board.memory()
+    }
+
+    /// Returns the receiver of machine events.
+    pub(crate) fn events(&self) -> &MachineEvents {
+        &self.events
+    }
+
+    /// Returns whether the guest kernel has panicked since the boot.
+    pub(crate) fn has_panicked(&self) -> bool {
+        self.board.has_panicked()
+    }
+
     /// Attaches a client to the console, if there is one.
-    pub(super) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
+    pub(crate) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
         let console = self.console.as_ref().ok_or(AttachError::NoConsole)?;
         console.attach(client)
     }

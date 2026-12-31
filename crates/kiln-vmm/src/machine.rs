@@ -97,7 +97,6 @@ pub use state::MachineState;
 pub use virtio_devices::new_host_network;
 
 use crate::VcpuActivity;
-use crate::console::{AttachError, ConsoleClient};
 use crate::events::MachineEvents;
 use crate::vcpus::RELEASE_TIMEOUT;
 use crate::{PauseProgress, PausedVcpus, RunningVcpus};
@@ -175,16 +174,6 @@ impl PausedMachine {
     #[must_use]
     pub fn spec(&self) -> &VmSpec {
         &self.parts.spec
-    }
-
-    /// Attaches a client to the console.
-    pub(crate) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
-        self.parts.attach_console(client)
-    }
-
-    /// Returns whether the guest kernel has panicked since the boot.
-    pub(crate) fn has_panicked(&self) -> bool {
-        self.parts.board.has_panicked()
     }
 
     /// Returns the receiver of machine events. There may be events from immediately before the
@@ -396,16 +385,6 @@ impl RunningMachine {
     /// Returns whether a pause was begun, and not completed yet.
     pub(crate) fn has_begun_pause(&self) -> bool {
         self.vcpus.time_since_begun_pause().is_some()
-    }
-
-    /// Attaches a client to the console.
-    pub(crate) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
-        self.parts.attach_console(client)
-    }
-
-    /// Returns whether the guest kernel has panicked since the boot.
-    pub(crate) fn has_panicked(&self) -> bool {
-        self.parts.board.has_panicked()
     }
 
     /// Returns the receiver of machine events.
