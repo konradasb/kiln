@@ -153,8 +153,11 @@ impl OneVm {
         let passed_deadline_count = vm.passed_deadline_count();
         let result = change(vm);
         // A VM whose deadline passes during a brief pause does not resume. The deadline is the
-        // cause of the pause, so its event comes first.
-        vm.meet_deadline();
+        // cause of the pause, so its event comes first. For a running VM, the event of a start or
+        // a resume comes first, and the caller soon checks the deadline.
+        if vm.state() == VmState::Paused {
+            vm.meet_deadline();
+        }
         if vm.is_memory_restored() && !was_memory_restored {
             events.record(Change::MemoryRestored);
         }

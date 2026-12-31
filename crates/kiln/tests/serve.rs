@@ -271,6 +271,33 @@ fn a_deadline_that_passes_during_a_reclaim_is_reported() {
     }
 }
 
+/// Some of the deadlines pass during the request.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_resume_right_before_the_deadline_is_reported() {
+    let mut served = Served::start();
+    let spec = spec("while true; do busybox sleep 1; done");
+    served.create(&spec, true);
+    let mut events = served.follow_events();
+    served.send("POST", "/v1/vms/web/pause", "");
+    for _ in 0..200 {
+        served.send("PATCH", "/v1/vms/web", &deadline(1, "pause"));
+        let (status, _) = served.send("POST", "/v1/vms/web/resume", "");
+        let mut next = || {
+            let kinds = ["resumed", "deadline-passed"];
+            let mut kinds_seen = events.by_ref().filter_map(|line| {
+                let is_kind = |kind: &&str| line.contains(&format!(r#""type":"{kind}""#));
+                kinds.into_iter().find(is_kind)
+            });
+            kinds_seen.next().unwrap()
+        };
+        if status == 200 {
+            assert_eq!(next(), "resumed");
+        }
+        assert_eq!(next(), "deadline-passed");
+    }
+}
+
 /// The kernel kills a process that does not halt its VM within 10 s after the deadline.
 #[test]
 #[ignore = "needs a lab host"]
