@@ -41,8 +41,12 @@ pub(crate) enum Encoding {
     Deflate,
     /// A zstd frame.
     Zstd,
-    /// A grain of a VMDK image: a marker with the exact size, and deflate with a zlib header.
-    Grain,
+    /// A grain of a VMDK image: a marker with the exact size, and deflate with a zlib header and a
+    /// checksum.
+    Grain {
+        /// The size of a whole grain, as a power of two. The disk can end within the grain.
+        size_exponent: u8,
+    },
 }
 
 /// The reason why a block cannot be decoded.
@@ -106,9 +110,12 @@ impl Block {
     pub fn decode(&self, stored: &[u8], content: &mut [u8]) -> Result<(), BlockError> {
         let is_valid = match self.encoding {
             Encoding::Stored => copy(stored, content),
-            Encoding::Deflate => inflate(stored, content, 0),
+            Encoding::Deflate => inflate_cluster(stored, content),
             Encoding::Zstd => decompress_zstd(stored, content).is_some(),
-            Encoding::Grain => inflate_grain(stored, content).unwrap_or(false),
+            Encoding::Grain { size_exponent } => {
+                let grain_size = 1_usize.checked_shl(size_exponent.into());
+                grain_size.is_some_and(|size| inflate_grain(stored, content, size).is_some())
+            }
         };
         if is_valid {
             Ok(())
@@ -135,23 +142,41 @@ fn copy(stored: &[u8], content: &mut [u8]) -> bool {
     true
 }
 
-/// Decompresses deflate data. Returns whether it fills `content`. Other data can follow, because
-/// qcow2 stores only the number of sectors.
-fn inflate(stored: &[u8], content: &mut [u8], flags: u32) -> bool {
+/// Decompresses deflate data. Returns the status and the size of the output.
+fn inflate(stored: &[u8], content: &mut [u8], flags: u32) -> (TINFLStatus, usize) {
     let mut state = Box::<DecompressorOxide>::default();
     let flags = flags | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
     let (status, _, size) = decompress(&mut state, stored, content, 0, flags);
+    (status, size)
+}
+
+/// Decompresses a cluster of a qcow2 image. Returns whether it fills `content`. Other data can
+/// follow, because the image contains only the number of sectors.
+fn inflate_cluster(stored: &[u8], content: &mut [u8]) -> bool {
+    let (status, size) = inflate(stored, content, 0);
     let is_valid = matches!(status, TINFLStatus::Done | TINFLStatus::HasMoreOutput);
     is_valid && size == content.len()
 }
 
-/// Decompresses a grain with its marker. Returns nothing if the marker is invalid.
-fn inflate_grain(stored: &[u8], content: &mut [u8]) -> Option<bool> {
+/// Decompresses a grain with its marker. Returns nothing if the grain is invalid.
+///
+/// The checksum is at the end of the compressed data, so the output must have space for all of it.
+/// If the disk ends within the grain, the image can contain either the whole grain or only the part
+/// on the disk.
+fn inflate_grain(stored: &[u8], content: &mut [u8], grain_size: usize) -> Option<()> {
     let (marker, rest) = stored.split_at_checked(GRAIN_MARKER_SIZE)?;
     let size = u32::from_le_bytes(marker.last_chunk().copied()?);
     let compressed = rest.get(..size_in_memory(size))?;
     let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER;
-    Some(inflate(compressed, content, flags))
+    if content.len() >= grain_size {
+        let result = inflate(compressed, content, flags);
+        return (result == (TINFLStatus::Done, content.len())).then_some(());
+    }
+    let mut grain = vec![0; grain_size];
+    let (status, size) = inflate(compressed, &mut grain, flags);
+    let is_valid = status == TINFLStatus::Done && size >= content.len();
+    content.copy_from_slice(grain.get(..content.len())?);
+    is_valid.then_some(())
 }
 
 /// Decompresses a zstd frame. Returns nothing unless it fills `content`. Other data can follow.
@@ -173,4 +198,67 @@ fn decompress_zstd(mut stored: &[u8], content: &mut [u8]) -> Option<()> {
         rest = rest.get_mut(size..)?;
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use miniz_oxide::deflate::compress_to_vec_zlib;
+
+    use super::*;
+
+    /// Returns the stored form of a grain.
+    fn stored(content: &[u8]) -> Vec<u8> {
+        let compressed = compress_to_vec_zlib(content, 6);
+        let size = u32::try_from(compressed.len()).unwrap().to_le_bytes();
+        [&[0; 8][..], &size, &compressed].concat()
+    }
+
+    /// Decodes the first `size` bytes of a grain of 4 KiB.
+    fn decoded(stored: &[u8], size: u32) -> Result<Vec<u8>, BlockError> {
+        let block = Block {
+            first_sector: 0,
+            position: 0,
+            size: u32::try_from(stored.len()).unwrap(),
+            content_size: size,
+            file: 0,
+            encoding: Encoding::Grain { size_exponent: 12 },
+        };
+        let mut content = vec![0; block.content_size()];
+        block.decode(stored, &mut content)?;
+        Ok(content)
+    }
+
+    #[test]
+    fn a_grain_at_the_end_of_the_disk_can_be_whole_or_short() {
+        let content = [7; 4096];
+        for size in [1024, 4096] {
+            let grain = stored(&content[..size]);
+            assert_eq!(decoded(&grain, 1024).unwrap(), content[..1024]);
+        }
+        assert!(decoded(&stored(&content[..1024]), 4096).is_err());
+        assert!(decoded(&stored(&[7; 8192]), 4096).is_err());
+        assert!(decoded(&stored(&[7; 8192]), 1024).is_err());
+    }
+
+    /// Damaged data often has more output than the original. The checksum follows after all of it.
+    #[test]
+    fn no_changed_bit_in_a_grain_changes_the_content() {
+        let content: Vec<_> = (0..512_u32)
+            .flat_map(|number| number.wrapping_mul(0x9e37_79b9).to_be_bytes())
+            .chain([7; 2048])
+            .collect();
+        let mut stored = stored(&content);
+        for position in GRAIN_MARKER_SIZE..stored.len() {
+            for bit in 0..8 {
+                stored[position] ^= 1 << bit;
+                for size in [512, 4096] {
+                    // Some bits have no effect, such as those for the level of the compression.
+                    if let Ok(decoded) = decoded(&stored, size) {
+                        assert!(content.starts_with(&decoded), "bit {bit} at {position}");
+                    }
+                }
+                stored[position] ^= 1 << bit;
+            }
+        }
+    }
 }

@@ -201,7 +201,10 @@ impl<'file> SparseExtent<'file> {
                     // A grain has at most 4096 sectors.
                     let count = u32::try_from(count).unwrap_or(0);
                     let size = max_stored_size(self.grain_size());
-                    map.push_block(count, &self.file, position, size, Encoding::Grain)?;
+                    let encoding = Encoding::Grain {
+                        size_exponent: u8::try_from(self.grain_size().ilog2()).unwrap_or(0),
+                    };
+                    map.push_block(count, &self.file, position, size, encoding)?;
                 }
                 _ => map.push_data(count, &self.file, position, "grain")?,
             }
