@@ -3,7 +3,6 @@
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Write};
 use std::os::fd::AsFd;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -98,11 +97,20 @@ impl PendingOutput {
                 break;
             }
             if self.size() == size {
-                // macOS can report that a FIFO has room, and still refuse to accept data.
-                thread::sleep(RETRY_INTERVAL);
+                // Another process can have used the room, such as a second VM on the same terminal.
+                // macOS also reports room in a FIFO that accepts nothing.
+                pause(RETRY_INTERVAL);
             }
         }
     }
+}
+
+/// Waits for this time, or until a signal. The console thread may not use the system calls of
+/// `thread::sleep`.
+fn pause(time: Duration) {
+    let timeout = Timespec::try_from(time).unwrap_or_default();
+    // Without files, the call only waits. An early end only causes another attempt.
+    let _ = poll(&mut [], Some(&timeout));
 }
 
 /// Waits until a file is writable. Returns false at the deadline.
