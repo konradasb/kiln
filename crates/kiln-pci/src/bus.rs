@@ -1,5 +1,6 @@
 //! The PCI bus: its slots, its functions and the addresses of their BARs.
 
+mod bar_mapping;
 mod bar_window;
 mod host_bridge;
 
@@ -7,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
-use kiln_bus::{Bus, BusError, BusRange};
+use kiln_bus::{Bus, BusRange};
 use kiln_hypervisor::ReadOnlyMemoryController;
 use kiln_units::GuestAddress;
 use thiserror::Error;
@@ -333,12 +334,9 @@ impl PciBus {
             .functions
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        let entry = functions.remove(&slot)?;
-        for (bar, start) in entry.mapped_at.into_iter().enumerate() {
-            if let Some(start) = start {
-                self.bars.remove(start);
-                entry.function.place_bar(bar, None);
-            }
+        let mut entry = functions.remove(&slot)?;
+        if self.withdraw_bars(&mut entry, [None; BAR_COUNT]) {
+            self.place_all_bars(&mut functions);
         }
         Some(entry.function)
     }
@@ -392,67 +390,6 @@ impl PciBus {
             .read()
             .unwrap_or_else(PoisonError::into_inner);
         functions.get(&address.slot).cloned()
-    }
-
-    /// Maps the BARs of a function at the addresses that the guest has assigned. The lock is held
-    /// meanwhile, so that the last of several concurrent writes determines the addresses.
-    fn map(&self, slot: Slot) {
-        let mut functions = self
-            .functions
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        let Some(entry) = functions.get_mut(&slot) else {
-            return;
-        };
-        let Entry {
-            function,
-            mapped_at,
-            ..
-        } = entry;
-        let ranges = function.bars();
-        let starts = ranges.map(|range| range.map(|range| range.start));
-        if starts == *mapped_at {
-            return;
-        }
-        // All BARs that move leave their addresses first, so that two BARs can exchange them.
-        for (bar, (place, start)) in mapped_at.iter_mut().zip(starts).enumerate() {
-            if let Some(old) = place.take_if(|old| Some(*old) != start) {
-                self.bars.remove(old);
-                function.place_bar(bar, None);
-            }
-        }
-        for (bar, (place, range)) in mapped_at.iter_mut().zip(ranges).enumerate() {
-            // If the guest assigns overlapping ranges, the BAR that was mapped first keeps its
-            // addresses.
-            if place.is_none()
-                && let Some(range) = range.filter(|range| self.is_in_window(*range))
-                && self.insert_bar(bar, range, function).is_ok()
-            {
-                *place = Some(range.start);
-                function.place_bar(bar, Some(GuestAddress::new(range.start)));
-            }
-        }
-    }
-
-    /// Returns whether a range is entirely within one of the windows.
-    fn is_in_window(&self, range: BusRange) -> bool {
-        let windows = [Some(&Self::BAR_ADDRESSES), self.high_addresses.get()];
-        windows.into_iter().flatten().any(|window| {
-            let offset = range.start.checked_sub(window.start);
-            let end = offset.and_then(|offset| offset.checked_add(range.size));
-            end.is_some_and(|end| end <= window.size)
-        })
-    }
-
-    /// Adds a BAR of a function to [`Self::bars`].
-    fn insert_bar(
-        &self,
-        index: usize,
-        range: BusRange,
-        function: &Arc<dyn Function>,
-    ) -> Result<(), BusError> {
-        let function = Arc::clone(function);
-        self.bars.insert(range, Arc::new(Bar { function, index }))
     }
 }
 

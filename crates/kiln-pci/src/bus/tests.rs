@@ -246,9 +246,17 @@ fn registers_are_where_the_guest_puts_them() {
     fixture.write_by_memory(second.1, 0xd000_0000);
     fixture.write_by_memory(second.0, 0x2);
     assert_eq!(fixture.read_bar(0xd000_0000), 1);
+    // They exchange their addresses.
+    fixture.write_by_memory(bar, 0xd100_0000);
+    assert_eq!(fixture.read_bar(0xd000_0000), 2);
+    assert_eq!(fixture.read_bar(0xd100_0000), 1);
+    fixture.write_by_memory(bar, 0xd000_0000);
+    assert_eq!(fixture.read_bar(0xd000_0000), 2);
+    fixture.write_by_memory(second.1, 0xd100_0000);
+    assert_eq!(fixture.read_bar(0xd000_0000), 1);
+    assert_eq!(fixture.read_bar(0xd100_0000), 2);
+    fixture.write_by_memory(second.1, 0xd000_0000);
     assert!(fixture.bus.remove(Slot::new(1).unwrap()).is_some());
-    assert_eq!(fixture.read_bar(0xd000_0000), 0xff);
-    fixture.write_by_memory(second.0, 0x2);
     assert_eq!(fixture.read_bar(0xd000_0000), 2);
 }
 

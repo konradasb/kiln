@@ -1094,3 +1094,5 @@ the release page on GitHub shows this text.
   a graphics card and its audio function. Before, the second device was refused.
 - A PCI device of the host with a pin interrupt continues to work in a crash kernel of the guest. Before,
   its interrupt could stay masked if the guest crashed while it handled the interrupt.
+- A BAR of a PCI device whose addresses belonged to another BAR gets them as soon as the other one has
+  moved, also without a further access of the guest.
