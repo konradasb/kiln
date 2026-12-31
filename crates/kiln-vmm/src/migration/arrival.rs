@@ -304,7 +304,8 @@ impl Contents {
         let allocation = EarlyAllocation::begin(&self.layout, &self.memory);
         let state = connection.read_contents(&mut self)?;
         self.overlays.complete()?;
-        allocation.wait();
+        // The guest is paused now, so all processors allocate the rest.
+        drop(allocation);
         self.layout.prefault(&self.memory)?;
         Ok((state, self))
     }
