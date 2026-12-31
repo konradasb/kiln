@@ -9,6 +9,7 @@
 mod clients;
 mod output;
 mod pending_output;
+mod unwritten_output;
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};

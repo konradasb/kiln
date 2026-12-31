@@ -15,6 +15,7 @@ use rustix::termios::isatty;
 
 use super::loss_note;
 use super::pending_output::PendingOutput;
+use super::unwritten_output::{UnwrittenOutput, is_full};
 use crate::system;
 
 /// The block size for holes in a file, in bytes.
@@ -121,9 +122,9 @@ impl ConsoleOutput {
 #[derive(Debug)]
 pub(super) enum OutputWriter {
     /// A file that keeps all output. Writes may block.
-    File(File),
+    File(File, UnwrittenOutput),
     /// A file that keeps only the newest output. Writes may block.
-    Shortened(ShortenedFile),
+    Shortened(ShortenedFile, UnwrittenOutput),
     /// A FIFO or a terminal, with a buffer for output that does not fit.
     NonBlocking {
         /// The file.
@@ -138,8 +139,8 @@ impl OutputWriter {
     /// space again.
     pub(super) fn new(output: ConsoleOutput, sources: &Sources, token: Token) -> io::Result<Self> {
         Ok(match output.0 {
-            Place::File(file) => Self::File(file),
-            Place::Shortened(file) => Self::Shortened(file),
+            Place::File(file) => Self::File(file, UnwrittenOutput::default()),
+            Place::Shortened(file) => Self::Shortened(file, UnwrittenOutput::default()),
             Place::NonBlocking(file) => Self::NonBlocking {
                 file: sources.add_writable(file, token)?,
                 pending: PendingOutput::after(Vec::new()),
@@ -150,8 +151,12 @@ impl OutputWriter {
     /// Writes output, preceded by a note if `lost` bytes were dropped before it.
     pub(super) fn print(&mut self, lost: u64, bytes: &[u8]) -> io::Result<()> {
         match self {
-            Self::File(file) => write_all(file, lost, bytes),
-            Self::Shortened(file) => file.print(lost, bytes),
+            Self::File(file, unwritten) => {
+                unwritten.write_next(lost, bytes, |lost, bytes| write_all(file, lost, bytes))
+            }
+            Self::Shortened(file, unwritten) => {
+                unwritten.write_next(lost, bytes, |lost, bytes| file.print(lost, bytes))
+            }
             Self::NonBlocking { file, pending } => {
                 pending.add(lost, bytes);
                 pending.send(&**file)
@@ -210,16 +215,18 @@ impl ShortenedFile {
     /// Writes output. Removes the oldest output when the size of the data exceeds the limit by a
     /// quarter.
     fn print(&mut self, lost: u64, bytes: &[u8]) -> io::Result<()> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
         write_all(&mut self.file, lost, bytes)?;
         let end = self.file.stream_position()?;
         let limit = self.keep.saturating_add(self.keep / 4);
         if end.saturating_sub(self.hole_end) > limit {
             let hole_end = end.saturating_sub(self.keep) / BLOCK_SIZE * BLOCK_SIZE;
-            self.make_hole(self.hole_end, hole_end.saturating_sub(self.hole_end))?;
-            self.hole_end = hole_end;
+            match self.make_hole(self.hole_end, hole_end.saturating_sub(self.hole_end)) {
+                Ok(()) => self.hole_end = hole_end,
+                // A hole can need space for metadata. The next output repeats the attempt, and a
+                // full file system limits the size of the file until then.
+                Err(error) if is_full(&error) => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(())
     }

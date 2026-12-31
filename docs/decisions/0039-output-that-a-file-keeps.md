@@ -17,6 +17,8 @@ log rotation, but no VM thread can open or rename a file once the guest is runni
 - **`kiln logs` skips the hole** and reports on standard error how many bytes are gone.
 - **A file system without hole support is an error** at VM creation, rather than an unbounded log
   later.
+- **A full file system drops output only while it is full.** The output then continues in the file,
+  after a note about the number of dropped bytes. Any other error ends the output to the file.
 
 **A FIFO** (`output = "fifo"`) is created if it does not exist. Kiln also opens it for reading, so
 that it neither blocks waiting for a reader nor fails when a reader disconnects. Output that does not
