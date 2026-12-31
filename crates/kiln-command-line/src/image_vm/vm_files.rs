@@ -317,9 +317,11 @@ fn remove_if_present(directory: &Path) -> io::Result<()> {
     }
 }
 
-/// Returns whether a directory contains a record of a VM.
+/// Returns whether a directory contains a record of a VM. A record that cannot be checked counts,
+/// because the caller deletes the directory otherwise.
 fn has_records(directory: &Path) -> bool {
-    RECORDS.iter().any(|record| directory.join(record).exists())
+    let mut records = RECORDS.iter();
+    records.any(|record| !matches!(directory.join(record).try_exists(), Ok(false)))
 }
 
 /// Removes the files in a directory except for the records of VMs.
@@ -381,6 +383,19 @@ mod tests {
         files.write(None).unwrap();
         fs::write(files.directory().join("root.overlay.2"), "rows").unwrap();
         assert_eq!(files.write(None).unwrap_err().code, ErrorCode::NameTaken);
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_checked_is_kept() {
+        let store = TestDirectory::new("unreadable-record");
+        let files = VmFiles::of(ImageStore::new(store.to_path_buf()), "db");
+        files.write(None).unwrap();
+        // The resolution of a link to itself fails, like the access to a lost network share.
+        let record = files.directory().join(RECORDS[0]);
+        std::os::unix::fs::symlink(&record, &record).unwrap();
+        assert_eq!(files.write(None).unwrap_err().code, ErrorCode::NameTaken);
+        files.remove().unwrap();
+        assert!(fs::symlink_metadata(&record).is_ok());
     }
 
     #[test]

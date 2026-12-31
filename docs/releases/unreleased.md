@@ -1025,3 +1025,5 @@ the release page on GitHub shows this text.
   can no longer use up the file descriptors of the VM process.
 - `kiln exec --user` and the SDKs accept a user ID and a group, such as `1000:1000`, like `kiln run`.
   This needs an agent of this release in the guest.
+- Kiln no longer deletes the record of a VM or an image when a storage error, such as that of a lost
+  network share, prevents the check whether the record is still needed.

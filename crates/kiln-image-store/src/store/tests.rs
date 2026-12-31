@@ -290,6 +290,11 @@ fn files_of_killed_commands_are_removed() {
     let record = one.disk.with_extension("json");
     fs::remove_file(&one.disk).unwrap();
     assert!(record.exists());
+    // The access to this disk fails for another reason, as on a lost network share.
+    std::os::unix::fs::symlink(&one.disk, &one.disk).unwrap();
+    drop(store.0.partial_file().unwrap());
+    assert!(record.exists());
+    fs::remove_file(&one.disk).unwrap();
     store.add("two", &["two"]).unwrap();
     assert!(!record.exists());
     assert!(in_use.path.exists());

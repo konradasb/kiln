@@ -340,8 +340,9 @@ impl ImageStore {
     fn remove_abandoned_files(&self) -> Result<(), StoreError> {
         for entry in self.entries()? {
             let path = self.directory.join(&entry);
+            // A disk that cannot be checked still needs its record.
             let is_orphaned_record = DiskName::of_record(&entry)
-                .is_some_and(|name| !name.disk(&self.directory).exists());
+                .is_some_and(|name| matches!(name.disk(&self.directory).try_exists(), Ok(false)));
             // Only a command that has locked the store writes a document.
             let is_abandoned = is_orphaned_record
                 || is_unfinished_document(&entry)
