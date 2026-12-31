@@ -115,6 +115,26 @@ fn a_large_frame_is_spread_over_chains() {
 }
 
 #[test]
+fn the_largest_frame_is_complete() {
+    // A packet of 64 KiB with the headers of virtio and Ethernet, and a VLAN tag.
+    let sent = frame(65_536 + 12 + 18);
+    for prepared in [1, 17] {
+        let mut setup = Setup::new(FrameLayout::ManyChains);
+        setup.add_chains(0, prepared, 0x1000);
+        setup.far.send(&sent).unwrap();
+        assert!(!setup.serve());
+        // The rest waits in the buffer of the device if there are too few chains.
+        setup.add_chains(prepared, 17 - prepared, 0x1000);
+        assert!(!setup.serve());
+        assert_eq!(setup.guest.used().len(), 17);
+        let received = setup.guest.read(DATA, sent.len());
+        assert_eq!(received[10..12], [17, 0]);
+        assert!(received[12..] == sent[12..]);
+        assert_eq!(setup.counted().2, 0);
+    }
+}
+
+#[test]
 fn a_large_frame_after_many_small_ones_is_complete() {
     let mut setup = Setup::new(FrameLayout::ManyChains);
     setup.add_chains(0, 32, 0x1000);

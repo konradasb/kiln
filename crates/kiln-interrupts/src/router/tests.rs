@@ -83,6 +83,24 @@ fn an_interrupt_keeps_its_state_when_it_gets_an_event() {
 }
 
 #[test]
+fn only_an_interrupt_that_the_hypervisor_does_not_have_is_pending() {
+    let (router, controller) = fixture();
+    let interrupt = Interrupt::new(&router);
+    InterruptSignal::use_events([&interrupt.signal()]).unwrap();
+    interrupt.trigger();
+    assert!(interrupt.is_pending());
+    interrupt.forget_pending();
+    assert!(!interrupt.is_pending());
+    interrupt.connect(message(1)).unwrap();
+    assert_eq!(controller.take_interrupts(), []);
+    // The hypervisor watches the event now, so nothing else may take its signal.
+    interrupt.trigger();
+    assert!(!interrupt.is_pending());
+    interrupt.forget_pending();
+    assert_eq!(controller.take_interrupts(), [message(1)]);
+}
+
+#[test]
 fn lines_are_handed_out_once_until_they_are_given_back() {
     let (router, _) = fixture();
     let first = Interrupt::new(&router);

@@ -56,6 +56,12 @@ impl RecordingController {
         self.recorded().route_changes
     }
 
+    /// Returns the message of a line, if it has a route.
+    #[cfg(all(test, target_arch = "x86_64"))]
+    pub(crate) fn route(&self, gsi: Gsi) -> Option<InterruptMessage> {
+        self.recorded().routes.get(&gsi).copied()
+    }
+
     /// Locks the recorded state.
     fn recorded(&self) -> MutexGuard<'_, Recorded> {
         self.recorded.lock().unwrap_or_else(PoisonError::into_inner)

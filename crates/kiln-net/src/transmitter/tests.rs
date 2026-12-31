@@ -350,6 +350,31 @@ fn what_is_for_the_metadata_service_does_not_leave() {
     assert!(far.recv(&mut received).is_err());
 }
 
+#[test]
+fn the_metadata_service_receives_frames_up_to_its_limit() {
+    for (excess, is_lost) in [(0, false), (1, true)] {
+        let (near, _far) = UnixDatagram::pair().unwrap();
+        let (mut guest, active) = TestQueue::new(16);
+        let mut transmitter = Transmitter::new(active, None, None, Arc::default());
+        let service = Mutex::new(MetadataService::new(Arc::default()));
+        guest.write(DATA, &QUESTION);
+        let size = u64::try_from(MAX_QUESTION_SIZE).unwrap() + excess;
+        guest.add(&[(DATA, size)], &[]);
+        let progress = transmitter.serve(
+            &mut LinkAccess::Packets(near.as_fd()),
+            &RateLimits::default(),
+            Some(&service),
+            &mut idle_polling(),
+        );
+        assert_eq!(progress.unwrap(), Progress::Waiting);
+        assert_eq!(guest.used().len(), 1);
+        let lost = transmitter.counters.sent.lost.total();
+        assert_eq!(lost, u64::from(is_lost));
+        let reply = service.lock().unwrap().next_frame();
+        assert_eq!(reply.is_none(), is_lost);
+    }
+}
+
 /// Returns a configuration that a card offers in this scope.
 fn offered(scope: DhcpScope) -> OfferedLease {
     let lease = Lease {

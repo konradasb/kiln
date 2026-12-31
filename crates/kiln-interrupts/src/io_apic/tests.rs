@@ -1,6 +1,6 @@
 //! Tests of the I/O APIC through its registers.
 
-use kiln_hypervisor::InterruptMessage;
+use kiln_hypervisor::{Gsi, InterruptMessage};
 use proptest::prelude::*;
 
 use super::*;
@@ -61,6 +61,17 @@ fn it_says_what_it_is() {
     assert_eq!(io_apic.read(0x1e), MASKED_LINE);
     assert_eq!(io_apic.read(0x20), 0);
     assert!(io_apic.io_apic.signal(8).is_err());
+    let mut selected = [0xff; 4];
+    io_apic.io_apic.read(SELECT, &mut selected);
+    assert_eq!(selected, [0x20, 0, 0, 0]);
+}
+
+#[test]
+fn only_a_pc_with_24_lines_has_some_for_pci_devices() {
+    let has_lines = |state| Fixture::new(&state).io_apic.has_pci_lines();
+    assert!(!has_lines(IoApicState::default()));
+    assert!(has_lines(IoApicState::with_pci_lines()));
+    assert_eq!(IoApic::FIRST_PCI_LINE + IoApic::PCI_LINES, 24);
 }
 
 /// The lower half of a line after a reset.
@@ -72,6 +83,10 @@ fn a_line_sends_what_the_guest_made_of_it() {
     // Line 4: vector 0x41 to processor 3.
     io_apic.write(0x19, 0x0300_0000);
     io_apic.write(0x18, 0x41);
+    assert_eq!(
+        (io_apic.read(0x19), io_apic.read(0x18)),
+        (0x0300_0000, 0x41)
+    );
     // Line 5: vector 0x52 to the logical destination 0x0f, lowest priority, level-triggered.
     io_apic.write(0x1b, 0x0f00_0000);
     io_apic.write(0x1a, 0x8952);
@@ -175,6 +190,10 @@ fn the_end_of_an_interrupt_unmasks_all_devices_of_its_line() {
         data.collect::<Vec<_>>()
     };
     assert_eq!(messages(), [Some(0x8061), Some(0x8061), Some(0x8062)]);
+    // KVM reports the end of an interrupt only if the route of a pin has its vector.
+    let routes = [17, 18, 19].map(|pin| io_apic.controller.route(Gsi(pin)));
+    let vectors = routes.map(|route| route.map(|message| message.data & 0xff));
+    assert_eq!(vectors, [None, Some(0x61), Some(0x62)]);
     let unmasked = || {
         let counts = sources
             .iter()
