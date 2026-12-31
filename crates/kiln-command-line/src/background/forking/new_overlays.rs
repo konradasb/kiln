@@ -22,7 +22,7 @@ fn no_place(disk: &DiskSpec) -> Failure {
             "the overlay of `{id}` was passed as a file descriptor, so Kiln does not know where to \
              create a new one"
         ),
-        fix: Some("fork with `--temporary-overlays /var/tmp`".to_owned()),
+        fix: Some("create the VM with the path of the overlay".to_owned()),
     }
 }
 
