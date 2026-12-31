@@ -25,7 +25,7 @@ pub(super) fn connect_to_host(address: &str, limits: &Limits) -> io::Result<TcpS
     }
     let address = address.to_owned();
     let lookup = move || Ok(address.to_socket_addrs()?.collect());
-    connect_to_any(look_up(lookup, limits)?, limits)
+    connect_to_any(&look_up(lookup, limits)?, limits, connect_to)
 }
 
 /// Performs a lookup in a thread. The thread of an abandoned lookup ends when the system gives up.
@@ -46,14 +46,17 @@ fn look_up(
     thread.join().map_err(panicked)?
 }
 
-/// Connects to the first address that accepts the connection. The stream is in non-blocking mode.
-fn connect_to_any(
-    addresses: impl IntoIterator<Item = SocketAddr>,
+/// Connects to the first address that accepts the connection. An address that does not answer
+/// leaves enough time for the others.
+fn connect_to_any<Connection>(
+    addresses: &[SocketAddr],
     limits: &Limits,
-) -> io::Result<TcpStream> {
+    connect: impl Fn(SocketAddr, &Limits) -> io::Result<Connection>,
+) -> io::Result<Connection> {
     let mut last_error = io::Error::new(ErrorKind::NotFound, "the host has no address");
-    for address in addresses {
-        match connect_to(address, limits) {
+    let counts = (1..=addresses.len()).rev();
+    for (address, count) in addresses.iter().zip(counts) {
+        match connect(*address, &limits.of_first_attempt(count)) {
             Err(error) if !is_cancellation(&error) => last_error = error,
             result => return result,
         }
@@ -61,7 +64,7 @@ fn connect_to_any(
     Err(last_error)
 }
 
-/// Connects to an address.
+/// Connects to an address. The stream is in non-blocking mode.
 fn connect_to(address: SocketAddr, limits: &Limits) -> io::Result<TcpStream> {
     let socket = new_socket(match address {
         SocketAddr::V4(_) => AddressFamily::INET,
@@ -126,6 +129,23 @@ mod tests {
             let stream = connect_to_host(&format!("{host}:{port}"), &Limits::default()).unwrap();
             assert_eq!(stream.peer_addr().unwrap().port(), port);
         }
+    }
+
+    /// For example, the network of the client can drop all IPv6 packets.
+    #[test]
+    fn an_address_without_an_answer_leaves_time_for_the_next_one() {
+        let addresses = [1, 2].map(|port| SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+        let limits = Limits::until(Some(Instant::now() + Duration::from_millis(200)));
+        let connect = |address: SocketAddr, limits: &Limits| {
+            let (silent, _peer) = UnixStream::pair()?;
+            if address.port() == 1 {
+                limits.wait(&silent, PollFlags::IN)?;
+            }
+            assert!(limits.deadline > Some(Instant::now()));
+            Ok(address)
+        };
+        let connected = connect_to_any(&addresses, &limits, connect).unwrap();
+        assert_eq!(connected, addresses[1]);
     }
 
     #[test]

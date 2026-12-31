@@ -60,6 +60,19 @@ impl Limits {
         }
     }
 
+    /// Returns the limits of the first of several consecutive attempts, which leaves an equal share
+    /// of the time to each of the others.
+    #[cfg(feature = "tls")]
+    pub(crate) fn of_first_attempt(&self, count: usize) -> Self {
+        let now = Instant::now();
+        let count = u32::try_from(count).unwrap_or(u32::MAX).max(1);
+        let share = |deadline: Instant| now + deadline.saturating_duration_since(now) / count;
+        Self {
+            deadline: self.deadline.map(share),
+            cancellation: self.cancellation.clone(),
+        }
+    }
+
     /// Returns whether neither a deadline nor a cancellation can end the use of the stream.
     pub(crate) fn is_unlimited(&self) -> bool {
         self.deadline.is_none() && self.cancellation.is_none()

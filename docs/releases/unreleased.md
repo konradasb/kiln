@@ -1123,3 +1123,6 @@ the release page on GitHub shows this text.
   the log until the end of the VM.
 - A full file system during a fork only delays the flushes of the VM and its children until there is
   space. Before, all their flushes failed until the VMs were started again.
+- The CLI and the SDKs for Rust and Python connect to a remote host if only its first address does not
+  answer, for example because a network drops IPv6 packets. Before, this address used the whole time
+  limit.

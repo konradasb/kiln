@@ -78,6 +78,11 @@ class Deadline:
             limited._end = self._end
         return limited
 
+    def of_first_attempt(self, count: int) -> "Deadline":
+        """Returns the end of the first of several attempts, with equal shares of the time."""
+        remaining = self.remaining()
+        return Deadline(None if remaining is None else remaining / count)
+
     def sleep(self, seconds: float) -> None:
         """Sleeps, but at most for the remaining time."""
         remaining = self.remaining()

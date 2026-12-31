@@ -348,6 +348,27 @@ class RemoteTest(EncryptedTest):
         with mock.patch.object(socket, "getaddrinfo", return_value=[unsupported, *addresses]):
             self.assertEqual(client.vm("web").name, "web")
 
+    def test_an_address_without_an_answer_leaves_time_for_the_next_one(self) -> None:
+        client = self.remote_kiln(lambda _: (200, vm_document()))
+        host = client._target
+        assert isinstance(host, RemoteHost)
+        addresses = socket.getaddrinfo("127.0.0.1", host._address.port, type=socket.SOCK_STREAM)
+        silent = (*addresses[0][:4], ("127.0.0.1", 1))
+        connect = socket.socket.connect
+
+        def connect_unless_silent(connection: socket.socket, address: Any) -> None:
+            if address != silent[4]:
+                return connect(connection, address)
+            time.sleep(connection.gettimeout() or 0)
+            raise TimeoutError("timed out")
+
+        with (
+            mock.patch.object(socket, "getaddrinfo", return_value=[silent, *addresses]),
+            mock.patch.object(socket.socket, "connect", connect_unless_silent),
+        ):
+            client.timeout = 2
+            self.assertEqual(client.vm("web").name, "web")
+
     def test_an_incomplete_chunk_is_a_lost_connection(self) -> None:
         head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"
         client = self.remote_kiln(lambda _: head + b"100\r\n: hello\n")

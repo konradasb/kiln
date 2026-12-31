@@ -166,11 +166,13 @@ class RemoteHost:
         return encrypted
 
     def _connect_to_any(self, deadline: "Deadline") -> socket.socket:
-        """Connects to the first address of the host that accepts the connection."""
+        """Connects to the first address of the host that accepts the connection.
+
+        An address that does not answer leaves enough time for the others.
+        """
         failure = OSError("the host has no address")
-        for family, kind, protocol, _, address in _resolve(
-            self._address.host, self._address.port, deadline
-        ):
+        addresses = _resolve(self._address.host, self._address.port, deadline)
+        for index, (family, kind, protocol, _, address) in enumerate(addresses):
             try:
                 connection = socket.socket(family, kind, protocol)
             except OSError as error:
@@ -178,7 +180,8 @@ class RemoteHost:
                 failure = error
                 continue
             try:
-                connection.settimeout(deadline.remaining())
+                attempt = deadline.of_first_attempt(len(addresses) - index)
+                connection.settimeout(attempt.remaining())
                 connection.connect(address)
             except OSError as error:
                 connection.close()
