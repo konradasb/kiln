@@ -200,6 +200,13 @@ impl DmaSpace {
         self.state().leave(&file, group);
     }
 
+    /// Returns whether another device of the VM has the same file as this one. With the older
+    /// interface, all devices of an IOMMU group have the file of the group.
+    #[must_use]
+    pub fn shares_file(&self, device: &AttachedDevice) -> bool {
+        self.state().shares_group(device.group)
+    }
+
     /// Gives the devices access to the guest memory, unless they have it already. From now on, the
     /// host must not replace pages of the guest.
     ///
@@ -319,6 +326,16 @@ impl State {
         let device = dma::open_device(group, &address.to_string());
         let device = device.map_err(refused(address, "take control"));
         device.inspect_err(|_| self.leave(group, Some(number)))
+    }
+
+    /// Returns whether the VM has several devices of a group.
+    fn shares_group(&self, group: Option<u32>) -> bool {
+        match (&self.kernel, group) {
+            (Some(KernelSpace::Container { groups, .. }), Some(number)) => {
+                groups.get(&number).is_some_and(|devices| *devices > 1)
+            }
+            _ => false,
+        }
     }
 
     /// Removes a device, which must be closed. `file` is that of the device or of its group, and

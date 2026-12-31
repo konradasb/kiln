@@ -195,3 +195,24 @@ fn a_new_device_has_no_access_to_a_block_during_its_removal() {
     controller(false).plug_memory(&memory, block).unwrap();
     assert_eq!(accessible(&space).last(), Some(&block));
 }
+
+#[test]
+fn devices_of_a_group_share_its_file() {
+    let null = Arc::new(File::open("/dev/null").unwrap());
+    let state = |kernel| State {
+        kernel: Some(kernel),
+        ..State::default()
+    };
+    let container = state(KernelSpace::Container {
+        container: Arc::clone(&null),
+        groups: BTreeMap::from([(7, 2), (8, 1)]),
+    });
+    let shared = [7, 8, 9].map(|group| container.shares_group(Some(group)));
+    assert_eq!(shared, [true, false, false]);
+    let iommufd = state(KernelSpace::Iommufd {
+        iommufd: null,
+        space: 1,
+        devices: 2,
+    });
+    assert!(!iommufd.shares_group(None));
+}

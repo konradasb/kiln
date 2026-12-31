@@ -1090,3 +1090,5 @@ the release page on GitHub shows this text.
   relative to the root directory of the guest.
 - The guest agent supports 256 commands at once, as documented. Before, it had too many open files at
   about 170 commands.
+- A VM can have several PCI devices of one IOMMU group also on hosts without `/dev/iommu`, for example
+  a graphics card and its audio function. Before, the second device was refused.

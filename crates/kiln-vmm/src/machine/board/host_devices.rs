@@ -114,8 +114,11 @@ impl Board {
         Ok(SlotlessDevice { address, device })
     }
 
-    /// Tells the hypervisor that the VM uses a device.
+    /// Tells the hypervisor that the VM uses a device. The hypervisor accepts each file only once.
     fn use_with_hypervisor(&self, device: &AttachedDevice) -> Result<(), HypervisorError> {
+        if self.host_devices.memory.shares_file(device) {
+            return Ok(());
+        }
         let controller = self.vm.host_device_controller();
         let controller = controller.ok_or(HypervisorError::MissingCapability {
             capability: "devices of the host",
@@ -127,7 +130,8 @@ impl Board {
     /// host can use the memory of the guest again.
     pub(in crate::machine) fn release_host_device(&self, device: SlotlessDevice) {
         let SlotlessDevice { address, device } = device;
-        let controller = self.vm.host_device_controller();
+        let is_shared = self.host_devices.memory.shares_file(&device);
+        let controller = self.vm.host_device_controller().filter(|_| !is_shared);
         let released = controller.map(|controller| controller.release_host_device(device.as_fd()));
         if let Some(Err(error)) = released {
             log::warn!("the PCI device {address} remains in use until the VM ends: {error}");
