@@ -1,5 +1,5 @@
-//! The start of the threads, with vCPUs that only exist in this test. The test is for one
-//! architecture, because the registers of a vCPU differ.
+//! The start and the pause of the threads, with vCPUs that only exist in this test. The test is for
+//! one architecture, because the registers of a vCPU differ.
 
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -12,11 +12,13 @@ use kiln_hypervisor::{
 
 use super::*;
 
-/// A vCPU that stops at once.
+/// A vCPU that stops after a time, and ignores interruptions.
 #[derive(Debug)]
 struct FakeVcpu {
     /// Receives a message for each run.
     runs: Sender<()>,
+    /// The duration of each run.
+    run_time: Duration,
     /// Delays the first read of the state until the sender is dropped.
     delay: Mutex<Receiver<()>>,
 }
@@ -39,6 +41,7 @@ impl Vcpu for FakeVcpu {
     fn run(&mut self, _devices: &dyn DeviceAccess) -> Result<VcpuStop, HypervisorError> {
         // A test that has failed no longer receives messages.
         let _ = self.runs.send(());
+        thread::sleep(self.run_time);
         Ok(VcpuStop::Reset)
     }
 
@@ -114,6 +117,7 @@ fn the_guest_runs_after_the_other_vcpus_have_read_their_initial_state() {
         delays.push(sender);
         vcpus.push(Box::new(FakeVcpu {
             runs: run_sender.clone(),
+            run_time: Duration::ZERO,
             delay: Mutex::new(delay),
         }));
     }
@@ -127,4 +131,39 @@ fn the_guest_runs_after_the_other_vcpus_have_read_their_initial_state() {
     drop(resumed.join().unwrap());
     assert_eq!(early, Err(RecvTimeoutError::Timeout));
     runs.recv_timeout(Duration::from_secs(10)).unwrap();
+}
+
+/// A vCPU that waits for the memory server cannot be interrupted, and the caller has other work.
+#[test]
+fn the_exclusion_of_a_vcpu_does_not_wait_for_missing_memory() {
+    let (run_sender, runs) = channel();
+    let (sender, events) = channel();
+    let vcpus = [0, 1].map(|_| -> Box<dyn Vcpu> {
+        Box::new(FakeVcpu {
+            runs: run_sender.clone(),
+            run_time: Duration::from_secs(1),
+            delay: Mutex::new(channel().1),
+        })
+    });
+    let sender = Mutex::new(sender);
+    let listener = move |event: VcpuEvent| {
+        // The test has ended if there is no receiver.
+        let _ = sender.lock().unwrap().send((event.vcpu_index, event.kind));
+    };
+    let vcpus = PausedVcpus::start(vcpus.into(), &Arc::new(Devices::default()), listener);
+    let mut vcpus = vcpus.unwrap().resume_only(|_| true).unwrap();
+    let limit = Duration::from_secs(10);
+    for _ in 0..2 {
+        runs.recv_timeout(limit).unwrap();
+    }
+    let start = Instant::now();
+    let progress = vcpus.run_only(|index| index == 0).unwrap();
+    assert_eq!(progress, PauseProgress::Waiting);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    // The guest can use the vCPU again before it has paused.
+    vcpus.run_only(|_| true).unwrap();
+    while !matches!(events.recv_timeout(limit), Ok((1, VcpuEventKind::Excluded))) {}
+    vcpus.run_only(|_| true).unwrap();
+    // The first vCPU ran only once, because it stopped by itself.
+    runs.recv_timeout(limit).unwrap();
 }

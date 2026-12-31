@@ -31,6 +31,8 @@ pub(super) struct VcpuLoop {
 enum Pause {
     /// A request was completed, with this response.
     Requested(Response),
+    /// The guest may no longer use the vCPU.
+    Excluded,
     /// The vCPU stopped by itself.
     ByItself(VcpuEventKind),
     /// No more requests are possible.
@@ -45,6 +47,7 @@ impl VcpuLoop {
                 Request::Resume => self.run(),
                 // The vCPU had already stopped by itself.
                 Request::Pause => Pause::Requested(Ok(())),
+                Request::Exclude => Pause::Excluded,
                 Request::Reset(preparation) => Pause::Requested(self.reset(preparation)),
                 Request::Save(state, at) => {
                     // There is no receiver if another vCPU has failed.
@@ -70,13 +73,23 @@ impl VcpuLoop {
                     // There is no receiver if another vCPU did not respond.
                     let _ = self.responses.send(response);
                 }
-                Pause::ByItself(kind) => (self.listener)(VcpuEvent {
-                    vcpu_index: self.vcpu_index,
-                    kind,
-                }),
+                Pause::Excluded => {
+                    // The receiver of the event expects the response.
+                    let _ = self.responses.send(Ok(()));
+                    self.report(VcpuEventKind::Excluded);
+                }
+                Pause::ByItself(kind) => self.report(kind),
                 Pause::Ended => return,
             }
         }
+    }
+
+    /// Reports an event of the vCPU, which does not run after it.
+    fn report(&self, kind: VcpuEventKind) {
+        (self.listener)(VcpuEvent {
+            vcpu_index: self.vcpu_index,
+            kind,
+        });
     }
 
     /// Restores the initial state of the vCPU, and prepares it.
@@ -102,6 +115,7 @@ impl VcpuLoop {
             match self.vcpu.run(&*self.devices) {
                 Ok(VcpuStop::Interrupted) => match self.requests.try_recv() {
                     Ok(Request::Pause) => return Pause::Requested(Ok(())),
+                    Ok(Request::Exclude) => return Pause::Excluded,
                     Err(TryRecvError::Disconnected) => return Pause::Ended,
                     // The interruption was for a request that has already been processed. There are
                     // no other requests while the vCPU is running.

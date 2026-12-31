@@ -22,6 +22,7 @@ use kiln_hypervisor::{ClockReading, VcpuAvailability, VcpuClock, VcpuState};
 use kiln_hypervisor::{HypervisorError, Statistic, Vcpu};
 
 use crate::Devices;
+use begun_pause::PATIENCE;
 pub use begun_pause::PauseProgress;
 pub use error::VcpuThreadError;
 pub(crate) use starting::{PreparedVcpuThread, RestoringVcpus, StartingVcpus};
@@ -73,6 +74,8 @@ pub enum VcpuEventKind {
     Trap(Trap),
     /// The vCPU failed.
     Failed(HypervisorError),
+    /// The vCPU has paused after [`RunningVcpus::run_only`] excluded it.
+    Excluded,
 }
 
 /// Receives the events of vCPUs. It is called in the vCPU threads, so it must not wait for them.
@@ -294,24 +297,35 @@ impl RunningVcpus {
         self.threads.iter_mut().for_each(VcpuThread::end);
     }
 
-    /// Resumes the vCPUs with a usable index, and pauses the others.
+    /// Resumes the vCPUs with a usable index, and pauses the others. Returns whether they have
+    /// paused.
+    ///
+    /// A vCPU that waits for missing memory pauses when the memory arrives, so this method waits
+    /// for at most 10 ms. Each excluded vCPU causes [`VcpuEventKind::Excluded`] once it has paused.
+    /// The caller must then repeat the call, because the vCPU can be usable again.
+    ///
+    /// Has no effect after [`Self::begin_pause`]: the caller resumes the vCPUs again anyway.
     ///
     /// # Errors
     ///
-    /// Fails if a thread does not respond within five seconds. The caller must then drop the vCPUs.
-    pub fn run_only(&mut self, is_usable: impl Fn(usize) -> bool) -> Result<(), VcpuThreadError> {
-        let deadline = Instant::now() + PAUSE_TIMEOUT;
+    /// Fails if a thread has ended. The caller must then drop the vCPUs.
+    pub fn run_only(
+        &mut self,
+        is_usable: impl Fn(usize) -> bool,
+    ) -> Result<PauseProgress, VcpuThreadError> {
+        if self.pause_begun.is_some() {
+            return Ok(PauseProgress::Waiting);
+        }
         for (index, thread) in self.threads.iter_mut().enumerate() {
+            // This only notes the end of an earlier pause.
+            thread.is_pausing_after(Instant::now());
             match (thread.is_resumed(), is_usable(index)) {
                 (false, true) => thread.resume()?,
-                (true, false) => {
-                    thread.request_pause()?;
-                    thread.wait_until_paused(deadline, || {})?;
-                }
+                (true, false) => thread.request_exclusion()?,
                 (true, true) | (false, false) => {}
             }
         }
-        Ok(())
+        Ok(self.pause_progress(Instant::now() + PATIENCE))
     }
 
     /// Withholds the vCPUs with an unavailable index from the guest, and makes the others

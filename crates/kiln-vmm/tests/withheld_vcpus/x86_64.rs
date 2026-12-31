@@ -8,7 +8,7 @@ use kiln_hypervisor::{CpuidLeaf, GeneralRegisters, Hypervisor, Vcpu, Vm};
 use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
-use kiln_vmm::{Devices, PausedVcpus};
+use kiln_vmm::{Devices, PauseProgress, PausedVcpus};
 
 /// The address of the code of the first vCPU.
 const CODE: u64 = 0x1000;
@@ -137,7 +137,7 @@ fn a_start_of_a_withheld_vcpu_has_no_effect_later() {
 
         guest.start_second();
         wait_until(|| guest.count() != before);
-        vcpus.run_only(|index| index == 0).unwrap();
+        while vcpus.run_only(|index| index == 0).unwrap() == PauseProgress::Waiting {}
         vcpus.withhold_except(|index| index == 0).unwrap();
     }
 }

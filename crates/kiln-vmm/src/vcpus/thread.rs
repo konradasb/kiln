@@ -29,6 +29,8 @@ enum Request {
     Resume,
     /// Pause the vCPU, and respond.
     Pause,
+    /// Pause the vCPU, respond, and then report [`VcpuEventKind::Excluded`].
+    Exclude,
     /// Restore the initial state, prepare the vCPU, and respond.
     Reset(Option<Preparation>),
     /// Send the state, and the clock at this time.
@@ -246,10 +248,20 @@ impl VcpuThread {
     /// Requests a pause of the vCPU without waiting for it. Has no effect if the vCPU is paused, or
     /// if a pause was already requested.
     pub(super) fn request_pause(&mut self) -> Result<(), VcpuThreadError> {
+        self.interrupt_for(Request::Pause)
+    }
+
+    /// Like [`Self::request_pause`], but the thread also reports the pause as an event.
+    pub(super) fn request_exclusion(&mut self) -> Result<(), VcpuThreadError> {
+        self.interrupt_for(Request::Exclude)
+    }
+
+    /// Sends a request for a pause, and interrupts the vCPU if it was resumed.
+    fn interrupt_for(&mut self, request: Request) -> Result<(), VcpuThreadError> {
         if self.execution != Execution::Resumed {
             return Ok(());
         }
-        self.ask(Request::Pause)?;
+        self.ask(request)?;
         self.execution = Execution::Pausing;
         self.interrupt()
             .map_err(|source| VcpuThreadError::Interrupt {

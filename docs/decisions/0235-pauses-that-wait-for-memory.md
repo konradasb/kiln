@@ -19,6 +19,9 @@ for missing memory. The pause then takes until the memory server responds, up to
   does nothing, and the pause works as before, without another change of threads.
 - **A pause without an operation ends.** If the operation fails before it pauses the guest, for
   example because of an invalid parameter, `Vm::end_unused_pause` resumes the vCPUs.
+- **The removal of a vCPU does not wait either.** The guest can release a vCPU that still waits for
+  missing memory. The thread of this vCPU sends an event when it has stopped, and the control thread
+  then completes the removal.
 - **The request is executed even if its client leaves,** like all other requests. The vCPUs
   therefore never stand still without a request that ends this.
 

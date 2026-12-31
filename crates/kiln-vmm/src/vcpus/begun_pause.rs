@@ -10,7 +10,7 @@ use super::RunningVcpus;
 use super::thread::VcpuThread;
 
 /// The time for which the caller waits at the start of a pause. Most memory arrives sooner.
-const PATIENCE: Duration = Duration::from_millis(10);
+pub(super) const PATIENCE: Duration = Duration::from_millis(10);
 
 /// The progress of a pause that was begun.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,7 +36,11 @@ impl RunningVcpus {
         {
             return PauseProgress::Complete;
         }
-        let end = begun + PATIENCE;
+        self.pause_progress(begun + PATIENCE)
+    }
+
+    /// Waits for all requested pauses until this time, and returns whether they are complete.
+    pub(super) fn pause_progress(&mut self, end: Instant) -> PauseProgress {
         let mut threads = self.threads.iter_mut();
         if threads.any(|thread| thread.is_pausing_after(end)) {
             PauseProgress::Waiting

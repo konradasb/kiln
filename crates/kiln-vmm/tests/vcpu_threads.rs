@@ -12,7 +12,7 @@ use kiln_hypervisor::{GeneralRegisters, Hypervisor, Vcpu, Vm};
 use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
-use kiln_vmm::{Devices, PausedVcpus, VcpuEvent, VcpuEventKind};
+use kiln_vmm::{Devices, PauseProgress, PausedVcpus, VcpuEvent, VcpuEventKind};
 
 /// The address of the code of the first vCPU. That of the second one is a page later.
 const CODE: u64 = 0x1000;
@@ -121,7 +121,7 @@ fn an_unusable_vcpu_does_not_run() {
         assert_eq!(count(), before);
         running.run_only(|_| true).unwrap();
         while count() == before {}
-        running.run_only(|_| false).unwrap();
+        while running.run_only(|_| false).unwrap() == PauseProgress::Waiting {}
     }
     // A pause also includes the vCPUs that do not run.
     let paused = running.pause().unwrap();

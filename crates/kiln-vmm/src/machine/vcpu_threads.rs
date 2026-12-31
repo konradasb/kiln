@@ -18,6 +18,7 @@ fn event_of_vcpu(event: VcpuEvent, memory: &GuestMemory) -> MachineEvent {
         VcpuEventKind::Reset => MachineEvent::Reset,
         VcpuEventKind::TripleFault => MachineEvent::VcpuShutDown { vcpu_index },
         VcpuEventKind::PowerOff => MachineEvent::PowerOff,
+        VcpuEventKind::Excluded => MachineEvent::VcpuReleased,
         VcpuEventKind::Trap(trap) => MachineEvent::VcpuTrapped { vcpu_index, trap },
         VcpuEventKind::Failed(source) => {
             let loss = source

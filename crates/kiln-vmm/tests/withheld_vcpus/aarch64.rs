@@ -8,7 +8,7 @@ use kiln_hypervisor::{GicAddresses, Hypervisor, RegisterId, VcpuStart, Vm};
 use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
-use kiln_vmm::{Devices, PausedVcpus, RunningVcpus};
+use kiln_vmm::{Devices, PauseProgress, PausedVcpus, RunningVcpus};
 
 /// The start of RAM, which contains the code of the first vCPU.
 const RAM: u64 = 0x4000_0000;
@@ -141,7 +141,7 @@ impl Guest {
 
     /// Withholds the second vCPU.
     fn withhold_second(vcpus: &mut RunningVcpus) {
-        vcpus.run_only(|index| index == 0).unwrap();
+        while vcpus.run_only(|index| index == 0).unwrap() == PauseProgress::Waiting {}
         vcpus.withhold_except(|index| index == 0).unwrap();
     }
 }

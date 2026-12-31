@@ -73,13 +73,17 @@ impl RunningMachine {
 
     /// Runs the vCPUs that the guest may use, and stops the others.
     ///
+    /// The guest can release a vCPU that still waits for the memory server, for example in code
+    /// that it executes for the first time. This method does not wait for this vCPU, whose stop
+    /// causes another [`MachineEvent::VcpuReleased`].
+    ///
     /// # Errors
     ///
-    /// Fails if a vCPU does not stop. The caller must then drop the machine.
+    /// Fails if the thread of a vCPU has ended. The caller must then drop the machine.
     pub(crate) fn update_vcpus(&mut self) -> Result<(), MachineError> {
         self.vcpus.run_only(self.parts.usable_vcpus())?;
-        // The guest can release a vCPU between the two calls. That vCPU is still running, and the
-        // event of the release causes another update.
+        // This skips the vCPUs that are still running, including one that the guest has released
+        // between the two calls. Their events cause another update.
         Ok(self.vcpus.withhold_except(self.parts.vcpus_of_guest())?)
     }
 

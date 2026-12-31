@@ -1117,3 +1117,5 @@ the release page on GitHub shows this text.
   `kiln logs --kiln`.
 - `kiln jail --root .` works. Before, it failed with `KILN-E0802`, unless the working directory was a
   mount point.
+- A VM that loads its memory from a server no longer ends if the guest releases a vCPU that waits for
+  the server for more than 5 s.
