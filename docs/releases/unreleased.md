@@ -1044,3 +1044,5 @@ the release page on GitHub shows this text.
 - Go, Python and TypeScript SDKs: Recording a working set always writes to a new file.
 - An error message of `kiln run IMAGE` with the end of the console log no longer reads the whole log
   into memory.
+- `kiln metrics` and `kiln ps` ask all VMs at the same time. Before, each VM without a response delayed
+  `kiln metrics` by 30 s.

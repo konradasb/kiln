@@ -6,7 +6,7 @@ use clap::Args;
 
 use crate::Error;
 use crate::background::BackgroundVm;
-use crate::diagnostics::tell;
+use crate::concurrent_operations::for_all;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
 use crate::terminal_text::escape;
@@ -28,29 +28,20 @@ pub(crate) struct ShowMetrics {
 }
 
 impl ShowMetrics {
-    /// Prints one document with the metrics of all requested VMs. An unresponsive VM does not
-    /// affect the others.
+    /// Prints one document with the metrics of all requested VMs. Unresponsive VMs delay it only
+    /// once, by the time limit of a request.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let mut documents = Vec::new();
         let mut failures = Vec::new();
         if self.names.is_empty() {
-            for vm in BackgroundVm::all()? {
-                match vm.metrics() {
-                    Ok(document) => documents.push(document),
-                    // Another process may have removed the VM.
-                    Err(_) if !vm.exists() => {}
-                    Err(failure) => {
-                        tell(format_args!(
-                            "warning: `{}`: {}",
-                            vm.client().label(),
-                            failure.detail
-                        ));
-                    }
-                }
-            }
+            let answers = BackgroundVm::with_answers(BackgroundVm::all()?, BackgroundVm::metrics);
+            documents.extend(answers.into_iter().map(|(_, document)| document));
         }
-        for name in &self.names {
-            match NamedVm::find(name).and_then(|vm| vm.metrics()) {
+        let answers = for_all(&self.names, |name| {
+            NamedVm::find(name).and_then(|vm| vm.metrics())
+        });
+        for (name, answer) in self.names.iter().zip(answers) {
+            match answer {
                 Ok(document) => documents.push(document),
                 Err(failure) => failures.push(Failure::about(failure, name)),
             }

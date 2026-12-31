@@ -21,6 +21,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_sdk::Client;
 
 use crate::command_trace;
+use crate::concurrent_operations::for_all;
 use crate::diagnostics::tell;
 use crate::failure::Failure;
 use crate::inherited_files::check_inherited;
@@ -104,22 +105,30 @@ impl BackgroundVm {
     /// Returns all VMs of the current user with their states. A VM without a response in time is
     /// skipped with a warning.
     pub(crate) fn all_with_states() -> Result<Vec<(Self, Vm)>, Failure> {
-        let mut vms = Vec::new();
-        for vm in Self::all()? {
-            match vm.vm_within(SHORT_PATIENCE) {
-                Ok(state) => vms.push((vm, state)),
+        let vms = Self::all()?;
+        Ok(Self::with_answers(vms, |vm| vm.vm_within(SHORT_PATIENCE)))
+    }
+
+    /// Sends a request to each VM, all at the same time, and returns the VMs with the answers. A VM
+    /// whose request fails is skipped with a warning.
+    pub(crate) fn with_answers<T: Send>(
+        vms: Vec<Self>,
+        request: impl Fn(&Self) -> Result<T, Failure> + Sync,
+    ) -> Vec<(Self, T)> {
+        let answers = for_all(&vms, request);
+        let answered = vms.into_iter().zip(answers).filter_map(|(vm, answer)| {
+            match answer {
+                Ok(answer) => return Some((vm, answer)),
                 // Another process may have removed the VM.
                 Err(_) if !vm.exists() => {}
                 Err(failure) => {
-                    tell(format_args!(
-                        "warning: `{}`: {}",
-                        vm.client.label(),
-                        failure.detail
-                    ));
+                    let label = vm.client.label();
+                    tell(format_args!("warning: `{label}`: {}", failure.detail));
                 }
             }
-        }
-        Ok(vms)
+            None
+        });
+        answered.collect()
     }
 
     /// Removes the directories without a VM, which `kiln ps` does not list.
@@ -303,6 +312,7 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::os::unix::net::UnixListener;
+    use std::sync::Barrier;
     use std::time::Instant;
 
     use kiln_api::HostProcess;
@@ -349,6 +359,29 @@ pub(crate) mod tests {
         assert_eq!(reason(), StopReason::Migrated);
         let failure = vm.start().unwrap_err();
         assert!(failure.detail.contains("has migrated"), "{failure:?}");
+    }
+
+    #[test]
+    fn requests_to_several_vms_do_not_wait_for_each_other() {
+        let files = TestDirectory::new("answers");
+        let runtime = RuntimeDirectory::at(files.join("runtime"));
+        let vms = ["one", "two", "three"].map(|name| BackgroundVm::new(runtime.vm(name)));
+        // Each request waits until all of them have started.
+        let barrier = Barrier::new(vms.len());
+        let answers = BackgroundVm::with_answers(vms.into(), |vm| {
+            barrier.wait();
+            let label = vm.client().label();
+            if label == "two" {
+                return Err(Failure {
+                    code: ErrorCode::ProcessGone,
+                    detail: "no answer".to_owned(),
+                    fix: None,
+                });
+            }
+            Ok(label.to_owned())
+        });
+        let answers: Vec<_> = answers.into_iter().map(|(_, answer)| answer).collect();
+        assert_eq!(answers, ["one", "three"]);
     }
 
     #[test]
