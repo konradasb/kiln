@@ -9,6 +9,9 @@ from ._linux_signals import linux_signal
 from ._messages import MAX_CONTENT_SIZE, Kind, fail, read_document, receive, send, send_document
 from .errors import AgentError, OutputTooLargeError
 
+_CLOSE_TIMEOUT = 5.0
+"""The maximum time in seconds for a write of the output after the end of the connection."""
+
 
 class Source(Protocol):
     """A file-like object for the input."""
@@ -66,9 +69,10 @@ class Command:
             connection.close()
             raise
         try:
+            self._receiver = threading.Thread(target=self._receive, daemon=True)
             # The input may never end, so this thread is not joined.
             threading.Thread(target=self._send_input, args=[stdin], daemon=True).start()
-            threading.Thread(target=self._receive, daemon=True).start()
+            self._receiver.start()
         except BaseException:
             connection.close()
             raise
@@ -80,10 +84,16 @@ class Command:
         self.close()
 
     def close(self) -> None:
-        """Kills the command and all of its processes if it is still running."""
+        """Kills the command and all of its processes if it is still running.
+
+        This method waits up to 5 seconds for a write to ``stdout`` or ``stderr``. A write that is
+        still blocked then may continue to use the file. A write can also call this method itself.
+        """
         # The agent kills the command when the connection is closed.
         self._connection.close()
-        self._ended.wait()
+        # The receiving thread would wait for itself.
+        if threading.current_thread() is not self._receiver:
+            self._ended.wait(_CLOSE_TIMEOUT)
 
     @property
     def returncode(self) -> int | None:

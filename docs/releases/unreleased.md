@@ -1056,3 +1056,5 @@ the release page on GitHub shows this text.
   `kiln inspect` and in the event `stopped`. Data that the guest had flushed was not affected.
 - TypeScript SDK: Of two concurrent forks with the same socket for a child, the one that fails no longer
   deletes the child of the other.
+- Python SDK: `Command.close()` and the end of its `with` block no longer hang while a write to `stdout`
+  or `stderr` is blocked, or if such a write calls `close()`.

@@ -1443,6 +1443,9 @@ close() -> None
 
 Kills the command and all of its processes if it is still running.
 
+This method waits up to 5 seconds for a write to `stdout` or `stderr`. A write that is
+still blocked then may continue to use the file. A write can also call this method itself.
+
 <a name="Command.wait"></a>
 #### Command.wait()
 

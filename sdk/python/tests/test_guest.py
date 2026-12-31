@@ -412,6 +412,50 @@ class CommandTest(FakeTest):
         self.assertTrue(is_killed.wait(2))
         del raised
 
+    def test_a_blocked_output_does_not_block_the_end(self) -> None:
+        is_blocked, may_continue = threading.Event(), threading.Event()
+
+        class BlockedFile(io.BytesIO):
+            def write(self, _content: Any, /) -> int:
+                is_blocked.set()
+                may_continue.wait(10)
+                return 0
+
+        def converse(guest: FakeGuest) -> None:
+            guest.say(Kind.OUTPUT, b"text")
+            guest.wait_for_end()
+
+        command = self.agent(converse).start(["yes"], stdout=BlockedFile())
+        self.assertTrue(is_blocked.wait(2))
+        closing = threading.Thread(target=command.close)
+        with mock.patch("kiln.command._CLOSE_TIMEOUT", 0.1):
+            closing.start()
+            closing.join(2)
+        is_closed = not closing.is_alive()
+        may_continue.set()
+        closing.join()
+        self.assertTrue(is_closed)
+
+    def test_an_output_can_end_its_command(self) -> None:
+        commands: queue.Queue[kiln.Command] = queue.Queue()
+        is_closed = threading.Event()
+
+        class SufficientFile(io.BytesIO):
+            def write(self, _content: Any, /) -> int:
+                commands.get(timeout=2).close()
+                is_closed.set()
+                return 0
+
+        def converse(guest: FakeGuest) -> None:
+            guest.say(Kind.OUTPUT, b"text")
+            guest.wait_for_end()
+
+        command = self.agent(converse).start(["yes"], stdout=SufficientFile())
+        commands.put(command)
+        self.assertTrue(is_closed.wait(2))
+        with self.assertRaises(kiln.KilnError):
+            command.wait(2)
+
     def test_unread_input_is_not_an_error(self) -> None:
         def converse(guest: FakeGuest) -> None:
             guest.expect(Kind.REQUEST, {"run": {"program": "true"}})
