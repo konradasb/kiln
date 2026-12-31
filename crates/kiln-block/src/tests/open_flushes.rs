@@ -327,7 +327,7 @@ fn a_flush_is_repeated_after_the_end_of_an_earlier_sync() {
 }
 
 #[test]
-fn a_disk_with_a_failed_earlier_sync_has_no_durable_layer() {
+fn a_disk_with_a_failed_earlier_sync_has_no_durable_layer_and_no_snapshot() {
     let image = Image::new();
     for is_done in [true, false] {
         let _ = fs::remove_file(image.overlay());
@@ -336,6 +336,12 @@ fn a_disk_with_a_failed_earlier_sync_has_no_durable_layer() {
         drop(disk.end_during_sync(disk.begin(), flush));
         disk.overlay().end_earlier_sync(is_done);
         assert!(!disk.overlay().has_earlier_sync());
+        // The snapshot would otherwise lack writes of the guest without an error.
+        let copy = disk
+            .overlay()
+            .copy(Vec::new(), 0, SnapshotBasis::ListedLayers);
+        assert_eq!(copy.is_ok(), is_done);
+        drop(copy);
         let (sender, below) = settling().unwrap();
         let settler = disk.overlay().freeze(sender).unwrap();
         assert_eq!(settler.run().is_ok(), is_done);

@@ -155,15 +155,18 @@ impl OverlayFile {
     ///
     /// # Errors
     ///
-    /// Fails if a driver uses the disk, or if a disk could not have the resulting layers.
+    /// Fails if a driver uses the disk, if a disk could not have the resulting layers, or if the
+    /// storage has lost data.
     pub(crate) fn copy(
         &self,
         layers: Vec<Arc<File>>,
         listed_count: usize,
         basis: SnapshotBasis,
     ) -> Result<DiskCopy, DiskError> {
+        self.check_readable_syncs()?;
         let spare = self.spare();
         let overlay = spare.as_ref().ok_or(DiskError::Busy)?;
+        overlay.check_syncs()?;
         let layer = overlay.snapshot_layer(listed_count, basis)?;
         DiskCopy::new(layer, self.source(layers)).map_err(DiskError::Event)
     }

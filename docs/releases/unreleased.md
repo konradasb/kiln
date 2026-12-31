@@ -826,6 +826,8 @@ the release page on GitHub shows this text.
   background VM, such as a shorter `reach`, another number of vCPUs or a removed deadline.
   Previously, a stopped VM started again with its original settings, so a guest could regain a
   network that it had lost. So could a clone. The memory size at the start remains the original one.
+- After a failed sync of an overlay, a snapshot with a copy of the disk fails. Previously, it
+  succeeded, although the copy could lack writes of the guest.
 - After the host has failed to write a raw disk or a pmem image, no later snapshot or migration of the
   VM succeeds, and a flush of a guest reports the failure also for a device that was added to the
   running VM. Previously, a second attempt could succeed although data was lost.

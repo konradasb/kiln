@@ -273,7 +273,7 @@ to them only if the guest memory is shared, because no such device can be added 
 | I/O error of the host | I/O error in the guest, and a warning in the log |
 | Server of a network block device disconnects | I/O errors in the guest, and the VM continues to run |
 | Another process truncates the image | I/O error for requests beyond the new end |
-| Failed sync of an overlay | All later flushes fail, because data may be lost. This includes a sync that was in flight during a fork or a snapshot |
+| Failed sync of an overlay | All later flushes and snapshots fail, because data may be lost. This includes a sync that was in flight during a fork or a snapshot |
 | Failed sync of a raw disk by a snapshot or a migration | All later snapshots and migrations of the VM fail until it is started again. If the guest shares the open file, its flushes fail too |
 | End of the settler process before its sync | Flushes of the parent and the children fail |
 | Migration to a host that has a file with the name of the copied overlay | The migration fails, and the file is unchanged |
