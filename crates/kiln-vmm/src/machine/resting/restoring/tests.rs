@@ -11,12 +11,12 @@ use super::*;
 /// The states that released versions have saved.
 #[cfg(target_arch = "x86_64")]
 const RELEASED: [&[u8]; 6] = [
-    include_bytes!("../../../tests/snapshots/0.2/full/state"),
-    include_bytes!("../../../tests/snapshots/0.2/incremental/state"),
-    include_bytes!("../../../tests/snapshots/0.3/full/state"),
-    include_bytes!("../../../tests/snapshots/0.3/incremental/state"),
-    include_bytes!("../../../tests/snapshots/1.0/full/state"),
-    include_bytes!("../../../tests/snapshots/1.0/incremental/state"),
+    include_bytes!("../../../../tests/snapshots/0.2/full/state"),
+    include_bytes!("../../../../tests/snapshots/0.2/incremental/state"),
+    include_bytes!("../../../../tests/snapshots/0.3/full/state"),
+    include_bytes!("../../../../tests/snapshots/0.3/incremental/state"),
+    include_bytes!("../../../../tests/snapshots/1.0/full/state"),
+    include_bytes!("../../../../tests/snapshots/1.0/incremental/state"),
 ];
 
 /// Returns the state of a guest with 256 MiB of RAM.
@@ -37,7 +37,7 @@ fn saved_state() -> Value {
             "counter_hz": kiln_hypervisor::counter_frequency(),
             "vcpus": [{ "virtual_counter": 0, "physical_counter": null }],
         },
-        "board": architecture::BoardState::default(),
+        "board": BoardState::default(),
     })
 }
 

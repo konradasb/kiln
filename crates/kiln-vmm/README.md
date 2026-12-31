@@ -272,7 +272,7 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/lifecycle.rs`, `src/lifecycle/` | `Vm`: the states, actions and events, and one file for each operation on a running VM |
 | `src/machine.rs`, `machine/parts.rs` | The machine types, and the parts besides the vCPUs |
 | `src/machine/planned.rs` | The creation from a spec, in two steps |
-| `src/machine/resting.rs`, `state.rs` | The machine at rest, and its serializable state |
+| `src/machine/resting.rs`, `resting/restoring.rs`, `state.rs` | The machine at rest, its creation from a saved state, and the serializable state |
 | `src/machine/x86_64.rs`, `x86_64/`, `aarch64.rs`, `aarch64/` | The parts that depend on the architecture: platform devices, firmware tables, processors and clocks |
 | `src/machine/assembly.rs`, `board.rs`, `virtio_devices.rs`, `virtio_devices/`, `memory_devices.rs`, `shares.rs` | The creation of the devices, and their connection to the guest |
 | `src/machine/loader.rs`, `loader/`, `pager.rs`, `working_set.rs` | The threads that fill the guest memory, and the repair of huge pages after a fork |

@@ -108,8 +108,8 @@ impl Assembly {
         Ok(assembly)
     }
 
-    /// Returns the parts of a machine whose guest has never run. The virtio devices must already be
-    /// in the PCI slots.
+    /// Returns the parts of a machine whose guest has never run. A restore then adds the parts of
+    /// the saved guest. The virtio devices must already be in the PCI slots.
     pub(super) fn into_parts(
         self,
         spec: VmSpec,
