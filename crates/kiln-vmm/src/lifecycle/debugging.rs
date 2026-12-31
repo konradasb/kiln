@@ -273,8 +273,7 @@ impl Vm {
                     debugger.afterwards = Afterwards::StayPaused;
                 }
                 match self.phase {
-                    // The guest continues if it has reached a breakpoint of its own just before.
-                    Phase::Running(_) | Phase::Paused(_) | Phase::Saving(_) => Ok(()),
+                    Phase::Paused(_) | Phase::Saving(_) => Ok(()),
                     _ => self.perform(action),
                 }
             }

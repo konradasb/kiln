@@ -327,6 +327,16 @@ fn a_guest_receives_its_own_breakpoint_exceptions() {
     assert_eq!(ask(socket.path(), &command), expected);
     gdb.interrupt();
     assert!(gdb.wait_for_stop().starts_with("T02"));
+
+    // A pause has an effect even if the guest reaches one of its breakpoints at the same moment.
+    gdb.send("vCont;c");
+    let repeat = "(while true; do /tmp/trap; done) </dev/null >/dev/null 2>&1 &";
+    ask(socket.path(), repeat);
+    for _ in 0..200 {
+        gdb.interrupt();
+        assert!(gdb.wait_for_stop().starts_with("T02"));
+        gdb.send("vCont;c");
+    }
 }
 
 #[test]

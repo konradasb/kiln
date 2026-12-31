@@ -217,6 +217,21 @@ fn the_guest_keeps_its_own_breakpoints() {
 }
 
 #[test]
+fn a_pause_stops_a_guest_at_its_own_breakpoint() {
+    let mut debugger = Debugger::new(SimulatedGuest::x86_64());
+    debugger.run("c");
+    let traps = [(0, INT3), (1, OWN_STEP)];
+    let session = &mut debugger.session;
+    let request = session.stopped(&mut debugger.guest, Stop::Pause, &traps);
+    assert_eq!(request, None);
+    assert!(debugger.reply().unwrap().starts_with("T02"));
+    // The guest reaches its `int3` again, and must not lose the other exception.
+    let (vcpus, _) = debugger.run("c");
+    assert_eq!(vcpus[0].exception, None);
+    assert_eq!(vcpus[1].exception, Some(Exception::Debug(1 << 14)));
+}
+
+#[test]
 fn a_breakpoint_before_paging_uses_the_hardware() {
     let mut guest = SimulatedGuest::x86_64();
     guest.set(0, "cr3", 0x5000);

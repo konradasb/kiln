@@ -24,27 +24,34 @@ pub(super) struct PendingStop {
     ending: Ending,
 }
 
+impl PendingStop {
+    /// Records a reason for the stop.
+    fn note(&mut self, stop: Stop) {
+        if stop == Stop::Reboot {
+            // The traps and the panic concern the previous kernel.
+            *self = Self::default();
+        }
+        // The guest continues after a trap that it has caused for itself, but not after a pause.
+        // The session reports a breakpoint of the debugger in both cases.
+        let importance = |stop: Stop| match stop {
+            Stop::Trap => 0,
+            Stop::Pause => 1,
+            Stop::Panic => 2,
+            Stop::Reboot => 3,
+        };
+        let known = self.reason;
+        let known = known.filter(|known| importance(*known) > importance(stop));
+        self.reason = known.or(Some(stop));
+    }
+}
+
 impl Vm {
     /// Records a stop of the guest for the debugger, if there is one.
     pub(in crate::lifecycle) fn note_stop(&mut self, stop: Stop) {
         let Some(debugger) = &mut self.debugger else {
             return;
         };
-        let pending = &mut debugger.pending;
-        if stop == Stop::Reboot {
-            // The traps and the panic concern the previous kernel.
-            *pending = PendingStop::default();
-        }
-        let importance = |stop: Stop| match stop {
-            Stop::Pause => 0,
-            Stop::Trap => 1,
-            Stop::Panic => 2,
-            Stop::Reboot => 3,
-        };
-        let known = pending
-            .reason
-            .filter(|known| importance(*known) > importance(stop));
-        pending.reason = known.or(Some(stop));
+        debugger.pending.note(stop);
     }
 
     /// Records a trap of a vCPU. Without a debugger, the trap belongs to a session that has ended,
@@ -111,5 +118,25 @@ impl Vm {
             self.save_after_panic(pending.ending);
         }
         request
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trap_does_not_replace_the_pause_by_a_client() {
+        let reason_of = |stops: &[Stop]| {
+            let mut pending = PendingStop::default();
+            for stop in stops {
+                pending.note(*stop);
+            }
+            pending.reason
+        };
+        assert_eq!(reason_of(&[Stop::Pause, Stop::Trap]), Some(Stop::Pause));
+        assert_eq!(reason_of(&[Stop::Trap, Stop::Pause]), Some(Stop::Pause));
+        assert_eq!(reason_of(&[Stop::Panic, Stop::Pause]), Some(Stop::Panic));
+        assert_eq!(reason_of(&[Stop::Panic, Stop::Reboot]), Some(Stop::Reboot));
     }
 }

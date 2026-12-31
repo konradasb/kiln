@@ -1080,3 +1080,5 @@ the release page on GitHub shows this text.
 - `kiln fork` keeps a child whose process does not respond and does not end, and the error names it.
   `kiln ps` lists the child, and `kiln rm` removes it. Before, its process could continue to run without
   a record.
+- Ctrl-C in GDB and `kiln pause` stop a guest that reaches one of its own breakpoint instructions at the
+  same moment. Before, the guest continued.
