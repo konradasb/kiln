@@ -1001,3 +1001,5 @@ the release page on GitHub shows this text.
   was cut. They ended as if the VM had been deleted.
 - In the Python SDK, the `timeout` of the client also applies to `events` and `wait`, until the
   server responds.
+- In the SDKs for Go, Python and TypeScript, a disk with `direct_io` no longer leaves an empty
+  overlay file if the file system refuses direct I/O.

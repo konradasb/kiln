@@ -3,6 +3,7 @@
 The process of a VM cannot open files, so this program opens and sends them.
 """
 
+import contextlib
 import dataclasses
 import errno
 import os
@@ -168,11 +169,12 @@ class NewDevice:
                 Path(path).unlink()
         if disk.overlay is None:
             return None
-        try:
-            new = self._open(disk.overlay, os.O_RDWR | os.O_CREAT | os.O_EXCL | flag)
+        # A file system that refuses the flag can do so after it has created the file, so the file
+        # is created without it.
+        with contextlib.suppress(FileExistsError):
+            self._opened.append(os.open(disk.overlay, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
             self.new_overlay = Path(disk.overlay)
-        except FileExistsError:
-            new = self._open(disk.overlay, os.O_RDWR | flag)
+        new = self._open(disk.overlay, os.O_RDWR | flag)
         readable = self._open(disk.overlay, os.O_RDONLY | flag)
         return models.OverlayFiles(writable=new, readable=readable)
 

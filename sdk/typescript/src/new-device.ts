@@ -179,9 +179,9 @@ export class NewDevice {
   ): Promise<OverlayFiles | undefined> {
     if (temporary_overlay) {
       const path = join(temporary_overlay, `.kiln-overlay-${randomBytes(8).toString("hex")}`);
-      const writable = await this.#open(path, NEW_FILE | flag);
+      await this.#create(path);
       try {
-        return { writable, readable: await this.#open(path, constants.O_RDONLY | flag) };
+        return await this.#openTwice(path, flag);
       } finally {
         await unlink(path);
       }
@@ -189,21 +189,28 @@ export class NewDevice {
     if (!overlay) {
       return undefined;
     }
-    const writable = await this.#openOverlay(overlay, flag);
-    return { writable, readable: await this.#open(overlay, constants.O_RDONLY | flag) };
-  }
-
-  async #openOverlay(path: string, flag: number): Promise<{ fd: number }> {
     try {
-      const file = await this.#open(path, NEW_FILE | flag);
-      this.#newOverlay = path;
-      return file;
+      await this.#create(overlay);
+      this.#newOverlay = overlay;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw error;
       }
-      return this.#open(path, constants.O_RDWR | flag);
     }
+    return this.#openTwice(overlay, flag);
+  }
+
+  /**
+   * Creates a file. A file system that refuses `O_DIRECT` can do so after it has created the file, so
+   * the file is created without this flag.
+   */
+  async #create(path: string): Promise<void> {
+    this.#handles.push(await open(path, NEW_FILE, 0o600));
+  }
+
+  async #openTwice(path: string, flag: number): Promise<OverlayFiles> {
+    const writable = await this.#open(path, constants.O_RDWR | flag);
+    return { writable, readable: await this.#open(path, constants.O_RDONLY | flag) };
   }
 
   async #openImage(disk: DiskSpec) {

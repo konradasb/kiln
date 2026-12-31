@@ -218,6 +218,35 @@ class DeviceTest(FakeTest):
         client.use_merged_layer("web", "data", 1, image)
         self.assertEqual(direct_files, [[True] * 3, [True] * 3, [], [True]])
 
+    def test_an_overlay_without_direct_io_leaves_no_file(self) -> None:
+        original, flag = os.open, 1 << 40
+
+        def refuse_late(path: str, flags: int, mode: int = 0o777) -> int:
+            """Opens a file like a tmpfs before Linux 6.6, which first creates it."""
+            file = original(path, flags & ~flag, mode)
+            if flags & flag and "image" not in str(path):
+                os.close(file)
+                raise OSError(errno.EINVAL, "no direct I/O")
+            return file
+
+        image = self.directory / "image"
+        image.write_bytes(b"image")
+        overlay = str(self.directory / "web.o")
+        vm = vm_document([{"id": "disk0", "path": "/root", "overlay": overlay, "direct_io": True}])
+        client = self.kiln(lambda _: (200, vm))
+        disk = kiln.DiskSpec(path=str(image), overlay=overlay, direct_io=True)
+        temporary = dataclasses.replace(disk, overlay=None, temporary_overlay=str(self.directory))
+        with (
+            mock.patch.object(os, "O_DIRECT", flag, create=True),
+            mock.patch.object(os, "open", refuse_late),
+        ):
+            for new in (disk, temporary):
+                with self.assertRaisesRegex(OSError, "no direct I/O"):
+                    client.add_disk("web", new)
+            with self.assertRaisesRegex(OSError, "no direct I/O"):
+                client.fork("web", [kiln.Child("a", str(self.directory / "a.s"))])
+        self.assertEqual(self.names(), ["image"])
+
     def test_a_merged_layer_is_sent_as_a_file(self) -> None:
         merged = self.directory / "merged"
         merged.touch()

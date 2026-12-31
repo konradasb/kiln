@@ -301,15 +301,16 @@ func (r *resources) overlay(overlay NewOverlay, flags int) (sentOverlay, error) 
 		// The name has a unique number and is removed immediately.
 		writable, err = os.CreateTemp(overlay.TemporaryDirectory, ".kiln-overlay-*")
 	} else {
-		writable, err = os.OpenFile(overlay.Path, os.O_RDWR|os.O_CREATE|os.O_EXCL|flags, 0o600)
+		writable, err = os.OpenFile(overlay.Path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	}
 	if err != nil {
 		return sentOverlay{}, err
 	}
 	r.opened = append(r.opened, writable)
 	r.paths = append(r.paths, writable.Name())
-	if overlay.TemporaryDirectory != "" && flags != 0 {
-		// CreateTemp accepts no flags.
+	if flags != 0 {
+		// A file system that refuses the flags can do so after it has created the file,
+		// so the file is created without them.
 		writable, err = os.OpenFile(writable.Name(), os.O_RDWR|flags, 0)
 		if err != nil {
 			return sentOverlay{}, err

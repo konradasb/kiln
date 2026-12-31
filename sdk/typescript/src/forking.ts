@@ -307,23 +307,31 @@ export class Forking {
   async #newOverlay(overlay: Overlay, flag: number): Promise<NewOverlay> {
     if ("path" in overlay) {
       const path = resolve(overlay.path);
-      const writable = await this.#open(path, NEW_FILE | flag);
+      await this.#create(path);
       this.#created.push(path);
-      return {
-        writable,
-        readable: await this.#open(path, constants.O_RDONLY | flag),
-        overlay: path,
-      };
+      return { ...(await this.#openTwice(path, flag)), overlay: path };
     }
     const directory = resolve(overlay.temporaryDirectory);
     const path = join(directory, `.kiln-overlay-${randomBytes(8).toString("hex")}`);
-    const writable = await this.#open(path, NEW_FILE | flag);
+    await this.#create(path);
     try {
-      const readable = await this.#open(path, constants.O_RDONLY | flag);
-      return { writable, readable, temporary_overlay: directory };
+      return { ...(await this.#openTwice(path, flag)), temporary_overlay: directory };
     } finally {
       await unlink(path);
     }
+  }
+
+  /**
+   * Creates a file. A file system that refuses `O_DIRECT` can do so after it has created the file, so
+   * the file is created without this flag.
+   */
+  async #create(path: string): Promise<void> {
+    this.#handles.push(await open(path, NEW_FILE, 0o600));
+  }
+
+  async #openTwice(path: string, flag: number): Promise<Pick<NewOverlay, "writable" | "readable">> {
+    const writable = await this.#open(path, constants.O_RDWR | flag);
+    return { writable, readable: await this.#open(path, constants.O_RDONLY | flag) };
   }
 
   async #open(path: string, flags: number): Promise<{ fd: number }> {

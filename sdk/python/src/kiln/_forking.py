@@ -261,9 +261,12 @@ class Forking:
             place = {"temporary_overlay": directory}
         else:
             path = os.path.abspath(overlay.path or "")
-            writable = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | flag, 0o600)
-            self._opened.append(writable)
+            # A file system that refuses the flag can do so after it has created the file, so the
+            # file is created without it.
+            self._opened.append(os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
             self._made.append(path)
+            writable = os.open(path, os.O_RDWR | flag)
+            self._opened.append(writable)
             self._opened.append(os.open(path, os.O_RDONLY | flag))
             place = {"overlay": path}
         return models.NewOverlay(
