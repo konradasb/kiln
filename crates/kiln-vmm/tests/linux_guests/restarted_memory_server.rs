@@ -15,7 +15,7 @@ use kiln_spec::{DeadlineAction, DeadlineSpec, MemoryLoad, SavedMemory};
 use kiln_vmm::{Action, PauseProgress, StopReason, Vm, VmState};
 
 use crate::lazy_restore::{SUM, paused_with_file, vm_with_file, wait_until_stopped};
-use crate::memory_server::{from_server, is_restoring, serve};
+use crate::memory_server::{from_server, is_restoring};
 use crate::overlays::{READ, empty_disk, serving, write};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, restore, save_paused};
@@ -340,16 +340,17 @@ fn a_vm_killed_without_its_server_keeps_its_data_and_starts_again() {
 #[ignore = "needs a lab host"]
 fn a_vm_whose_devices_wait_for_memory_can_be_killed_and_started_again() {
     let saved = Saved::with_overlay("waiting");
-    let server = serve(saved.memory_socket.path(), |mut client| {
-        client.greet().unwrap();
-        // The server never responds.
-        while client.receive().unwrap().is_some() {}
-    });
+    let (server, must_end) = saved.serve();
     let mut vm = restore(&saved.directory, saved.origin());
-    // The devices read their queues, which are missing.
-    thread::sleep(ABSENCE);
-    kill_in_time(&mut vm);
+    must_end.store(true, Ordering::Relaxed);
+    // The vsock device writes the request for a connection to a buffer of the guest, which is
+    // missing. The command gets no response, so the test does not wait for one.
+    let path = saved.socket.path().to_owned();
+    thread::spawn(move || ask(&path, "true"));
     server.join().unwrap();
+    thread::sleep(ABSENCE);
+    check_restoring(&vm);
+    kill_in_time(&mut vm);
     vm.act(Action::Start).unwrap();
     assert_eq!(
         ask(saved.socket.path(), "echo booted"),

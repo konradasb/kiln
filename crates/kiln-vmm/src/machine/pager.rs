@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_event::Event;
-use kiln_memory::{GuestMemory, MemoryError};
+use kiln_memory::{GuestMemory, MemoryError, MemoryState};
 use kiln_paging::Progress;
 use kiln_thread::thread;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -115,24 +115,36 @@ impl Pager {
         Ok(pager)
     }
 
-    /// Returns the time limit of an access to missing memory.
-    pub(super) fn timeout(&self) -> Duration {
-        self.timeout
-    }
-
     /// Reports that no vCPU is running, and that none will run before [`Self::guest_will_run`].
     /// After a loss of memory, all remaining users of the memory may read zeros.
     pub(super) fn guest_has_halted(&self) {
         raise(&self.signals.guest_halted);
     }
 
-    /// Declares the missing part of `memory` as lost, and ends the thread, which releases it. No
-    /// vCPU may run guest code any more, because it could read zeros.
-    pub(super) fn give_up(&self, memory: &GuestMemory) {
+    /// Returns the time limit of the memory server, if there is one and some of `memory` is
+    /// missing.
+    pub(super) fn server_timeout(&self, memory: &GuestMemory) -> Option<Duration> {
+        let is_restoring = matches!(memory.state(), MemoryState::Restoring { .. });
+        (is_restoring && !self.timeout.is_zero()).then_some(self.timeout)
+    }
+
+    /// Declares the part of `memory` that a memory server has not provided yet as lost, and ends
+    /// the thread, which releases it. No vCPU may run guest code any more, because it could read
+    /// zeros. Returns whether some of the memory was missing, so that a blocked thread continues.
+    pub(super) fn give_up(&self, memory: &GuestMemory) -> bool {
+        if self.server_timeout(memory).is_none() {
+            return false;
+        }
+        // After an earlier loss, the thread releases the memory by itself.
+        if memory.check_content().is_err() {
+            return true;
+        }
+        log::warn!("the VM no longer waits for the memory server");
         let source = Box::new(NotAwaited);
         // A thread that waits for the memory must find the loss when it continues.
         memory.declare_lost(Arc::new(MemoryError::NotSupplied { source }));
         raise(&self.signals.memory_unused);
+        true
     }
 
     /// Reports that the vCPUs are about to run. The caller must check for a loss of memory after
@@ -207,7 +219,7 @@ mod tests {
     use std::time::Instant;
 
     use kiln_error_codes::ErrorCode;
-    use kiln_memory::{Backing, MemoryState, RamRange};
+    use kiln_memory::{Backing, RamRange};
     use kiln_memory_protocol::Client;
     use kiln_paging::{ServedMemory, ServerSocket};
     use kiln_units::{ByteSize, GuestAddress};
@@ -275,7 +287,7 @@ mod tests {
         assert!(!reader.is_finished());
         assert!(matches!(memory.state(), MemoryState::Restoring { .. }));
 
-        pager.give_up(&memory);
+        assert!(pager.give_up(&memory));
         let (value, content) = reader.join().unwrap();
         assert_eq!(value, 0);
         let error = MachineError::from(content.unwrap_err());

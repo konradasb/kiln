@@ -39,6 +39,9 @@ use crate::{Devices, MachineEvent};
 /// The time limit for all devices together to complete the requests of the guest.
 pub(super) const REST_DEADLINE: Duration = Duration::from_secs(5);
 
+/// A device after a wait for its requests. The result is an error if it still has some.
+type PauseResult = (Slot, Result<PausedTransport, PausingTransport>);
+
 /// The parts that every machine has.
 pub(super) struct Board {
     /// The VM, without vCPUs.
@@ -339,7 +342,22 @@ impl Board {
     ///
     /// Fails if a device exceeds the time limit. All devices resume in this case.
     pub(super) fn rest(&mut self) -> Result<Vec<RestingDevice>, MachineError> {
-        let paused = self.pause_transports(REST_DEADLINE);
+        self.rest_or_unblock(|| false)
+    }
+
+    /// Like [`Self::rest`], but calls `unblock` if a device exceeds the time limit. If this returns
+    /// true, the devices have the same time again.
+    ///
+    /// A device that waits for missing memory cannot resume either, so the memory must be given up
+    /// before that.
+    fn rest_or_unblock(
+        &mut self,
+        unblock: impl FnOnce() -> bool,
+    ) -> Result<Vec<RestingDevice>, MachineError> {
+        let mut paused = self.pause_transports(REST_DEADLINE);
+        if paused.iter().any(|(_, result)| result.is_err()) && unblock() {
+            paused = wait_again(paused, REST_DEADLINE);
+        }
         let stuck = paused.iter().find(|(_, result)| result.is_err());
         let Some(slot) = stuck.map(|(slot, _)| slot.number()) else {
             let resting = paused.into_iter().filter_map(|(slot, result)| {
@@ -362,22 +380,17 @@ impl Board {
     /// Pauses all virtio devices, and waits for them together for at most `limit`. The caller owns
     /// the devices afterwards, in the order of the spec. The result is an error for each device
     /// that still has requests.
-    pub(super) fn pause_transports(
-        &mut self,
-        limit: Duration,
-    ) -> Vec<(Slot, Result<PausedTransport, PausingTransport>)> {
+    pub(super) fn pause_transports(&mut self, limit: Duration) -> Vec<PauseResult> {
         // All devices are stopped before the first wait.
         let transports = mem::take(&mut self.transports);
         let pausing: Vec<_> = transports
             .into_iter()
             .map(|(slot, transport)| (slot, transport.pause()))
             .collect();
-        let deadline = Instant::now() + limit;
-        let paused = pausing.into_iter().map(|(slot, transport)| {
-            let left = deadline.saturating_duration_since(Instant::now());
-            (slot, transport.wait(left))
-        });
-        paused.collect()
+        let pausing = pausing
+            .into_iter()
+            .map(|(slot, transport)| (slot, Err(transport)));
+        wait_again(pausing.collect(), limit)
     }
 
     /// Allows the devices to drop the requests that they cannot complete at present. The guest must
@@ -391,17 +404,17 @@ impl Board {
     /// Resets the board for a new guest. The vCPUs must be paused.
     ///
     /// The devices first complete the requests of the previous guest. Only those that a device
-    /// cannot complete at present are dropped.
+    /// cannot complete at present are dropped. If a device exceeds the time limit, `unblock` is
+    /// called once, and returns whether another wait is useful.
     ///
     /// # Errors
     ///
-    /// Fails if a device exceeds the time limit ([`MachineError::DeviceStuck`]), after which the
-    /// caller can repeat the call. Also fails if the host refuses an operation. The board is then
-    /// unusable.
-    pub(super) fn reset(&mut self) -> Result<(), MachineError> {
+    /// Fails if a device exceeds the time limit ([`MachineError::DeviceStuck`]), or if the host
+    /// refuses an operation. The board is then unusable.
+    pub(super) fn reset(&mut self, unblock: impl FnOnce() -> bool) -> Result<(), MachineError> {
         self.host_devices.stop()?;
         self.abandon_requests();
-        for RestingDevice { slot, transport } in self.rest()? {
+        for RestingDevice { slot, transport } in self.rest_or_unblock(unblock)? {
             self.pci.remove(slot);
             self.connect_unused(slot, transport.into_device())?;
         }
@@ -409,4 +422,14 @@ impl Board {
         self.platform.reset()?;
         self.reset_host_devices()
     }
+}
+
+/// Waits together for the devices that still have requests, for at most `limit`.
+fn wait_again(paused: Vec<PauseResult>, limit: Duration) -> Vec<PauseResult> {
+    let deadline = Instant::now() + limit;
+    let paused = paused.into_iter().map(|(slot, result)| {
+        let left = deadline.saturating_duration_since(Instant::now());
+        (slot, result.or_else(|pausing| pausing.wait(left)))
+    });
+    paused.collect()
 }

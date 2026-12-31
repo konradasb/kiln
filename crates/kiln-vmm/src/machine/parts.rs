@@ -185,7 +185,7 @@ impl Parts {
 
     /// Returns the time limit of the memory server, while some of the guest memory is missing.
     pub(super) fn server_timeout(&self) -> Option<Duration> {
-        self.serving_pager().map(Pager::timeout)
+        self.pager.as_ref()?.server_timeout(self.board.memory())
     }
 
     /// Returns whether some of the guest memory is missing.
@@ -193,30 +193,15 @@ impl Parts {
         matches!(self.board.memory().state(), MemoryState::Restoring { .. })
     }
 
-    /// Returns the pager, while some of the guest memory is missing and a memory server provides
-    /// it.
-    fn serving_pager(&self) -> Option<&Pager> {
-        let pager = self.pager.as_ref().filter(|_| self.is_restoring());
-        pager.filter(|pager| !pager.timeout().is_zero())
-    }
-
     /// Declares the memory that a memory server has not provided yet as lost, so that no thread
-    /// waits for it any more. Returns whether there was any.
+    /// waits for it any more.
     ///
     /// All vCPUs must have been interrupted, and must not run again before [`Self::reset`]. The
     /// devices detect the loss, and fail the requests that need this memory.
-    pub(super) fn give_up_missing_memory(&self) -> bool {
-        let memory = self.board.memory();
-        let Some(pager) = self.serving_pager() else {
-            return false;
-        };
-        // After an earlier loss, the pager releases the memory by itself.
-        if memory.check_content().is_err() {
-            return false;
+    pub(super) fn give_up_missing_memory(&self) {
+        if let Some(pager) = &self.pager {
+            pager.give_up(self.board.memory());
         }
-        log::warn!("the VM no longer waits for the memory server");
-        pager.give_up(memory);
-        true
     }
 
     /// Notifies the pager that no vCPU is running.
@@ -233,13 +218,11 @@ impl Parts {
         self.remove_leaving();
         // A busy device stays. Only the reset of the board ends its requests.
         let busy = self.board.leaving();
-        match self.board.reset() {
-            // The device may be waiting for missing memory.
-            Err(MachineError::DeviceStuck { .. }) if self.give_up_missing_memory() => {
-                self.board.reset().map_err(|error| self.with_name(error))?;
-            }
-            result => result.map_err(|error| self.with_name(error))?,
-        }
+        // A device may be waiting for missing memory.
+        let (memory, pager) = (self.board.memory().clone(), self.pager.as_ref());
+        let unblock = || pager.is_some_and(|pager| pager.give_up(&memory));
+        let reset = self.board.reset(unblock);
+        reset.map_err(|error| self.with_name(error))?;
         self.unplug_before_reset(busy);
         self.io_devices.forget_guest();
         self.memory_devices.reset()?;
