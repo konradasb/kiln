@@ -180,6 +180,7 @@ impl Environment {
         match self {
             Self::Lab => {
                 let host = self.host()?;
+                let _lock = lock::wait(lock::LAB_HOST)?;
                 self.run_each(jobs, |job, to| host.run(job, to))
             }
             Self::Mac => self.run_each(jobs, mac::run),

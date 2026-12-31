@@ -41,9 +41,6 @@ const SCOPE: &str = "kiln-nested-vm.scope";
 /// The local directory for the files of a run, relative to the workspace root.
 const RUN_DIRECTORY: &str = ".lab/nested-vm-run";
 
-/// The name of the lock file.
-const LOCK_NAME: &str = "kiln-nested-test-vm.lock";
-
 /// The time limit for the VM. On a processor with 4 slow cores, all tests took up to 20 minutes,
 /// with a limit of 10 minutes for each test binary.
 const TIME_LIMIT_S: u32 = 5400;
@@ -65,7 +62,7 @@ pub(super) fn run(
     image: &Path,
     results: &Path,
 ) -> Result<JobOutcome, Box<dyn Error>> {
-    let lock = lock::wait(LOCK_NAME)?;
+    let lock = lock::wait(lock::LAB_HOST)?;
     let warning = "the test VM may still be running: repeat the task, which removes it first";
     let guard = Guard::start(&["remove-nested-vm"], warning, Some(lock))?;
     let finished = run_guarded(host, job, image, results);
