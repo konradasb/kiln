@@ -15,7 +15,7 @@ use rustix::fs::{OFlags, fcntl_getfl};
 
 use crate::claims::{check_same, lock, once_free};
 use crate::system::{check_block_devices, claim, is_location};
-use crate::{ImageError, WhenInUse};
+use crate::{ImageError, SyncedFile, WhenInUse};
 
 /// The access of a guest to an image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,7 +41,7 @@ pub struct Image {
     /// The file or block device.
     file: File,
     /// A second descriptor of a writable image: see [`Self::synced_file`].
-    synced: Option<Arc<File>>,
+    synced: Option<Arc<SyncedFile>>,
     /// The type of the file.
     place: ImagePlace,
     /// The exclusive claim of a block device that the guest writes to. It is separate from `file`,
@@ -118,7 +118,7 @@ impl Image {
         let synced = if is_writable {
             let synced = File::open(path).map_err(ImageError::Open)?;
             check_same(&file, &synced)?;
-            Some(synced)
+            Some(SyncedFile::new(synced, false))
         } else {
             None
         };
@@ -131,7 +131,8 @@ impl Image {
     ///
     /// - All holders of the same open file share its lock.
     /// - The host may use the block device.
-    /// - [`Self::synced_file`] is the same open file as [`Self::file`].
+    /// - [`Self::synced_file`] is the same open file as [`Self::file`]. A failed sync by the VMM
+    ///   consumes the error for the guest, so [`Self::check_flush`] fails afterwards.
     ///
     /// The image bypasses the page cache of the host if the file is open with `O_DIRECT`. A
     /// confined process cannot query the alignment of the file, so it assumes the coarsest
@@ -164,13 +165,14 @@ impl Image {
         let alignment = Alignment::of_passed(&file);
         let synced = is_writable.then(|| file.try_clone()).transpose();
         let synced = synced.map_err(ImageError::Open)?;
+        let synced = synced.map(|file| SyncedFile::new(file, true));
         Self::with_files(file, synced, None, access, alignment)
     }
 
     /// Returns the image in these files, after locking them.
     fn with_files(
         file: File,
-        synced: Option<File>,
+        synced: Option<SyncedFile>,
         claim: Option<File>,
         access: ImageAccess,
         alignment: Option<Alignment>,
@@ -242,8 +244,20 @@ impl Image {
     /// Linux reports a write error once for each open file. A sync through [`Self::file`] would
     /// consume the error, and the next flush of the guest would succeed although data was lost.
     #[must_use]
-    pub fn synced_file(&self) -> Option<&Arc<File>> {
+    pub fn synced_file(&self) -> Option<&Arc<SyncedFile>> {
         self.synced.as_ref()
+    }
+
+    /// Checks after a successful flush of the guest that no sync through [`Self::synced_file`] has
+    /// consumed an error that the flush must report.
+    ///
+    /// # Errors
+    ///
+    /// Fails if such a sync has failed.
+    pub fn check_flush(&self) -> io::Result<()> {
+        self.synced
+            .as_ref()
+            .map_or(Ok(()), |synced| synced.check_flush())
     }
 
     /// Returns all open files of the image, except the claim, which is not inherited by the

@@ -128,7 +128,41 @@ fn only_a_writable_image_has_a_descriptor_for_syncs() {
     // The position belongs to the open file, so this is another one.
     let mut position = image.file();
     position.seek(SeekFrom::Start(7)).unwrap();
-    assert_eq!((&**synced).stream_position().unwrap(), 0);
+    let position = synced.sync_with(|mut file| {
+        assert_eq!(file.stream_position()?, 0);
+        Ok(())
+    });
+    position.unwrap();
+}
+
+#[test]
+fn a_failed_sync_is_remembered() {
+    let scratch = Scratch::new();
+    let opened = || scratch.open(ImageAccess::ReadWrite).unwrap();
+    let passed = || {
+        let file = File::options().read(true).write(true).open(&scratch.0);
+        Image::from_file(file.unwrap(), ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap()
+    };
+    // The flushes of the guest use the same open file only if it was passed.
+    let images: [(&dyn Fn() -> Image, bool); 2] = [(&opened, false), (&passed, true)];
+    for (open, is_flush_affected) in images {
+        let image = open();
+        let synced = image.synced_file().unwrap();
+        synced.sync_with(File::sync_all).unwrap();
+        image.check_flush().unwrap();
+        let lost = synced.sync_with(|_| Err(io::Error::from_raw_os_error(libc::EIO)));
+        assert_eq!(lost.unwrap_err().raw_os_error(), Some(libc::EIO));
+        // The host reports the lost data only once, so another sync would succeed.
+        synced.sync_with(File::sync_all).unwrap_err();
+        assert_eq!(image.check_flush().is_err(), is_flush_affected);
+        // Another process or device can share the image.
+        let shared = image.share().unwrap();
+        shared
+            .synced_file()
+            .unwrap()
+            .sync_with(File::sync_all)
+            .unwrap_err();
+    }
 }
 
 #[test]

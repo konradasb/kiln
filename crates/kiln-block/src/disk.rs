@@ -129,6 +129,12 @@ impl Disk {
         self.image.keep_claimed();
     }
 
+    /// Checks after a successful flush of a disk without an overlay that no failed sync of the VMM
+    /// has consumed its error.
+    pub(crate) fn check_flush(&self) -> io::Result<()> {
+        self.image.check_flush()
+    }
+
     /// Returns all open files of the disk.
     pub fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let overlay = self.overlay.iter().map(|overlay| overlay.readable());

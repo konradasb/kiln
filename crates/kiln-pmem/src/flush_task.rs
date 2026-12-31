@@ -113,7 +113,8 @@ fn flush(image: &Image, counters: &PmemCounters) -> Answer {
     if image.synced_file().is_none() {
         return Answer::Done;
     }
-    match image.file().sync_data() {
+    let flushed = image.file().sync_data();
+    match flushed.and_then(|()| image.check_flush()) {
         Ok(()) => {
             counters.syncs.increment();
             Answer::Done

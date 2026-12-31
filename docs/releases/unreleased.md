@@ -818,6 +818,9 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- After the host has failed to write a raw disk or a pmem image, no later snapshot or migration of the
+  VM succeeds, and a flush of a guest reports the failure also for a device that was added to the
+  running VM. Previously, a second attempt could succeed although data was lost.
 - A child of a VM that `kiln run IMAGE` runs in the foreground can be stopped and started again.
   Previously, `kiln start` failed, because the initramfs had been deleted.
 - A background VM that arrives with the name of its source, on a host with the same image store, still

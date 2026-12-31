@@ -274,6 +274,7 @@ to them only if the guest memory is shared, because no such device can be added 
 | Server of a network block device disconnects | I/O errors in the guest, and the VM continues to run |
 | Another process truncates the image | I/O error for requests beyond the new end |
 | Failed sync of an overlay | All later flushes fail, because data may be lost. This includes a sync that was in flight during a fork or a snapshot |
+| Failed sync of a raw disk by a snapshot or a migration | All later snapshots and migrations of the VM fail until it is started again. If the guest shares the open file, its flushes fail too |
 | End of the settler process before its sync | Flushes of the parent and the children fail |
 | Migration to a host that has a file with the name of the copied overlay | The migration fails, and the file is unchanged |
 | Damaged compressed cluster in an image | I/O error for reads of this cluster, and a warning in the log |
@@ -286,7 +287,8 @@ to them only if the guest memory is shared, because no such device can be added 
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk
 through a second descriptor. Otherwise, the snapshot could consume an error that the guest's next
-flush must report. The settler uses this descriptor too, if a sync was in flight during the fork.
+flush must report. Kiln cannot open a second one for a disk that is added to a running VM, so a
+failed sync of the snapshot is recorded, and the flush reports it. The settler uses this descriptor too, if a sync was in flight during the fork.
 
 ## Comparison
 

@@ -148,6 +148,10 @@ impl ServedQueue {
                     continue;
                 }
             };
+            let result = match result {
+                Ok(_) if request.is_flush() => disk.check_flush().map(|()| 0),
+                result => result,
+            };
             let status = match result.map(|count| request.end_part(count)) {
                 Ok(Advance::Complete) => {
                     self.finish(request)?;

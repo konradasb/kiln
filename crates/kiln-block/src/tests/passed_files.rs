@@ -2,10 +2,12 @@
 
 use std::fs::OpenOptions;
 
+use kiln_memory::JointSync;
 use kiln_overlay::WhenNew;
 
 use super::overlays::{read_all, write};
 use super::*;
+use crate::disk_writer::WrittenTo;
 
 #[test]
 fn the_access_mode_of_a_passed_file_is_checked() {
@@ -40,6 +42,45 @@ fn the_access_mode_of_a_passed_file_is_checked() {
         matches!(error, DiskError::Image(ImageError::InUse)),
         "{error}"
     );
+}
+
+/// Makes the next sync of a writer fail, as if the host had lost data.
+fn lose_data(writer: &DiskWriter) {
+    let WrittenTo::Disk(file) = &writer.0 else {
+        panic!("the disk has an overlay");
+    };
+    let lost = file.sync_with(|_| Err(io::Error::from_raw_os_error(libc::EIO)));
+    lost.unwrap_err();
+}
+
+#[test]
+fn a_failed_sync_of_the_vmm_is_reported_until_the_disk_is_opened_again() {
+    // The host reports lost data once for each open file. The guest shares only a passed one.
+    for (is_passed, flushed) in [(false, DONE), (true, FAILED)] {
+        for method in [IoMethod::IoUring, IoMethod::Synchronous] {
+            let image = Image::new();
+            let access = ImageAccess::ReadWrite;
+            let disk = if is_passed {
+                let file = File::options().read(true).write(true).open(&image.0);
+                Disk::from_file(file.unwrap(), access, "disk0", WhenInUse::Refuse).unwrap()
+            } else {
+                image.open(access).unwrap()
+            };
+            let worker = Arc::new(Worker::start("test").unwrap());
+            let block = Block::new(vec![worker], disk, method, rings(), RateLimits::default());
+            let mut guest = Guest::start(block.unwrap(), FEATURE_FLUSH);
+            assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0).0, DONE);
+            guest.device.disk_writer().write(|| true).unwrap();
+
+            lose_data(&guest.device.disk_writer());
+            assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0).0, flushed);
+            // A repeated snapshot or migration would lack the data.
+            let writer = guest.device.disk_writer();
+            writer.write(|| true).unwrap_err();
+            let ahead = writer.write_ahead(&mut JointSync::default(), || true);
+            ahead.unwrap_err();
+        }
+    }
 }
 
 #[test]

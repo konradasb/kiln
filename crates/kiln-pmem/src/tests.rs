@@ -1,10 +1,11 @@
 //! Tests of the device with a simulated driver.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io;
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
-use kiln_image::ImageAccess;
+use kiln_image::{ImageAccess, WhenInUse};
 use kiln_rate_limit::Rate;
 use kiln_test_files::TestDirectory;
 use kiln_units::{ByteSize, GuestAddress};
@@ -44,7 +45,11 @@ fn start(access: ImageAccess, limit: RateLimit) -> DeviceUnderTest<Pmem> {
     let directory = TestDirectory::new("pmem");
     let path = directory.join("image");
     fs::write(&path, [1; 512]).unwrap();
-    let image = Image::open(&path, access).unwrap();
+    start_with(Image::open(&path, access).unwrap(), limit)
+}
+
+/// Starts a device for an image.
+fn start_with(image: Image, limit: RateLimit) -> DeviceUnderTest<Pmem> {
     let worker = Arc::new(Worker::start("test").unwrap());
     DeviceUnderTest::start(Pmem::new(worker, image, RANGE, limit), 0)
 }
@@ -83,6 +88,23 @@ fn flushes_succeed_and_unknown_requests_fail() {
         assert_eq!(ask(&mut guest, &[0, 1, 0, u32::MAX]), [0, 1, 0, 1]);
         assert_eq!(ask(&mut guest, &[0; MANY]), [0; MANY]);
     }
+}
+
+#[test]
+fn a_flush_reports_an_error_that_a_sync_of_the_vmm_has_consumed() {
+    let directory = TestDirectory::new("pmem");
+    let path = directory.join("image");
+    fs::write(&path, [1; 512]).unwrap();
+    let file = File::options().read(true).write(true).open(&path).unwrap();
+    // The VMM and the guest share the open file, for which the host reports lost data only once.
+    let image = Image::from_file(file, ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap();
+    let mut guest = start_with(image, RateLimit::default());
+    assert_eq!(ask(&mut guest, &[0]), [0]);
+    let synced = guest.device.image().synced_file().unwrap();
+    synced
+        .sync_with(|_| Err(io::ErrorKind::Other.into()))
+        .unwrap_err();
+    assert_eq!(ask(&mut guest, &[0]), [1]);
 }
 
 #[test]

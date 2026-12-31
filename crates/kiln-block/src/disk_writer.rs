@@ -7,12 +7,11 @@
 //!
 //! The descriptors are separate from those that serve the guest: see [`Image::synced_file`].
 
-use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
 use std::sync::Arc;
 
-use kiln_image::Image;
+use kiln_image::{Image, SyncedFile};
 use kiln_memory::JointSync;
 use rustix::io::retry_on_intr;
 
@@ -31,7 +30,7 @@ pub(crate) enum WrittenTo {
     /// None, or a file that is deleted with the VM.
     Nothing,
     /// The disk itself, through [`Image::synced_file`].
-    Disk(Arc<File>),
+    Disk(Arc<SyncedFile>),
     /// An overlay.
     Overlay(Arc<OverlayFile>),
 }
@@ -64,8 +63,8 @@ impl DiskWriter {
     ///
     /// # Errors
     ///
-    /// Fails if the host cannot write. A later write can then succeed although data was lost, so
-    /// the caller must not use the files.
+    /// Fails if the host cannot write. All later calls for the same disk then fail too, because
+    /// the host reports lost data only once.
     pub fn write_ahead(
         &self,
         joint_sync: &mut JointSync,
@@ -74,7 +73,7 @@ impl DiskWriter {
         let overlay = match &self.0 {
             WrittenTo::Nothing => return Ok(()),
             WrittenTo::Disk(file) => {
-                return joint_sync.sync_during(file, &mut || _ = goes_on());
+                return file.sync_with(|file| joint_sync.sync_during(file, &mut || _ = goes_on()));
             }
             WrittenTo::Overlay(overlay) => overlay,
         };
@@ -91,12 +90,13 @@ impl DiskWriter {
     ///
     /// # Errors
     ///
-    /// Fails if the host cannot write.
+    /// Fails if the host cannot write, or like [`Self::write_ahead`].
     pub fn write(&self, is_wanted: impl Fn() -> bool) -> io::Result<()> {
         let overlay = match &self.0 {
             WrittenTo::Nothing => return Ok(()),
             WrittenTo::Disk(file) => {
-                return Ok(retry_on_intr(|| system::sync_data(file.as_fd()))?);
+                return file
+                    .sync_with(|file| Ok(retry_on_intr(|| system::sync_data(file.as_fd()))?));
             }
             WrittenTo::Overlay(overlay) => overlay,
         };
