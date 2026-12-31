@@ -923,3 +923,5 @@ the release page on GitHub shows this text.
   ended before the removal of its files. Previously, the guest could run twice.
 - `kiln events` and `kiln logs --follow` continue if the VM was stopped and then started again over the
   API. Previously, they ended at the earlier stop.
+- `kiln exec` and `kiln run IMAGE` fail with exit code 125 if their standard input cannot be read, for
+  example after an I/O error. Previously, the program in the guest took the data so far for complete.

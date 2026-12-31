@@ -1,12 +1,14 @@
 //! The connection of a command in a guest to the standard files of this process.
 
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, IsTerminal, Read, Write};
 use std::ops::ControlFlow::{self, Break, Continue};
+use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
 use kiln_sdk::{AgentError, CommandEvent, Control, Ending, RunningCommand};
-use rustix::event::{PollFd, PollFlags};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::retry_on_intr;
 
 use crate::Error;
 use crate::failure::{Failure, host_failure};
@@ -117,11 +119,16 @@ impl Session {
         })?;
         let command = Arc::clone(&self.command);
         threads.start("input", move || {
-            if send_input(&command, self.input).is_break() {
-                return Some(Ok(End::User));
-            }
-            if self.on_input_end == OnInputEnd::Forward {
-                let _ = command.end_input();
+            match (send_input(&command, self.input), self.on_input_end) {
+                (Ok(Break(())), _) => return Some(Ok(End::User)),
+                // The command must not take the input so far for complete.
+                (Err(error), OnInputEnd::Forward) => {
+                    return Some(Err(host_failure("to read the input", &error).into()));
+                }
+                (Ok(Continue(())), OnInputEnd::Forward) => {
+                    let _ = command.end_input();
+                }
+                (_, OnInputEnd::Ignore) => {}
             }
             None
         })?;
@@ -188,27 +195,77 @@ fn print_output(
 }
 
 /// Sends the input until its end. Breaks if the user has pressed the key that ends the session.
-fn send_input(command: &RunningCommand, input: Input) -> ControlFlow<()> {
+fn send_input(command: &RunningCommand, input: Input) -> io::Result<ControlFlow<()>> {
     if input == Input::None {
-        return Continue(());
+        return Ok(Continue(()));
     }
     let mut bytes = vec![0; READ_SIZE];
     let mut source = io::stdin().lock();
     loop {
-        let count = match source.read(&mut bytes) {
-            Ok(0) => break,
-            Ok(count) => count,
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => break,
+        let count = match read_input(&mut source, &mut bytes)? {
+            0 => return Ok(Continue(())),
+            count => count,
         };
         let typed = bytes.get(..count).unwrap_or_default();
         if input == Input::Keys && typed.contains(&END_KEY) {
-            return Break(());
+            return Ok(Break(()));
         }
         // The thread for the output reports the cause of the failure.
         if command.write_input(typed).is_err() {
-            return Continue(());
+            return Ok(Continue(()));
         }
     }
-    Continue(())
+}
+
+/// Waits for the next input. Returns 0 at its end.
+fn read_input(source: &mut (impl Read + AsFd), bytes: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match source.read(bytes) {
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            // Another program that uses the same file has made it non-blocking.
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let mut files = [PollFd::new(source, PollFlags::IN)];
+                retry_on_intr(|| poll(&mut files, None))?;
+            }
+            // A process in the background can no longer read from its terminal after the end of its
+            // shell.
+            Err(_) if source.as_fd().is_terminal() => return Ok(0),
+            result => return result,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn an_input_that_cannot_be_read_does_not_look_complete() {
+        let mut directory = File::open("/").unwrap();
+        let error = read_input(&mut directory, &mut [0; 8]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::IsADirectory);
+        assert_eq!(
+            read_input(&mut File::open("/dev/null").unwrap(), &mut [0; 8]).unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_non_blocking_input_is_read_completely() {
+        let (mut source, mut writer) = UnixStream::pair().unwrap();
+        source.set_nonblocking(true).unwrap();
+        let writer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            writer.write_all(b"data").unwrap();
+        });
+        let mut bytes = [0; 8];
+        assert_eq!(read_input(&mut source, &mut bytes).unwrap(), 4);
+        writer.join().unwrap();
+        assert_eq!(read_input(&mut source, &mut bytes).unwrap(), 0);
+    }
 }

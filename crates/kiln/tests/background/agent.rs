@@ -105,6 +105,14 @@ fn exec_preserves_streams_and_exit_codes() {
         Some(125)
     );
 
+    // The program must not take an input that cannot be read for a complete one.
+    let mut unreadable = user.command(&["exec", "web", "--", "cat"]);
+    unreadable.stdin(File::open("/").unwrap());
+    assert_eq!(
+        end_of(&mut unreadable.spawn().unwrap()).unwrap().code(),
+        Some(125)
+    );
+
     user.expect_failure(&["exec", "web", "--", "nothing"], 125, "KILN-E0905");
     user.expect_failure(&["exec", "web", "--", "/etc"], 125, "KILN-E0905");
     user.expect_failure(

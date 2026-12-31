@@ -2,9 +2,8 @@
 //! `kiln exec`.
 //!
 //! The output, the input, the signals and the messages about them have one thread each. No thread
-//! waits for another one.
-//! A terminal that accepts no output, or a guest that sends an incomplete message, therefore cannot
-//! prevent the end of Kiln. The threads end with the process.
+//! waits for another one. A terminal that accepts no output, or a guest that sends an incomplete
+//! message, therefore cannot prevent the end of Kiln. The threads end with the process.
 
 use std::io;
 use std::sync::mpsc::{Receiver, Sender, channel};
