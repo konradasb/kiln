@@ -58,20 +58,29 @@ func (h host) loadBlockDevices(count int) {
 	h.check(err)
 	h.Cleanup(func() { lock.Close() })
 	h.check(syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
-	if _, err := os.Stat("/dev/nbd0"); err == nil {
+	// A test whose process ends with a stuck disk cannot remove the module itself.
+	if _, err := os.Stat("/dev/nbd0"); err == nil && !removesBlockDevices() {
 		h.Fatal("somebody else uses /dev/nbd0")
 	}
 	h.command("modprobe", "nbd", fmt.Sprintf("nbds_max=%d", count), "max_part=0")
 	h.Cleanup(func() {
-		// The host probes a changed device, and keeps it open for a moment.
-		for range 250 {
-			if exec.Command("modprobe", "--remove", "--quiet", "nbd").Run() == nil {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
+		if !removesBlockDevices() {
+			h.Error("the module nbd is still there")
 		}
-		h.Error("the module nbd is still there")
 	})
+}
+
+// removesBlockDevices removes the driver once nobody uses its devices. It
+// returns whether this succeeded.
+func removesBlockDevices() bool {
+	// The host probes a changed device, and keeps it open for a moment.
+	for range 250 {
+		if exec.Command("modprobe", "--remove", "--quiet", "nbd").Run() == nil {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
 }
 
 // command runs a program of the host.
