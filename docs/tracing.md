@@ -175,6 +175,11 @@ last batch, when the VM and all its forks have ended. A VM never waits for this 
 
 Both cause a warning in Kiln's log with the number of lost spans.
 
+The exporter resolves the host name of the collector once, when the process of the VM starts.
+Afterwards, its confinement permits no DNS queries. If the collector moves to another IP address,
+the later spans of the VM and of its forks are lost. For VMs that run for a long time, use an IP
+address that does not change, or a collector on the same host with a `unix://` address.
+
 ## Logs
 
 Kiln writes its own log to standard error, or to `kiln.log` for a background VM. `--log-format json`
