@@ -992,3 +992,5 @@ the release page on GitHub shows this text.
   directory. A copy from a guest that sends no file is an error.
 - A program in the guest that kept a file of a shared directory open during an exit of the file server
   can no longer write to another file after a snapshot and a restore. Its writes fail.
+- The errors of `kiln resume`, `kiln update`, `kiln debug` and of a disk that is added contain the
+  same fix as those of other commands with the same cause.

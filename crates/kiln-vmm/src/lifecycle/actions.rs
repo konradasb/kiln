@@ -67,9 +67,13 @@ impl Vm {
 
     /// Ends the VM after an error, and returns the error of the action.
     pub(super) fn fail(&mut self, error: MachineError) -> ActionError {
-        let (code, message) = (error.code(), error.to_string());
+        let failure = ActionError::Failed {
+            code: error.code(),
+            message: error.to_string(),
+            fix: error.fix(),
+        };
         self.end(StopReason::Failed, Some(error));
-        ActionError::Failed { code, message }
+        failure
     }
 
     /// Makes the next [`Action::Resume`] of a restored VM or a paused clone faster, by placing the

@@ -55,6 +55,15 @@ impl RecordError {
             Self::Memory(_) => ErrorCode::HostExhausted,
         }
     }
+
+    /// Returns the fix, if the text of the error does not contain it.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        match self {
+            Self::Memory(error) => error.fix(),
+            _ => None,
+        }
+    }
 }
 
 /// Checks that the file is suitable, as far as this is known in advance.

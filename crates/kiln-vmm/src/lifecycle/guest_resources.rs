@@ -88,6 +88,16 @@ impl GuestResourceError {
             Self::Invalid(error) => error.code(),
         }
     }
+
+    /// Returns the fix, if the text of the error does not contain it.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        match self {
+            Self::Machine(error) => error.fix(),
+            Self::Invalid(error) => error.fix(),
+            _ => None,
+        }
+    }
 }
 
 impl Vm {

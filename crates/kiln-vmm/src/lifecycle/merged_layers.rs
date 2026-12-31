@@ -111,6 +111,7 @@ impl MergedLayerError {
     #[must_use]
     pub fn fix(&self) -> Option<String> {
         match self {
+            Self::NotStarted(error) => error.fix(),
             Self::Machine(error) => error.fix(),
             _ => None,
         }

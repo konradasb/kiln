@@ -120,6 +120,7 @@ impl HotplugError {
             Self::NotHotpluggable => {
                 Some("create the VM with `lifecycle.hotplug = true` in its spec".to_owned())
             }
+            Self::Invalid(error) => error.fix(),
             Self::Machine(error) => error.fix(),
             _ => None,
         }

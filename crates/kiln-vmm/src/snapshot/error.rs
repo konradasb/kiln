@@ -356,9 +356,10 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::{ActionError, DebuggerError, GuestResourceError, MergedLayerError};
 
     #[test]
-    fn lost_memory_has_the_same_fix_in_a_snapshot_and_a_restore() {
+    fn lost_memory_has_the_same_fix_in_all_operations() {
         let lost = || {
             MachineError::from(MemoryError::Lost {
                 cause: Arc::new(MemoryError::AttachedFileLost),
@@ -368,5 +369,19 @@ mod tests {
         assert!(fix.is_some());
         assert_eq!(SnapshotError::from(lost()).fix(), fix);
         assert_eq!(RestoreError::from(lost()).fix(), fix);
+        assert_eq!(DebuggerError::from(lost()).fix(), fix);
+        assert_eq!(GuestResourceError::from(lost()).fix(), fix);
+        assert_eq!(
+            MergedLayerError::NotStarted(lost().into()).fix(),
+            fix,
+            "a merge of layers"
+        );
+        // An action of the VM stops it after such an error.
+        let failed = ActionError::Failed {
+            code: lost().code(),
+            message: lost().to_string(),
+            fix: lost().fix(),
+        };
+        assert_eq!(DebuggerError::from(failed).fix(), fix);
     }
 }

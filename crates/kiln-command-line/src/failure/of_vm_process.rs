@@ -4,8 +4,8 @@ use kiln_api::{ListenError, Problem};
 use kiln_error_codes::ErrorCode;
 use kiln_tls_gateway::GatewayError;
 use kiln_vmm::{
-    ActionError, ForkError, HotplugError, MachineError, MergedLayerError, RestoreError,
-    SnapshotError, SnapshotMergeError,
+    ActionError, DebuggerError, ForkError, GuestResourceError, HotplugError, MachineError,
+    MergedLayerError, RecordError, RestoreError, SnapshotError, SnapshotMergeError,
 };
 
 use super::Failure;
@@ -26,75 +26,33 @@ impl From<MachineError> for Failure {
     }
 }
 
-impl From<ActionError> for Failure {
-    fn from(error: ActionError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
+/// Implements the conversion from errors of `kiln-vmm`, which all have a code and possibly a fix.
+macro_rules! convert {
+    ($($error:ty),+ $(,)?) => {
+        $(impl From<$error> for Failure {
+            fn from(error: $error) -> Self {
+                Self {
+                    code: error.code(),
+                    detail: error.to_string(),
+                    fix: error.fix(),
+                }
+            }
+        })+
+    };
 }
 
-impl From<SnapshotError> for Failure {
-    fn from(error: SnapshotError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
-}
-
-impl From<SnapshotMergeError> for Failure {
-    fn from(error: SnapshotMergeError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
-}
-
-impl From<HotplugError> for Failure {
-    fn from(error: HotplugError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
-}
-
-impl From<MergedLayerError> for Failure {
-    fn from(error: MergedLayerError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
-}
-
-impl From<ForkError> for Failure {
-    fn from(error: ForkError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
-}
-
-impl From<RestoreError> for Failure {
-    fn from(error: RestoreError) -> Self {
-        Self {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: error.fix(),
-        }
-    }
-}
+convert!(
+    ActionError,
+    DebuggerError,
+    ForkError,
+    GuestResourceError,
+    HotplugError,
+    MergedLayerError,
+    RecordError,
+    RestoreError,
+    SnapshotError,
+    SnapshotMergeError,
+);
 
 impl From<ListenError> for Failure {
     fn from(error: ListenError) -> Self {

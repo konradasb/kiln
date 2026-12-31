@@ -13,6 +13,8 @@ use kiln_vmm::{
     NewSizes, Vm,
 };
 
+use crate::failure::Failure;
+
 /// Applies the changes of a client to a VM.
 pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> {
     // The destructuring makes every new field a compile error until it is handled.
@@ -28,8 +30,7 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
         rate_limits,
         metadata,
     } = update;
-    vm.check_settings_can_change()
-        .map_err(|error| Box::new(Problem::new(error.code(), error.to_string())))?;
+    vm.check_settings_can_change().map_err(Failure::from)?;
     let sizes = NewSizes {
         vcpus: cpu.and_then(|cpu| cpu.count),
         memory: memory.and_then(|memory| memory.size),
@@ -78,7 +79,11 @@ fn change_deadline(vm: &mut Vm, deadline: DeadlineSpec) -> Result<(), Box<Proble
     let pointer = Pointer::new(["lifecycle", "deadline"]);
     vm.change_deadline(deadline).map_err(|error| match error {
         MachineError::Spec(error) => Box::new(Problem::of_spec(&error, &pointer.0)),
-        error => problem_of(pointer, error.code(), &error),
+        error => {
+            let mut problem = problem_of(pointer, error.code(), &error);
+            problem.fix = error.fix();
+            problem
+        }
     })
 }
 
@@ -163,7 +168,7 @@ fn memory_use(statistics: GuestStatistics) -> GuestMemoryUse {
 fn problem(error: GuestResourceError) -> Box<Problem> {
     match error {
         GuestResourceError::Invalid(error) => Box::new(Problem::of_spec(&error, "")),
-        error => Box::new(Problem::new(error.code(), error.to_string())),
+        error => Failure::from(error).into(),
     }
 }
 

@@ -71,6 +71,16 @@ impl DebuggerError {
             Self::Pause(error) => error.code(),
         }
     }
+
+    /// Returns the fix, if the text of the error does not contain it.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        match self {
+            Self::Machine(error) => error.fix(),
+            Self::Pause(error) => error.fix(),
+            _ => None,
+        }
+    }
 }
 
 /// An attached debugger.

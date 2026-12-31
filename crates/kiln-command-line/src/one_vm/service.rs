@@ -253,7 +253,7 @@ impl VmService for OneVm {
         let attached = self.change(|vm| vm.attach_debugger(client)).transpose();
         attached
             .map(drop)
-            .map_err(|error| Box::new(Problem::new(error.code(), error.to_string())))
+            .map_err(|error| Failure::from(error).into())
     }
 
     fn connect_to_guest(
@@ -346,8 +346,7 @@ impl VmService for OneVm {
     ) -> Result<WorkingSet, Box<Problem>> {
         let snapshot = snapshot_id(snapshot, "/snapshot")?;
         let recorded = self.named(name)?.record_working_set(snapshot, file);
-        let recorded =
-            recorded.map_err(|error| Box::new(Problem::new(error.code(), error.to_string())))?;
+        let recorded = recorded.map_err(Failure::from)?;
         Ok(working_set_document(&recorded))
     }
 

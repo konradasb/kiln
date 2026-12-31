@@ -98,6 +98,8 @@ pub enum ActionError {
         code: ErrorCode,
         /// The text of the error. The error itself is in the [`Stop`] of the VM.
         message: String,
+        /// The fix, if the text does not contain it.
+        fix: Option<String>,
     },
 }
 
@@ -130,7 +132,11 @@ impl ActionError {
     /// Returns the fix, if the text of the error does not contain it.
     #[must_use]
     pub fn fix(&self) -> Option<String> {
-        matches!(self, Self::DeadlinePassed).then(|| super::deadline::FIX.to_owned())
+        match self {
+            Self::DeadlinePassed => Some(super::deadline::FIX.to_owned()),
+            Self::Failed { fix, .. } => fix.clone(),
+            _ => None,
+        }
     }
 }
 
