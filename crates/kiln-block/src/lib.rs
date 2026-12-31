@@ -268,6 +268,13 @@ impl Block {
     pub fn disk_writer(&self) -> DiskWriter {
         self.storage().disk.writer()
     }
+
+    /// Returns the writer that waits until the layers below the overlay are durable. A copy of the
+    /// overlay refers to them, but does not contain them.
+    #[must_use]
+    pub fn layer_writer(&self) -> DiskWriter {
+        self.storage().disk.layer_writer()
+    }
 }
 
 impl Device for Block {

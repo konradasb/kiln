@@ -80,6 +80,11 @@ impl SnapshotJob {
             }
         }
         let _ = may_continue(0);
+        // The passes have waited for the layers already, so this is short.
+        self.write_other_disks(&self.contents.layers)?;
+        if !self.is_wanted() {
+            return Err(SnapshotError::Interrupted);
+        }
         let sent = vm.finish()?;
         log::debug!(
             "sent the last {size} bytes of the memory, the state and the disks in {:?}",

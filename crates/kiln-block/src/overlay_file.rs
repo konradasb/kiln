@@ -54,7 +54,8 @@ pub(crate) struct OverlayFile {
     in_use: Mutex<Weak<SharedOverlay>>,
     /// The lifetime of the file.
     lifetime: Lifetime,
-    /// The state of the layer below, if its freeze was not complete when this overlay was created.
+    /// The state of the highest persistent layer, if its freeze was not complete when this overlay
+    /// was created.
     below: Option<Settling>,
     /// Whether the last session has left a sync through the writable descriptor in flight. Linux
     /// reports a write error once for each descriptor, so another sync through this descriptor can
@@ -114,8 +115,7 @@ impl OverlayFile {
         Ok(Self::with_file(file, overlay, lifetime, None))
     }
 
-    /// Returns a new overlay. `below` is the state of the highest layer. A temporary overlay does
-    /// not need it.
+    /// Returns a new overlay. `below` is the state of the highest persistent layer.
     pub(crate) fn new(
         new: NewOverlay,
         sector_count: u64,
@@ -125,7 +125,6 @@ impl OverlayFile {
         let lifetime = new.location.lifetime();
         let file = &new.file.writable;
         let overlay = Overlay::open(file, sector_count, layers, WhenNew::Create)?;
-        let below = below.filter(|_| lifetime == Lifetime::Kept);
         Ok(Self::with_file(new.file, overlay, lifetime, below))
     }
 
@@ -342,7 +341,7 @@ impl OverlayFile {
         self.lifetime
     }
 
-    /// Returns the state of the layer below, unless it was durable from the start.
+    /// Returns the state of the highest persistent layer, unless it was durable from the start.
     pub(crate) fn below(&self) -> Option<&Settling> {
         self.below.as_ref()
     }

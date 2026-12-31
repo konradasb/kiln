@@ -211,7 +211,11 @@ impl Overlaid {
         }
         let state = State {
             overlay: file.take()?,
-            below: file.below().cloned(),
+            // Flushes of a temporary overlay wait for nothing.
+            below: file
+                .below()
+                .filter(|_| file.lifetime() == Lifetime::Kept)
+                .cloned(),
             guard,
             committer: None,
             has_earlier_sync: file.has_earlier_sync(),

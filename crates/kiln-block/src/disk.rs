@@ -239,6 +239,12 @@ impl Disk {
         }
     }
 
+    /// Returns the writer that waits until the persistent layers are durable.
+    pub(crate) fn layer_writer(&self) -> DiskWriter {
+        let below = self.overlay().and_then(OverlayFile::below);
+        DiskWriter(below.map_or(WrittenTo::Nothing, |below| WrittenTo::Layers(below.clone())))
+    }
+
     /// Returns the copy for a snapshot. The device must be at rest.
     ///
     /// # Errors

@@ -181,6 +181,32 @@ fn an_early_sync_waits_for_the_layer_below_until_it_is_cancelled() {
     assert!(!writer.has_changes());
 }
 
+/// A snapshot of an overlay refers to the layers below.
+#[test]
+fn a_snapshot_can_wait_for_the_layers_below() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    guest.device.layer_writer().write(|| true).unwrap();
+    write(&mut guest, 1, 0xaa);
+    let settler = freeze(&mut guest, image.create_overlay("parent"));
+    let layers = guest.device.layer_writer();
+    let mut joint_sync = JointSync::default();
+    // Both methods stop when the snapshot is cancelled.
+    layers.write_ahead(&mut joint_sync, || false).unwrap();
+    layers.write(|| false).unwrap();
+    assert!(layers.has_changes());
+    settler.run().unwrap();
+    layers.write_ahead(&mut joint_sync, || true).unwrap();
+    layers.write(|| true).unwrap();
+    assert!(!layers.has_changes());
+
+    write(&mut guest, 2, 0xbb);
+    drop(freeze(&mut guest, image.create_overlay("child")));
+    let layers = guest.device.layer_writer();
+    layers.write_ahead(&mut joint_sync, || true).unwrap_err();
+    layers.write(|| true).unwrap_err();
+}
+
 #[test]
 fn a_flush_fails_if_the_layer_below_cannot_become_durable() {
     let image = Image::new();

@@ -29,6 +29,8 @@ impl SnapshotJob {
             let written = write_and_begin(&incremental.changed_pages, bytes);
             written.map_err(not_written(SnapshotFile::ChangedPages))?;
         }
+        // The guest is running again, so this wait does not extend its pause.
+        self.write_other_disks(&self.contents.layers)?;
         try_in_span("snapshot.sync", || {
             sync_before_state(files, state.len(), joint_sync)
         })?;

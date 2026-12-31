@@ -16,7 +16,7 @@ use kiln_memory::JointSync;
 use rustix::io::retry_on_intr;
 
 use crate::overlay_file::OverlayFile;
-use crate::settling::Settlement;
+use crate::settling::{Settlement, Settling};
 use crate::system;
 
 /// Writes the state that only the device knows to the files of a disk, and makes the content
@@ -33,6 +33,8 @@ pub(crate) enum WrittenTo {
     Disk(Arc<SyncedFile>),
     /// An overlay.
     Overlay(Arc<OverlayFile>),
+    /// The layers below an overlay, which another process makes durable after a fork.
+    Layers(Settling),
 }
 
 impl DiskWriter {
@@ -46,9 +48,11 @@ impl DiskWriter {
     /// Returns whether the files lack data that the guest has written. The device must be at rest.
     #[must_use]
     pub fn has_changes(&self) -> bool {
-        // Other processes see every write to the disk itself immediately.
-        let WrittenTo::Overlay(overlay) = &self.0 else {
-            return false;
+        let overlay = match &self.0 {
+            // Other processes see every write to the disk itself immediately.
+            WrittenTo::Nothing | WrittenTo::Disk(_) => return false,
+            WrittenTo::Layers(layers) => return layers.settlement() != Settlement::Durable,
+            WrittenTo::Overlay(overlay) => overlay,
         };
         let is_below_durable = overlay
             .below()
@@ -75,6 +79,7 @@ impl DiskWriter {
             WrittenTo::Disk(file) => {
                 return file.sync_with(|file| joint_sync.sync_during(file, &mut || _ = goes_on()));
             }
+            WrittenTo::Layers(layers) => return layers.wait(goes_on).map(drop),
             WrittenTo::Overlay(overlay) => overlay,
         };
         if let Some(below) = overlay.below()
@@ -98,6 +103,7 @@ impl DiskWriter {
                 return file
                     .sync_with(|file| Ok(retry_on_intr(|| system::sync_data(file.as_fd()))?));
             }
+            WrittenTo::Layers(layers) => return layers.wait(is_wanted).map(drop),
             WrittenTo::Overlay(overlay) => overlay,
         };
         // This wait is the longest part, and must not delay a device that is to continue.

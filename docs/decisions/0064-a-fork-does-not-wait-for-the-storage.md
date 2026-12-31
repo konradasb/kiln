@@ -14,11 +14,14 @@ latency has no upper bound.
   the guests are running again, performs the same steps as a commit, marks the overlay as frozen and
   exits. The children therefore do not depend on their parent, which may exit at any time. Nor do
   they ever get a file through which they could modify a layer.
-- **Only flushes wait for the settler.** Durable data in an overlay depends on the layers below it,
-  so nothing is committed on top of a layer before that layer is durable. All guests learn when that
-  is from a pipe that only the settler can write to: a byte means that everything is durable. If the
-  settler exits without sending it, the pipe is closed and flushes fail, as they do on a broken
-  disk. Reads and writes continue.
+- **Only flushes, snapshots and migrations wait for the settler.** Durable data in an
+  overlay depends on the layers below it, so nothing is committed on top of a layer before that
+  layer is durable. All guests learn when that is from a pipe that only the settler can write to: a
+  byte means that everything is durable. If the settler exits without sending it, the pipe is closed
+  and flushes fail, as they do on a broken disk. Reads and writes continue.
+- **A snapshot waits after the guest has resumed.** It contains the overlay on top of the layer, but
+  only refers to the layer. Its state file, which makes it complete, is therefore written last. A
+  migration waits during its passes, while the guest is running.
 - **Settlers run in order.** If a VM is forked again shortly afterwards, the new settler waits for
   the previous one.
 - **After a host crash, such a layer is in its last flushed state.** No overlay on top of it can

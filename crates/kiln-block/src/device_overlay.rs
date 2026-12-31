@@ -42,7 +42,8 @@ impl Block {
                 let (sender, below) = settling().map_err(DiskError::Pipe)?;
                 (Some(sender), Some(below))
             }
-            Lifetime::Temporary => (None, None),
+            // Only the persistent layers have to become durable.
+            Lifetime::Temporary => (None, overlay.below().cloned()),
         };
         let Some(disk) = current.disk.on_top(new, below)? else {
             return Ok(FreezeOutcome::Unchanged);

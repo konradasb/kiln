@@ -1012,3 +1012,6 @@ the release page on GitHub shows this text.
   the record of the VM cannot be written.
 - A fork that failed because the process of the VM ended leaves no empty overlay.
 - The limit of open references of a shared directory also applies to files that the guest has removed.
+- A snapshot or migration soon after a fork waits until the frozen overlay of the parent is on the
+  storage, and fails if the host cannot write it. Before, a loss of power or a storage error could
+  leave a snapshot whose disk was older than its memory. The guest runs during this wait of a snapshot.

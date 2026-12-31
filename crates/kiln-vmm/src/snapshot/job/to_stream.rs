@@ -73,6 +73,10 @@ impl SnapshotJob {
         // resumption of the guest. The stream is complete with its last record, so this check is
         // before it.
         self.release_guest(events)?;
+        self.write_other_disks(&self.contents.layers)?;
+        if !self.is_wanted() {
+            return Err(SnapshotError::Interrupted);
+        }
         stream.finish().map_err(failed)?;
         // Only a regular file can be synchronized. For a pipe, the reader is responsible.
         let output = &target.output;

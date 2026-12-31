@@ -197,7 +197,11 @@ impl LiveCopy {
         self.pass_count = self.pass_count.saturating_add(1);
         let overlays = self.overlays.begin_pass();
         let other_disks = match &*self.target {
-            SnapshotTarget::Migration(_) => parts.other_disks(&self.target),
+            SnapshotTarget::Migration(_) => {
+                let mut disks = parts.other_disks(&self.target);
+                disks.extend(parts.layers_below(&self.target));
+                disks
+            }
             _ => Vec::new(),
         };
         parts.loader.copy_memory(MemoryPass {

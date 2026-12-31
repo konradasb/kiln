@@ -184,9 +184,9 @@ impl Disk {
     }
 
     /// Returns a disk with the same content and a new overlay. The current overlay becomes its
-    /// highest layer, and must be frozen before any use of the new one. `below` reports when that
-    /// layer is durable. Returns nothing if the current overlay is empty, because other VMs can
-    /// then use the layers unchanged.
+    /// highest layer, and must be frozen before any use of the new one. `below` reports when the
+    /// highest persistent layer is durable. Returns nothing if the current overlay is empty,
+    /// because other VMs can then use the layers unchanged.
     ///
     /// # Errors
     ///

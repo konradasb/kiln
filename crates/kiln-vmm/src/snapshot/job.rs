@@ -80,7 +80,7 @@ pub struct SavedDump {
     pub kernel: Option<String>,
 }
 
-/// A disk or a pmem device whose content the snapshot does not contain.
+/// A disk or a pmem device whose content the snapshot does not contain, or contains only in part.
 #[derive(Debug)]
 pub(crate) struct OtherDisk {
     /// The kind and the ID of the device, for an error message.
@@ -128,6 +128,9 @@ pub(crate) struct SavedContents {
     /// The other disks. All completed writes of the guest are written to their files, so that a
     /// copy of these files matches the snapshot.
     pub(crate) other_disks: Vec<OtherDisk>,
+    /// The persistent layers of the disks in the snapshot. The snapshot refers to them, so it is
+    /// complete only when they are durable.
+    pub(crate) layers: Vec<OtherDisk>,
 }
 
 /// A copy of the memory that was made while the guest was running.
@@ -222,10 +225,7 @@ impl SnapshotJob {
             let dump = self.write_dump(target, events)?;
             return Ok(Written::Complete(Saved::Dump(dump)));
         }
-        for disk in &self.contents.other_disks {
-            let written = disk.writer.write(|| self.is_wanted());
-            written.map_err(|source| disk.not_written(source))?;
-        }
+        self.write_other_disks(&self.contents.other_disks)?;
         let changes = &self.contents.changes;
         let changed_pages = self.description.parent.map(|_| changes.to_bytes());
         let changed_pages = changed_pages.as_deref();
@@ -247,6 +247,16 @@ impl SnapshotJob {
             SnapshotTarget::Dump(_) => {}
         }
         Ok(Written::Complete(Saved::Snapshot(self.description)))
+    }
+
+    /// Makes disks or layers durable whose content the snapshot does not contain. Returns early if
+    /// the snapshot is cancelled.
+    fn write_other_disks(&self, disks: &[OtherDisk]) -> Result<(), SnapshotError> {
+        for disk in disks {
+            let written = disk.writer.write(|| self.is_wanted());
+            written.map_err(|source| disk.not_written(source))?;
+        }
+        Ok(())
     }
 
     /// Returns the ranges of the memory file that remain to be written. All other ranges are zero,

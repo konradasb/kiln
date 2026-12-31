@@ -15,6 +15,7 @@ use kiln_vmm::{
     Action, Child, ChildVsock, LayerCounts, MergedLayer, NewOverlay, Saved, SavedVm, Vm, VmState,
     merge_layers,
 };
+use rustix::process::{Signal, WaitOptions, WaitStatus, kill_process, waitpid};
 use serde_json::json;
 
 use crate::confined_vm::ConfinedVm;
@@ -22,7 +23,8 @@ use crate::forks::{child, confine, end, no_console};
 use crate::hotplug::EJECT;
 use crate::overlays::{READ, empty_disk, serving, start, write};
 use crate::own_process::{fork, has_run_alone};
-use crate::snapshots::{Directory, save_paused};
+use crate::scratch_file::ScratchFile;
+use crate::snapshots::{Directory, outcome, save_paused};
 use crate::vsock::ask;
 
 /// The time limit for a merge.
@@ -352,6 +354,44 @@ fn a_running_guest_keeps_its_disk_with_a_merged_temporary_overlay() {
     assert_eq!(content(&socket), "changed");
     assert_eq!(content(&at("child.sock")), "earlier");
     end(children, end_writer);
+}
+
+/// A snapshot contains only the new overlay, and refers to the frozen one.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_snapshot_after_a_fork_needs_the_frozen_overlay() {
+    if has_run_alone() {
+        return;
+    }
+    // The kernel needs much longer to write this file than the test to end the settler.
+    let base = ScratchFile::new("unsettled-base");
+    let image = File::create(base.path()).unwrap();
+    image.set_len(128 << 20).unwrap();
+    let frozen = ScratchFile::on_storage("unsettled-overlay");
+    let directory = Directory::new("unsettled-disks");
+    let at = |name: &str| directory.0.join(name);
+    let mut spec = serving(base.path(), frozen.path(), &at("vsock"));
+    spec.lifecycle.forkable = true;
+    let mut vm = start(spec);
+    let fill = "busybox dd if=/dev/zero of=/dev/vdb bs=1M count=128 oflag=direct conv=notrunc";
+    let answer = ask(&at("vsock"), fill);
+    assert!(answer.ends_with("exit 0\n"), "{answer}");
+
+    let overlay = NewOverlay::create(&at("new")).unwrap();
+    let settler = fork(&mut vm, Vec::new(), vec![overlay]).unwrap().settler;
+    kill_process(settler.unwrap(), Signal::KILL).unwrap();
+    let (_, status) = waitpid(settler, WaitOptions::empty()).unwrap().unwrap();
+    let signal = WaitStatus::terminating_signal(status);
+    assert_eq!(signal, Some(Signal::KILL.as_raw()), "{status:?}");
+
+    change(&at("vsock"), "later__");
+    vm.save(Directory::new("unsettled").files_with_disk(None))
+        .unwrap();
+    let error = outcome(&mut vm).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotNotWritten, "{error}");
+    assert!(error.to_string().contains("`disk1`"), "{error}");
+    // The guest is not affected.
+    assert_eq!(content(&at("vsock")), "later__");
 }
 
 /// Returns a VM that supports hotplug and forks, and whose second and third disks have overlays.

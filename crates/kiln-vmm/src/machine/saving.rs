@@ -163,11 +163,13 @@ impl RestingMachine {
             overlays,
             disks: Vec::new(),
             other_disks: Vec::new(),
+            layers: Vec::new(),
         };
         let disks = if target.is_dump() {
             Vec::new()
         } else {
             contents.other_disks = self.parts.other_disks(&target);
+            contents.layers = self.parts.layers_below(&target);
             self.add_disks(&target, &mut contents)?
         };
         let job = SnapshotJob::new(id, target, contents, is_wanted);
@@ -351,6 +353,18 @@ impl Parts {
             writer: disk.disk_writer(),
         });
         pmem.chain(disks).collect()
+    }
+
+    /// Returns the persistent layers of the disks whose overlays the target contains.
+    pub(super) fn layers_below(&self, target: &SnapshotTarget) -> Vec<OtherDisk> {
+        let disks = self.io_devices.disks.iter().zip(&self.spec.disks);
+        let disks =
+            disks.filter(|(_, spec)| target.copies_overlay_of(spec) || target.has_disk(spec));
+        let layers = disks.map(|(disk, spec)| OtherDisk {
+            name: format!("disk `{}`", spec.id.as_deref().unwrap_or_default()),
+            writer: disk.layer_writer(),
+        });
+        layers.collect()
     }
 
     /// Checks that the changes since a snapshot are known.

@@ -275,7 +275,7 @@ to them only if the guest memory is shared, because no such device can be added 
 | Another process truncates the image | I/O error for requests beyond the new end |
 | Failed sync of an overlay | All later flushes and snapshots fail, because data may be lost. This includes a sync that was in flight during a fork or a snapshot |
 | Failed sync of a raw disk by a snapshot or a migration | All later snapshots and migrations of the VM fail until it is started again. If the guest shares the open file, its flushes fail too |
-| End of the settler process before its sync | Flushes of the parent and the children fail |
+| End of the settler process before its sync | Flushes of the parent and the children fail, as do snapshots and migrations of their disks |
 | Migration to a host that has a file with the name of the copied overlay | The migration fails, and the file is unchanged |
 | Damaged compressed cluster in an image | I/O error for reads of this cluster, and a warning in the log |
 | Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |

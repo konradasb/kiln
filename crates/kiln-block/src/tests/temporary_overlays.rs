@@ -204,5 +204,14 @@ fn a_child_can_have_a_temporary_overlay_on_a_persistent_layer() {
     // A flush does not wait for the layer, which is not durable yet.
     assert_eq!(ask(&mut child, FLUSH, 0, 0, 0), (DONE, 1));
     assert!(read_all(&mut child) == content_with(&[1, 2], 0xaa));
+
+    // A snapshot does, also if the child has frozen its own overlay since.
+    let layers = child.device.layer_writer();
+    freeze(&mut child, &directory);
+    for layers in [layers, child.device.layer_writer()] {
+        assert!(layers.has_changes());
+    }
     drop(outcome);
+    let layers = child.device.layer_writer();
+    layers.write(|| true).unwrap_err();
 }
