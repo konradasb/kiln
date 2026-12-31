@@ -921,3 +921,5 @@ the release page on GitHub shows this text.
   Previously, `kiln start` undid it, so a guest could regain a network that it had lost.
 - `kiln start` refuses a VM that `kiln migrate` has moved to another host also if its process has
   ended before the removal of its files. Previously, the guest could run twice.
+- `kiln events` and `kiln logs --follow` continue if the VM was stopped and then started again over the
+  API. Previously, they ended at the earlier stop.

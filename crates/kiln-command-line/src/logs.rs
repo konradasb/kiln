@@ -125,7 +125,9 @@ fn wait_for_stop(vm: &BackgroundVm) {
     while !vm.has_stopped() {
         if let Ok(events) = vm.client().events() {
             let mut changes = events.map_while(Result::ok).map(|event| event.change);
-            if changes.any(|change| matches!(change, Change::Stopped { .. })) {
+            // A VM that has started again in the same process still has the event of its stop.
+            let is_stop = |change| matches!(change, Change::Stopped { .. }) && vm.has_stopped();
+            if changes.any(is_stop) {
                 return;
             }
         }

@@ -6,7 +6,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::net::Ipv4Addr;
 use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixListener;
@@ -18,7 +18,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kiln_api::{SavingState, Server, SimulatedService, SnapshotFormats, Version};
-use kiln_lab_files::{end_of, result_of, run_program};
+use kiln_lab_files::{LimitedReader, RunningProgram, end_of, result_of, run_program};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm};
 use kiln_test_files::TestDirectory;
@@ -96,6 +96,11 @@ impl RemoteVm {
 
     /// Runs a command. The arguments contain `VM` in place of the URL.
     fn run(&self, arguments: &[&str]) -> Output {
+        run_program(&mut self.command(arguments)).unwrap()
+    }
+
+    /// Prepares a command like [`Self::run`].
+    fn command(&self, arguments: &[&str]) -> Command {
         let arguments = arguments.iter().map(|argument| match *argument {
             "VM" => &self.url,
             other => other,
@@ -103,7 +108,8 @@ impl RemoteVm {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kiln"));
         command.args(arguments).stdin(Stdio::null());
         command.env("KILN_CREDENTIALS", &*self.directory);
-        run_program(command.current_dir(&self.directory)).unwrap()
+        command.current_dir(&self.directory);
+        command
     }
 
     /// Runs a successful command, and returns its output.
@@ -162,6 +168,28 @@ fn commands_change_the_state_of_a_remote_vm() {
     ];
     assert_eq!(events.collect::<Vec<_>>(), expected);
     vm.output_of(&["rm", "VM"]);
+}
+
+#[test]
+fn the_events_continue_after_a_restart_in_the_same_process() {
+    let vm = RemoteVm::start();
+    vm.output_of(&["stop", "VM"]);
+    vm.output_of(&["start", "VM"]);
+    let mut command = vm.command(&["events", "VM"]);
+    let mut follower = RunningProgram::start(command.stdout(Stdio::piped())).unwrap();
+    let mut events = BufReader::new(LimitedReader::new(follower.stdout.take().unwrap())).lines();
+    let mut next = |expected: &str| {
+        let found = events.by_ref().map(Result::unwrap);
+        assert!(
+            found.take(20).any(|line| line.ends_with(expected)),
+            "{expected}"
+        );
+    };
+    next("stopped (killed)");
+    next("started");
+    vm.output_of(&["stop", "VM"]);
+    next("stopped (killed)");
+    assert!(end_of(&mut follower).unwrap().success());
 }
 
 #[test]

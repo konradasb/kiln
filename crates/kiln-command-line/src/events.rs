@@ -43,7 +43,8 @@ impl Events {
                 }
             }
             output.flush()?;
-            if matches!(event.change, Change::Stopped { .. }) {
+            // A VM that has started again in the same process still has the event of its stop.
+            if matches!(event.change, Change::Stopped { .. }) && vm.has_stopped() {
                 break;
             }
         }
