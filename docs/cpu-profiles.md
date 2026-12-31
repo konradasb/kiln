@@ -160,6 +160,8 @@ restore fails with [`KILN-E0501`](errors.md#kiln-e0501) in these cases:
 - The host lacks a feature that the guest knows.
 - The host has a vulnerability that the guest was told it does not have.
 - The host has fewer physical address bits.
+- The guest has performance counters, and the host has fewer or narrower ones. Only on x86-64.
+  `kiln cpu check` does not compare them.
 - The vendor differs or, on aarch64, the processor model.
 
 ## Limits

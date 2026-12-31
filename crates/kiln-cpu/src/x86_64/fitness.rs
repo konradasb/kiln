@@ -9,6 +9,7 @@ use thiserror::Error;
 
 use crate::x86_64::cpuid_table::CpuidTable;
 use crate::x86_64::feature_words::detect;
+use crate::x86_64::features::{AMD_COUNTERS, INTEL_COUNTERS};
 use crate::x86_64::{HostProcessor, ProcessorDescription};
 
 /// Error of a guest that cannot continue on a host.
@@ -32,6 +33,11 @@ pub enum UnfitProcessor {
         /// The address size of the host in bits.
         host: u32,
     },
+    /// The host lacks performance counters that the guest may use.
+    #[error(
+        "the guest has more or wider performance counters than the host's processor and KVM support"
+    )]
+    FewerCounters,
 }
 
 /// Checks that a guest with the processor `guest` can continue on the processor `host`.
@@ -40,8 +46,9 @@ pub enum UnfitProcessor {
 ///
 /// Fails if the host is not compatible.
 pub fn check(guest: &ProcessorDescription, host: &HostProcessor) -> Result<(), UnfitProcessor> {
-    let guest = detect(&CpuidTable::new(&guest.cpuid), guest.arch_capabilities);
-    let host = detect(&CpuidTable::new(&host.cpuid), Some(host.arch_capabilities));
+    let (guest_table, host_table) = (CpuidTable::new(&guest.cpuid), CpuidTable::new(&host.cpuid));
+    let guest = detect(&guest_table, guest.arch_capabilities);
+    let host = detect(&host_table, Some(host.arch_capabilities));
     if guest.vendor != host.vendor {
         return Err(UnfitProcessor::OtherVendor);
     }
@@ -57,7 +64,34 @@ pub fn check(guest: &ProcessorDescription, host: &HostProcessor) -> Result<(), U
     if guest > host {
         return Err(UnfitProcessor::ShorterAddresses { guest, host });
     }
+    let mut counters = counters(&guest_table)
+        .into_iter()
+        .zip(counters(&host_table));
+    if counters.any(|(guest, host)| guest > host) {
+        return Err(UnfitProcessor::FewerCounters);
+    }
     Ok(())
+}
+
+/// Returns the versions, numbers and widths of the performance counters. All are 0 if the counters
+/// are hidden.
+fn counters(table: &CpuidTable) -> [u32; 7] {
+    let bits = |register: u32, first: u32, mask: u32| (register >> first) & mask;
+    let registers = |function| {
+        let leaf = table.answer(function, None);
+        leaf.map_or([0; 3], |leaf| [leaf.eax, leaf.ebx, leaf.edx])
+    };
+    let [general, _, fixed] = registers(INTEL_COUNTERS);
+    let [amd_version, amd_numbers, _] = registers(AMD_COUNTERS);
+    [
+        bits(general, 0, 0xff),
+        bits(general, 8, 0xff),
+        bits(general, 16, 0xff),
+        bits(fixed, 0, 0x1f),
+        bits(fixed, 5, 0xff),
+        bits(amd_version, 0, 1),
+        bits(amd_numbers, 0, 0xf),
+    ]
 }
 
 #[cfg(test)]
@@ -172,6 +206,48 @@ mod tests {
         assert!(error.to_string().ends_with("not know of: rsba"), "{error}");
         // Unnecessary mitigations in the guest are harmless.
         assert_eq!(check(&with(rsba), &host(&with(rdcl_no))), Ok(()));
+    }
+
+    #[test]
+    fn a_host_with_fewer_performance_counters_does_not_fit() {
+        for (vendor, function, [eax, ebx, edx], smaller) in [
+            // Version 2, with 8 general and 4 fixed counters of 48 bits.
+            (
+                *b"Genu",
+                INTEL_COUNTERS,
+                [0x0730_0802, 0, 0x604],
+                [0x0730_0402, 0, 0x604],
+            ),
+            (
+                *b"Genu",
+                INTEL_COUNTERS,
+                [0x0730_0802, 0, 0x604],
+                [0x0730_0802, 0, 0x603],
+            ),
+            (*b"Auth", AMD_COUNTERS, [1, 6, 0], [1, 4, 0]),
+        ] {
+            let with = |[eax, ebx, edx]: [u32; 3]| {
+                let mut processor = processor(vendor, 0, 39);
+                processor.cpuid.push(CpuidLeaf {
+                    function,
+                    index: None,
+                    eax,
+                    ebx,
+                    ecx: 0,
+                    edx,
+                });
+                processor
+            };
+            let (more, fewer) = (with([eax, ebx, edx]), with(smaller));
+            let none = processor(vendor, 0, 39);
+            for (guest, host_processor) in [(&more, &fewer), (&more, &none), (&fewer, &none)] {
+                let error = check(guest, &host(host_processor)).unwrap_err();
+                assert_eq!(error, UnfitProcessor::FewerCounters);
+            }
+            for (guest, host_processor) in [(&more, &more), (&fewer, &more), (&none, &fewer)] {
+                assert_eq!(check(guest, &host(host_processor)), Ok(()));
+            }
+        }
     }
 
     #[test]

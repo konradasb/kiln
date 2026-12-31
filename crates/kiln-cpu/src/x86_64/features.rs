@@ -15,7 +15,7 @@ pub(super) const FEATURES: u32 = 0x1;
 pub(super) const MORE_FEATURES: u32 = 0x7;
 
 /// The leaf with Intel's performance counters.
-const INTEL_COUNTERS: u32 = 0xa;
+pub(super) const INTEL_COUNTERS: u32 = 0xa;
 
 /// The leaf with the layout of the extended processor state (XSAVE).
 pub(super) const EXTENDED_STATE: u32 = 0xd;
@@ -58,7 +58,7 @@ const VMX: u32 = 1 << 5;
 const SVM: u32 = 1 << 2;
 
 /// The leaf with AMD's performance counters.
-const AMD_COUNTERS: u32 = 0x8000_0022;
+pub(super) const AMD_COUNTERS: u32 = 0x8000_0022;
 
 /// The frequency of the local APIC timer, a constant of KVM.
 const APIC_TIMER_KHZ: u32 = 1_000_000;

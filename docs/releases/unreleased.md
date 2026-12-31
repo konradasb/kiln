@@ -353,6 +353,8 @@ the release page on GitHub shows this text.
   the next one can start.
 - A damaged grain of a compressed VMDK image is always an error. Previously, some damaged grains were
   read as wrong data.
+- A restore or a live migration of an x86-64 guest with `cpu.performance_counters` fails with
+  `KILN-E0501` if the host has fewer performance counters. Previously, Kiln did not check this.
 - `kiln metrics` leaves out invalid lines, repeated samples, and samples with the name of another VM.
   Previously, one such line could make Prometheus refuse the metrics of all VMs.
 - A program on the host that connects to the vsock socket of a VM at its limit of open files is
