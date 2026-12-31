@@ -23,39 +23,62 @@ impl VmDirectory {
     /// it is only a warning.
     pub(crate) fn write_background_vm(&self, vm: &Vm) -> Result<Option<PathBuf>, Failure> {
         self.write_document(vm)?;
-        match self.write_record(vm) {
-            Ok(path) => Ok(Some(path)),
-            Err(failure) => {
+        let place = self
+            .check_that_it_is_not_elsewhere()
+            .and_then(|()| self.new_record_place());
+        Ok(self.write_record(place, vm))
+    }
+
+    /// Records a background VM that arrives from another host or runtime directory, like
+    /// [`Self::write_background_vm`]. The source can have the same name and image store. Its record
+    /// then remains until its removal.
+    pub(crate) fn write_arrived_vm(&self, vm: &Vm) -> Result<Option<PathBuf>, Failure> {
+        self.write_document(vm)?;
+        let place = self.new_record_place();
+        let place = if self.check_that_it_is_not_elsewhere().is_ok() {
+            place
+        } else {
+            place.map(|place| place.of_arrival())
+        };
+        Ok(self.write_record(place, vm))
+    }
+
+    /// Writes the record on the disk to a new place, and returns its path. A failure is only a
+    /// warning.
+    fn write_record(&self, place: Result<RecordPlace, Failure>, vm: &Vm) -> Option<PathBuf> {
+        let written = place.and_then(|place| {
+            place.write(vm, self.runtime_directory())?;
+            Ok(place.path())
+        });
+        written
+            .inspect_err(|failure| {
                 log::warn!(
                     "the disk has no current record of the VM `{}`, which is necessary after a \
                      restart of the host: {}",
                     self.name,
                     failure.detail
                 );
-                Ok(None)
-            }
-        }
+            })
+            .ok()
     }
 
-    /// Writes the record on the disk, and returns its path.
-    fn write_record(&self, vm: &Vm) -> Result<PathBuf, Failure> {
+    /// Returns the place for the record of a new VM, whose directory names its image store
+    /// afterwards.
+    fn new_record_place(&self) -> Result<RecordPlace, Failure> {
         let store = self.store()?.ok_or_else(|| Failure {
             code: ErrorCode::ImageStoreNotUsable,
             detail: "the user has no home directory".to_owned(),
             fix: None,
         })?;
-        self.check_that_it_is_not_elsewhere()?;
         // `kiln start` has created the VM again in a directory of Kiln 1.0.
         if !self.path.join(STORE).exists() {
             self.write_store(&store)?;
         }
-        let place = RecordPlace::new(&store.vm_directory(), &self.name);
-        place.write(vm, self.runtime_directory())?;
-        Ok(place.path())
+        Ok(RecordPlace::new(&store.vm_directory(), &self.name))
     }
 
-    /// Returns the place of the record, whether or not it exists. Returns `None` if the user has no
-    /// image store.
+    /// Returns the place of the record with this name, whether or not it exists. Returns `None` if
+    /// the user has no image store.
     fn record_place(&self) -> Result<Option<RecordPlace>, Failure> {
         let store = self.store()?;
         Ok(store.map(|store| RecordPlace::new(&store.vm_directory(), &self.name)))
@@ -79,16 +102,36 @@ impl VmDirectory {
 
     /// Returns the place of the record on the disk, if this VM has one. It can be damaged.
     fn place_of_own_record(&self) -> Result<Option<RecordPlace>, Failure> {
+        let place = self.expected_place()?;
+        let has_record = |place: &RecordPlace| match place.read() {
+            Ok(record) => record.is_some_and(|record| self.owns(&record)),
+            Err(_) => true,
+        };
+        Ok(place.filter(has_record))
+    }
+
+    /// Returns the place of the arrival if it is that of this VM, and that of the record otherwise.
+    fn expected_place(&self) -> Result<Option<RecordPlace>, Failure> {
         let place = self.record_place()?;
-        Ok(place.filter(|_| !matches!(self.own_record(), Ok(None))))
+        Ok(place.map(|place| {
+            let arrival = place.of_arrival();
+            let record = arrival.read().ok().flatten();
+            if record.is_some_and(|record| self.owns(&record)) {
+                arrival
+            } else {
+                place
+            }
+        }))
     }
 
     /// Removes the record of this VM on the disk, even if it is damaged. The caller holds the lock.
     pub(crate) fn remove_record(&self) -> Result<(), Failure> {
-        match self.record_place()? {
-            Some(place) if self.check_that_it_is_not_elsewhere().is_ok() => place.remove(),
-            _ => Ok(()),
-        }
+        let place = self.expected_place()?;
+        let place = place.filter(|place| match place.read() {
+            Ok(Some(record)) => self.owns(&record),
+            Ok(None) | Err(_) => true,
+        });
+        place.map_or(Ok(()), |place| place.remove())
     }
 
     /// Returns whether Kiln cannot read the record of a VM with this name.
@@ -178,17 +221,22 @@ impl VmDirectory {
 
     /// Returns the record if it is that of this VM.
     fn own_record(&self) -> Result<Option<VmRecord>, Failure> {
-        let Some(place) = self.record_place()? else {
+        let Some(place) = self.expected_place()? else {
             return Ok(None);
         };
         Ok(place.read()?.filter(|record| self.owns(record)))
     }
 
-    /// Returns the spec in the record with this name, if it is that of a VM on another host or in
-    /// another runtime directory. A damaged record has no known spec.
-    pub(crate) fn spec_elsewhere(&self) -> Option<VmSpec> {
-        let record = self.record_place().ok()??.read().ok()??;
-        (!self.owns(&record)).then(|| record.into_vm(&self.name).spec)
+    /// Returns the specs in the records with this name that are those of VMs on other hosts or in
+    /// other runtime directories. A damaged record has no known spec.
+    pub(crate) fn specs_elsewhere(&self) -> impl Iterator<Item = VmSpec> {
+        let place = self.record_place().ok().flatten();
+        let places = place
+            .into_iter()
+            .flat_map(|place| [place.of_arrival(), place]);
+        let records = places.filter_map(|place| place.read().ok()?);
+        let elsewhere = records.filter(|record| !self.owns(record));
+        elsewhere.map(|record| record.into_vm(&self.name).spec)
     }
 
     /// Returns whether a record with this name is that of this VM.

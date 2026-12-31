@@ -1,6 +1,7 @@
 //! Tests of the records that remain after a restart of the host.
 
 use std::os::unix::fs::PermissionsExt;
+use std::slice;
 
 use serde_json::Value;
 
@@ -222,6 +223,57 @@ fn a_vm_of_another_host_is_not_restored() {
     assert_eq!(specs, [ended("web").spec]);
     directory.remove_record().unwrap();
     assert!(path.exists());
+}
+
+#[test]
+fn an_arrived_vm_with_the_name_of_its_source_has_a_record() {
+    let source = Host::new();
+    source.add(&ended("web"));
+    let other = Scratch::new();
+    let other = other.with_store(source.store.clone());
+    let arrived = |kernel: &str| {
+        let mut vm = ended("web");
+        vm.spec.boot.kernel = Some(kernel.into());
+        vm
+    };
+    let claim = other.0.vm("web").claim().unwrap();
+    let written = claim.directory().write_arrived_vm(&arrived("/first"));
+    let arrival = source.record("web").with_extension("json.arrived");
+    assert_eq!(written.unwrap(), Some(arrival.clone()));
+    claim.keep();
+    // The record follows changes, and protects the files that the VM needs.
+    let changed = arrived("/second");
+    other.0.vm("web").write_vm(&changed).unwrap();
+    assert_eq!(
+        source.runtime.0.specs_elsewhere().unwrap(),
+        slice::from_ref(&changed.spec)
+    );
+    // The VM exists after a restart of the host, before and after the removal of the source.
+    let restored = || {
+        fs::remove_dir_all(&other.0.path).unwrap();
+        other.0.find("web").unwrap().read_vm().unwrap().spec
+    };
+    assert_eq!(restored(), changed.spec);
+    remove(&source.runtime.0.vm("web"));
+    assert!(!arrival.exists());
+    assert_eq!(restored(), changed.spec);
+    assert_eq!(source.runtime.names(), [""; 0]);
+    remove(&other.0.vm("web"));
+    assert!(!source.record("web").parent().unwrap().exists());
+}
+
+#[test]
+fn the_removal_of_an_arrived_vm_keeps_the_record_of_its_source() {
+    let source = Host::new();
+    source.add(&ended("web"));
+    let other = Scratch::new();
+    let other = other.with_store(source.store.clone());
+    let claim = other.0.vm("web").claim().unwrap();
+    let arrived = claim.directory().write_arrived_vm(&ended("web")).unwrap();
+    claim.directory().remove_record().unwrap();
+    assert!(!arrived.unwrap().exists());
+    source.restart();
+    assert_eq!(source.runtime.names(), ["web"]);
 }
 
 #[test]

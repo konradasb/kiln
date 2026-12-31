@@ -17,7 +17,7 @@ use kiln_spec::VmSpec;
 
 use crate::failure::Failure;
 
-pub(crate) use vm_directory::{ChangeLock, Claim, Lock, RECORD, VmDirectory};
+pub(crate) use vm_directory::{ChangeLock, Claim, Lock, RECORDS, VmDirectory};
 
 /// The directory of all VMs of the current user.
 #[derive(Debug)]
@@ -132,7 +132,7 @@ impl RuntimeDirectory {
             return Ok(Vec::new());
         };
         let names = names_in(&store.vm_directory())?.into_iter();
-        let specs = names.filter_map(|name| self.vm(&name).spec_elsewhere());
+        let specs = names.flat_map(|name| self.vm(&name).specs_elsewhere().collect::<Vec<_>>());
         Ok(specs.collect())
     }
 

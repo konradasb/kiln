@@ -33,7 +33,7 @@ use crate::failure::Failure;
 pub(crate) use change_lock::ChangeLock;
 pub(crate) use claim::Claim;
 use process_identity::has_as_input;
-pub(crate) use vm_record::RECORD;
+pub(crate) use vm_record::RECORDS;
 
 /// The time limit for the end of the VM process after the stop of the VM.
 const PATIENCE: Duration = Duration::from_secs(10);

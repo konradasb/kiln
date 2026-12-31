@@ -22,7 +22,7 @@ use super::snapshot_requests::{dump_target, saved_document, snapshot_id, snapsho
 use super::{OneVm, live_changes, metrics};
 use crate::failure::Failure;
 use crate::parent_process::{Dependence, outlive_parent};
-use crate::runtime_directory::Claim;
+use crate::runtime_directory::{Claim, VmDirectory};
 
 impl VmService for OneVm {
     fn finish_creation(&mut self) {
@@ -86,7 +86,7 @@ impl VmService for OneVm {
                     restored_vm(saved, directory, groundwork, files, networks, cancellation)?
                 }
             };
-            record(directory, &vm)?;
+            record(directory, &vm, VmDirectory::write_background_vm)?;
             if *dependence == Some(Dependence::UntilCreation) {
                 outlive_parent()?;
             }

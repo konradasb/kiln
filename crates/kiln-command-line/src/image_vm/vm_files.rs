@@ -17,7 +17,7 @@ use super::ROOT_DISK;
 use crate::background::check_unneeded;
 use crate::failure::Failure;
 use crate::image;
-use crate::runtime_directory::RECORD;
+use crate::runtime_directory::RECORDS;
 
 /// The initramfs.
 const INITRAMFS: &str = "initramfs.cpio";
@@ -197,7 +197,7 @@ impl VmFiles {
         }
         let overlays = self.overlays();
         let overlays = overlays.map_err(|error| not_usable(&directory, &error))?;
-        if !overlays.is_empty() || directory.join(RECORD).exists() {
+        if !overlays.is_empty() || has_records(&directory) {
             let name = &self.name;
             return Err(Failure {
                 code: ErrorCode::NameTaken,
@@ -240,8 +240,8 @@ impl VmFiles {
     /// removal of the VM, another VM can have the name now.
     pub(crate) fn remove(&self) -> Result<(), Failure> {
         let directory = self.directory();
-        let removed = if directory.join(RECORD).exists() {
-            remove_all_but_record(&directory)
+        let removed = if has_records(&directory) {
+            remove_all_but_records(&directory)
         } else {
             remove_if_present(&directory)
         };
@@ -296,11 +296,16 @@ fn remove_if_present(directory: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes the files in a directory except for the record of a VM.
-fn remove_all_but_record(directory: &Path) -> io::Result<()> {
+/// Returns whether a directory contains a record of a VM.
+fn has_records(directory: &Path) -> bool {
+    RECORDS.iter().any(|record| directory.join(record).exists())
+}
+
+/// Removes the files in a directory except for the records of VMs.
+fn remove_all_but_records(directory: &Path) -> io::Result<()> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
-        if entry.file_name() != RECORD {
+        if RECORDS.iter().all(|record| entry.file_name() != **record) {
             fs::remove_file(entry.path())?;
         }
     }
@@ -338,7 +343,7 @@ mod tests {
         assert_eq!(fs::read(files.initramfs()).unwrap(), b"two");
 
         // The record is that of a VM without such files, which stays.
-        let record = files.directory().join(RECORD);
+        let record = files.directory().join(RECORDS[0]);
         fs::write(&record, "{}").unwrap();
         files.remove().unwrap();
         assert!(!files.overlay().exists());

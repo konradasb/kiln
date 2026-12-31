@@ -264,34 +264,38 @@ fn a_snapshot_is_complete_even_if_nobody_reads_its_id() {
 fn a_migrated_vm_keeps_its_files_in_a_shared_store() {
     let source = User::new();
     import(&source, &json!({ "Cmd": ["sh", "-c", FILE_SERVICE] }));
-    let destination = User::new();
-    let at_destination = |arguments: &[&str]| {
-        let mut command = destination.command(arguments);
-        command.env("KILN_IMAGES", source.directory.join("images"));
-        let outcome = Outcome::of(command);
-        assert_eq!(outcome.code, Some(0), "{arguments:?}: {outcome:?}");
-        outcome.output
-    };
-    source.kiln(&["run", "--detach", "--name=web", IMAGE]);
-    source.wait_for_output("web", "WRITTEN\n");
-    at_destination(&["serve", "--detach", "--name=moved"]);
-    let socket = destination.directory.join("kiln/moved/api.sock");
-    source.kiln(&["migrate", "web", socket.to_str().unwrap()]);
-    source.expect_no_vms();
-    let overlay = source.directory.join("images/vms/web");
-    assert!(overlay.is_dir());
+    // The destination can use the name of the source, whose record it then replaces.
+    for (name, code, error) in [("moved", 1, "KILN-E0403"), ("web", 5, "KILN-E0305")] {
+        let destination = User::new();
+        let at_destination = |arguments: &[&str]| {
+            let mut command = destination.command(arguments);
+            command.env("KILN_IMAGES", source.directory.join("images"));
+            let outcome = Outcome::of(command);
+            assert_eq!(outcome.code, Some(0), "{arguments:?}: {outcome:?}");
+            outcome.output
+        };
+        source.kiln(&["run", "--detach", "--name=web", IMAGE]);
+        source.wait_for_output("web", "WRITTEN\n");
+        at_destination(&["serve", "--detach", "--name", name]);
+        let socket = destination.directory.join("kiln").join(name);
+        let socket = socket.join("api.sock");
+        source.kiln(&["migrate", "web", socket.to_str().unwrap()]);
+        source.expect_no_vms();
+        let overlay = source.directory.join("images/vms/web");
+        assert!(overlay.is_dir());
 
-    // The guest reads the file again from the disk after each start.
-    at_destination(&["stop", "--force", "moved"]);
-    // Only the record of the stopped VM shows that it needs the files.
-    source.expect_failure(&["rm", "web"], 1, "KILN-E0403");
-    let again = ["run", "--detach", "--name=web", IMAGE];
-    source.expect_failure(&again, 5, "KILN-E0305");
-    at_destination(&["start", "moved"]);
-    wait_until("the file", || {
-        at_destination(&["logs", "moved"]).contains("FOUND kept\n")
-    });
-    at_destination(&["rm", "--force", "moved"]);
-    assert_eq!(vms_with_files(&source), 0);
-    destination.expect_no_vms();
+        // The guest reads the file again from the disk after each start.
+        at_destination(&["stop", "--force", name]);
+        // Only the record of the stopped VM shows that it needs the files.
+        source.expect_failure(&["rm", "web"], code, error);
+        let again = ["run", "--detach", "--name=web", IMAGE];
+        source.expect_failure(&again, 5, "KILN-E0305");
+        at_destination(&["start", name]);
+        wait_until("the file", || {
+            at_destination(&["logs", name]).contains("FOUND kept\n")
+        });
+        at_destination(&["rm", "--force", name]);
+        assert_eq!(vms_with_files(&source), 0);
+        destination.expect_no_vms();
+    }
 }

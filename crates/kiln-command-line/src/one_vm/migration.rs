@@ -17,7 +17,7 @@ use super::reserved_directory::{fit_overrides, record};
 use super::{OneVm, OwnPaths};
 use crate::control_thread::confine_control_thread;
 use crate::failure::{Failure, host_failure};
-use crate::runtime_directory::Claim;
+use crate::runtime_directory::{Claim, VmDirectory};
 
 /// Returns the target of a migration.
 pub(super) fn migration_target(
@@ -134,7 +134,13 @@ fn take_over(
 ) -> Result<Vm, Failure> {
     let prepared = arrived.vm_mut().prepare_to_run().map_err(Failure::from);
     // A confined thread cannot create files.
-    let recorded = prepared.and_then(|()| record(reserved.as_ref(), arrived.vm()));
+    let recorded = prepared.and_then(|()| {
+        record(
+            reserved.as_ref(),
+            arrived.vm(),
+            VmDirectory::write_arrived_vm,
+        )
+    });
     let own_files = own_paths.files.len();
     let confined = recorded.and_then(|record| {
         own_paths.files.extend(record);

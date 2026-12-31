@@ -6,6 +6,9 @@
 //! A user can have several runtime directories: root has one in a login session, and another one in
 //! a service. A VM in one of them is not visible in the others, so the record names its own. It
 //! also identifies the host, because several hosts can share the disk.
+//!
+//! A migration can keep the name of the VM. Until the removal of the source, the directory then
+//! contains two records: that of the source, and an arrival, which afterwards replaces it.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -24,7 +27,14 @@ use crate::failure::Failure;
 use crate::runtime_directory::not_usable;
 
 /// The name of the record in the directory of the VM. Temporary files have an additional suffix.
-pub(crate) const RECORD: &str = "vm.json";
+const RECORD: &str = "vm.json";
+
+/// The name of the record of a VM that has arrived while the source with the same name still had
+/// its own.
+const ARRIVAL: &str = "vm.json.arrived";
+
+/// The names of all records in the directory of a VM.
+pub(crate) const RECORDS: [&str; 2] = [RECORD, ARRIVAL];
 
 /// The record of a VM.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -81,6 +91,8 @@ impl VmRecord {
 pub(super) struct RecordPlace {
     /// The directory of the VM on the disk.
     directory: PathBuf,
+    /// The name of the file.
+    file: &'static str,
 }
 
 impl RecordPlace {
@@ -88,12 +100,21 @@ impl RecordPlace {
     pub(super) fn new(parent: &Path, name: &str) -> Self {
         Self {
             directory: parent.join(name),
+            file: RECORD,
+        }
+    }
+
+    /// Returns the place in the same directory for a VM that arrives.
+    pub(super) fn of_arrival(&self) -> Self {
+        Self {
+            directory: self.directory.clone(),
+            file: ARRIVAL,
         }
     }
 
     /// Returns the path of the record.
     pub(super) fn path(&self) -> PathBuf {
-        self.directory.join(RECORD)
+        self.directory.join(self.file)
     }
 
     /// Reads the record, if there is one. A record with an unknown field is from a later version of
@@ -160,14 +181,23 @@ impl RecordPlace {
     /// Returns the path of the record while this process writes it. The file of a killed command
     /// stays until the removal of the VM.
     fn unfinished(&self) -> PathBuf {
-        let suffix = process::id();
-        self.directory.join(format!("{RECORD}.{suffix}"))
+        let (file, suffix) = (self.file, process::id());
+        self.directory.join(format!("{file}.{suffix}"))
     }
 
-    /// Removes the record, and the directory unless it contains other files of the VM.
+    /// Removes the record. An arrival replaces it, if there is one. Otherwise, this also removes
+    /// the directory, unless it contains other files of the VM.
     pub(super) fn remove(&self) -> Result<(), Failure> {
-        self.remove_files()
-            .map_err(|error| not_usable(&self.directory, &error))
+        let arrival = self.directory.join(ARRIVAL);
+        let removed = if self.file == ARRIVAL {
+            fs::remove_file(arrival)
+        } else {
+            match fs::rename(arrival, self.path()) {
+                Err(error) if error.kind() == ErrorKind::NotFound => self.remove_files(),
+                replaced => replaced,
+            }
+        };
+        removed.map_err(|error| not_usable(&self.directory, &error))
     }
 
     /// Removes the record, the temporary files of killed commands, and the empty directory.

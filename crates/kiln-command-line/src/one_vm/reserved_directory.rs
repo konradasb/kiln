@@ -13,7 +13,7 @@ use kiln_vmm::Vm;
 use super::document;
 use crate::background::own_resources::{complete_overrides, complete_spec};
 use crate::failure::Failure;
-use crate::runtime_directory::Claim;
+use crate::runtime_directory::{Claim, VmDirectory};
 
 /// Completes the spec of a new VM, if a directory is reserved for it.
 pub(super) fn fit_spec(reserved: Option<&Claim>, spec: &mut VmSpec) -> Result<(), Failure> {
@@ -41,12 +41,17 @@ pub(super) fn fit_overrides(
 }
 
 /// Records the VM in the reserved directory, if there is one. It is visible in `kiln ps` from now
-/// on. Returns the path of the record that remains after a restart of the host, if there is one.
-pub(super) fn record(reserved: Option<&Claim>, vm: &Vm) -> Result<Option<PathBuf>, Failure> {
+/// on. `write` is the method for its origin. Returns the path of the record that remains after a
+/// restart of the host, if there is one.
+pub(super) fn record(
+    reserved: Option<&Claim>,
+    vm: &Vm,
+    write: impl FnOnce(&VmDirectory, &kiln_api::Vm) -> Result<Option<PathBuf>, Failure>,
+) -> Result<Option<PathBuf>, Failure> {
     let Some(claim) = reserved else {
         return Ok(None);
     };
-    let path = claim.directory().write_background_vm(&document(vm))?;
+    let path = write(claim.directory(), &document(vm))?;
     claim.directory().unmark_as_waiting();
     Ok(path)
 }
