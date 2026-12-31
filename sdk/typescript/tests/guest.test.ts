@@ -564,10 +564,19 @@ describe("copies", () => {
   });
 
   test("an invalid target of a link is an error of the agent", async (t) => {
-    const link = JSON.stringify({ path: [], kind: "link", mode: 0o777, target: "a\0b" });
-    const agent = await sending(t, link);
+    const link = JSON.stringify({ path: ["l"], kind: "link", mode: 0o777, target: "a\0b" });
+    const agent = await sending(t, ROOT, link);
     const directory = await newDirectory(t);
     await assert.rejects(agent.copyOut("/srv/site", directory), AgentError);
+    assert.deepEqual(await readdir(join(directory, "site")), []);
+  });
+
+  test("a link cannot take the place of the copy", async (t) => {
+    const directory = await newDirectory(t);
+    const link = JSON.stringify({ path: [], kind: "link", mode: 0o777, target: "/tmp" });
+    const agent = await sending(t, link);
+    // A second copy to this path would follow the link.
+    await assert.rejects(agent.copyOut("/srv/site", join(directory, "copy")), AgentError);
     assert.deepEqual(await readdir(directory), []);
   });
 

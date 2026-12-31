@@ -15,7 +15,9 @@ impl From<CopyError> for ServiceError {
     fn from(error: CopyError) -> Self {
         let reason = match &error {
             CopyError::Refused { source, .. } => reason_of(source),
-            CopyError::InvalidName(_) | CopyError::StrayContent => Reason::InvalidRequest,
+            CopyError::InvalidName(_) | CopyError::LinkAsCopy(_) | CopyError::StrayContent => {
+                Reason::InvalidRequest
+            }
             _ => Reason::Failed,
         };
         Self::new(reason, error.to_string())

@@ -135,12 +135,14 @@ fn nothing_goes_through_a_link_that_came_with_it() {
         .unwrap_err();
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 
-    // The root of the copy can be a link too.
-    let mut destination = Destination::new(&scratch.at("first"), "x").unwrap();
-    destination.add(&entry(&[], link(&outside))).unwrap();
-    destination
-        .add(&entry(&["file"], EntryKind::File))
-        .unwrap_err();
+    // The copy itself cannot be a link, which the next copy to the same path would follow.
+    let first = scratch.at("first");
+    let mut destination = Destination::new(&first, "x").unwrap();
+    let error = destination.add(&entry(&[], link(&outside))).unwrap_err();
+    assert!(matches!(error, CopyError::LinkAsCopy(_)), "{error}");
+    fs::symlink_metadata(&first).unwrap_err();
+    let mut destination = Destination::new(&first, "x").unwrap();
+    destination.add(&entry(&[], EntryKind::File)).unwrap();
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 }
 

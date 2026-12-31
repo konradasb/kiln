@@ -291,6 +291,10 @@ class Destination {
         parent = await above.enter(directory);
         await leave(above);
       }
+      if (kind === "link" && names.length === 0) {
+        // The next copy to the same path would follow the link.
+        throw new AgentError("the guest agent sent a link in place of the copy");
+      }
       await this.#create(parent, name, { mode: (mode as number) & PERMISSIONS, kind, target });
     } finally {
       await leave(parent);

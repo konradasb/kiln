@@ -823,6 +823,8 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- A guest can no longer send a symbolic link in place of a file that is copied from it. If the copy was
+  repeated, `kiln cp` and the SDKs wrote to the target of the link, which the guest had chosen.
 - `kiln image` and `kiln run` no longer delete files of the user in the directory that `KILN_IMAGES`
   selects. Previously, they removed files whose names end with `.new` or begin with `partial-`.
 - `kiln image remove` of a normal user on NFS keeps the disk of a VM that runs in the foreground on

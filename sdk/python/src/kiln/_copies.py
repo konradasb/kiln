@@ -211,6 +211,9 @@ class _Destination:
             case {"kind": "file"}:
                 _remove(parent, name)
                 self._file = os.open(name, _NEW_FILE, mode, dir_fd=parent)
+            case {"kind": "link", "path": []}:
+                # The next copy to the same path would follow the link.
+                raise AgentError("the guest agent sent a link in place of the copy")
             case {"kind": "link", "target": target} if _is_path(target):
                 _remove(parent, name)
                 os.symlink(target, name, dir_fd=parent)

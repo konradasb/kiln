@@ -101,6 +101,10 @@ func (d *copyDestination) make(root *os.Root, path string, entry copiedEntry) er
 		}
 		return err
 	case entryLink:
+		// The next copy to the same path would follow the link.
+		if len(entry.Path) == 0 {
+			return fmt.Errorf("%w: symbolic link in place of the copy", ErrAgentProtocol)
+		}
 		if err := removeOld(root, path); err != nil {
 			return err
 		}

@@ -101,8 +101,8 @@ impl Destination {
     ///
     /// # Errors
     ///
-    /// Fails if the entry contains an invalid name, the copy exceeds its maximum size, or a file
-    /// operation fails.
+    /// Fails if the entry contains an invalid name, if the copy itself is a link or exceeds its
+    /// maximum size, or if a file operation fails.
     pub fn add(&mut self, entry: &Entry) -> Result<(), CopyError> {
         self.file = None;
         if !entry.path.is_empty() {
@@ -138,6 +138,11 @@ impl Destination {
                 let file = openat(directory, name, flags, permissions(entry.mode));
                 let file = file.map_err(refused("create", &path))?;
                 self.file = Some((File::from(file), path));
+            }
+            // The next copy to the same path would follow the link. The sender resolves the path of
+            // the copy, so it never has to send one.
+            EntryKind::Link { .. } if entry.path.is_empty() => {
+                return Err(CopyError::LinkAsCopy(path));
             }
             EntryKind::Link { target } => {
                 remove_old(directory, name, &path)?;

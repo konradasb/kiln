@@ -518,6 +518,7 @@ func TestAGuestWritesNowhereElse(t *testing.T) {
 			`{"path":["l","x"],"kind":"file","mode":420}`, "x"},
 		"root link": {`{"path":[],"kind":"link","target":"OUT","mode":511}`,
 			`{"path":["x"],"kind":"file","mode":420}`, "x"},
+		"only a link":   {`{"path":[],"kind":"link","target":"OUT","mode":511}`},
 		"replaced root": {root, `{"path":[],"kind":"link","target":"OUT","mode":511}`},
 	} {
 		outside, inside := scratch(t), scratch(t)

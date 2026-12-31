@@ -505,6 +505,13 @@ class CopyTest(FakeTest):
         self.assertEqual(page.stat().st_mode & 0o7000, 0)
         self.assertEqual((self.directory / "site/link").readlink(), Path("/etc"))
 
+    def test_a_link_cannot_take_the_place_of_the_copy(self) -> None:
+        agent = self.sending(b'{"path":[],"kind":"link","target":"/tmp","mode":511}')
+        # A second copy to this path would follow the link.
+        with self.assertRaisesRegex(kiln.AgentError, "a link in place of the copy"):
+            agent.copy_out("/srv/site", self.directory / "copy")
+        self.assertFalse((self.directory / "copy").is_symlink())
+
     def test_the_size_of_a_copy_is_limited(self) -> None:
         file = {"path": [], "kind": "file", "mode": 0o644}
         root = {"path": [], "kind": "directory", "mode": 0o755}

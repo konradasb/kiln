@@ -41,6 +41,9 @@ pub enum CopyError {
     /// The sender sent an invalid file name.
     #[error("the sender sent an invalid file name: {0:?}")]
     InvalidName(String),
+    /// The sender sent a symbolic link as the copy itself.
+    #[error("the sender sent a symbolic link in place of {}", .0.display())]
+    LinkAsCopy(PathBuf),
     /// The sender sent content without a file.
     #[error("the sender sent content that does not belong to a file")]
     StrayContent,
