@@ -150,8 +150,9 @@ these rates (`fio` with direct I/O, median of 5 boots, [decision
 - If the directory cannot be opened, the VM is not created
   ([KILN-E0418](errors.md#kiln-e0418)).
 - If the file server exits while the VM runs, all access to the directory fails with `Input/output
-  error`, and the VM continues without it. A snapshot and restore starts a new server. The metric
-  `kiln_share_server_running` is then 0 ([metrics](metrics.md)).
+  error`, and the VM continues without it. The metric `kiln_share_server_running` is then 0
+  ([metrics](metrics.md)). A snapshot and restore starts a new server. Files that were open before
+  the exit still fail, and programs must open them again.
 
 ## Security
 

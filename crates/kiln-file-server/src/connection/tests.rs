@@ -60,10 +60,8 @@ fn a_server_with_an_invalid_reply_is_lost() {
         assert_eq!(connection.restore(None).unwrap_err().kind(), expected);
         assert!(connection.is_lost());
         // A snapshot remains possible.
-        assert_eq!(
-            connection.save(ByteSize::ZERO).unwrap(),
-            SavedFiles::default()
-        );
+        let saved = connection.save(ByteSize::ZERO).unwrap();
+        assert_eq!(saved, SavedFiles::of_lost_server(0));
     }
 }
 
@@ -130,8 +128,24 @@ fn a_server_that_exits_during_a_snapshot_is_lost() {
         assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
     });
     assert!(connection.is_lost());
-    assert_eq!(
-        connection.save(ByteSize::ZERO).unwrap(),
-        SavedFiles::default()
-    );
+    let saved = connection.save(ByteSize::ZERO).unwrap();
+    assert_eq!(saved, SavedFiles::of_lost_server(0));
+}
+
+/// Returns the state after the exit of a server that has started with this state.
+fn saved_after_loss(state: &SavedFiles) -> SavedFiles {
+    let (connection, server) = connection_with(&frame(&0i32.to_ne_bytes()));
+    connection.restore(Some(state)).unwrap();
+    drop(server);
+    connection.save(ByteSize::ZERO).unwrap()
+}
+
+#[test]
+fn numbers_of_lost_servers_are_not_reused() {
+    // The state of a lost server in Kiln 1.0.1.
+    let first = saved_after_loss(&SavedFiles::default());
+    assert!(first.next_node > 1 << 40 && first.next_handle > 1 << 40);
+    let second = saved_after_loss(&first);
+    assert!(second.next_node > first.next_node + (1 << 40));
+    assert!(second.next_handle > first.next_handle + (1 << 40));
 }

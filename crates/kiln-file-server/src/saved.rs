@@ -25,6 +25,33 @@ pub struct SavedFiles {
     pub(crate) handles: Vec<SavedHandle>,
 }
 
+/// More numbers of nodes or handles than a server can issue in its lifetime: at 1 million per
+/// second, it would need 9 years.
+const MAX_ISSUED: u64 = 1 << 48;
+
+impl SavedFiles {
+    /// Returns the state that replaces the one of a lost server. The server had started with this
+    /// number.
+    ///
+    /// The guest still has open files with numbers of that server. The next server therefore issues
+    /// only larger ones, so that a write to such a file fails, and does not reach another file.
+    pub(crate) fn of_lost_server(first_number: u64) -> Self {
+        let next = first_number.saturating_add(MAX_ISSUED);
+        Self {
+            next_node: next,
+            next_handle: next,
+            directory: None,
+            nodes: Vec::new(),
+            handles: Vec::new(),
+        }
+    }
+
+    /// Returns a number that is larger than all of this state.
+    pub(crate) fn first_number(&self) -> u64 {
+        self.next_node.max(self.next_handle)
+    }
+}
+
 /// A file or directory that the guest has looked up.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

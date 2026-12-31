@@ -173,8 +173,7 @@ fn requests_fail_after_the_server_has_exited() {
     assert_eq!(guest.answers(REQUESTS, 1)[0].1, 16);
     // A snapshot is still possible.
     assert_eq!(guest.stop().len(), 2);
-    let state = guest.device.save_files(ByteSize::ZERO).unwrap();
-    assert_eq!(state, SavedFiles::default());
+    guest.device.save_files(ByteSize::ZERO).unwrap();
     let expected = ShareActivity {
         requests: 0,
         sent: ByteSize::ZERO,

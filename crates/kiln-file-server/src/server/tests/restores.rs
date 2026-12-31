@@ -12,6 +12,19 @@ fn restored_with(name: &str, content: &[u8]) -> (Share, u64, u64) {
     (share, node, handle)
 }
 
+/// The guest keeps its open files if the server exits, and still has them after a restore.
+#[test]
+fn files_of_a_lost_server_are_not_mixed_up_with_later_ones() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (old, log) = share.create("log", OFlags::RDWR, 0o644).unwrap();
+    share.restore_from(&SavedFiles::of_lost_server(0));
+    let (node, handle) = share.create("settings", OFlags::RDWR, 0o644).unwrap();
+    assert!(node != old && handle != log);
+    let written = share.write(log, 0, OFlags::empty(), b"message");
+    assert_eq!(written.unwrap_err(), Errno::BADF);
+    assert_eq!(fs::read(share.path("settings")).unwrap(), b"");
+}
+
 #[test]
 fn a_rename_applies_to_open_files() {
     let (mut share, node, log) = restored_with("log", b"old");

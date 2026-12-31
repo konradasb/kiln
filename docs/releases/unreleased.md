@@ -990,3 +990,5 @@ the release page on GitHub shows this text.
   store, also if the filesystem reports the error only when the file is closed.
 - The paths of copies follow the same rules in all SDKs. A final `/` is permitted also for a new
   directory. A copy from a guest that sends no file is an error.
+- A program in the guest that kept a file of a shared directory open during an exit of the file server
+  can no longer write to another file after a snapshot and a restore. Its writes fail.

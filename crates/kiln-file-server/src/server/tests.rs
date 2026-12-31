@@ -204,7 +204,13 @@ impl Share {
 
     /// Replaces the server with a restored one.
     fn restore(&mut self) {
-        let state = serde_json::to_vec(&self.server.save(usize::MAX)).unwrap();
+        let state = self.server.save(usize::MAX);
+        self.restore_from(&state);
+    }
+
+    /// Replaces the server with one that has this state.
+    fn restore_from(&mut self, state: &SavedFiles) {
+        let state = serde_json::to_vec(state).unwrap();
         self.server = Server::new(
             open(&self.directory),
             Access::ReadWrite,

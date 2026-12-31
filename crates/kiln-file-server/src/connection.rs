@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::iter;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use kiln_units::ByteSize;
@@ -33,6 +33,8 @@ pub struct Connection {
     socket: UnixStream,
     /// Whether the server has exited or violated the protocol.
     is_lost: AtomicBool,
+    /// The number of a node or a handle with which the server has started, or a smaller one.
+    first_number: AtomicU64,
 }
 
 impl Connection {
@@ -69,6 +71,7 @@ impl Connection {
         Ok(Self {
             socket,
             is_lost: AtomicBool::new(false),
+            first_number: AtomicU64::new(0),
         })
     }
 
@@ -79,6 +82,11 @@ impl Connection {
     ///
     /// Fails if the server has exited, or the state is invalid.
     pub fn restore(&self, state: Option<&SavedFiles>) -> io::Result<()> {
+        // Kiln 1.0.1 and earlier save this state for a lost server. A server never does.
+        let lost = SavedFiles::of_lost_server(0);
+        let state = state.map(|state| if state.next_node == 0 { &lost } else { state });
+        let first_number = state.map_or(0, SavedFiles::first_number);
+        self.first_number.store(first_number, Ordering::Relaxed);
         let state = state.map(serde_json::to_vec).transpose()?;
         let state = state.unwrap_or_default();
         let size = u32::try_from(state.len()).unwrap_or(u32::MAX);
@@ -93,7 +101,7 @@ impl Connection {
         status_in(&reply.inspect_err(|error| self.lose(error))?)
     }
 
-    /// Returns the state of the server. If the server has exited, the state is empty: after a
+    /// Returns the state of the server. If the server has exited, the state has no files: after a
     /// restore the shared directory works again, but the open files of the guest do not.
     ///
     /// The saved nodes take up to `max_nodes_size` in the state. The server omits further ones, the
@@ -105,7 +113,8 @@ impl Connection {
     /// server then remains usable, and handles the requests of the guest later.
     pub fn save(&self, max_nodes_size: ByteSize) -> io::Result<SavedFiles> {
         if !self.is_server_running() {
-            return Ok(SavedFiles::default());
+            let first_number = self.first_number.load(Ordering::Relaxed);
+            return Ok(SavedFiles::of_lost_server(first_number));
         }
         let max_nodes_size = u32::try_from(max_nodes_size.as_u64()).unwrap_or(u32::MAX);
         let state = self.ask(&FrameHeader::save(max_nodes_size), &[], TIMEOUT)?;
@@ -125,7 +134,10 @@ impl Connection {
             &[far.as_fd()],
             TIMEOUT,
         )?)?;
-        Self::new(near)
+        let fork = Self::new(near)?;
+        let first_number = self.first_number.load(Ordering::Relaxed);
+        fork.first_number.store(first_number, Ordering::Relaxed);
+        Ok(fork)
     }
 
     /// Returns the socket, to exchange the requests of the guest and their replies.
