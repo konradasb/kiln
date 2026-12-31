@@ -3,14 +3,16 @@
 import contextlib
 import errno
 import os
+import queue
 import re
 import select
 import socket
 import ssl
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ._remote_address import parse_remote_address
 from .errors import KilnError, NotConnectedError
@@ -20,6 +22,12 @@ if TYPE_CHECKING:
 
 _PIECE_SIZE = 16 << 10
 """The number of bytes that are relayed at once, which is the size of a TLS record."""
+
+_DELIVERY_TIMEOUT = 10.0
+"""The seconds for the host to accept more input after the user has closed the socket of a relay.
+
+The host then has the same time to close the connection.
+"""
 
 _ACCESS_TOKEN = re.compile("[A-Za-z0-9._~+/=-]+")
 """A token of RFC 6750. Any other character could change the request."""
@@ -160,8 +168,8 @@ class RemoteHost:
     def _connect_to_any(self, deadline: "Deadline") -> socket.socket:
         """Connects to the first address of the host that accepts the connection."""
         failure = OSError("the host has no address")
-        for family, kind, protocol, _, address in socket.getaddrinfo(
-            self._address.host, self._address.port, type=socket.SOCK_STREAM
+        for family, kind, protocol, _, address in _resolve(
+            self._address.host, self._address.port, deadline
         ):
             try:
                 connection = socket.socket(family, kind, protocol)
@@ -184,6 +192,29 @@ class RemoteHost:
         raise failure
 
 
+def _resolve(host: str, port: int, deadline: "Deadline") -> list[Any]:
+    """Returns the results of ``getaddrinfo``, which has no time limit of its own."""
+    remaining = deadline.remaining()
+    if remaining is None:
+        return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    results: queue.SimpleQueue[list[Any] | OSError] = queue.SimpleQueue()
+
+    def resolve() -> None:
+        try:
+            results.put(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except OSError as error:
+            results.put(error)
+
+    threading.Thread(target=resolve, name="kiln-resolver", daemon=True).start()
+    try:
+        result = results.get(timeout=remaining)
+    except queue.Empty:
+        raise TimeoutError("the time limit was exceeded") from None
+    if isinstance(result, OSError):
+        raise result
+    return result
+
+
 def _set_options(connection: socket.socket) -> None:
     """Has the kernel detect a host that disappeared, after two minutes."""
     connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -202,14 +233,14 @@ def relay_connection(encrypted: ssl.SSLSocket) -> socket.socket:
 
     The user of a console waits for it together with other files, and reads and writes it from
     different threads. A TLS connection supports neither, so a thread relays the bytes. The relay
-    ends with the connection, or once the user has closed the socket or its writing half. An error
-    closes the connection.
+    ends with the connection, or once the user has closed the socket or its writing half and the
+    host has received the input. An error closes the connection.
     """
     try:
         user, relay_end = socket.socketpair()
         try:
             relay = threading.Thread(
-                target=_relay, args=(encrypted, relay_end), name="kiln-relay", daemon=True
+                target=_Relay(encrypted, relay_end).run, name="kiln-relay", daemon=True
             )
             relay.start()
         except BaseException:
@@ -222,49 +253,120 @@ def relay_connection(encrypted: ssl.SSLSocket) -> socket.socket:
     return user
 
 
-def _relay(network: ssl.SSLSocket, user: socket.socket) -> None:
-    # An error of one side ends the other, as it would without TLS.
-    with network, user, contextlib.suppress(OSError):
-        network.setblocking(False)
-        user.setblocking(False)
-        incoming = outgoing = b""
-        while True:
-            is_blocked = True
-            if not incoming:
-                with contextlib.suppress(ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                    incoming = network.recv(_PIECE_SIZE)
-                    if not incoming:
-                        return
-            if incoming:
-                with contextlib.suppress(BlockingIOError):
-                    incoming = incoming[user.send(incoming) :]
-                    is_blocked = False
-            if not outgoing:
-                with contextlib.suppress(BlockingIOError):
-                    outgoing = user.recv(_PIECE_SIZE)
-                    if not outgoing:
-                        return
-            if outgoing:
-                with contextlib.suppress(ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                    outgoing = outgoing[network.send(outgoing) :]
-                    is_blocked = False
-            if is_blocked:
-                _wait(network, user, has_incoming=bool(incoming), has_outgoing=bool(outgoing))
+class _Relay:
+    """A TLS connection, and the relay's end of the pair of Unix sockets."""
 
+    def __init__(self, network: ssl.SSLSocket, user: socket.socket) -> None:
+        self._network = network
+        self._user = user
+        self._output = b""
+        """Data that the user has not accepted yet."""
+        self._input = b""
+        """Data that the host has not accepted yet."""
+        self._end_of_delivery: float | None = None
+        """The time limit for the input of a user that has closed the socket."""
 
-def _wait(
-    network: ssl.SSLSocket, user: socket.socket, *, has_incoming: bool, has_outgoing: bool
-) -> None:
-    """Waits until one of the sockets is ready for what the relay needs."""
-    poll = select.poll()
-    network_events = (0 if has_incoming else select.POLLIN) | (
-        select.POLLOUT if has_outgoing else 0
-    )
-    if network_events:
-        # A lost connection is reported even without any event, before the user has all
-        # incoming data.
-        poll.register(network, network_events)
-    poll.register(
-        user, (0 if has_outgoing else select.POLLIN) | (select.POLLOUT if has_incoming else 0)
-    )
-    poll.poll()
+    def run(self) -> None:
+        """Relays until one side ends."""
+        # An error of the network ends the connection to the user, as it would without TLS.
+        with self._network, self._user, contextlib.suppress(OSError):
+            self._network.setblocking(False)
+            self._user.setblocking(False)
+            while self._receive_output():
+                has_printed = self._print_output()
+                if not self._read_input():
+                    self._user.close()
+                    self._end_input()
+                    return
+                has_sent = self._send_input()
+                if not has_printed and not has_sent:
+                    self._wait()
+
+    def _receive_output(self) -> bool:
+        """Receives output if there is none left. Returns whether the connection continues."""
+        if not self._output:
+            with contextlib.suppress(ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                self._output = self._network.recv(_PIECE_SIZE)
+                return bool(self._output)
+        return True
+
+    def _print_output(self) -> bool:
+        """Passes output to the user. Returns whether there was progress."""
+        if not self._output:
+            return False
+        if self._end_of_delivery is not None:
+            self._output = b""
+            return True
+        try:
+            self._output = self._output[self._user.send(self._output) :]
+        except BlockingIOError:
+            return False
+        except OSError:
+            # The host still receives the input from before.
+            self._note_departure()
+        return True
+
+    def _read_input(self) -> bool:
+        """Reads input if there is none left. Returns whether there can be more."""
+        if not self._input:
+            try:
+                self._input = self._user.recv(_PIECE_SIZE)
+            except BlockingIOError:
+                return True
+            except ConnectionResetError:
+                # The user has closed the socket without reading all output.
+                return False
+        return bool(self._input)
+
+    def _send_input(self) -> bool:
+        """Sends input to the host. Returns whether there was progress."""
+        if not self._input:
+            return False
+        try:
+            self._input = self._input[self._network.send(self._input) :]
+        except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
+            return False
+        return True
+
+    def _note_departure(self) -> None:
+        """Notes that the user has closed the socket."""
+        if self._end_of_delivery is None:
+            self._end_of_delivery = time.monotonic() + _DELIVERY_TIMEOUT
+
+    def _wait(self) -> None:
+        """Waits until one of the sockets is ready for what the relay needs."""
+        poll = select.poll()
+        network_events = (0 if self._output else select.POLLIN) | (
+            select.POLLOUT if self._input else 0
+        )
+        if network_events:
+            # A lost connection is reported even without any event, before the user has all output.
+            poll.register(self._network, network_events)
+        if self._end_of_delivery is not None:
+            remaining = self._end_of_delivery - time.monotonic()
+            if remaining <= 0 or not poll.poll(remaining * 1000):
+                raise TimeoutError("the host does not accept the input")
+            return
+        user_events = (0 if self._input else select.POLLIN) | (
+            select.POLLOUT if self._output else 0
+        )
+        poll.register(self._user, user_events)
+        number = self._user.fileno()
+        if any(file == number and events & select.POLLHUP for file, events in poll.poll()):
+            self._note_departure()
+
+    def _end_input(self) -> None:
+        """Closes the stream to the host, and discards output until the host closes the connection.
+
+        If output arrived after a complete close, the kernel would reset the connection, and the
+        host could lose the last input.
+        """
+        with contextlib.suppress(OSError):
+            # Sends the end of the TLS stream, and does not wait for that of the host.
+            self._network.unwrap()
+        self._network.shutdown(socket.SHUT_WR)
+        end = time.monotonic() + _DELIVERY_TIMEOUT
+        while (remaining := end - time.monotonic()) > 0:
+            self._network.settimeout(remaining)
+            if not self._network.recv(_PIECE_SIZE):
+                return

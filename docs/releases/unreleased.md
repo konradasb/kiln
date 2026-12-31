@@ -929,3 +929,6 @@ the release page on GitHub shows this text.
   Previously, the data after these variables was missing in the memory of the guest.
 - If `Client.Fork` of the Go SDK is cancelled, it ends all children of a parent that is still busy.
   Previously, only the first child received the request, and the others could remain without a socket.
+- A remote console, or a remote connection to a program in the guest, of the Python SDK delivers all
+  input from before its close, also if output still arrives. Previously, the last input could be lost.
+- The `timeout` of a remote client in the Python SDK includes the lookup of the host name.

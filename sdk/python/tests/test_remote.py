@@ -2,10 +2,12 @@ import contextlib
 import errno
 import json
 import os
+import queue
 import socket
 import ssl
 import struct
 import threading
+import time
 import zlib
 from collections.abc import Callable
 from io import BytesIO
@@ -268,6 +270,52 @@ class RemoteTest(EncryptedTest):
         with (
             mock.patch.object(ssl.SSLSocket, "recv", receive_or_fail),
             self.assertRaises(kiln.ConnectionLostError),
+        ):
+            client.vm("web")
+
+    def test_a_host_receives_the_input_of_a_user_that_has_left(self) -> None:
+        head = b"HTTP/1.1 101 X\r\nConnection: upgrade\r\nUpgrade: kiln-console\r\n\r\n"
+        left = threading.Event()
+        sizes: queue.SimpleQueue[int] = queue.SimpleQueue()
+
+        def handle(connection: socket.socket) -> None:
+            request = b""
+            while not request.endswith(b"\r\n\r\n"):
+                request += connection.recv(1)
+            connection.sendall(head + b"unread output")
+            left.wait(10)
+            size = 0
+            with contextlib.suppress(OSError):
+                while received := connection.recv(65536):
+                    size += len(received)
+                    connection.sendall(b"more output")
+            sizes.put(size)
+
+        client = kiln.Client.remote(self.host(handle), self.credentials(), timeout=10)
+        sent = 0
+        with client.console("web") as console:
+            # All buffers are full if nothing was accepted for a while.
+            console.settimeout(0.1)
+            with contextlib.suppress(TimeoutError):
+                while True:
+                    sent += console.send(bytes(65536))
+        # The relay notices the end before the host reads.
+        time.sleep(0.05)
+        left.set()
+        self.assertEqual(sizes.get(timeout=20), sent)
+
+    def test_the_time_limit_includes_the_name_lookup(self) -> None:
+        client = kiln.Client.remote("https://host.example", self.credentials(), timeout=0.05)
+        is_over = threading.Event()
+        self.addCleanup(is_over.set)
+
+        def resolve(*_: Any, **__: Any) -> list[Any]:
+            is_over.wait(10)
+            return []
+
+        with (
+            mock.patch.object(socket, "getaddrinfo", side_effect=resolve),
+            self.assertRaises(TimeoutError),
         ):
             client.vm("web")
 
