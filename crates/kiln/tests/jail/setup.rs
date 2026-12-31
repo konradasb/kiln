@@ -52,6 +52,16 @@ fn existing_files_in_the_root_directory_remain() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn the_working_directory_can_be_the_root_directory() {
+    let root = Root::new();
+    let mut jail = Command::new(kiln_program());
+    jail.args(["jail", "--root", ".", "--user", &format!("{USER}:{GROUP}")]);
+    jail.current_dir(&*root.0).stdin(Stdio::null());
+    drop(Jailed::start(&root, &mut jail));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_failed_jail_setup_has_a_distinct_exit_code() {
     let root = Root::new();
     let refusal = |arguments: &[&str]| {

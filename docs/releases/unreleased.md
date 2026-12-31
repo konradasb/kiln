@@ -1115,3 +1115,5 @@ the release page on GitHub shows this text.
 - Text from a snapshot or from the process of a VM can no longer contain control characters for the
   terminal in the errors of all commands, in the output of `kiln snapshot create` and in that of
   `kiln logs --kiln`.
+- `kiln jail --root .` works. Before, it failed with `KILN-E0802`, unless the working directory was a
+  mount point.

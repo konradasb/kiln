@@ -7,7 +7,7 @@ use std::ffi::CStr;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt, lchown};
-use std::path::Path;
+use std::path::{self, Path};
 
 use rustix::fs::{CWD, Dev, FileType, Mode, StatVfsMountFlags, mknodat, statvfs};
 use rustix::mount::{
@@ -86,6 +86,12 @@ pub(crate) fn enter(root: &Path) -> Result<(), JailError> {
         MountPropagationFlags::DOWNSTREAM | MountPropagationFlags::REC,
     )
     .map_err(refused("stop the propagation of mounts from"))?;
+    // After the mount, `.` would still be the directory below it.
+    let root = &path::absolute(root).map_err(|source| JailError::Root {
+        action: "find",
+        path: root.to_owned(),
+        source,
+    })?;
     // `pivot_root` requires a mount point.
     mount_bind_recursive(root, root).map_err(refused("mount"))?;
     // Without `nodev`, device nodes work even if the original mount forbids them, as that of `/run`
