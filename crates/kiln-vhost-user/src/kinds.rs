@@ -116,3 +116,34 @@ pub(crate) fn set_queue_count(kind: DeviceKind, registers: &mut [u8], count: u16
         *register = byte;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn features_that_need_the_front_end_are_not_usable() {
+        // The features for packed queues, among others, belong to no device type.
+        let common = features::INDIRECT_DESCRIPTORS | features::EVENT_INDEX | features::VERSION_1;
+        for (kind, unsupported) in [
+            (DeviceKind::Block, &[0, 7, 11, 17][..]),
+            (DeviceKind::Network, &[2, 3, 17, 18, 19, 20, 21, 22, 23]),
+            (DeviceKind::Console, &[2]),
+            (DeviceKind::Entropy, &[]),
+        ] {
+            let usable = usable_features(kind, u64::MAX);
+            let of_kind = (0..24).filter(|bit| !unsupported.contains(bit));
+            let expected = of_kind.fold(common, |features, bit| features | 1 << bit);
+            assert_eq!(usable, expected, "{kind:?}");
+            assert_eq!(usable_features(kind, 0), 0);
+        }
+    }
+
+    #[test]
+    fn only_a_card_with_several_queue_pairs_states_their_number() {
+        let address = [2, 0, 0, 0, 0, 1];
+        let with_pairs = |count: u8| [2, 0, 0, 0, 0, 1, 1, 0, count, 0, 0, 0];
+        assert_eq!(network_registers(address, 1), with_pairs(0));
+        assert_eq!(network_registers(address, 2), with_pairs(2));
+    }
+}

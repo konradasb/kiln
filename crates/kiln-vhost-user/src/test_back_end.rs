@@ -18,8 +18,8 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::message::{
-    Answer, CONFIGURATION_CHANGED, ConfigurationPart, Header, QueueAddresses, QueueNumber,
-    RecordLayout, Request, protocol,
+    Answer, CONFIGURATION_CHANGED, ConfigurationPart, HAS_PROTOCOL_FEATURES, Header,
+    QueueAddresses, QueueNumber, RecordLayout, Request, protocol,
 };
 use crate::transfer::{Message, receive, send};
 use served_queues::ServedQueues;
@@ -314,6 +314,8 @@ struct FrontEnd<'a> {
     socket: &'a UnixStream,
     /// The controls.
     controls: &'a Controls,
+    /// The features of the protocol that the front end has accepted.
+    protocol_features: u64,
     /// The socket for requests to the front end.
     requests: Option<UnixStream>,
     /// The memory and the queues.
@@ -328,6 +330,7 @@ impl<'a> FrontEnd<'a> {
         Self {
             socket,
             controls,
+            protocol_features: 0,
             requests: None,
             queues: ServedQueues::new(controls),
             transfers: StateTransfers::new(controls),
@@ -365,7 +368,8 @@ impl<'a> FrontEnd<'a> {
         Some(())
     }
 
-    /// Handles a message.
+    /// Handles a message. A front end that uses a feature without an agreement causes a panic,
+    /// which closes the connection.
     fn handle(&mut self, message: Message, deadline: Instant) -> Option<()> {
         let Message {
             header,
@@ -375,13 +379,20 @@ impl<'a> FrontEnd<'a> {
         let controls = self.controls;
         let is = |request: Request| header.request == request.number();
         let number = |payload: &[u8]| QueueNumber::read_from_bytes(payload).unwrap();
+        let agreed = self.protocol_features;
+        let has_agreed = |feature: u64| agreed & feature != 0;
+        assert!(!header.needs_reply() || has_agreed(protocol::RESULTS));
         let mut reply = None;
         let mut file = None;
         if is(Request::Features) {
             reply = Some(controls.features.as_bytes().to_vec());
         } else if is(Request::ProtocolFeatures) {
             reply = Some(controls.protocol_features.as_bytes().to_vec());
+        } else if is(Request::AcceptProtocolFeatures) {
+            self.protocol_features = u64::read_from_bytes(&payload).unwrap();
+            assert_eq!(self.protocol_features & !controls.protocol_features, 0);
         } else if is(Request::QueueCount) {
+            assert!(has_agreed(protocol::QUEUE_COUNT));
             reply = Some(8_u64.as_bytes().to_vec());
         } else if is(Request::Memory) {
             self.queues.set_memory(&payload, files);
@@ -390,7 +401,11 @@ impl<'a> FrontEnd<'a> {
             // The reply has no defined content. This back end behaves like DPDK.
             reply = Some(Vec::new());
         } else if is(Request::AcceptFeatures) {
-            self.queues.features = u64::read_from_bytes(&payload).unwrap();
+            let features = u64::read_from_bytes(&payload).unwrap();
+            assert_eq!(features & !controls.features, 0);
+            // Without this feature, the queues would run without a request to enable them.
+            assert_ne!(features & HAS_PROTOCOL_FEATURES, 0);
+            self.queues.features = features;
         } else if is(Request::QueueSize) {
             self.queues.set_size(number(&payload));
         } else if is(Request::QueueAddresses) {
@@ -418,6 +433,7 @@ impl<'a> FrontEnd<'a> {
             let number = self.queues.stop(index).into();
             reply = Some(QueueNumber { index, number }.as_bytes().to_vec());
         } else if is(Request::BackEndSocket) {
+            assert!(has_agreed(protocol::BACK_END_REQUESTS));
             self.requests = files.pop().map(UnixStream::from);
         } else if is(Request::Configuration) {
             let (part, rest) = payload.split_at(size_of::<ConfigurationPart>());

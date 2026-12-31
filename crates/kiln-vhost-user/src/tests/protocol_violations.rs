@@ -117,6 +117,19 @@ fn a_rejected_request_is_reported() {
 }
 
 #[test]
+fn a_connection_without_results_waits_for_the_execution_of_all_requests() {
+    let (mut connection, mut other) = connected();
+    let error = connection.settle().unwrap_err();
+    assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
+    let answer = [reply(8).as_bytes(), &[0; 8]].concat();
+    other.write_all(&answer).unwrap();
+    connection.settle().unwrap();
+    // The results already show that the requests were executed.
+    connection.expect_results();
+    connection.settle().unwrap();
+}
+
+#[test]
 fn a_reply_with_the_wrong_size_or_files_is_refused() {
     let (mut connection, mut other) = connected();
     connection.expect_results();

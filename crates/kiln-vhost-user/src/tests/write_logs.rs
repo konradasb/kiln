@@ -187,6 +187,7 @@ fn a_back_end_needs_both_features_for_a_log() {
         let _back_end = TestBackEnd::start_without(missing, &path, service, offered);
         let device = VhostUser::connect(settings(path.clone(), DeviceKind::Entropy)).unwrap();
         assert!(!device.can_log_writes());
+        device.check_write_log().unwrap_err();
         // The guest does not see the feature.
         assert_eq!(device.features() & LOGS_WRITES, 0);
     }

@@ -173,6 +173,14 @@ fn a_back_end_without_version_1_is_refused() {
 }
 
 #[test]
+fn a_back_end_without_protocol_features_is_refused() {
+    let path = socket("no-protocol-features");
+    let _back_end = TestBackEnd::start(&path, disk(), FEATURES & !HAS_PROTOCOL_FEATURES);
+    let error = VhostUser::connect(settings(path, DeviceKind::Block)).unwrap_err();
+    assert!(matches!(error, BackEndError::Unsupported { .. }), "{error}");
+}
+
+#[test]
 fn a_back_end_with_too_few_queues_is_refused() {
     let path = socket("few-queues");
     let _back_end = TestBackEnd::start(&path, disk(), FEATURES);
@@ -195,6 +203,7 @@ fn only_supported_features_are_offered() {
     let device = VhostUser::connect(settings(path, DeviceKind::Block)).unwrap();
     let expected = features::VERSION_1 | features::EVENT_INDEX | READ_ONLY;
     assert_eq!(device.features() | device.queue_features(), expected);
+    assert_eq!(device.queue_features(), features::VERSION_1);
 }
 
 #[test]
