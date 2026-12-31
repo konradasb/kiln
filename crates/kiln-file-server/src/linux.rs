@@ -103,6 +103,16 @@ pub(crate) const fn revoke_privileges(_file: &OwnedFd) -> Result<(), Errno> {
     Ok(())
 }
 
+/// Sets the bits of a new directory that `mkdir` ignores on other systems.
+#[expect(clippy::unnecessary_wraps, reason = "the function can fail on macOS")]
+pub(crate) const fn set_special_bits(
+    _parent: &FileReference,
+    _name: &CStr,
+    _mode: Mode,
+) -> Result<(), Errno> {
+    Ok(())
+}
+
 /// Sets the size of a file.
 pub(crate) fn truncate(file: &OwnedFd, size: u64) -> Result<(), Errno> {
     ftruncate(file, size)

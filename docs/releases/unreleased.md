@@ -983,3 +983,5 @@ the release page on GitHub shows this text.
 - Shared directories on macOS: a guest that removes files while it reads a directory finds all of
   them. Previously, `rm -r` failed with "Directory not empty" for large directories if the program
   read the directory in small parts, as in Alpine Linux.
+- Shared directories on macOS: a new directory has its sticky bit, and inherits the set-group-ID bit.
+  A change of its owner keeps both.

@@ -15,6 +15,15 @@ impl Share {
         self.send(Operation::SetAttributes, node, &[request.as_bytes()])
             .map(drop)
     }
+
+    /// Creates a directory, and returns its node and its permission bits.
+    fn make_directory(&mut self, parent: u64, name: &str, mode: u32) -> (u64, u32) {
+        let request = fuse::MakeDirectory { mode, umask: 0 };
+        let parts = [request.as_bytes(), &text(name)];
+        let entry = self.send(Operation::MakeDirectory, parent, &parts);
+        let entry = fuse::Entry::read_from_bytes(&entry.unwrap()).unwrap();
+        (entry.node, entry.attributes.mode & 0o7777)
+    }
 }
 
 /// Returns the times of the last access and the last write.
@@ -195,6 +204,44 @@ fn a_directory_can_have_the_set_group_id_bit() {
     let node = share.look_up(fuse::ROOT, "directory").unwrap().node;
     share.change(node, &mode(0o2750)).unwrap();
     assert_eq!(mode_of(&path), 0o2750);
+}
+
+#[test]
+fn a_new_directory_has_its_special_bits() {
+    let mut share = Share::new(Access::ReadWrite);
+    assert_eq!(share.make_directory(fuse::ROOT, "all", 0o1777).1, 0o1777);
+    let (shared, permissions) = share.make_directory(fuse::ROOT, "shared", 0o755);
+    assert_eq!(permissions, 0o755);
+    share.change(shared, &mode(0o2775)).unwrap();
+    // The group applies to the whole tree.
+    let (child, permissions) = share.make_directory(shared, "child", 0o755);
+    assert_eq!(permissions, 0o2755);
+    assert_eq!(share.make_directory(child, "child", 0o1700).1, 0o3700);
+}
+
+#[test]
+fn a_new_owner_changes_only_the_privileges_of_files() {
+    let mut share = Share::new(Access::ReadWrite);
+    fs::create_dir(share.path("directory")).unwrap();
+    fs::write(share.path("program"), "").unwrap();
+    let attributes = fs::metadata(share.path("program")).unwrap();
+    let request = fuse::SetAttributes {
+        valid: set::USER_ID | set::GROUP_ID,
+        user_id: attributes.uid(),
+        group_id: attributes.gid(),
+        ..Default::default()
+    };
+    for (name, before, after) in [
+        ("directory", 0o2775, 0o2775),
+        ("directory", 0o1777, 0o1777),
+        ("program", 0o6755, 0o755),
+        ("program", 0o644, 0o644),
+    ] {
+        fs::set_permissions(share.path(name), fs::Permissions::from_mode(before)).unwrap();
+        let node = share.look_up(fuse::ROOT, name).unwrap().node;
+        share.change(node, &request).unwrap();
+        assert_eq!(mode_of(&share.path(name)), after, "{name} {before:o}");
+    }
 }
 
 #[test]

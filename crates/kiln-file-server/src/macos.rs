@@ -22,8 +22,8 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
 use rustix::fs::{
-    FileType, Mode, OFlags, XattrFlags, fchmod, fcntl_fullfsync, fcntl_getfl, fcntl_setfl,
-    fsetxattr, fstat, fsync, ftruncate, mkfifoat, openat,
+    AtFlags, FileType, Mode, OFlags, XattrFlags, chmodat, fchmod, fcntl_fullfsync, fcntl_getfl,
+    fcntl_setfl, fsetxattr, fstat, fsync, ftruncate, mkfifoat, openat,
 };
 use rustix::io::{Errno, write};
 use rustix::net::sockopt::{set_socket_recv_buffer_size, set_socket_send_buffer_size};
@@ -135,13 +135,42 @@ pub(crate) fn revoke_privileges(file: &OwnedFd) -> Result<(), Errno> {
     Ok(())
 }
 
+/// Sets the sticky bit of a new directory if `mode` has it, and the set-group-ID bit if its parent
+/// has it. `mkdir` of this system does neither.
+pub(crate) fn set_special_bits(
+    parent: &FileReference,
+    name: &CStr,
+    mode: Mode,
+) -> Result<(), Errno> {
+    let inherited = Mode::from_raw_mode(parent.attributes()?.st_mode).intersection(Mode::SGID);
+    let special = mode.intersection(Mode::SVTX).union(inherited);
+    if special.is_empty() {
+        return Ok(());
+    }
+    let set = |mode| {
+        chmodat(
+            parent.as_directory()?,
+            name,
+            mode,
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+    };
+    set_with_group(mode.difference(PRIVILEGE_BITS).union(special), set)
+}
+
+/// Calls `set` with a mode for a directory. If the user is not in the group of the directory, the
+/// set-group-ID bit is ignored as on Linux.
+fn set_with_group(mode: Mode, set: impl Fn(Mode) -> Result<(), Errno>) -> Result<(), Errno> {
+    match set(mode) {
+        Err(Errno::PERM) if mode.contains(Mode::SGID) => set(mode.difference(Mode::SGID)),
+        result => result,
+    }
+}
+
 /// Sets the permissions of an open file. If the user is not in the group of a directory, the
 /// set-group-ID bit is ignored as on Linux.
 pub(crate) fn set_mode(file: &OwnedFd, mode: Mode) -> Result<(), Errno> {
-    match fchmod(file, mode) {
-        Err(Errno::PERM) if mode.contains(Mode::SGID) => fchmod(file, mode.difference(Mode::SGID)),
-        result => result,
-    }
+    set_with_group(mode, |mode| fchmod(file, mode))
 }
 
 /// Creates a file that is neither a directory nor a symbolic link.

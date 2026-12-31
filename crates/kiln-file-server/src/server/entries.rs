@@ -14,7 +14,7 @@ use super::arguments::Arguments;
 use super::attributes::{VALID, check_file_mode, group, of_host, user};
 use super::names::check_name;
 use crate::fuse::{self, RequestHeader};
-use crate::system::{FileReference, make_node, mode_from_guest, open_flags_from_guest};
+use crate::system::{self, FileReference, make_node, mode_from_guest, open_flags_from_guest};
 
 /// The maximum length of a symbolic link target in Linux, including its zero byte.
 const MAX_TARGET: usize = 4096;
@@ -108,13 +108,11 @@ impl Server {
         let request: fuse::MakeDirectory = arguments.take()?;
         let name = arguments.text()?;
         let directory = self.parent_of_new(header.node, name)?;
-        mkdirat(
-            directory.as_directory()?,
-            name,
-            Mode::from_raw_mode(mode_from_guest(request.mode)),
-        )?;
+        let mode = Mode::from_raw_mode(mode_from_guest(request.mode));
+        mkdirat(directory.as_directory()?, name, mode)?;
         self.nodes.named(header.node, name);
         self.give_to_caller(header, &directory, name)?;
+        system::set_special_bits(&directory, name, mode)?;
         self.reply_entry(header.node, name)
     }
 

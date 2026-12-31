@@ -15,12 +15,13 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::rc::Rc;
 
 use rustix::fs::{
-    AtFlags, FileType, Gid, Mode, OFlags, Stat, Timestamps, Uid, chownat, fchown, fstat, futimens,
-    openat, readlinkat_raw, statat, utimensat,
+    AtFlags, FileType, Gid, Mode, OFlags, Stat, Timestamps, Uid, chmodat, chownat, fchmod, fchown,
+    fstat, futimens, openat, readlinkat_raw, statat, utimensat,
 };
 use rustix::io::{Errno, fcntl_dupfd_cloexec};
 
 use super::identity::identity;
+use super::{PRIVILEGE_BITS, set_with_group};
 use crate::saved::SavedIdentity;
 
 /// The flags for each opened file. A symbolic link is not followed, and a FIFO does not block the
@@ -192,8 +193,39 @@ impl FileReference {
         }
     }
 
-    /// Sets the owner and the group, as far as they are given.
+    /// Sets the owner and the group, as far as they are given. Like Linux, this removes the
+    /// set-user-ID and the set-group-ID bit of a file, and keeps those of a directory. This system
+    /// removes both.
     pub(crate) fn set_owner(&self, owner: Option<Uid>, group: Option<Gid>) -> Result<(), Errno> {
+        let raw_mode = self.attributes()?.st_mode;
+        let (kind, mode) = (
+            FileType::from_raw_mode(raw_mode),
+            Mode::from_raw_mode(raw_mode),
+        );
+        let has_privileges = mode.intersects(PRIVILEGE_BITS);
+        if has_privileges && kind.is_file() {
+            // This precedes the change, so that the new owner never gives privileges to others.
+            self.set_mode(mode.difference(PRIVILEGE_BITS))?;
+        }
+        self.change_owner(owner, group)?;
+        if has_privileges && kind.is_dir() {
+            set_with_group(mode, |mode| self.set_mode(mode))?;
+        }
+        Ok(())
+    }
+
+    /// Sets the mode of a file or a directory.
+    fn set_mode(&self, mode: Mode) -> Result<(), Errno> {
+        match self.checked_name()? {
+            Place::Open(file) => fchmod(file, mode),
+            Place::Entry(directory, name) => {
+                chmodat(directory, name, mode, AtFlags::SYMLINK_NOFOLLOW)
+            }
+        }
+    }
+
+    /// Sets the owner and the group with the system call.
+    fn change_owner(&self, owner: Option<Uid>, group: Option<Gid>) -> Result<(), Errno> {
         match self.checked_name()? {
             Place::Open(file) => fchown(file, owner, group),
             Place::Entry(directory, name) => {
