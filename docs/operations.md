@@ -253,7 +253,7 @@ logs are lost, and so are the changes in temporary overlays.
 - **Running VMs keep their version.** Replace the program at any time. A VM uses the new version
   after its process has been restarted.
 - **To keep the state of a guest**, snapshot it with the old version, and restore it with the new
-  one. Every minor release reads the snapshots of at least the two preceding minor releases
+  one. Every release reads all snapshots of its major version and of the previous one
   ([compatibility](snapshot-format.md#version-compatibility)).
 - **A downgrade** cannot read snapshots of a newer format.
 - **Read the [release notes](releases)** before an upgrade. Before 1.0, minor releases can contain

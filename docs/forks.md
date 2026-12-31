@@ -111,7 +111,7 @@ differences:
 
 | | Fork | [Snapshot](snapshots.md) and restore |
 |---|---|---|
-| Source VM | must be running, and is paused for some milliseconds | is no longer needed after the snapshot |
+| Source VM | must be running or paused, and is paused for some milliseconds | is no longer needed after the snapshot |
 | Where | the same host | any host with a compatible processor |
 | Memory | shared with the parent | shared between VMs of one snapshot, if restored lazily |
 | Tenants | one | one for each copy of the snapshot |

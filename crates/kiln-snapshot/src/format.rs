@@ -9,9 +9,9 @@
 //! only, because the types of older formats do not exist any more. Tests restore snapshots of each
 //! release (`crates/kiln-vmm/tests/snapshots`).
 //!
-//! **To drop a format:** increment [`OLDEST`], and remove the first step. Each minor release must
-//! support at least the formats of the two previous minor releases. `docs/snapshot-format.md` lists
-//! the supported releases.
+//! **To drop a format:** increment [`OLDEST`], and remove the first step. Each release must support
+//! all formats of its major version and of the previous one. `docs/snapshot-format.md` lists the
+//! supported releases.
 
 use serde_json::Value;
 

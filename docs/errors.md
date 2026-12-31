@@ -288,9 +288,9 @@ The process exists, but it did not respond in time, did not exit, or sent a resp
 not recognise. It may be busy, stopped by a debugger or a signal, or running another version of
 Kiln. A guest that has escaped its VM could also cause this.
 
-The process serves at most 64 connections at once. Each attached console, each command that follows
-events and each `kiln logs --follow` uses one of them, and further commands wait. If there are that
-many, end some of them.
+The process serves at most 64 connections at once. Each command that follows events and each `kiln
+logs --follow` uses one of them, and further commands wait. If there are that many, end some of
+them.
 
 Try again. If the problem persists, find the PID, recorded as `process.id` in the file `vm.json` in
 the VM's directory under `$XDG_RUNTIME_DIR/kiln` or `/run/kiln`. Kill the process with `kill -9`,
@@ -1073,7 +1073,7 @@ writes `state` last, so an interrupted snapshot never looks complete.
 The snapshot was written by a newer Kiln, or by a much older one. The message gives that version.
 `kiln version --output json` lists the formats that your version reads.
 
-Every minor release reads the snapshots of the two previous minor releases. For a newer snapshot,
+Every release reads all snapshots of its major version and of the previous one. For a newer snapshot,
 use a Kiln at least as new as the one that wrote it. For an older one, restore it and save it again
 with an intermediate release. [The snapshot format](snapshot-format.md) has more on version
 compatibility.

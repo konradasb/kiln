@@ -397,7 +397,8 @@ rules:
 - **Each process has one VM**, so `kiln serve` answers a second `POST /v1/vms` with a conflict. The
   paths still name the VM, so that a service managing many VMs could offer the same API.
 - **Requests are idempotent.** Pausing a paused VM succeeds. Creating an existing VM succeeds if
-  the spec is the same, and is a conflict if it differs.
+  the spec is the same, and is a conflict if it differs. A repeated removal of a device fails with
+  status 404 once the device is gone.
 - **A request returns when the operation has completed**, with the new state. A long-running
   operation reports progress as events, and is cancelled if the client disconnects, leaving the VM
   as it was. Ctrl-C therefore [cancels a snapshot](snapshots.md#cancellation), and the command

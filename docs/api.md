@@ -78,14 +78,16 @@ VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in 
 | `GET /v1/openapi.json` | Returns the OpenAPI document | OpenAPI 3.1 |
 
 - **A request returns when the operation has completed**, with the new state. `shutdown`, a change
-  of `memory.size` or `cpu.count` and the removal of a device are the exceptions, because they
-  depend on the guest.
-- **All requests can be repeated**, except those that migrate a VM or create snapshots and forks.
+  of `memory.size`, `cpu.count` or `balloon.size` and the removal of a device are the exceptions,
+  because they depend on the guest.
+- **All requests can be repeated**, except those that migrate a VM or create snapshots and forks. A
+  repeated `DELETE` of a device fails with status 404 once the guest has released the device.
   Pausing a paused VM succeeds. Creating a VM that exists succeeds with status 200 instead of 201 if
   the request is the same, and is a conflict (`KILN-E0303`) if it differs.
 - **A request body** can have at most 1 MiB, and an unknown field is an error.
-- **At most 64 connections** are served at once, including event streams and consoles. A further
-  client can connect, but waits for its response until another connection ends.
+- **At most 64 connections** are served at once, including event streams. A further client can
+  connect, but waits for its response until another connection ends. A console does not count, and
+  has a limit of 16 clients.
 - **The header `traceparent`** makes a request part of an [OpenTelemetry trace](tracing.md). It is
   optional for every request.
 

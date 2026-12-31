@@ -100,7 +100,7 @@ record these pages, and load them in advance in later restores.
 | | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
 |---|---|---|---|
 | Machine state | JSON with migration steps | `bitcode` (binary) | JSON |
-| Older snapshots | at least the two previous minor releases | same major and equal or lower minor version of the format | two previous major releases, documented for live migration |
+| Older snapshots | the same and the previous major version | same major and equal or lower minor version of the format | two previous major releases, documented for live migration |
 | Incremental snapshots | yes | developer preview | no |
 | Restore from a chain | directly | after a merge with `snapshot-editor` | no |
 | Disks in the snapshot | yes | no | no |
