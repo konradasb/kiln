@@ -823,6 +823,8 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- A guest with an initramfs gets its address by DHCP on a userspace network with `reach`. Previously,
+  the policy dropped the requests, and the guest had no network.
 - An entry such as `udp:10.0.0.0/8` in `reach` permits datagrams above the MTU. Previously, only
   their first fragment left the VM.
 - `reach = ["internet"]` and domain names no longer permit 168.63.129.16, at which Azure serves the

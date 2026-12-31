@@ -110,7 +110,8 @@ socket = "/srv/web/passt.sock"
 ```
 
 - **The addresses must be those of the example.** Kiln configures the guest with them, and applies
-  `reach` to them. Give the guest other addresses only if you also set `boot.arguments`.
+  `reach` to them. Give the guest other addresses only if you also set `boot.arguments`. With
+  `reach`, Kiln also answers the DHCP requests of the guest, instead of passt.
 - **`--no-map-gw`** keeps the guest away from services on the loopback interface of the host.
 - **passt publishes the ports**, so the spec cannot contain `ports`.
 - **One VM per process.** passt closes the connection of a second client. A restored VM therefore
@@ -213,6 +214,9 @@ starts the stopped VM again. A [change over the API](api.md#changes-to-a-running
   `ping`, whatever the list says. Only the host can reach a guest on such a network.
 - **Published ports and `reach`.** Replies to a client on another host leave the VM only if `reach`
   lists the client's address.
+- **UDP replies need an entry,** also for a client on the host, because Kiln cannot distinguish them
+  from requests. On a userspace network, the guest sees the clients of a published port on the host
+  as 198.18.0.1. For a published UDP port, add `udp:198.18.0.1:1024-65535`.
 - **`dns` and `internet` allow queries for any name,** and a DNS query can exfiltrate data, for
   example in `secret.example.com`. If that matters, list the [names](#domain-names) instead.
 - **`internet` includes the host's public address,** if it has one. The guest can reach services

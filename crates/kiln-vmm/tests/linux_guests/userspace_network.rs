@@ -132,6 +132,22 @@ fn reach_applies_to_a_userspace_network() {
     assert!(output.contains("NXDOMAIN"), "{output}");
 }
 
+/// The packet filter lets no request through to passt, so Kiln itself must answer.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_with_a_policy_receives_its_address_by_dhcp() {
+    let (mut spec, _) = spec();
+    spec.networks[0].reach = Some(Vec::new());
+    let ask = "busybox udhcpc -n -q -t 3 -T 1 -i eth0 -s /bin/true 2>&1 || \
+               echo udhcpc: lease of nothing";
+    let (mut console, _vm) = start(spec, ask);
+    let lease = console.after("udhcpc: lease of ");
+    assert!(
+        lease.starts_with("198.18.0.2 obtained from 198.18.0.1"),
+        "{lease}"
+    );
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_vm_survives_the_end_of_passt() {

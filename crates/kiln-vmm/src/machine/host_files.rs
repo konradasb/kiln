@@ -150,12 +150,19 @@ pub(super) struct OpenNetwork {
     pub(super) rules: Option<HostRules>,
     /// The address at which the host reaches the guest.
     pub(super) address: Option<Ipv4Addr>,
-    /// The configuration that the guest can request by DHCP. On a userspace network, `passt`
-    /// answers the requests.
+    /// The configuration that the guest can request by DHCP. The request is a broadcast, which the
+    /// packet filter would not let through to a server outside this process.
     pub(super) lease: Option<Lease>,
     /// The addresses for the packet filter. Only networks that Kiln manages have them.
     pub(super) surroundings: Option<Surroundings>,
 }
+
+/// The lease on a network that Kiln manages.
+const GUEST_LEASE: Lease = Lease {
+    address: NetworkSpec::GUEST_ADDRESS,
+    prefix: NetworkSpec::PREFIX,
+    gateway: NetworkSpec::GATEWAY,
+};
 
 impl OpenNetwork {
     /// Connects this process to vhost-net with the passed files. The kernel then accesses the
@@ -194,7 +201,7 @@ impl From<FrameStream> for OpenNetwork {
             vhost_files: Vec::new(),
             rules: None,
             address: None,
-            lease: None,
+            lease: Some(GUEST_LEASE),
             // The source address of connections to published ports is the gateway.
             surroundings: Some(Surroundings {
                 host: NetworkSpec::GATEWAY,
@@ -212,11 +219,7 @@ impl From<HostNetwork> for OpenNetwork {
             vhost_files: Vec::new(),
             rules: Some(network.rules),
             address: Some(network.address),
-            lease: Some(Lease {
-                address: NetworkSpec::GUEST_ADDRESS,
-                prefix: NetworkSpec::PREFIX,
-                gateway: NetworkSpec::GATEWAY,
-            }),
+            lease: Some(GUEST_LEASE),
             surroundings: Some(Surroundings {
                 host: HostNetwork::host_for(network.address),
                 name_server: NetworkSpec::GATEWAY,

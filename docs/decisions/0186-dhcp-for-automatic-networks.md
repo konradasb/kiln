@@ -25,6 +25,11 @@ A DHCP server had been deferred, because it was assumed that Linux guests apply 
 - **Little work for other frames.** The card reads the receiver address of each frame, and inspects
   only frames to all machines. Cards with a tap device of the user are not affected.
 
+**Userspace networks** use the same server. passt and gvproxy have their own, but a network policy
+drops the requests, which are broadcasts, before they arrive there. A guest with an initramfs then
+had no address. With `socket`, Kiln answers only if the card has a policy, because the network stack
+of the user can assign other addresses.
+
 **No `ip=` with an initramfs.** The kernel of a distribution contains no driver for the network
 card, and loads it from the initramfs. `ip=` then delayed the boot:
 
