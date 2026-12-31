@@ -62,8 +62,10 @@ fn expect_a_working_agent(user: &User) {
 /// Replaces the agent of the guest, and waits until the new one answers.
 fn replace_agent(user: &User, agent: &Path) {
     user.kiln(&["cp", agent.to_str().unwrap(), "web:/tmp/agent"]);
-    // The command ends before the agent that runs it.
+    // The command ends before the agent that runs it. The new agent exits if the old one still has
+    // the port.
     let replace = "busybox setsid sh -c 'busybox sleep 0.3; busybox killall kiln-agent; \
+        while busybox killall -0 kiln-agent; do busybox usleep 1000; done; \
         exec /tmp/agent' >/dev/null 2>&1 &";
     user.kiln(&["exec", "web", "--", "sh", "-c", replace]);
     let path = ["exec", "web", "--", "sh", "-c"];
