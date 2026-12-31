@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdout, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_lab_files::{
@@ -292,13 +293,24 @@ fn orphans_are_reaped() {
     expect(&user, &outcome, 0, "0\n");
 }
 
-/// Starts a script, and waits until it has printed `READY`.
+/// Starts a script without input, and waits until it has printed `READY`.
 fn start(
     user: &User,
     flags: &[&str],
     script: &str,
 ) -> (Child, BufReader<LimitedReader<ChildStdout>>) {
+    start_with_input(user, flags, script, Stdio::null())
+}
+
+/// Starts a script with an input, and waits until it has printed `READY`.
+fn start_with_input(
+    user: &User,
+    flags: &[&str],
+    script: &str,
+    input: Stdio,
+) -> (Child, BufReader<LimitedReader<ChildStdout>>) {
     let mut command = user.command(&[&["run"], flags, &[IMAGE, "sh", "-c", script]].concat());
+    command.stdin(input);
     let mut kiln = command.stdout(Stdio::piped()).spawn().unwrap();
     let mut output = BufReader::new(LimitedReader::new(kiln.stdout.take().unwrap()));
     let mut line = String::new();
@@ -354,6 +366,29 @@ fn a_signal_reaches_the_program() {
     assert_eq!(line, "IGNORED\n");
     send(&kiln, Signal::SIGTERM);
     assert_eq!(end_of(&mut kiln).unwrap().code(), Some(137));
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_second_signal_ends_a_command_whose_input_is_not_read() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let script = "echo READY; while true; do busybox usleep 10000; done";
+    let (mut kiln, _output) = start_with_input(&user, &[], script, Stdio::piped());
+    let mut input = kiln.stdin.take().unwrap();
+    // The write fails when the command ends.
+    let writing = thread::spawn(move || while input.write_all(&[b'x'; 1 << 12]).is_ok() {});
+    // All buffers on the way to the program become full.
+    thread::sleep(Duration::from_secs(1));
+    assert!(!writing.is_finished());
+    for _ in 0..2 {
+        send(&kiln, Signal::SIGTERM);
+        // The same signal is received only once if it is still pending.
+        thread::sleep(Duration::from_millis(300));
+    }
+    assert_eq!(end_of(&mut kiln).unwrap().code(), Some(137));
+    writing.join().unwrap();
     user.expect_no_vms();
 }
 

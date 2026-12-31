@@ -2,6 +2,7 @@
 
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
+use std::sync::{Mutex, PoisonError};
 
 use kiln_agent_protocol::{Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError};
 use kiln_unix_socket::{BlockingReader, end_connection};
@@ -13,11 +14,14 @@ use crate::timed_stream::is_closed_by_peer;
 /// program of a VM from a container image.
 ///
 /// Several threads can call the methods concurrently, for example one for output and one for input.
-/// A caller that writes a large input must read the output concurrently.
+/// A caller that writes a large input must read the output concurrently. While the command does not
+/// read its input, a control message waits behind this input.
 #[derive(Debug)]
 pub struct RunningCommand {
     /// The connection to the agent.
-    pub(super) connection: UnixStream,
+    connection: UnixStream,
+    /// Held during the write of a message, because the kernel can divide a large one.
+    sending: Mutex<()>,
 }
 
 /// An event of a running command.
@@ -32,6 +36,14 @@ pub enum CommandEvent {
 }
 
 impl RunningCommand {
+    /// Returns the command behind a connection to the agent, which has received the request.
+    pub(super) fn new(connection: UnixStream) -> Self {
+        Self {
+            connection,
+            sending: Mutex::new(()),
+        }
+    }
+
     /// Waits for the next event of the command. Only one thread should call this method.
     ///
     /// # Errors
@@ -88,6 +100,7 @@ impl RunningCommand {
 
     /// Sends a message, unless the command has ended.
     fn send(&self, message: &FromHost) -> Result<(), AgentError> {
+        let _sending = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
         match message.write(&mut &self.connection) {
             // The final event of the command can still be read.
             Err(ProtocolError::Interrupted(error)) if is_closed_by_peer(&error) => Ok(()),

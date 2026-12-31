@@ -831,6 +831,9 @@ the release page on GitHub shows this text.
   another host.
 - `kiln image pull` of an image by its digest converts the image again after an update with a new
   version of the disk format.
+- A second `Ctrl-C` or `SIGTERM` also ends `kiln run IMAGE` if the program in the guest does not read
+  its input. Previously, only `SIGKILL` ended the command, and the files of the VM remained.
+- `RunningCommand` of the Rust SDK no longer mixes the messages of several threads.
 - A passed-through device without a function reset can no longer write to the memory of the next guest
   after a reboot, before a driver has set it up again.
 - A connection that a guest opens over vsock directly after a restore or a fork no longer remains open

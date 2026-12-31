@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::{env, fs, process, thread};
 
+use kiln_agent_protocol::Control;
 use kiln_test_files::TestDirectory;
 use kiln_test_files::unused_path;
 
@@ -278,4 +279,36 @@ fn copy_out_writes_only_to_the_destination() {
         assert!(matches!(error, AgentError::NotCopied(_)), "{error}");
     }
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+}
+
+#[test]
+fn several_threads_can_send_messages() {
+    const COUNT: usize = 40;
+    let (connection, guest) = UnixStream::pair().unwrap();
+    let command = RunningCommand::new(connection);
+    let (command, input) = (&command, &*vec![b'x'; MAX_CONTENT_SIZE]);
+    // An error in this closure drops `guest`, which ends the other threads.
+    let (inputs, controls) = thread::scope(move |scope| {
+        let write = move || (0..COUNT).for_each(|_| command.write_input(input).unwrap());
+        scope.spawn(write);
+        scope.spawn(write);
+        scope.spawn(move || {
+            for _ in 0..COUNT {
+                command.control(Control::Signal(15)).unwrap();
+            }
+        });
+        let mut counts = (0, 0);
+        for _ in 0..3 * COUNT {
+            match FromHost::read(&mut &guest).unwrap().unwrap() {
+                FromHost::Input(content) => {
+                    assert_eq!(content, input);
+                    counts.0 += 1;
+                }
+                FromHost::Control(Control::Signal(15)) => counts.1 += 1,
+                message => panic!("{message:?}"),
+            }
+        }
+        counts
+    });
+    assert_eq!((inputs, controls), (2 * COUNT, COUNT));
 }

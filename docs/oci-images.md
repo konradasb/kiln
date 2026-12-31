@@ -41,7 +41,8 @@ to the program. [`kiln run`](commands.md#kiln-run) has the complete list.
   the signal. 125 means that Kiln has failed, 126 that the program cannot be executed, and 127 that
   it does not exist.
 - **Signals.** The first `SIGTERM`, `SIGINT`, `SIGHUP` or `SIGQUIT` goes to the program, and the
-  second one kills the VM. `kiln stop` sends the stop signal of the image.
+  second one kills the VM. If the program does not read its input, the first signal waits behind the
+  input. `kiln stop` sends the stop signal of the image.
 
 ## Background programs
 

@@ -1,7 +1,8 @@
 //! The threads of a session between the terminal of the user and a guest, such as `kiln console` or
 //! `kiln exec`.
 //!
-//! The output, the input and the signals have one thread each, and no thread waits for another one.
+//! The output, the input, the signals and the messages about them have one thread each. No thread
+//! waits for another one.
 //! A terminal that accepts no output, or a guest that sends an incomplete message, therefore cannot
 //! prevent the end of Kiln. The threads end with the process.
 

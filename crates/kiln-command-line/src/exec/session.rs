@@ -3,6 +3,7 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::ops::ControlFlow::{self, Break, Continue};
 use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
 
 use kiln_sdk::{AgentError, CommandEvent, Control, Ending, RunningCommand};
 use rustix::event::{PollFd, PollFlags};
@@ -124,16 +125,27 @@ impl Session {
             }
             None
         })?;
+        // The connection accepts no message while the command does not read its input. The thread
+        // for the signals must not wait for it, because the second signal has to end the session.
+        let (controls, wanted) = channel();
+        let command = Arc::clone(&self.command);
+        threads.start("controls", move || {
+            // The thread for the output reports the cause of a failure.
+            let _ = wanted
+                .iter()
+                .try_for_each(|control| command.control(control));
+            None
+        })?;
         threads.start("signals", move || {
-            self.follow_signals();
+            self.follow_signals(&controls);
             Some(Ok(End::User))
         })?;
         threads.wait_for_end()
     }
 
-    /// Sends each new size of the terminal to the command, and handles the signals, until one of
+    /// Passes each new size of the terminal to `controls`, and handles the signals, until one of
     /// them requests the end of the session.
-    fn follow_signals(&self) {
+    fn follow_signals(&self, controls: &Sender<Control>) {
         let mut on_signal = self.on_signal;
         loop {
             let mut files = [
@@ -147,13 +159,13 @@ impl Session {
                 if on_signal == OnSignal::End {
                     return;
                 }
-                // The thread for the output reports the cause of a failure.
-                let _ = self.command.control(Control::Signal(number_of(signal)));
+                // The receiver only ends with the connection.
+                let _ = controls.send(Control::Signal(number_of(signal)));
                 on_signal = OnSignal::End;
             }
             if self.size_changes.have_come() {
                 // A command without a terminal ignores the size.
-                let _ = self.command.control(Control::Resize(terminal::size()));
+                let _ = controls.send(Control::Resize(terminal::size()));
             }
         }
     }

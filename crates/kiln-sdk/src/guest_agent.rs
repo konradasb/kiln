@@ -231,7 +231,7 @@ impl GuestAgent {
         let connection = self.open()?;
         let request = FromHost::Request(Request::Run(command.clone()));
         request.write(&mut &connection)?;
-        Ok(RunningCommand { connection })
+        Ok(RunningCommand::new(connection))
     }
 
     /// Attaches to the program of a VM from a container image, and starts it. The program must wait
@@ -245,7 +245,7 @@ impl GuestAgent {
     pub fn attach(&self, terminal: Option<TerminalSize>) -> Result<RunningCommand, AgentError> {
         let connection = self.open()?;
         FromHost::Request(Request::Attach { terminal }).write(&mut &connection)?;
-        Ok(RunningCommand { connection })
+        Ok(RunningCommand::new(connection))
     }
 
     /// Attaches to the program of a VM from a container image while the program is running. Also
@@ -280,7 +280,7 @@ impl GuestAgent {
             Some(FromGuest::Attached(program)) => {
                 let connection = connection.into_blocking();
                 let connection = connection.map_err(VsockError::Interrupted)?;
-                Ok((program, RunningCommand { connection }))
+                Ok((program, RunningCommand::new(connection)))
             }
             Some(FromGuest::Refused(refusal)) if refusal.reason == Reason::InvalidRequest => {
                 Err(AgentError::TooOld {
