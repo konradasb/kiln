@@ -17,6 +17,7 @@ use super::reserved_directory::{fit_overrides, record};
 use super::{OneVm, OwnPaths};
 use crate::control_thread::confine_control_thread;
 use crate::failure::{Failure, host_failure};
+use crate::image_vm::VmFiles;
 use crate::runtime_directory::{Claim, VmDirectory};
 
 /// Returns the target of a migration.
@@ -109,7 +110,8 @@ fn arrive(
         arriving.refuse(&problem.code, &problem.detail);
         return Err(Box::new(problem));
     }
-    let terminal = match terminal(arriving.spec()) {
+    let checked = VmFiles::check_arrived(arriving.spec());
+    let terminal = match checked.and_then(|()| terminal(arriving.spec())) {
         Ok(terminal) => terminal,
         Err(failure) => {
             arriving.refuse(&failure.code.to_string(), &failure.detail);

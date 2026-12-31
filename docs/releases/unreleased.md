@@ -821,6 +821,8 @@ the release page on GitHub shows this text.
 - `kiln snapshot create` adds the initramfs of a `kiln run IMAGE` VM in the foreground. Previously, the
   snapshot lacked this file. A restored VM could then not start again, or did so with the command and
   the environment of a newer VM with the name of the original one.
+- `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
+  Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
 - A vhost-user network card whose driver uses only the control queue connects again after a restart of
   its back end. Previously, it hung, also at a reset of the device, a snapshot and a migration.
 - The migration of a VM with much unused memory no longer fails. The source sent nothing while it

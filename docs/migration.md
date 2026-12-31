@@ -15,6 +15,10 @@ web
   NFS or a network block device. The contents of a `temporary_overlay` are always copied. The file
   of an `overlay` is copied with [`--copy-overlay`](#copied-overlays). Such a disk needs only its
   image, its layers and the referenced files on the destination.
+- **The initramfs of a VM from a [container image](oci-images.md),** at the path in `boot.initramfs`
+  of its spec. Kiln has created this file, and removes it from the source with the VM. If the hosts
+  do not share the image store, copy the file first. For another path on the destination, add
+  `--set=boot.initramfs=PATH`.
 - **A host kernel with the same features.** The destination refuses a guest that uses a feature of a
   virtio device that its kernel does not offer. For example, a guest with a network card cannot move
   from Linux 6.2 or later to Linux 6.1, which cannot [segment UDP
@@ -167,6 +171,7 @@ source.
 | Failure | Result |
 |---|---|
 | An image is missing on the destination, or its CPU lacks a feature or cannot provide the counter frequency | `KILN-E0520` before any memory is copied. If one side is Kiln 1.0, a wrong counter frequency is detected only after the copy. The guest continues on the source |
+| The initramfs of a VM from a container image is missing on the destination | `KILN-E0520` before anything is copied. The guest continues on the source |
 | The file of a [copied overlay](#copied-overlays) exists on the destination, or its image or a layer does not fit | `KILN-E0520` before anything is copied. The guest continues on the source |
 | The storage of the destination is full, or fails | `KILN-E0520` during the copy. The guest continues on the source |
 | A tap device or a vhost-user back end is missing on the destination, or the back end cannot load the state of the other one | `KILN-E0520` after the copy. The guest continues on the source |

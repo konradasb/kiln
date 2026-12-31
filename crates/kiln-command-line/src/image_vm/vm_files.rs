@@ -123,6 +123,27 @@ impl VmFiles {
         (is_own && Self::initramfs_in(spec, &store).is_some()).then_some(store)
     }
 
+    /// Checks that this host has the initramfs of a VM that arrives from another host, if Kiln has
+    /// created it. The source removes its copy after the migration, and the VM could never start
+    /// again. A missing file of the user is no error, because the user still has the original.
+    pub(crate) fn check_arrived(spec: &VmSpec) -> Result<(), Failure> {
+        let store = Self::original_store(spec);
+        let Some(path) = store.and_then(|store| Self::initramfs_in(spec, &store)) else {
+            return Ok(());
+        };
+        // The source reports only the detail.
+        File::open(path).map(drop).map_err(|error| Failure {
+            code: ErrorCode::ImageStoreNotUsable,
+            detail: format!(
+                "the VM could not start again, because the destination cannot open its initramfs \
+                 {}: {error}. Copy this file to the destination first, and pass \
+                 `--set=boot.initramfs=PATH` if its path differs there",
+                path.display()
+            ),
+            fix: None,
+        })
+    }
+
     /// Returns the files in the directory of the VM with this name, if there is one. Without a VM,
     /// only the environment determines the store.
     pub(crate) fn left_behind(name: &str) -> Option<Self> {
@@ -418,6 +439,27 @@ mod tests {
         assert_eq!(needed[0], parent);
         let other = ImageStore::new("/other".into());
         assert_eq!(VmFiles::needed_by(&spec, &other), []);
+    }
+
+    #[test]
+    fn a_vm_arrives_with_its_initramfs() {
+        let directory = TestDirectory::new("arrived");
+        let store = ImageStore::new(directory.join("images"));
+        let files = VmFiles::of(store.clone(), "web");
+        let image = format!("sha256-{}-v1.ext4", "0".repeat(64));
+        let mut root = DiskSpec::new(store.directory().join(image));
+        root.id = Some(ROOT_DISK.to_owned());
+        let mut spec = VmSpec::default();
+        spec.boot.initramfs = Some(files.initramfs());
+        spec.disks.push(root);
+        let failure = VmFiles::check_arrived(&spec).unwrap_err();
+        let path = files.initramfs();
+        assert!(failure.detail.contains(path.to_str().unwrap()));
+        files.write(Some(b"agent")).unwrap();
+        VmFiles::check_arrived(&spec).unwrap();
+        // The user still has a file of their own.
+        spec.boot.initramfs = Some("/missing/initramfs".into());
+        VmFiles::check_arrived(&spec).unwrap();
     }
 
     #[test]

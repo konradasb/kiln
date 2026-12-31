@@ -202,6 +202,14 @@ fn a_vm_moves_with_a_copy_of_its_overlay() {
 
     wait_for_vm(&user, "moved");
     let arguments = migrate("moved");
+    // The source would delete the only initramfs.
+    let initramfs = user.directory.join("images/vms/web/initramfs.cpio");
+    let hidden = user.directory.join("hidden.cpio");
+    fs::rename(&initramfs, &hidden).unwrap();
+    let refused = arguments.each_ref().map(String::as_str);
+    user.expect_failure(&refused, 1, "cannot open its initramfs");
+    assert!(!overlay.exists());
+    fs::rename(&hidden, &initramfs).unwrap();
     let printed = user.kiln(&arguments.each_ref().map(String::as_str));
     assert_eq!(printed, "moved\n");
     assert_eq!(
