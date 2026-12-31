@@ -93,10 +93,12 @@ impl SessionRunner {
         session: Session,
         create: impl FnOnce(Session, &Sources) -> io::Result<T>,
     ) {
-        let end = Arc::default();
-        let task = self.workers.first();
-        let task = task.and_then(|worker| start_in(worker, session, &end, create));
-        self.replace_tasks(SessionTasks::running(task.into_iter().collect(), end));
+        self.replace_tasks(|| {
+            let end = Arc::default();
+            let task = self.workers.first();
+            let task = task.and_then(|worker| start_in(worker, session, &end, create));
+            SessionTasks::running(task.into_iter().collect(), end)
+        });
     }
 
     /// Starts a task that answers each request of a session with `answer`, in the order of arrival.
@@ -140,19 +142,21 @@ impl SessionRunner {
         for queue in session.queues {
             groups.entry(group_of(queue.index)).or_default().push(queue);
         }
-        let end = Arc::default();
-        let tasks = groups.into_iter().filter_map(|(group, queues)| {
-            let worker = self.workers.get(group)?;
-            let part = Session {
-                origin: session.origin,
-                features: session.features,
-                queues,
-                signal: Arc::clone(&session.signal),
-            };
-            start_in(worker, part, &end, &mut create)
+        self.replace_tasks(|| {
+            let end = Arc::default();
+            let tasks = groups.into_iter().filter_map(|(group, queues)| {
+                let worker = self.workers.get(group)?;
+                let part = Session {
+                    origin: session.origin,
+                    features: session.features,
+                    queues,
+                    signal: Arc::clone(&session.signal),
+                };
+                start_in(worker, part, &end, &mut create)
+            });
+            let tasks = tasks.collect();
+            SessionTasks::running(tasks, end)
         });
-        let tasks = tasks.collect();
-        self.replace_tasks(SessionTasks::running(tasks, end));
     }
 
     /// Requests the tasks to stop, and returns their queues, which arrive later. No task ends
@@ -213,9 +217,13 @@ impl SessionRunner {
         ))
     }
 
-    /// Replaces the tasks, and ends the previous ones.
-    fn replace_tasks(&self, tasks: SessionTasks) {
-        let previous = std::mem::replace(&mut *self.lock(), tasks);
+    /// Replaces the tasks with those that `start` returns, and ends the previous ones.
+    fn replace_tasks(&self, start: impl FnOnce() -> SessionTasks) {
+        // A new task can run before `start` returns. The lock lets `wake` wait until it finds this
+        // task.
+        let mut current = self.lock();
+        let previous = std::mem::replace(&mut *current, start());
+        drop(current);
         // The lock is free while the previous tasks end.
         drop(previous);
     }

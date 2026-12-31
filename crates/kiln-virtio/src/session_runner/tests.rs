@@ -1,13 +1,14 @@
 //! Tests of devices with several tasks, one of which has a request in flight.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
 use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Token, Wakeup};
 
 use super::*;
-use crate::{Device, DeviceUnderTest};
+use crate::{Device, DeviceUnderTest, SessionOrigin};
 
 /// The time limit for a result.
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -118,6 +119,71 @@ fn check_service(device: &mut DeviceUnderTest<TwoTasks>) {
         device.ask(queue, &[BUFFER], &[]);
         device.answers(queue, 1);
     }
+}
+
+/// A task that notices a change only when it runs.
+struct Observer {
+    /// The queues.
+    queues: Vec<ActiveQueue>,
+    /// The change.
+    has_changed: Arc<AtomicBool>,
+    /// Receives whether the change had happened, each time the task runs.
+    observations: Sender<bool>,
+}
+
+impl Task for Observer {
+    type Output = Vec<ActiveQueue>;
+
+    fn run(&mut self, _wakeup: Wakeup) -> Progress {
+        let has_changed = self.has_changed.load(Ordering::SeqCst);
+        // The test can have ended.
+        let _ = self.observations.send(has_changed);
+        Progress::Waiting
+    }
+
+    fn finish(self) -> Vec<ActiveQueue> {
+        self.queues
+    }
+}
+
+#[test]
+fn a_change_during_the_start_wakes_the_first_task() {
+    let device = started(None);
+    let queues = device.stop();
+    let workers = [(); 2].map(|()| Arc::new(Worker::start("test").unwrap()));
+    let runner = Arc::new(SessionRunner::with_workers(workers.to_vec()));
+    let has_changed = Arc::new(AtomicBool::new(false));
+    let (observations, observed) = mpsc::channel::<bool>();
+    let session = Session {
+        origin: SessionOrigin::Resumed,
+        features: 0,
+        queues,
+        signal: Arc::clone(&device.signal),
+    };
+    runner.start_each(session, |session, _| {
+        let index = session.queues.first().unwrap().index;
+        if index == 1 {
+            // The first task has already run, and the second one does not exist yet.
+            assert!(!observed.recv_timeout(DEADLINE).unwrap());
+            let (runner, has_changed) = (Arc::clone(&runner), Arc::clone(&has_changed));
+            std::thread::spawn(move || {
+                has_changed.store(true, Ordering::SeqCst);
+                runner.wake();
+            });
+            std::thread::sleep(A_WHILE);
+        }
+        Ok(Observer {
+            queues: session.queues,
+            has_changed: Arc::clone(&has_changed),
+            // Only the first task reports.
+            observations: if index == 0 {
+                observations.clone()
+            } else {
+                mpsc::channel().0
+            },
+        })
+    });
+    assert!(observed.recv_timeout(DEADLINE).unwrap());
 }
 
 #[test]
