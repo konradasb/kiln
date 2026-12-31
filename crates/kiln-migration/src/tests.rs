@@ -11,7 +11,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 use super::*;
-use crate::message::Reply;
+use crate::message::{MAX_OUTLINE_BYTES, Reply};
 
 /// The size of the memory in these tests.
 const MEMORY_BYTES: usize = 1 << 20;
@@ -289,6 +289,8 @@ fn a_long_reason_arrives_shortened() {
             panic!("{error}");
         };
         assert_eq!(reason.code, refusal().code);
+        let expected = format!("{} ({})", reason.detail, reason.code);
+        assert_eq!(reason.to_string(), expected);
         let start = reason.detail.strip_suffix('…').unwrap();
         assert!(start.len() > 500 && detail.starts_with(start), "{start}");
     }
@@ -448,6 +450,10 @@ fn messages_out_of_order_are_refused() {
         ("{\"released\":{\"guest\":\"paused\"}}\n", "unexpected"),
         ("{\"outline\":{\"bytes\":0}}\n", "unexpected"),
         (
+            "{\"state\":{\"bytes\":0}}\n{\"pages\":{\"parts\":[]}}\n",
+            "unexpected",
+        ),
+        (
             "{\"state\":{\"bytes\":0}}\n{\"zeros\":{\"parts\":[]}}\n",
             "unexpected",
         ),
@@ -494,6 +500,15 @@ fn messages_out_of_order_are_refused() {
     ] {
         let error = receive(format!("{start}{rest}").as_bytes()).unwrap_err();
         assert!(error.to_string().contains(problem), "{rest}: {error}");
+    }
+}
+
+#[test]
+fn a_large_outline_is_refused_before_its_content() {
+    for bytes in [MAX_OUTLINE_BYTES + 1, u64::MAX] {
+        let start = format!("{{\"kiln_migration\":1}}\n{{\"outline\":{{\"bytes\":{bytes}}}}}\n");
+        let error = receive(start.as_bytes()).unwrap_err();
+        assert!(error.to_string().contains("outline is missing"), "{error}");
     }
 }
 
