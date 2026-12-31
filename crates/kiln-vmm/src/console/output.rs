@@ -214,7 +214,7 @@ impl ShortenedFile {
 
     /// Writes output. Removes the oldest output when the size of the data exceeds the limit by a
     /// quarter.
-    fn print(&mut self, lost: u64, bytes: &[u8]) -> io::Result<()> {
+    fn print(&mut self, lost: &mut u64, bytes: &[u8]) -> io::Result<()> {
         write_all(&mut self.file, lost, bytes)?;
         let end = self.file.stream_position()?;
         let limit = self.keep.saturating_add(self.keep / 4);
@@ -240,10 +240,12 @@ impl ShortenedFile {
     }
 }
 
-/// Writes output, preceded by a note if `lost` bytes were dropped before it.
-fn write_all(file: &mut File, lost: u64, bytes: &[u8]) -> io::Result<()> {
-    if lost > 0 {
-        file.write_all(loss_note(lost).as_bytes())?;
+/// Writes output, preceded by a note if `lost` bytes were dropped before it. Sets `lost` to 0 after
+/// the note.
+fn write_all(file: &mut File, lost: &mut u64, bytes: &[u8]) -> io::Result<()> {
+    if *lost > 0 {
+        file.write_all(loss_note(*lost).as_bytes())?;
+        *lost = 0;
     }
     file.write_all(bytes)
 }
