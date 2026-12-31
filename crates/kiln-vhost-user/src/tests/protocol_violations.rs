@@ -95,6 +95,13 @@ fn a_closed_connection_is_reported() {
     assert!(matches!(connection.check(), Err(BackEndError::Closed)));
     let error = connection.ask(Request::Features, &[]).unwrap_err();
     assert!(matches!(error, BackEndError::Closed), "{error}");
+
+    // The peer ends without reading the request, which Linux reports as a reset.
+    let (mut connection, other) = connected();
+    let deadline = connection.begin_exchange(Request::Features).unwrap();
+    drop(other);
+    let error = connection.receive_reply(Request::Features, deadline);
+    assert!(matches!(error, Err(BackEndError::Closed)), "{error:?}");
 }
 
 #[test]
