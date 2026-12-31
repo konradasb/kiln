@@ -81,6 +81,35 @@ fn a_child_of_a_vm_in_the_foreground_can_be_started_again() {
     assert_eq!(vms_with_files(&user), 0);
 }
 
+/// The initramfs contains the command and the environment of the program. That of a new VM with the
+/// same name must not replace it.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_snapshot_of_a_vm_in_the_foreground_has_its_initramfs() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let script = "echo READY; exec sleep 1000";
+    let (mut kiln, _output) = start(&user, &["--name=web"], script);
+    let files = user.directory.join("images/vms");
+    let original = fs::read(files.join("web/initramfs.cpio")).unwrap();
+    let snapshot = user.directory.join("snapshot");
+    let snapshot = snapshot.to_str().unwrap();
+    user.kiln(&["snapshot", "create", "web", snapshot]);
+    user.kiln(&["rm", "--force", "web"]);
+    end_of(&mut kiln).unwrap();
+    assert_eq!(vms_with_files(&user), 0);
+    user.kiln(&["run", "--detach", "--name=web", IMAGE, "sleep", "1000"]);
+    user.kiln(&["snapshot", "restore", snapshot, "--name=restored"]);
+    let restored = fs::read(files.join("restored/initramfs.cpio")).unwrap();
+    assert_eq!(restored, original);
+    user.kiln(&["stop", "--force", "restored"]);
+    user.kiln(&["start", "restored"]);
+    let again = ["exec", "restored", "--", "echo", "again"];
+    assert_eq!(user.kiln(&again), "again\n");
+    user.kiln(&["rm", "--force", "web", "restored"]);
+    assert_eq!(vms_with_files(&user), 0);
+}
+
 /// An unprivileged user without an image needs only one command.
 #[test]
 #[ignore = "needs a lab host"]
@@ -342,9 +371,9 @@ fn the_vm_ends_with_a_killed_command() {
     wait_until("the end of the VM", || {
         !std::path::Path::new(&process).exists()
     });
-    assert_eq!(vms_with_files(&user), 0);
     user.try_kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
+    assert_eq!(vms_with_files(&user), 0);
 }
 
 #[test]

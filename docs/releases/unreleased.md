@@ -818,6 +818,9 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- `kiln snapshot create` adds the initramfs of a `kiln run IMAGE` VM in the foreground. Previously, the
+  snapshot lacked this file. A restored VM could then not start again, or did so with the command and
+  the environment of a newer VM with the name of the original one.
 - A vhost-user network card whose driver uses only the control queue connects again after a restart of
   its back end. Previously, it hung, also at a reset of the device, a snapshot and a migration.
 - The migration of a VM with much unused memory no longer fails. The source sent nothing while it

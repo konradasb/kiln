@@ -18,6 +18,7 @@ use rustix::fs::OFlags;
 
 use super::VmFiles;
 use super::vm_files::write_private;
+use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::image;
 
@@ -33,7 +34,7 @@ const MAX_INITRAMFS: u64 = 64 << 20;
 pub(crate) struct RestoredFiles {
     /// The place of the files.
     files: VmFiles,
-    /// The content of the initramfs, if it still exists.
+    /// The content of the initramfs. Without one, the VM cannot start again.
     initramfs: Option<Vec<u8>>,
 }
 
@@ -85,13 +86,20 @@ impl RestoredFiles {
         if let Some(original) = original
             && overrides.boot.initramfs.is_none()
         {
+            // The original path can belong to a new VM with the same name, and thus contain the
+            // command and the environment of another program. Only a stream has no other source.
             let copy = directory.map(|directory| directory.join(SAVED_INITRAMFS));
-            let mut sources = copy.iter().map(|copy| &**copy).chain([original]);
-            initramfs = sources.find_map(|path| read(path).ok());
-            if initramfs.is_some() {
-                overrides.boot.initramfs = Some(files.initramfs());
-                is_needed = true;
-            }
+            let source = copy.as_deref().unwrap_or(original);
+            let content = read(source).inspect_err(|error| {
+                tell(format_args!(
+                    "warning: `{name}` can neither reboot nor start again after a stop, because \
+                     its initramfs {} cannot be read: {error}",
+                    source.display()
+                ));
+            });
+            initramfs = content.ok();
+            is_needed |= initramfs.is_some();
+            overrides.boot.initramfs = Some(files.initramfs());
         }
         Ok(is_needed.then_some(Self { files, initramfs }))
     }
@@ -124,6 +132,13 @@ impl InitramfsCopy {
             return Ok(None);
         };
         let content = read_if_present(original).map_err(|error| not_added(&error))?;
+        if content.is_none() {
+            tell(format_args!(
+                "warning: a VM from this snapshot can neither reboot nor start again after a \
+                 stop, because {} no longer exists",
+                original.display()
+            ));
+        }
         Ok(content.map(|content| Self {
             original: original.to_owned(),
             content,
@@ -319,7 +334,25 @@ mod tests {
     fn a_disk_outside_the_snapshot_keeps_its_overlay() {
         let mut overrides = SpecOverrides::default();
         assert!(plan(&[], None, &mut overrides).is_none());
-        assert_eq!(overrides, SpecOverrides::default());
+        assert!(overrides.disks.is_empty());
+    }
+
+    #[test]
+    fn the_initramfs_of_another_vm_is_not_used() {
+        let directory = TestDirectory::new("replaced");
+        let store = ImageStore::new(directory.join("images"));
+        let spec = spec(store.clone());
+        // A new VM has the name of the original one.
+        let files = VmFiles::of(store, "web");
+        files.write(Some(b"another agent")).unwrap();
+        let snapshot = directory.join("snapshot");
+        fs::create_dir(&snapshot).unwrap();
+        let mut overrides = SpecOverrides::default();
+        let restored = plan_from(&spec, &["root"], Some(&snapshot), &mut overrides).unwrap();
+        assert_eq!(restored.initramfs, None);
+        // A later start must not find it either.
+        let own = VmFiles::of(image::store_of_user().unwrap(), "web2");
+        assert_eq!(overrides.boot.initramfs, Some(own.initramfs()));
     }
 
     #[test]

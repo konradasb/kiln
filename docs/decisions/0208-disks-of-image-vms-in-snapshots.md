@@ -25,6 +25,9 @@ VM, `kiln start` failed for a stopped restored VM.
   in the snapshot.
 - **Only the command line does this.** The API and the SDKs do not know images. Their clients choose
   the disks of a snapshot and the overlays of a restore.
+- **The initramfs remains until the end of the VM**, also for a VM in the foreground, because each
+  snapshot reads it. If `kiln run` is killed, it remains until `kiln rm` or the next VM with the same
+  name.
 - **The initramfs of a snapshot is untrusted.** Kiln does not follow a symbolic link, because the
   guest would otherwise receive the content of a file of the host.
 
@@ -38,6 +41,7 @@ VM, `kiln start` failed for a stopped restored VM.
 **Known limits.**
 
 - A stream contains no initramfs. A VM from a stream can start again only while the original
-  initramfs exists.
+  initramfs exists. A new VM with the name of the original one replaces this file, and Kiln does not
+  notice it. The restore of a directory never uses the original path.
 - A direct restore from a stream needs a temporary overlay
   ([0097](0097-snapshot-streams.md)): `--disk root=temporary_overlay=/var/tmp`.
