@@ -150,13 +150,33 @@ fn an_announcement_is_an_arp_request() {
     assert_eq!(received[..], encoded(&expected));
 }
 
+/// Returns an ARP response of a station with this address.
+fn answer(sender: Ipv4Addr) -> Vec<u8> {
+    let packet = [8, 6, 0, 1, 8, 0, 6, 4, 0, 2];
+    [&[7; 12][..], &packet, &[7; 6], &sender.octets(), &[0; 10]].concat()
+}
+
+#[test]
+fn frames_after_the_answer_of_the_peer_stay_in_the_socket() {
+    let peer = Ipv4Addr::new(10, 0, 0, 1);
+    let (stream, mut far) = stream();
+    let next = encoded(&frame(60));
+    let (first, second) = next.split_at(20);
+    far.write_all(&[&encoded(&answer(peer))[..], first].concat())
+        .unwrap();
+    stream.wait_for_peer(peer, Duration::from_secs(5)).unwrap();
+    // Another process continues with the socket.
+    let passed = FrameStream::new(OwnedFd::from(stream).into()).unwrap();
+    far.write_all(second).unwrap();
+    assert_eq!(
+        passed.access().next_frame().unwrap()[HEADER_SIZE..],
+        frame(60)
+    );
+}
+
 #[test]
 fn a_peer_is_ready_when_it_answers_for_its_own_address() {
     let peer = Ipv4Addr::new(10, 0, 0, 1);
-    let answer = |sender: Ipv4Addr| {
-        let packet = [8, 6, 0, 1, 8, 0, 6, 4, 0, 2];
-        [&[7; 12][..], &packet, &[7; 6], &sender.octets(), &[0; 10]].concat()
-    };
     let (stream, mut far) = stream();
     far.write_all(&encoded(&answer(Ipv4Addr::new(10, 0, 0, 9))))
         .unwrap();

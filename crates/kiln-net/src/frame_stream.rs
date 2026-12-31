@@ -23,7 +23,6 @@ use std::time::Duration;
 
 use kiln_memory::IoBuffers;
 use kiln_units::{ByteSize, MacAddress};
-use rustix::net::{RecvFlags, recv};
 
 use prefix::{MAX_FRAME_SIZE, PREFIX_SIZE, size_from, to_prefix};
 
@@ -49,8 +48,8 @@ const SENDER: Range<usize> = HEADER_SIZE + 6..HEADER_SIZE + 12;
 /// until it ends, so a hostile guest could otherwise exhaust the memory of the host.
 const MAX_SENDERS: usize = 64;
 
-/// The offset of an ARP packet in a frame that starts with a virtio header.
-const ARP_START: usize = HEADER_SIZE + 12;
+/// The offset of the type of a frame, which an ARP packet follows.
+const TYPE_START: usize = 12;
 
 /// A connected stream socket that carries Ethernet frames.
 #[derive(Debug)]
@@ -132,6 +131,8 @@ impl FrameStream {
     /// Waits until the peer answers an ARP request for this address of its own. The peer has then
     /// finished its start. Must be called before the stream has a guest.
     ///
+    /// This reads nothing after the answer, so the socket can be passed to another process.
+    ///
     /// # Errors
     ///
     /// Fails if the peer closes the connection, or if it sends nothing for the whole timeout.
@@ -139,14 +140,13 @@ impl FrameStream {
         self.request_address(PROBE, Ipv4Addr::UNSPECIFIED, address)?;
         self.socket.set_nonblocking(false)?;
         self.socket.set_read_timeout(Some(timeout))?;
-        let mut access = self.access();
+        let mut socket = &self.socket;
         loop {
-            // The caller reports a peer that ends during its start. A guest has lost nothing yet.
-            let has_frame = access.state.buffered_frame_size()?.is_some();
-            if !has_frame && recv(&self.socket, &mut [0; 1], RecvFlags::PEEK)?.0 == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            if is_answer(access.next_frame()?, address) {
+            let mut prefix = [0; PREFIX_SIZE];
+            socket.read_exact(&mut prefix)?;
+            let mut frame = vec![0; frame_size(prefix)?];
+            socket.read_exact(&mut frame)?;
+            if is_answer(&frame, address) {
                 return self.socket.set_nonblocking(true);
             }
         }
@@ -184,7 +184,8 @@ impl FrameStream {
     }
 }
 
-/// Returns the socket. Buffered bytes are lost, so this conversion is only for an unused stream.
+/// Returns the socket. Buffered bytes are lost, so this conversion is only for a stream that has
+/// not had a guest.
 impl From<FrameStream> for OwnedFd {
     fn from(stream: FrameStream) -> Self {
         stream.socket.into()
@@ -351,11 +352,7 @@ impl StreamState {
         let Some((prefix, rest)) = received.split_first_chunk() else {
             return Ok(None);
         };
-        let size = size_from(*prefix);
-        if !(MIN_FRAME_SIZE..=MAX_FRAME_SIZE).contains(&size) {
-            let problem = format!("it announced a frame of {size} bytes");
-            return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
-        }
+        let size = frame_size(*prefix)?;
         Ok((rest.len() >= size).then_some(size))
     }
 
@@ -371,12 +368,21 @@ impl StreamState {
     }
 }
 
-/// Returns whether a frame, which starts with a virtio header, is an ARP response with this address
-/// of its sender.
+/// Returns the size of the frame that follows a prefix, if it is valid.
+fn frame_size(prefix: [u8; PREFIX_SIZE]) -> io::Result<usize> {
+    let size = size_from(prefix);
+    if (MIN_FRAME_SIZE..=MAX_FRAME_SIZE).contains(&size) {
+        return Ok(size);
+    }
+    let problem = format!("it announced a frame of {size} bytes");
+    Err(io::Error::new(io::ErrorKind::InvalidData, problem))
+}
+
+/// Returns whether a frame is an ARP response with this address of its sender.
 fn is_answer(frame: &[u8], address: Ipv4Addr) -> bool {
     // The type of the frame, and an ARP response for IPv4 over Ethernet.
     let start = [8, 6, 0, 1, 8, 0, 6, 4, 0, 2];
-    let packet = frame.get(ARP_START..).unwrap_or_default();
+    let packet = frame.get(TYPE_START..).unwrap_or_default();
     // The MAC address of the sender precedes its IPv4 address.
     packet.starts_with(&start) && packet.get(16..20) == Some(&address.octets())
 }
