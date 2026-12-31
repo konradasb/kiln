@@ -9,7 +9,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{DiskContents, SnapshotId};
 use kiln_spec::{OnReboot, OnStop, VmSpec};
 use kiln_units::ByteSize;
-use kiln_vmm::{Action, ActionError, StopReason, Vm, VmState};
+use kiln_vmm::{Action, ActionError, SnapshotFiles, StopReason, Vm, VmState};
 use serde_json::json;
 
 use crate::overlays::start;
@@ -69,9 +69,15 @@ impl Filled {
     /// Starts a snapshot, and returns when the guest has resumed. The disk is not copied yet.
     pub(crate) fn begin(&mut self, name: &str, parent: Option<SnapshotId>) -> Directory {
         let directory = Directory::on_storage(name);
+        self.begin_with(directory.files_with_disk(parent));
+        directory
+    }
+
+    /// Starts a snapshot with these files, and returns when the guest has resumed.
+    fn begin_with(&mut self, files: SnapshotFiles) {
         // A paused VM can be resumed only after the snapshot contains its memory.
         self.vm.act(Action::Pause).unwrap();
-        self.vm.save(directory.files_with_disk(parent)).unwrap();
+        self.vm.save(files).unwrap();
         let deadline = Instant::now() + Duration::from_secs(60);
         while self.vm.act(Action::Resume).is_err() {
             assert!(Instant::now() < deadline, "the memory is not copied");
@@ -79,7 +85,6 @@ impl Filled {
             self.vm.take_events();
         }
         assert!(self.vm.take_snapshot_outcome().is_none());
-        directory
     }
 
     /// Starts a snapshot, and ends the guest with this command during the copy of the disk. On
@@ -179,6 +184,40 @@ fn a_cancelled_copy_loses_no_changes() {
     let description = outcome(&mut filled.vm).unwrap();
     assert_eq!(description.disks[0].contents, DiskContents::Changes);
     assert_eq!(restored_content(&third, &[&first]), "changed");
+}
+
+/// A snapshot can omit a disk with a persistent overlay, and then tracks none of its changes.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_cancelled_snapshot_without_a_disk_loses_none_of_its_changes() {
+    let overlays = Directory::on_storage("omitted-disk");
+    let mut filled = Filled::with("omitted-disk-vm", |spec| {
+        spec.disks[1].temporary_overlay = None;
+        spec.disks[1].overlay = Some(overlays.0.join("overlay"));
+    });
+    let first = filled.begin("omitted-disk-first", None);
+    let id = outcome(&mut filled.vm).unwrap().id;
+
+    // The snapshot waits until the storage has this data.
+    filled.fill(FILL_MIB);
+    let second = Directory::on_storage("omitted-disk-second");
+    filled.begin_with(second.incremental_files(id));
+    change(&filled.socket, "during_");
+    filled.vm.cancel_snapshot();
+    assert!(filled.vm.take_snapshot_outcome().is_none());
+
+    let third = Directory::on_storage("omitted-disk-third");
+    filled.vm.save(third.files_with_disk(Some(id))).unwrap();
+    let description = outcome(&mut filled.vm).unwrap();
+    assert_eq!(description.disks[0].contents, DiskContents::Full);
+    let socket = third.0.join("restored");
+    let overrides = json!({
+        "name": "restored",
+        "vsock": { "socket": socket },
+        "disks": { DISK: { "overlay": overlays.0.join("restored") } },
+    });
+    let _vm = restore(&third, &[&first], overrides).unwrap();
+    assert_eq!(content(&socket), "during_");
 }
 
 #[test]

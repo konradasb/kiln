@@ -207,3 +207,26 @@ fn the_snapshot_after_a_failed_one_contains_all_changes() {
     let refused = disk.with_new_overlay(directory.new_overlay(), &[], alone);
     refused.unwrap_err();
 }
+
+#[test]
+fn the_snapshot_after_a_failed_one_without_the_disk_contains_all_data() {
+    let copied = Copied::new(&WRITTEN);
+    let mut guest = copied.guest;
+    drop(copied.copy);
+    // The failed snapshot omits the disk, so nothing tracks the changes since then.
+    let queues = guest.stop();
+    let _ = guest.device.replace_changes(None);
+    guest.resume(queues);
+    write(&mut guest, 3, 0xaa);
+    let queues = guest.stop();
+    guest.device.restore_changes(copied.until_then);
+    let copy = guest.device.disk_copy(SnapshotBasis::LastSnapshot).unwrap();
+    assert_eq!(copy.part(), SavedPart::Full);
+    let saved = copied.directory.file("third");
+    write_to(&copy, &saved);
+    guest.resume(queues);
+    let disk = copied.image.open(ImageAccess::ReadOnly).unwrap();
+    let disk = disk.with_new_overlay(copied.directory.new_overlay(), &[], &[saved.into()]);
+    let mut restored = start(disk.unwrap(), FEATURE_FLUSH);
+    assert!(read_all(&mut restored) == expected(&[1, 2, 200, 3]));
+}

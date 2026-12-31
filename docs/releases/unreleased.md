@@ -1027,3 +1027,6 @@ the release page on GitHub shows this text.
   This needs an agent of this release in the guest.
 - Kiln no longer deletes the record of a VM or an image when a storage error, such as that of a lost
   network share, prevents the check whether the record is still needed.
+- An incremental snapshot contains all writes to a disk, also if a snapshot without this disk failed or
+  was cancelled before. It could lack the writes since the failed snapshot, without an error, so that a
+  restored guest had old data on this disk.

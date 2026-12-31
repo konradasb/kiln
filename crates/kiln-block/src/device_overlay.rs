@@ -147,13 +147,11 @@ impl Block {
     }
 
     /// Reverts [`Self::replace_changes`], which returned `until_then`. The changes since then are
-    /// added. The device must be at rest.
+    /// added. If they were not tracked, all data counts as changed. The device must be at rest.
     pub fn restore_changes(&self, until_then: Option<ChangesSince>) {
         let since = self.replace_changes(None);
-        let changes = until_then.map(|mut changes| {
-            if let Some(since) = since {
-                changes.add(&since);
-            }
+        let changes = until_then.zip(since).map(|(mut changes, since)| {
+            changes.add(&since);
             changes
         });
         let _ = self.replace_changes(changes);
