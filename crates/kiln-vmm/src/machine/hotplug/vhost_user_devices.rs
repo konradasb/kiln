@@ -7,7 +7,7 @@ use std::os::fd::OwnedFd;
 
 use kiln_spec::{VhostUserSpec, VmSpec};
 
-use crate::machine::board::SlotDevice;
+use crate::DeviceKind;
 use crate::machine::hotplug::UnpluggedDevice;
 use crate::machine::{MachineError, Parts};
 
@@ -40,7 +40,7 @@ impl Parts {
         let devices =
             self.create(|assembly| assembly.add_passed_vhost_user(&mut device, back_end))?;
         // Only the pmem devices follow in the order of the spec.
-        let position = self.first_pmem();
+        let position = self.positions().first_of(DeviceKind::Pmem);
         spec.vhost_user.push(device);
         Ok(UnpluggedDevice {
             devices,
@@ -48,17 +48,5 @@ impl Parts {
             position,
             image: None,
         })
-    }
-
-    /// Requests the guest to release a vhost-user device.
-    pub(crate) fn request_vhost_user_removal(&self, index: usize) -> Result<(), MachineError> {
-        let position = self.first_vhost_user().saturating_add(index);
-        self.board.request_removal(SlotDevice::Virtio(position))
-    }
-
-    /// Returns the position of the first vhost-user device in the order of the spec, or that of a
-    /// new one if there is none.
-    pub(super) fn first_vhost_user(&self) -> usize {
-        self.first_pmem().saturating_sub(self.spec.vhost_user.len())
     }
 }

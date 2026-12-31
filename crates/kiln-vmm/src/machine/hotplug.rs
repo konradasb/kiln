@@ -21,13 +21,17 @@ use super::host_files::OpenNetwork;
 use super::shares::start_added_server;
 use super::virtio_devices::{DeviceAssembly, VirtioDevices};
 use super::{ChildNetwork, MachineError, Parts};
+use crate::DeviceKind;
 
 mod ejected_disks;
 mod pmem_devices;
+mod positions;
 mod removal;
 mod vhost_user_devices;
 
 pub(super) use ejected_disks::EjectedDisks;
+use positions::DevicePositions;
+pub(crate) use positions::RemovableDevice;
 pub use vhost_user_devices::BackEndFiles;
 
 /// A device that is not connected to the guest yet.
@@ -50,23 +54,6 @@ pub(crate) struct UnpluggedHostDevice {
     device: SlotlessDevice,
     /// The spec of the machine with the device.
     spec: VmSpec,
-}
-
-/// A device that can be removed.
-#[derive(Clone, Copy, Debug)]
-enum RemovableDevice {
-    /// The disk with this index.
-    Disk(usize),
-    /// The network card with this index.
-    Network(usize),
-    /// The shared directory with this index.
-    Share(usize),
-    /// The vhost-user device with this index.
-    VhostUser(usize),
-    /// The pmem device with this index.
-    Pmem(usize),
-    /// The PCI device of the host with this index.
-    Host(usize),
 }
 
 impl Parts {
@@ -141,7 +128,10 @@ impl Parts {
         let starter = self.io_devices.starter.as_ref();
         let starter = starter.ok_or(MachineError::NotHotpluggable)?;
         let server = start_added_server(&share, directory, starter)?;
-        let position = self.first_share().saturating_add(spec.shares.len());
+        let position = self
+            .positions()
+            .first_of(DeviceKind::Share)
+            .saturating_add(spec.shares.len());
         let devices = self.create(|assembly| assembly.add_share(&share, server))?;
         spec.shares.push(share);
         Ok(UnpluggedDevice {
@@ -240,26 +230,10 @@ impl Parts {
         Ok(())
     }
 
-    /// Requests the guest to release a disk.
-    pub(crate) fn request_disk_removal(&self, index: usize) -> Result<(), MachineError> {
-        self.board.request_removal(SlotDevice::Virtio(index))
-    }
-
-    /// Requests the guest to release a network card.
-    pub(crate) fn request_network_removal(&self, index: usize) -> Result<(), MachineError> {
-        let position = self.spec.disks.len().saturating_add(index);
-        self.board.request_removal(SlotDevice::Virtio(position))
-    }
-
-    /// Requests the guest to release a shared directory.
-    pub(crate) fn request_share_removal(&self, index: usize) -> Result<(), MachineError> {
-        let position = self.first_share().saturating_add(index);
-        self.board.request_removal(SlotDevice::Virtio(position))
-    }
-
-    /// Requests the guest to release a PCI device of the host.
-    pub(crate) fn request_host_device_removal(&self, index: usize) -> Result<(), MachineError> {
-        self.board.request_removal(SlotDevice::Host(index))
+    /// Requests the guest to release a device.
+    pub(crate) fn request_removal(&self, device: RemovableDevice) -> Result<(), MachineError> {
+        self.board
+            .request_removal(self.positions().slot_device_of(device))
     }
 
     /// Creates devices with `add`.
@@ -302,50 +276,17 @@ impl Parts {
 
     /// Returns the kind and the ID of the virtio device at a position, if the spec contains it.
     fn name_of(&self, position: usize) -> Option<String> {
-        let spec = &self.spec;
-        let (kind, id) = match self.removable_device(SlotDevice::Virtio(position))? {
-            RemovableDevice::Disk(index) => ("disk", &spec.disks.get(index)?.id),
-            RemovableDevice::Network(index) => ("network card", &spec.networks.get(index)?.id),
-            RemovableDevice::Share(index) => ("shared directory", &spec.shares.get(index)?.tag),
-            RemovableDevice::VhostUser(index) => {
-                ("vhost-user device", &spec.vhost_user.get(index)?.id)
-            }
-            RemovableDevice::Pmem(index) => ("pmem device", &spec.pmem.get(index)?.id),
-            RemovableDevice::Host(index) => ("host device", &spec.host_devices.get(index)?.id),
-        };
-        Some(format!("{kind} `{}`", id.as_deref()?))
+        let RemovableDevice { kind, index } =
+            self.positions().device_at(SlotDevice::Virtio(position))?;
+        let id = kind.ids(&self.spec).get(index).copied()??;
+        Some(format!("{} `{id}`", kind.name()))
     }
 
-    /// Returns the kind and the index of a device, if it can be removed.
-    fn removable_device(&self, device: SlotDevice) -> Option<RemovableDevice> {
-        let position = match device {
-            SlotDevice::Virtio(position) => position,
-            SlotDevice::Host(index) => {
-                let exists = index < self.spec.host_devices.len();
-                return exists.then_some(RemovableDevice::Host(index));
-            }
-        };
-        let Some(index) = position.checked_sub(self.spec.disks.len()) else {
-            return Some(RemovableDevice::Disk(position));
-        };
-        if index < self.spec.networks.len() {
-            return Some(RemovableDevice::Network(index));
+    /// Returns the positions of the devices in the slots.
+    fn positions(&self) -> DevicePositions<'_> {
+        DevicePositions {
+            spec: &self.spec,
+            virtio_count: self.board.virtio_count(),
         }
-        if let Some(index) = position.checked_sub(self.first_pmem()) {
-            return (index < self.spec.pmem.len()).then_some(RemovableDevice::Pmem(index));
-        }
-        if let Some(index) = position.checked_sub(self.first_vhost_user()) {
-            return Some(RemovableDevice::VhostUser(index));
-        }
-        let index = position.checked_sub(self.first_share())?;
-        (index < self.spec.shares.len()).then_some(RemovableDevice::Share(index))
-    }
-
-    /// Returns the position of the first shared directory in the order of the spec, or that of a
-    /// new one. The number of devices before it depends on several settings, but only vhost-user
-    /// and pmem devices follow the shared directories.
-    fn first_share(&self) -> usize {
-        let count = self.spec.shares.len();
-        self.first_vhost_user().saturating_sub(count)
     }
 }

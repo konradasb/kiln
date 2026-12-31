@@ -67,7 +67,8 @@ impl ConfinedVm {
     /// Requests the removal of a pmem device, and waits until only the others are in the spec.
     #[track_caller]
     pub(crate) fn remove_pmem(&self, id: &'static str, others: &[&str]) {
-        self.call(move |vm| vm.request_pmem_removal(id)).unwrap();
+        self.call(move |vm| vm.request_removal(DeviceKind::Pmem, id))
+            .unwrap();
         let deadline = Instant::now() + PATIENCE;
         while self.call(|vm| ids(vm)) != others {
             assert!(Instant::now() < deadline, "the device stays");
@@ -97,7 +98,7 @@ fn ids(vm: &Vm) -> Vec<String> {
 /// guest has released it.
 #[track_caller]
 fn remove(vm: &mut Vm, id: &str) {
-    vm.request_pmem_removal(id).unwrap();
+    vm.request_removal(DeviceKind::Pmem, id).unwrap();
     let deadline = Instant::now() + PATIENCE;
     while ids(vm).iter().any(|known| known == id) {
         assert!(Instant::now() < deadline, "the device stays");
@@ -217,7 +218,7 @@ fn a_reboot_completes_the_removal_of_a_pmem_device() {
     vm.add_pmem("staying", staying.path(), true).unwrap();
     wait_for(&socket, LIST_IMAGES, "pmem0\npmem1\n");
     vm.call(|vm| {
-        vm.request_pmem_removal("leaving").unwrap();
+        vm.request_removal(DeviceKind::Pmem, "leaving").unwrap();
         vm.kill();
         vm.act(Action::Start).unwrap();
     });
@@ -350,7 +351,9 @@ fn an_unsuitable_image_does_not_change_a_running_vm() {
     vm.add_pmem("extra", good.path(), false).unwrap();
     assert_eq!(code("extra", large.path()), ErrorCode::DeviceExists);
     assert_eq!(code("other", good.path()), ErrorCode::DiskInUse);
-    let missing = vm.call(|vm| vm.request_pmem_removal("other")).unwrap_err();
+    let missing = vm
+        .call(|vm| vm.request_removal(DeviceKind::Pmem, "other"))
+        .unwrap_err();
     assert_eq!(missing.code(), ErrorCode::DeviceNotFound);
     assert_eq!(vm.call(|vm| ids(vm)), ["extra"]);
     wait_for(&socket, &mount_new("m"), "mounted");

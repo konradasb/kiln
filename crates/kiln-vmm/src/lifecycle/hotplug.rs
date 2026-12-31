@@ -9,8 +9,8 @@ use kiln_trace::try_in_span;
 use kiln_vfio_files::HostDeviceFiles;
 
 use super::{Phase, StopReason, Vm, VmState};
-use crate::machine::{Parts, UnpluggedDevice, check_features};
-use crate::{ChildNetwork, DiskFiles, MachineError};
+use crate::machine::{Parts, RemovableDevice, UnpluggedDevice, check_features};
+use crate::{ChildNetwork, DeviceKind, DiskFiles, MachineError};
 
 mod device_changes;
 mod ejected_devices;
@@ -19,7 +19,7 @@ mod pmem_devices;
 mod vhost_user_devices;
 
 use device_changes::changes_between;
-pub use device_changes::{DeviceChange, DeviceKind, PlugChange};
+pub use device_changes::{DeviceChange, PlugChange};
 pub use error::HotplugError;
 
 impl Vm {
@@ -90,36 +90,33 @@ impl Vm {
         self.plug(device)
     }
 
-    /// Requests the guest to release a disk. The spec no longer contains the disk after the guest
-    /// has released it, which can take arbitrarily long. A repeated request notifies the guest
-    /// again. A reboot of the guest completes the removal too.
+    /// Requests the guest to release a device. `id` is the tag of a shared directory, or the ID of
+    /// another device. The spec no longer contains the device after the guest has released it,
+    /// which can take arbitrarily long. A repeated request notifies the guest again. A reboot of
+    /// the guest completes the removal too.
+    ///
+    /// Afterwards, the file server of a shared directory exits, the connection to the back end of a
+    /// vhost-user device is closed, and the host has its PCI device again. The image of a pmem
+    /// device is unlocked after other devices have used all their buffers in the image. A forked
+    /// child keeps an inherited image locked until its end.
     ///
     /// # Errors
     ///
     /// Fails if the VM does not support hotplug, is neither running nor paused, or has no such
-    /// disk.
-    pub fn request_disk_removal(&mut self, id: &str) -> Result<(), HotplugError> {
+    /// device.
+    pub fn request_removal(&mut self, kind: DeviceKind, id: &str) -> Result<(), HotplugError> {
         self.check_hotplug()?;
-        let disks = self.spec.disks.iter();
-        let ids = disks.map(|disk| disk.id.as_deref().unwrap_or_default());
-        let index = find("disk", id, ids)?;
+        let known = kind.ids(&self.spec);
+        let index = known.iter().position(|known| *known == Some(id));
+        let index = index.ok_or_else(|| HotplugError::NoDevice {
+            kind: kind.name(),
+            id: id.to_owned(),
+            known: super::list_of_ids(known.into_iter().flatten()),
+        })?;
         let parts = self.parts().ok_or(HotplugError::Ended)?;
-        request_removal(|| parts.request_disk_removal(index))
-    }
-
-    /// Requests the guest to release a network card, like [`Self::request_disk_removal`].
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not support hotplug, is neither running nor paused, or has no such
-    /// network card.
-    pub fn request_network_removal(&mut self, id: &str) -> Result<(), HotplugError> {
-        self.check_hotplug()?;
-        let cards = self.spec.networks.iter();
-        let ids = cards.map(|card| card.id.as_deref().unwrap_or_default());
-        let index = find("network card", id, ids)?;
-        let parts = self.parts().ok_or(HotplugError::Ended)?;
-        request_removal(|| parts.request_network_removal(index))
+        // The guest answers later, when no span is in progress.
+        let request = || parts.request_removal(RemovableDevice { kind, index });
+        Ok(try_in_span("device.request_removal", request)?)
     }
 
     /// Adds a shared directory to the running guest, which detects it without a rescan, and has to
@@ -150,22 +147,6 @@ impl Vm {
         self.plug(device)
     }
 
-    /// Requests the guest to release a shared directory, like [`Self::request_disk_removal`]. The
-    /// file server exits after the guest has released the directory.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not support hotplug, is neither running nor paused, or has no share
-    /// with this tag.
-    pub fn request_share_removal(&mut self, tag: &str) -> Result<(), HotplugError> {
-        self.check_hotplug()?;
-        let shares = self.spec.shares.iter();
-        let tags = shares.map(|share| share.tag.as_deref().unwrap_or_default());
-        let index = find("shared directory", tag, tags)?;
-        let parts = self.parts().ok_or(HotplugError::Ended)?;
-        request_removal(|| parts.request_share_removal(index))
-    }
-
     /// Adds a PCI device of the host to the running guest, which detects it without a rescan. The
     /// spec of the VM contains the device from then on. `files` are the open files of the device.
     ///
@@ -193,23 +174,6 @@ impl Vm {
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.take_host_device(spec, device, files))?;
         self.plug_with(|parts| parts.plug_host_device(device))
-    }
-
-    /// Requests the guest to release a PCI device of the host, like
-    /// [`Self::request_disk_removal`]. The host has the device again after the guest has released
-    /// it.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not support hotplug, is neither running nor paused, or has no such
-    /// device.
-    pub fn request_host_device_removal(&mut self, id: &str) -> Result<(), HotplugError> {
-        self.check_hotplug()?;
-        let devices = self.spec.host_devices.iter();
-        let ids = devices.map(|device| device.id.as_deref().unwrap_or_default());
-        let index = find("host device", id, ids)?;
-        let parts = self.parts().ok_or(HotplugError::Ended)?;
-        request_removal(|| parts.request_host_device_removal(index))
     }
 
     /// Copies the values from the machine that hotplug can change.
@@ -310,12 +274,6 @@ fn create<T>(create: impl FnOnce() -> Result<T, MachineError>) -> Result<T, Hotp
     Ok(try_in_span("device.create", create)?)
 }
 
-/// Notifies the guest with `request` that it is to release a device. The guest answers later, when
-/// no span is in progress.
-fn request_removal(request: impl FnOnce() -> Result<(), MachineError>) -> Result<(), HotplugError> {
-    Ok(try_in_span("device.request_removal", request)?)
-}
-
 /// Checks a spec with a new device, before anything is created for the device.
 fn check_new(spec: &VmSpec) -> Result<(), HotplugError> {
     spec.validate()?;
@@ -325,44 +283,26 @@ fn check_new(spec: &VmSpec) -> Result<(), HotplugError> {
 /// Checks that no removable device has the explicit ID of a new device. The tag of a shared
 /// directory may be the same.
 fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
-    let disks = spec.disks.iter().map(|disk| disk.id.as_deref());
-    let networks = spec.networks.iter().map(|card| card.id.as_deref());
-    let vhost_user = spec.vhost_user.iter().map(|device| device.id.as_deref());
-    let pmem = spec.pmem.iter().map(|device| device.id.as_deref());
-    let hosts = spec.host_devices.iter().map(|device| device.id.as_deref());
-    let virtio = disks.chain(networks).chain(vhost_user).chain(pmem);
-    let mut ids = virtio.chain(hosts);
-    match id {
-        Some(id) if ids.any(|known| known == Some(id)) => {
-            Err(HotplugError::Exists { id: id.to_owned() })
-        }
-        _ => Ok(()),
-    }
+    let kinds = DeviceKind::ALL.into_iter();
+    check_unused(spec, id, kinds.filter(|kind| *kind != DeviceKind::Share))
 }
 
 /// Checks that no removable device has the explicit tag of a new shared directory. The ID of
 /// another device counts too, because `kiln device rm` accepts both.
 fn check_tag(spec: &VmSpec, tag: Option<&str>) -> Result<(), HotplugError> {
-    check_id(spec, tag)?;
-    let mut shares = spec.shares.iter();
-    match tag {
-        Some(tag) if shares.any(|share| share.tag.as_deref() == Some(tag)) => {
-            Err(HotplugError::Exists { id: tag.to_owned() })
+    check_unused(spec, tag, DeviceKind::ALL.into_iter())
+}
+
+/// Checks that no device of these kinds has this explicit ID.
+fn check_unused(
+    spec: &VmSpec,
+    id: Option<&str>,
+    mut kinds: impl Iterator<Item = DeviceKind>,
+) -> Result<(), HotplugError> {
+    match id {
+        Some(id) if kinds.any(|kind| kind.ids(spec).contains(&Some(id))) => {
+            Err(HotplugError::Exists { id: id.to_owned() })
         }
         _ => Ok(()),
     }
-}
-
-/// Returns the position of an ID.
-fn find<'id>(
-    kind: &'static str,
-    id: &str,
-    known: impl Iterator<Item = &'id str> + Clone,
-) -> Result<usize, HotplugError> {
-    let position = known.clone().position(|known| known == id);
-    position.ok_or_else(|| HotplugError::NoDevice {
-        kind,
-        id: id.to_owned(),
-        known: super::list_of_ids(known),
-    })
 }

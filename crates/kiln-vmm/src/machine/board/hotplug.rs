@@ -24,7 +24,7 @@ use crate::machine::MachineError;
 const REMOVAL_DEADLINE: Duration = Duration::from_millis(100);
 
 /// A device in a slot.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SlotDevice {
     /// The virtio device at this position in the order of the spec.
     Virtio(usize),

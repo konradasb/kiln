@@ -249,7 +249,7 @@ fn a_device_of_the_host_can_be_added_and_removed() {
         wait_for_count(&socket, &identity, 1);
         let id = vm.call(|vm| vm.spec().host_devices[0].id.clone()).unwrap();
         assert_eq!(id, "host0");
-        vm.call(|vm| vm.request_host_device_removal("host0"))
+        vm.call(|vm| vm.request_removal(DeviceKind::Host, "host0"))
             .unwrap();
         wait_until(&vm, |vm| vm.spec().host_devices.is_empty());
         assert_eq!(count(&socket, &identity), 0);

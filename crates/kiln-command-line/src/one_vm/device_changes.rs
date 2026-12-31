@@ -224,9 +224,10 @@ impl OneVm {
     pub(super) fn request_removal(
         &mut self,
         name: &str,
-        request: impl FnOnce(&mut Vm) -> Result<(), HotplugError>,
+        kind: DeviceKind,
+        id: &str,
     ) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.operate(name, request)?;
+        self.operate(name, |vm| vm.request_removal(kind, id))?;
         self.named(name).map(document)
     }
 }

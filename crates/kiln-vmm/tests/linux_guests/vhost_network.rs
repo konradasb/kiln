@@ -11,7 +11,8 @@ use std::time::Duration;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{MemoryLoad, NetworkSpec, SerialOutput, VmSpec, VsockSpec};
 use kiln_vmm::{
-    Action, Child, ChildNetwork, ChildVsock, HotplugError, SavedVm, Tap, VhostFile, Vm, VmState,
+    Action, Child, ChildNetwork, ChildVsock, DeviceKind, HotplugError, SavedVm, Tap, VhostFile, Vm,
+    VmState,
 };
 use rustix::process::{Pid, getpid};
 
@@ -261,7 +262,8 @@ fn the_kernel_serves_a_card_that_a_running_guest_gets() {
     wait_for(&socket, has_card, "yes");
     ask(&socket, SET_ADDRESS);
     assert!(is_served_by_kernel(&listener, &socket));
-    vm.call(|vm| vm.request_network_removal("extra")).unwrap();
+    vm.call(|vm| vm.request_removal(DeviceKind::Network, "extra"))
+        .unwrap();
     wait_for(&socket, has_card, "no");
     vm.wait_until_no_networks();
 

@@ -41,7 +41,8 @@ impl ConfinedVm {
     /// Requests the removal of a disk, and waits until the guest has released it.
     #[track_caller]
     pub(crate) fn remove_disk(&self, id: &'static str) {
-        self.call(move |vm| vm.request_disk_removal(id)).unwrap();
+        self.call(move |vm| vm.request_removal(DeviceKind::Disk, id))
+            .unwrap();
         self.wait_for_disks(&["disk0"]);
     }
 
@@ -190,7 +191,7 @@ fn a_guest_uses_a_disk_while_it_has_it() {
     vm.call(|vm| {
         // A client can repeat a request.
         for _ in 0..3 {
-            vm.request_disk_removal("extra").unwrap();
+            vm.request_removal(DeviceKind::Disk, "extra").unwrap();
         }
     });
     vm.wait_for_disks(&["disk0", "last"]);
@@ -241,7 +242,8 @@ fn a_guest_uses_a_network_card_while_it_has_it() {
         let ping = "busybox ip address add 10.97.0.2/24 dev eth0; busybox ip link set eth0 up; \
                     busybox ping -c 1 -w 30 10.97.0.1 >/dev/null && echo answered";
         assert!(ask(&socket, ping).starts_with("answered"));
-        vm.call(|vm| vm.request_network_removal("extra")).unwrap();
+        vm.call(|vm| vm.request_removal(DeviceKind::Network, "extra"))
+            .unwrap();
         wait_for(&socket, "[ -e /sys/class/net/eth0 ] || echo no", "no");
         vm.wait_until_no_networks();
     }
@@ -288,7 +290,8 @@ fn a_reboot_completes_a_removal() {
     vm.add_disk("leaving", &leaving).unwrap();
     vm.add_disk("staying", &staying).unwrap();
     wait_for(&socket, LIST_DISKS, NO_DISKS);
-    vm.call(|vm| vm.request_disk_removal("leaving")).unwrap();
+    vm.call(|vm| vm.request_removal(DeviceKind::Disk, "leaving"))
+        .unwrap();
     assert_eq!(vm.disks(), ["disk0", "leaving", "staying"]);
     ask(&socket, "busybox reboot -f");
     let deadline = Instant::now() + PATIENCE;
@@ -300,7 +303,8 @@ fn a_reboot_completes_a_removal() {
     wait_for(&socket, &first_line("vdb"), "OTHER");
 
     // The same applies to a stop.
-    vm.call(|vm| vm.request_disk_removal("staying")).unwrap();
+    vm.call(|vm| vm.request_removal(DeviceKind::Disk, "staying"))
+        .unwrap();
     vm.call(|vm| {
         vm.kill();
         vm.act(Action::Start).unwrap();
@@ -334,7 +338,7 @@ fn a_snapshot_contains_devices_and_their_events() {
     let snapshot = saved.files();
     vm.call(|vm| {
         vm.save(snapshot).unwrap();
-        let refused = vm.request_disk_removal("extra").unwrap_err();
+        let refused = vm.request_removal(DeviceKind::Disk, "extra").unwrap_err();
         assert_eq!(refused.code(), ErrorCode::SnapshotInProgress);
     });
     vm.wait_for_snapshot();
@@ -396,7 +400,7 @@ fn a_child_can_release_the_devices_of_its_parent() {
             run: Box::new(|vm, mut files| {
                 let mut vm = vm.unwrap();
                 vm.act(Action::Resume).unwrap();
-                vm.request_disk_removal("extra").unwrap();
+                vm.request_removal(DeviceKind::Disk, "extra").unwrap();
                 // The parent closes the pipe after the disk has disappeared in the guest, which
                 // ejects it a moment later. This thread is not allowed to sleep.
                 let mut end = File::from(files.pop().unwrap());
@@ -456,7 +460,9 @@ fn invalid_changes_have_no_effect() {
     let refused = vm.add_disk("again", &disk).unwrap_err();
     assert_eq!(refused.code(), ErrorCode::DiskInUse);
     vm.remove_disk("extra");
-    let refused = vm.call(|vm| vm.request_disk_removal("extra")).unwrap_err();
+    let refused = vm
+        .call(|vm| vm.request_removal(DeviceKind::Disk, "extra"))
+        .unwrap_err();
     assert_eq!(refused.code(), ErrorCode::DeviceNotFound);
     assert!(refused.to_string().ends_with("it has `disk0`"));
 

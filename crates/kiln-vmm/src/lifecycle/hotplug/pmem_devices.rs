@@ -4,7 +4,7 @@ use std::os::fd::OwnedFd;
 
 use kiln_spec::PmemSpec;
 
-use super::{HotplugError, check_id, check_new, create, find, request_removal};
+use super::{HotplugError, check_id, check_new, create};
 use crate::Vm;
 
 impl Vm {
@@ -30,22 +30,5 @@ impl Vm {
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_pmem(spec, device, image))?;
         self.plug(device)
-    }
-
-    /// Requests the guest to release a pmem device, like [`Self::request_disk_removal`]. The image
-    /// is unlocked after the guest has released the device, and after other devices have used all
-    /// their buffers in the image. A forked child keeps an inherited image locked until its end.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not support hotplug, is neither running nor paused, or has no such
-    /// device.
-    pub fn request_pmem_removal(&mut self, id: &str) -> Result<(), HotplugError> {
-        self.check_hotplug()?;
-        let devices = self.spec.pmem.iter();
-        let ids = devices.map(|device| device.id.as_deref().unwrap_or_default());
-        let index = find("pmem device", id, ids)?;
-        let parts = self.parts().ok_or(HotplugError::Ended)?;
-        request_removal(|| parts.request_pmem_removal(index))
     }
 }

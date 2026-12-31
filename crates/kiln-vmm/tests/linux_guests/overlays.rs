@@ -9,7 +9,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::{
     DiskSpec, MemoryLoad, OnStop, SavedClock, SerialOutput, SpecOverrides, VmSpec, VsockSpec,
 };
-use kiln_vmm::{Action, MachineError, RestoreError, SavedVm, StopReason, Vm, VmState};
+use kiln_vmm::{Action, DeviceKind, MachineError, RestoreError, SavedVm, StopReason, Vm, VmState};
 use rustix::process::{Resource, Rlimit, Signal, getrlimit, setrlimit};
 use serde_json::json;
 use vmm_sys_util::signal::block_signal;
@@ -194,7 +194,7 @@ fn a_removed_disk_reports_lost_writes() {
     assert!(written.ends_with("exit 0\n"), "{written}");
     assert!(vm.lost_writes().is_empty());
     with_full_storage(|| {
-        vm.request_disk_removal("data").unwrap();
+        vm.request_removal(DeviceKind::Disk, "data").unwrap();
         wait_for_removal(&mut vm);
     });
     check_lost_writes(&vm);
@@ -204,7 +204,7 @@ fn a_removed_disk_reports_lost_writes() {
     assert!(vm.lost_writes().is_empty());
     wait_for(socket.path(), "ls /dev/vdb", "/dev/vdb");
     ask(socket.path(), &write("written"));
-    vm.request_disk_removal("data").unwrap();
+    vm.request_removal(DeviceKind::Disk, "data").unwrap();
     wait_for_removal(&mut vm);
     assert!(vm.lost_writes().is_empty());
 
@@ -215,7 +215,7 @@ fn a_removed_disk_reports_lost_writes() {
     let written = "echo another | busybox dd of=/dev/vdb bs=512 seek=1024 conv=sync oflag=direct";
     ask(socket.path(), written);
     vm.act(Action::Pause).unwrap();
-    vm.request_disk_removal("data").unwrap();
+    vm.request_removal(DeviceKind::Disk, "data").unwrap();
     with_full_storage(|| vm.kill());
     assert_eq!(vm.spec().disks.len(), 1);
     check_lost_writes(&vm);

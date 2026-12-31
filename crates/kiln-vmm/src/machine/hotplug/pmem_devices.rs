@@ -12,7 +12,6 @@ use kiln_image::Image;
 use kiln_memory::AttachedFile;
 use kiln_spec::{PmemSpec, VmSpec};
 
-use crate::machine::board::SlotDevice;
 use crate::machine::hotplug::UnpluggedDevice;
 use crate::machine::pmem_files::{attach_image, image_in_file};
 use crate::machine::{MachineError, Parts};
@@ -47,18 +46,6 @@ impl Parts {
             position,
             image: Some(attached),
         })
-    }
-
-    /// Requests the guest to release a pmem device.
-    pub(crate) fn request_pmem_removal(&self, index: usize) -> Result<(), MachineError> {
-        let position = self.first_pmem().saturating_add(index);
-        self.board.request_removal(SlotDevice::Virtio(position))
-    }
-
-    /// Returns the position of the first pmem device in the order of the spec.
-    pub(super) fn first_pmem(&self) -> usize {
-        let count = self.board.virtio_count();
-        count.saturating_sub(self.spec.pmem.len())
     }
 
     /// Removes an image from the guest memory. The vCPUs, vhost-net and the back ends of vhost-user

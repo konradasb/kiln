@@ -2,7 +2,7 @@
 
 use kiln_spec::VhostUserSpec;
 
-use super::{HotplugError, check_id, check_new, create, find, request_removal};
+use super::{HotplugError, check_id, check_new, create};
 use crate::{BackEndFiles, Vm};
 
 impl Vm {
@@ -32,21 +32,5 @@ impl Vm {
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
         let device = create(|| parts.create_vhost_user(spec, device, back_end))?;
         self.plug(device)
-    }
-
-    /// Requests the guest to release a vhost-user device, like [`Self::request_disk_removal`]. The
-    /// connection to the back end is closed after the guest has released the device.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not support hotplug, is neither running nor paused, or has no such
-    /// device.
-    pub fn request_vhost_user_removal(&mut self, id: &str) -> Result<(), HotplugError> {
-        self.check_hotplug()?;
-        let devices = self.spec.vhost_user.iter();
-        let ids = devices.map(|device| device.id.as_deref().unwrap_or_default());
-        let index = find("vhost-user device", id, ids)?;
-        let parts = self.parts().ok_or(HotplugError::Ended)?;
-        request_removal(|| parts.request_vhost_user_removal(index))
     }
 }

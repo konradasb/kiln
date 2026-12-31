@@ -53,7 +53,7 @@ pub(crate) fn connect(path: &Path) -> UnixStream {
 /// Requests the removal of the added device, and waits until the guest has released it.
 #[track_caller]
 fn remove(vm: &ConfinedVm) {
-    vm.call(|vm| vm.request_vhost_user_removal("extra"))
+    vm.call(|vm| vm.request_removal(DeviceKind::VhostUser, "extra"))
         .unwrap();
     let deadline = Instant::now() + PATIENCE;
     while !vm.call(|vm| vm.spec().vhost_user.is_empty()) {

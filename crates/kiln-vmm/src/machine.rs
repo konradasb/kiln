@@ -75,7 +75,7 @@ pub use host_hypervisor::open_hypervisor;
 pub use host_support::HostFeature;
 pub(crate) use host_support::{check_features, check_interrupt_state, check_spec};
 pub use hotplug::BackEndFiles;
-pub(crate) use hotplug::UnpluggedDevice;
+pub(crate) use hotplug::{RemovableDevice, UnpluggedDevice};
 pub(crate) use image_check::check_images;
 pub(crate) use io_devices::IoDevices;
 pub(crate) use layer_merge::LayerMerge;

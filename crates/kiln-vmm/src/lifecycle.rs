@@ -54,7 +54,7 @@ pub use disk_sizes::ResizeDiskError;
 pub use forking::{ForkError, Forked};
 pub use guest_connections::GuestConnectionError;
 pub use guest_resources::{BalloonState, GuestResourceError, NewSizes};
-pub use hotplug::{DeviceChange, DeviceKind, HotplugError, PlugChange};
+pub use hotplug::{DeviceChange, HotplugError, PlugChange};
 pub use limits::{LimitError, Limited};
 pub(crate) use merged_layers::replace_lowest_layers;
 pub use merged_layers::{MergedLayer, MergedLayerError};

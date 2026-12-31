@@ -11,7 +11,9 @@ use kiln_api::{
     VmService, WorkingSet,
 };
 use kiln_error_codes::ErrorCode;
-use kiln_vmm::{Action, ConsoleClient, DebuggerClient, SnapshotError, Urgency, Vm, VmState};
+use kiln_vmm::{
+    Action, ConsoleClient, DebuggerClient, DeviceKind, SnapshotError, Urgency, Vm, VmState,
+};
 
 use super::documents::{document, working_set_document};
 use super::migration::migration_target;
@@ -150,11 +152,11 @@ impl VmService for OneVm {
     }
 
     fn remove_disk(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.request_removal(name, |vm| vm.request_disk_removal(id))
+        self.request_removal(name, DeviceKind::Disk, id)
     }
 
     fn remove_network(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.request_removal(name, |vm| vm.request_network_removal(id))
+        self.request_removal(name, DeviceKind::Network, id)
     }
 
     fn add_share(
@@ -166,7 +168,7 @@ impl VmService for OneVm {
     }
 
     fn remove_share(&mut self, name: &str, tag: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.request_removal(name, |vm| vm.request_share_removal(tag))
+        self.request_removal(name, DeviceKind::Share, tag)
     }
 
     fn add_vhost_user(
@@ -178,7 +180,7 @@ impl VmService for OneVm {
     }
 
     fn remove_vhost_user(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.request_removal(name, |vm| vm.request_vhost_user_removal(id))
+        self.request_removal(name, DeviceKind::VhostUser, id)
     }
 
     fn add_pmem(&mut self, name: &str, device: AddPmem<OwnedFd>) -> Result<Creation, Box<Problem>> {
@@ -186,7 +188,7 @@ impl VmService for OneVm {
     }
 
     fn remove_pmem(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.request_removal(name, |vm| vm.request_pmem_removal(id))
+        self.request_removal(name, DeviceKind::Pmem, id)
     }
 
     fn add_host_device(
@@ -198,7 +200,7 @@ impl VmService for OneVm {
     }
 
     fn remove_host_device(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
-        self.request_removal(name, |vm| vm.request_host_device_removal(id))
+        self.request_removal(name, DeviceKind::Host, id)
     }
 
     fn metrics(&self) -> String {

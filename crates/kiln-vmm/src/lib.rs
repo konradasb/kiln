@@ -3,6 +3,7 @@
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 mod console;
+mod device_kind;
 mod devices;
 mod disk_images;
 mod disk_layers;
@@ -26,6 +27,7 @@ use linux as system;
 use macos as system;
 
 pub use console::{AttachError, ConsoleClient, ConsoleFiles, ConsoleOutput};
+pub use device_kind::DeviceKind;
 pub use devices::Devices;
 pub use disk_images::{ImageFileError, convert_image, inspect_image};
 pub use disk_layers::{MergeError, merge_layers};
@@ -45,8 +47,8 @@ pub use kiln_user_network::{
 pub use kiln_vhost::{VhostError, VhostFile};
 pub use kiln_vsock::{GuestCid, VsockActivity};
 pub use lifecycle::{
-    Action, ActionError, BalloonState, DebuggerClient, DebuggerError, DeviceChange, DeviceKind,
-    ForkError, Forked, GuestConnectionError, GuestResourceError, HotplugError, LimitError, Limited,
+    Action, ActionError, BalloonState, DebuggerClient, DebuggerError, DeviceChange, ForkError,
+    Forked, GuestConnectionError, GuestResourceError, HotplugError, LimitError, Limited,
     MergedLayer, MergedLayerError, MetadataError, NewSizes, PlugChange, ReachError,
     ResizeDiskError, Stop, StopReason, Vm, VmActivity, VmState, random_name,
 };

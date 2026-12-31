@@ -15,6 +15,7 @@ use std::sync::Arc;
 use kiln_block::Block;
 
 use super::RemovableDevice;
+use crate::DeviceKind;
 use crate::machine::Parts;
 use crate::machine::board::SlotDevice;
 
@@ -48,7 +49,7 @@ impl Parts {
             }
         };
         let mut ejected = self.board.take_ejected();
-        ejected.retain(|device| self.removable_device(*device).is_some());
+        ejected.retain(|device| self.positions().device_at(*device).is_some());
         let disks = ejected
             .iter()
             .filter_map(|device| self.ejected_disk(*device));
@@ -91,9 +92,8 @@ impl Parts {
 
     /// Returns the disk that is this device, if the device is one.
     fn ejected_disk(&self, device: SlotDevice) -> Option<&Arc<Block>> {
-        match self.removable_device(device)? {
-            RemovableDevice::Disk(index) => self.io_devices.disks.get(index),
-            _ => None,
-        }
+        let RemovableDevice { kind, index } = self.positions().device_at(device)?;
+        let disk = self.io_devices.disks.get(index);
+        disk.filter(|_| kind == DeviceKind::Disk)
     }
 }

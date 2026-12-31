@@ -15,7 +15,8 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::{DiskSpec, NetworkSpec, RateLimitSpec, SpecOverrides, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{
-    Action, ArrivingVm, Limited, MigrationTarget, Provisions, RestoreError, StopReason, Vm, VmState,
+    Action, ArrivingVm, DeviceKind, Limited, MigrationTarget, Provisions, RestoreError, StopReason,
+    Vm, VmState,
 };
 use serde_json::{Value, json};
 
@@ -136,7 +137,7 @@ fn a_guest_moves_while_its_devices_change() {
     wait_for(&first, LIST_DISKS, "vdb\nvdc\n");
 
     // This thread processes the release only during the migration, so the outline has the disk.
-    source.request_disk_removal("disk1").unwrap();
+    source.request_removal(DeviceKind::Disk, "disk1").unwrap();
     wait_for(&first, LIST_DISKS, "vdc\n");
     // The guest ejects the device a moment after its driver has released the disk.
     ask(&first, "busybox sleep 1");

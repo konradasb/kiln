@@ -14,6 +14,7 @@ use kiln_spec::DiskSpec;
 use kiln_vhost_user::VhostUser;
 
 use super::{EjectedDisks, RemovableDevice};
+use crate::DeviceKind;
 use crate::machine::board::{SlotDevice, SlotlessDevice};
 use crate::machine::loader::EndOfWrites;
 use crate::machine::parts::last_writes_lost;
@@ -96,10 +97,10 @@ impl Parts {
     /// The guest can run before the end of the removal. The writes to the overlays begin here,
     /// because the machine may no longer exist after an attempt to resume it.
     pub(crate) fn unplug(&mut self, mut devices: Vec<SlotDevice>) -> Removal {
-        devices.retain(|device| self.removable_device(*device).is_some());
+        devices.retain(|device| self.positions().device_at(*device).is_some());
         let deadline = self.board.begin_unplug(&devices);
         let removed = devices.into_iter().filter_map(|device| {
-            let removable = self.removable_device(device)?;
+            let removable = self.positions().device_at(device)?;
             let position = match device {
                 SlotDevice::Virtio(position) => position,
                 SlotDevice::Host(index) => {
@@ -158,36 +159,37 @@ impl Parts {
         let mut disk = None;
         let mut image = None;
         let mut back_end = None;
-        match device {
-            RemovableDevice::Disk(index) => {
+        let RemovableDevice { kind, index } = device;
+        match kind {
+            DeviceKind::Disk => {
                 let spec = self.spec.disks.remove(index);
                 disk = Some((self.io_devices.disks.remove(index), spec));
                 if index < self.earlier_disk_changes.len() {
                     self.earlier_disk_changes.remove(index);
                 }
             }
-            RemovableDevice::Network(index) => {
+            DeviceKind::Network => {
                 let card = self.spec.networks.remove(index);
                 drop(self.io_devices.networks.remove(index));
                 let id = card.id.unwrap_or_default();
                 self.host_rules.remove(&id);
                 self.addresses.remove(&id);
             }
-            RemovableDevice::Share(index) => {
+            DeviceKind::Share => {
                 self.spec.shares.remove(index);
                 // The file server exits when its connection is closed.
                 drop(self.io_devices.shares.remove(index));
             }
-            RemovableDevice::VhostUser(index) => {
+            DeviceKind::VhostUser => {
                 self.spec.vhost_user.remove(index);
                 back_end = Some(self.io_devices.back_ends.remove(index));
             }
-            RemovableDevice::Pmem(index) => {
+            DeviceKind::Pmem => {
                 self.spec.pmem.remove(index);
                 drop(self.io_devices.pmem.remove(index));
                 image = self.detach_image(index);
             }
-            RemovableDevice::Host(index) => {
+            DeviceKind::Host => {
                 self.spec.host_devices.remove(index);
             }
         }
