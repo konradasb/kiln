@@ -7,17 +7,17 @@
 //! the temporary overlay of a VM in the foreground. A stream has no place for the initramfs.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::iter;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use kiln_image_store::ImageStore;
+use kiln_snapshot::{FileError, add_file};
 use kiln_spec::{SpecOverrides, VmSpec};
 use rustix::fs::OFlags;
 
 use super::VmFiles;
-use super::vm_files::write_private;
 use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::image;
@@ -148,23 +148,34 @@ impl InitramfsCopy {
     /// Adds the initramfs to the new snapshot in `directory`. The snapshot must remain after a
     /// failure, because the next incremental one can only have this parent.
     pub(crate) fn write_to(&self, directory: &Path) -> Result<(), Failure> {
-        let path = directory.join(SAVED_INITRAMFS);
-        write_private(&path, &self.content).map_err(|error| Failure {
+        add_initramfs(directory, &self.content).map_err(|error| Failure {
             fix: Some(format!(
                 "the rest of the snapshot is complete, so copy {} to {}",
                 self.original.display(),
-                path.display()
+                directory.join(SAVED_INITRAMFS).display()
             )),
             ..not_added(&error)
         })
     }
 }
 
+/// Adds an initramfs to the snapshot in a directory. Like the rest of the snapshot, the file
+/// survives a power failure of the host.
+fn add_initramfs(directory: &Path, content: &[u8]) -> io::Result<()> {
+    let write = |mut file: &File| {
+        file.write_all(content).map_err(|source| FileError {
+            path: directory.join(SAVED_INITRAMFS),
+            source,
+        })
+    };
+    add_file(directory, SAVED_INITRAMFS, write).map_err(|error| error.source)
+}
+
 /// Adds the initramfs in the snapshot `from`, if there is one, to the merged snapshot in `to`.
 pub(crate) fn copy_saved_initramfs(from: &Path, to: &Path) -> Result<(), Failure> {
     let content = read_if_present(&from.join(SAVED_INITRAMFS));
     let copied = content.and_then(|content| match content {
-        Some(content) => write_private(&to.join(SAVED_INITRAMFS), &content),
+        Some(content) => add_initramfs(to, &content),
         None => Ok(()),
     });
     copied.map_err(|error| not_added(&error))
@@ -376,6 +387,23 @@ mod tests {
         fs::remove_file(files.initramfs()).unwrap();
         fs::create_dir(files.initramfs()).unwrap();
         assert!(InitramfsCopy::read(&spec, &store).is_err());
+    }
+
+    #[test]
+    fn an_interrupted_addition_does_not_prevent_another() {
+        let directory = TestDirectory::new("interrupted");
+        let [from, to] = ["from", "to"].map(|name| directory.join(name));
+        for snapshot in [&from, &to] {
+            fs::create_dir(snapshot).unwrap();
+        }
+        fs::write(from.join(SAVED_INITRAMFS), "agent").unwrap();
+        // The command was killed during an earlier attempt.
+        fs::write(to.join(format!("{SAVED_INITRAMFS}.unfinished")), "ag").unwrap();
+        copy_saved_initramfs(&from, &to).unwrap();
+        let names = fs::read_dir(&to).unwrap();
+        let names: Vec<_> = names.map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names, [SAVED_INITRAMFS]);
+        assert_eq!(fs::read(to.join(SAVED_INITRAMFS)).unwrap(), b"agent");
     }
 
     #[test]

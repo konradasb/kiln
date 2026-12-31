@@ -62,10 +62,8 @@ impl SnapshotDirectory {
             Some(parent) if parent != Path::new("") => parent,
             _ => Path::new("."),
         };
-        for directory in [path, parent] {
-            let synced = File::open(directory).and_then(|directory| directory.sync_all());
-            synced.map_err(of_file(directory))?;
-        }
+        sync_entries(path)?;
+        sync_entries(parent)?;
         Ok(directory)
     }
 
@@ -112,11 +110,11 @@ impl SnapshotDirectory {
 }
 
 /// Adds a file to the directory of an existing snapshot. The file appears atomically, with its
-/// complete content.
+/// complete content, and is durable when this function returns.
 ///
 /// # Errors
 ///
-/// Fails if the file cannot be created or synced, or if `write` fails.
+/// Fails if the file or its directory entry cannot be created or synced, or if `write` fails.
 pub fn add_file<T, E: From<FileError>>(
     directory: &Path,
     name: &str,
@@ -139,12 +137,19 @@ pub fn add_file<T, E: From<FileError>>(
         let synced = file.sync_all();
         synced.map_err(of_file(&unfinished))?;
         fs::rename(&unfinished, &path).map_err(of_file(&path))?;
+        sync_entries(directory)?;
         Ok(written)
     });
     written.inspect_err(|_| {
         // A failure is harmless, because the next attempt removes the file.
         let _ = fs::remove_file(&unfinished);
     })
+}
+
+/// Makes the names of the files in a directory durable.
+fn sync_entries(directory: &Path) -> Result<(), FileError> {
+    let synced = File::open(directory).and_then(|directory| directory.sync_all());
+    synced.map_err(of_file(directory))
 }
 
 impl Drop for SnapshotDirectory {

@@ -940,6 +940,11 @@ the release page on GitHub shows this text.
   memory. Previously, the command failed after 30 s, but the VM could add the device later, and lost it
   at its next start.
 - Several `kiln device add` commands at the same time choose different IDs for their devices.
-- Ctrl-C during `kiln run --detach`, `kiln create` or `kiln snapshot restore` either removes the new VM
-  or prints its name first. Previously, a VM could remain whose name the user did not know. A VM that
-  cannot start is removed too.
+- Ctrl-C during `kiln run --detach`, `kiln create` or `kiln snapshot restore` either removes the new
+  VM or prints its name first. Previously, a VM could remain whose name the user did not know. A VM
+  that cannot start is removed too.
+- A snapshot of a VM from a container image is durable with its initramfs when `kiln snapshot
+  create` or `kiln snapshot merge` ends. Previously, a power failure of the host could empty this
+  file, and a restored VM could then not start again after a stop.
+- A sparse file in a layer always gets its own name. Previously, it could get the placeholder name
+  that GNU tar stores for programs without support for sparse files.

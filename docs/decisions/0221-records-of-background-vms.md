@@ -70,7 +70,8 @@ A VM that `kiln run` runs in the foreground has no record, because it ends with 
 
 - Kiln does not wait for the disk after it has written a new record, because a fork into many VMs
   would multiply this wait. If the host loses power within seconds after the creation of a VM, the
-  record can be missing or empty. A replaced record is durable.
+  record can be missing or empty. A replaced record is durable. The same applies to the initramfs
+  of a new VM from a container image, without which the VM cannot start again.
 - VMs from earlier versions of Kiln have no record until `kiln start` creates their process again.
 - After a restart, the stop reason of every VM is `failed`, even if its guest had shut down before.
 - A file that was passed as a descriptor (`/dev/fd/N`) no longer exists, so `kiln start` fails.
