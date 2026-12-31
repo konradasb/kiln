@@ -1,7 +1,7 @@
 //! Tests of `kiln exec` and `kiln cp` with the guest agent.
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::{Command, Stdio};
 
@@ -235,6 +235,30 @@ fn a_missing_agent_is_reported() {
     user.run_script(&["run", "--detach"], "alone", "sleep 1000");
     user.expect_failure(&["exec", "alone", "--", "true"], 125, "--vsock");
     user.expect_failure(&["exec", "nobody", "--", "true"], 125, "KILN-E03");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn many_commands_run_at_once() {
+    let user = user_with_agent();
+    let limit = script(&user, "ulimit -Sn");
+    assert_eq!(limit, "1024\n");
+    // Their descriptors in the agent exceed this limit.
+    let mut commands = Vec::new();
+    for _ in 0..180 {
+        let mut command = user.command(&["exec", "web", "--", "sh", "-c", "echo ready; read end"]);
+        let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let mut line = [0; 6];
+        let started = child.stdout.as_mut().unwrap().read_exact(&mut line);
+        started.unwrap_or_else(|_| panic!("only {} commands run", commands.len()));
+        commands.push(child);
+    }
+    for child in &mut commands {
+        // The end of its input ends each command.
+        drop(child.stdin.take());
+        child.wait().unwrap();
+    }
 }
 
 #[test]

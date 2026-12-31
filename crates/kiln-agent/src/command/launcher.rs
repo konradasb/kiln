@@ -21,6 +21,7 @@ use rustix::process::{Gid, Uid, ioctl_tiocsctty, setsid};
 use rustix::thread::{set_thread_groups, set_thread_res_gid, set_thread_res_uid};
 
 use crate::accounts::{Account, id_of};
+use crate::open_files;
 
 /// The first argument of a launcher process.
 pub(crate) const WORD: &str = "become-command";
@@ -36,6 +37,9 @@ const WITH_TERMINAL: &str = "terminal";
 
 /// The argument for a command without a terminal.
 const WITHOUT_TERMINAL: &str = "pipes";
+
+/// The argument for a command without a limit for its open files.
+const UNLIMITED: &str = "unlimited";
 
 /// The parameters of a launcher process.
 #[derive(Debug)]
@@ -65,6 +69,10 @@ impl Launch<'_> {
             .args([WORD, terminal])
             .args([self.account.user, self.account.group].map(|id| id.to_string()))
             .arg(groups.join(","))
+            .arg(
+                open_files::limit_of_commands()
+                    .map_or(UNLIMITED.to_owned(), |limit| limit.to_string()),
+            )
             .args([self.directory, &self.path])
             .arg(&self.command.program)
             .args(&self.command.arguments)
@@ -90,12 +98,14 @@ fn prepare(mut arguments: impl Iterator<Item = OsString>) -> io::Result<process:
     let mut next = || arguments.next().ok_or(io::ErrorKind::InvalidInput);
     let has_terminal = next()? == WITH_TERMINAL;
     let (user, group, groups) = (number(&next()?)?, number(&next()?)?, next()?);
+    let open_files = next()?;
     let (directory, path, name) = (next()?, next()?, next()?);
     let groups = groups.to_str().unwrap_or_default().split(',');
     let groups: Result<Vec<_>, io::Error> = groups
         .map(|group| number(group.as_ref()).map(Gid::from_raw))
         .collect();
 
+    open_files::restore(limit(&open_files)?)?;
     // In its own process group, all processes of the command receive its signals.
     setsid()?;
     if has_terminal {
@@ -145,6 +155,17 @@ fn give_streams_to(user: Uid) {
 fn number(text: &std::ffi::OsStr) -> io::Result<u32> {
     let number = text.to_str().and_then(id_of);
     number.ok_or_else(|| io::ErrorKind::InvalidInput.into())
+}
+
+/// Parses the limit for open files. Returns `None` if there is none.
+fn limit(text: &std::ffi::OsStr) -> io::Result<Option<u64>> {
+    if text == UNLIMITED {
+        return Ok(None);
+    }
+    let limit = text.to_str().and_then(|text| text.parse().ok());
+    limit
+        .map(Some)
+        .ok_or_else(|| io::ErrorKind::InvalidInput.into())
 }
 
 /// Adds the failed action to an error.

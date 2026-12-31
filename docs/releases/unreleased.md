@@ -1088,3 +1088,5 @@ the release page on GitHub shows this text.
 - The guest agent refuses the user and group ID 4294967295, which Linux does not support.
 - `kiln exec --directory` with a relative path runs a program with a relative path, too. Both are
   relative to the root directory of the guest.
+- The guest agent supports 256 commands at once, as documented. Before, it had too many open files at
+  about 170 commands.

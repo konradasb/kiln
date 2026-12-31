@@ -29,6 +29,7 @@ use crate::accounts::Account;
 use crate::command::launcher::{Launch, NOT_STARTED};
 use crate::command::session::{Peers, Role, Session};
 use crate::command::{DEFAULT_PATH, find_program};
+use crate::open_files;
 use crate::server::{self, Services};
 use crate::service::{self, ServiceError};
 
@@ -67,6 +68,7 @@ pub(crate) fn run() -> ExitCode {
 
 /// Serves the host, and runs the program until it ends.
 fn supervise(guest: &GuestConfiguration) -> io::Result<ExitCode> {
+    open_files::raise();
     let (entrance, arrivals) = clients::queue(guest.start)?;
     let services = Services {
         environment: guest.program.environment.clone(),

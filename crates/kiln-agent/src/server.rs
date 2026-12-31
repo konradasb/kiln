@@ -12,7 +12,7 @@ use kiln_agent_protocol::PORT;
 use vsock::{VMADDR_CID_ANY, VMADDR_CID_HOST, VsockListener, VsockStream};
 
 use crate::init::clients::Entrance;
-use crate::service;
+use crate::{open_files, service};
 
 /// The maximum number of simultaneous connections. Each has a thread, and possibly a process.
 const MAX_CONNECTIONS: usize = 256;
@@ -31,6 +31,7 @@ pub(crate) struct Services {
 
 /// Runs the agent as a service of the guest. Returns only after an error.
 pub(crate) fn run() -> io::Error {
+    open_files::raise();
     match listen() {
         Ok(listener) => serve(&listener, Services::default()),
         Err(error) => error,

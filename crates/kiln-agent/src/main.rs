@@ -20,6 +20,8 @@ mod files;
 #[cfg(target_os = "linux")]
 mod init;
 #[cfg(target_os = "linux")]
+mod open_files;
+#[cfg(target_os = "linux")]
 mod processors;
 #[cfg(target_os = "linux")]
 mod server;
