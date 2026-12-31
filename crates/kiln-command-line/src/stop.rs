@@ -9,7 +9,6 @@ use kiln_error_codes::ErrorCode;
 
 use crate::Error;
 use crate::change_state::Names;
-use crate::concurrent_operations::for_all;
 use crate::diagnostics::tell;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
@@ -52,70 +51,60 @@ impl Stop {
         if self.force {
             return self.names.for_each(|vm| vm.client().stop());
         }
-        let own_timeout = self.timeout.map(u64::from).map(Duration::from_secs);
-        let (vms, mut failures) = self.names.try_each(|vm| ask_to_stop(vm, own_timeout));
-        failures.extend(wait_until_stopped(vms));
-        Error::unless_empty(failures)
+        let timeout = self.timeout.map(u64::from).map(Duration::from_secs);
+        // A VM that does not respond must not delay the requests to the others.
+        self.names.for_each_at_once(|vm| shut_down(vm, timeout))
     }
 }
 
-/// The time that a guest has for its shutdown.
-#[derive(Clone, Copy, Debug)]
-struct TimeLimit {
-    /// The time at which the VM accepted the request. A busy process accepts it late, and its guest
-    /// must not lose this time.
-    requested: Instant,
-    /// The duration.
-    duration: Duration,
-}
-
-/// Waits until all VMs have stopped, and kills those whose time limit has passed. Returns the
-/// failures.
-fn wait_until_stopped(mut vms: Vec<(NamedVm, TimeLimit)>) -> Vec<Failure> {
-    let mut failures = Vec::new();
-    let mut requested = Instant::now();
-    loop {
-        vms.retain(|(vm, _)| !vm.has_stopped());
-        let (overdue, others) = vms
-            .into_iter()
-            .partition::<Vec<_>, _>(|(_, limit)| limit.requested.elapsed() >= limit.duration);
-        vms = others;
-        failures.extend(
-            for_all(&overdue, |(vm, limit)| kill(vm, limit.duration))
-                .into_iter()
-                .flatten(),
-        );
-        if vms.is_empty() {
-            return failures;
+/// Shuts a VM down, and kills it after a time limit. Without a `timeout`, the limit is that in the
+/// spec of the VM.
+fn shut_down(vm: &NamedVm, timeout: Option<Duration>) -> Result<(), Failure> {
+    let timeout = ask_to_stop(vm, timeout)?;
+    // A busy process accepts the request late, and its guest must not lose this time.
+    let started = Instant::now();
+    let mut requested = started;
+    while !vm.has_stopped() {
+        if started.elapsed() >= timeout {
+            return kill(vm, timeout);
         }
         if requested.elapsed() >= REPEAT_INTERVAL {
             requested = Instant::now();
-            for_all(&vms, |(vm, _)| {
-                if let Err(failure) = vm.client().shut_down() {
-                    log::debug!("cannot repeat the request: {}", failure.detail);
-                }
-            });
+            if let Err(failure) = vm.client().shut_down() {
+                log::debug!("cannot repeat the request: {}", failure.detail);
+            }
         }
         thread::sleep(INTERVAL);
     }
+    Ok(())
 }
 
-/// Kills a VM whose guest did not shut down in time. Returns the failure.
-fn kill(vm: &NamedVm, timeout: Duration) -> Option<Failure> {
-    let name = vm.label();
+/// Kills a VM whose guest did not shut down in time.
+fn kill(vm: &NamedVm, timeout: Duration) -> Result<(), Failure> {
     let seconds = timeout.as_secs_f64();
-    tell(format_args!(
-        "`{name}` did not shut down within {seconds} s, and was killed"
-    ));
-    let failure = vm.client().stop().err()?;
-    Some(failure.about(name))
+    let late = format!("`{}` did not shut down within {seconds} s", vm.label());
+    vm.client().stop().map_err(|failure| Failure {
+        detail: format!("{late}, and was not killed: {}", failure.detail),
+        ..failure
+    })?;
+    tell(format_args!("{late}, and was killed"));
+    Ok(())
 }
 
-/// Requests the shutdown of a guest, if it is running. Without a `timeout`, the time limit is that
-/// in the spec of the VM.
-fn ask_to_stop(vm: &NamedVm, timeout: Option<Duration>) -> Result<TimeLimit, Failure> {
+/// Requests the shutdown of a guest, if it is running. Returns the time limit, which is that in the
+/// spec of the VM without a `timeout`.
+fn ask_to_stop(vm: &NamedVm, timeout: Option<Duration>) -> Result<Duration, Failure> {
     let description = vm.vm()?;
-    let result = match description.state {
+    let timeout = match (timeout, vm) {
+        (Some(timeout), _) => timeout,
+        // The process of the VM could prolong its own life.
+        (None, NamedVm::Background(vm)) => {
+            let recorded = vm.directory().read_vm()?;
+            recorded.spec.lifecycle.shutdown_timeout()
+        }
+        (None, NamedVm::Remote(_)) => description.spec.lifecycle.shutdown_timeout(),
+    };
+    match description.state {
         // The guest has not started, so no data can be lost.
         VmState::Created => vm.client().stop(),
         VmState::Paused => {
@@ -129,29 +118,37 @@ fn ask_to_stop(vm: &NamedVm, timeout: Option<Duration>) -> Result<TimeLimit, Fai
             })
         }
         VmState::Running | VmState::Stopped => vm.client().shut_down(),
-    };
-    result.map(|()| TimeLimit {
-        requested: Instant::now(),
-        duration: timeout.unwrap_or_else(|| description.spec.lifecycle.shutdown_timeout()),
-    })
+    }?;
+    Ok(timeout)
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
-    use std::{env, fs, process};
 
+    use kiln_api::Vm;
     use kiln_sdk::Client;
+    use kiln_test_files::TestDirectory;
+    use serde_json::json;
 
     use super::*;
+    use crate::background::BackgroundVm;
+    use crate::background::tests::running_vm;
+    use crate::runtime_directory::RuntimeDirectory;
     use crate::vm_client::VmClient;
 
-    /// Serves a VM whose process needs longer for its first response than the guest has for its
-    /// shutdown. The guest shuts down shortly after the request. Returns the requests.
-    fn serve_busy_vm(listener: &UnixListener) -> Vec<String> {
+    /// Returns the description of a running VM with this time limit for a shutdown.
+    fn vm_with_timeout(shutdown_timeout_ms: u32) -> Vm {
+        let lifecycle = json!({ "shutdown_timeout_ms": shutdown_timeout_ms });
+        running_vm(serde_json::from_value(json!({ "lifecycle": lifecycle })).unwrap())
+    }
+
+    /// Serves this VM until it has received a request for which `ends` is true, and returns the
+    /// requests. The first response takes some time.
+    fn serve(listener: &UnixListener, mut vm: Vm, ends: impl Fn(&[String]) -> bool) -> Vec<String> {
         let mut requests = Vec::new();
-        loop {
+        while vm.state != VmState::Stopped {
             let (stream, _) = listener.accept().unwrap();
             let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
             let request = lines.next().unwrap();
@@ -160,42 +157,52 @@ mod tests {
                 thread::sleep(Duration::from_millis(700));
             }
             requests.push(request);
-            let state = if requests.len() < 4 {
-                "running"
-            } else {
-                "stopped"
-            };
-            let document = format!(
-                r#"{{"name":"web","state":"{state}","process":{{"id":1}},
-                    "spec":{{"lifecycle":{{"shutdown_timeout_ms":600}}}}}}"#
-            );
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-                document.len()
-            );
-            (&stream).write_all((head + &document).as_bytes()).unwrap();
-            if state == "stopped" {
-                return requests;
+            if ends(&requests) {
+                vm.state = VmState::Stopped;
             }
+            let document = serde_json::to_string(&vm).unwrap();
+            let length = document.len();
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+            (&stream).write_all((head + &document).as_bytes()).unwrap();
         }
+        requests
     }
 
+    /// The process needs longer for its first response than the guest has for its shutdown.
     #[test]
     fn a_busy_process_does_not_shorten_the_shutdown() {
-        let path = env::temp_dir().join(format!("kiln-stop-{}", process::id()));
+        let files = TestDirectory::new("busy-process");
+        let path = files.join("api");
         let listener = UnixListener::bind(&path).unwrap();
-        let server = thread::spawn(move || serve_busy_vm(&listener));
+        let server = thread::spawn(move || {
+            let requests = |requests: &[String]| requests.len() == 4;
+            serve(&listener, vm_with_timeout(600), requests)
+        });
         let client = VmClient::new(Client::new(&path), "web".into(), "web".into());
-        let vm = NamedVm::Remote(client);
-        let limit = ask_to_stop(&vm, None).unwrap();
-        assert!(wait_until_stopped(vec![(vm, limit)]).is_empty());
-        fs::remove_file(path).unwrap();
+        shut_down(&NamedVm::Remote(client), None).unwrap();
         let requests = server.join().unwrap();
         assert!(requests[1].contains("shutdown"), "{requests:?}");
         // The others only ask for the state.
-        assert!(
-            requests[2..].iter().all(|line| line.starts_with("GET")),
-            "{requests:?}"
-        );
+        let mut others = requests[2..].iter();
+        assert!(others.all(|line| line.starts_with("GET")), "{requests:?}");
+    }
+
+    #[test]
+    fn the_process_of_a_vm_cannot_prolong_the_shutdown() {
+        let files = TestDirectory::new("prolonged-shutdown");
+        let directory = RuntimeDirectory::at(files.to_path_buf()).vm("web");
+        let claim = directory.clone().claim().unwrap();
+        directory.write_vm(&vm_with_timeout(1500)).unwrap();
+        let listener = UnixListener::bind(directory.api_socket()).unwrap();
+        let server = thread::spawn(move || {
+            let is_killed = |requests: &[String]| requests.last().unwrap().contains("/stop");
+            serve(&listener, vm_with_timeout(u32::MAX), is_killed)
+        });
+        let vm = NamedVm::Background(BackgroundVm::new(directory));
+        shut_down(&vm, None).unwrap();
+        let requests = server.join().unwrap();
+        let requested = requests.iter().filter(|line| line.contains("/shutdown"));
+        assert_eq!(requested.count(), 2, "{requests:?}");
+        drop(claim);
     }
 }

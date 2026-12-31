@@ -1107,3 +1107,8 @@ the release page on GitHub shows this text.
   `kiln events` never reported this change.
 - The destination of a migration refuses an open file that does not allow the writes of the guest before
   the transfer of the memory. Before, the migration failed after the transfer.
+- `kiln stop` with several VMs treats each of them independently. Before, a VM that did not respond
+  delayed the repeated shutdown requests to the others, and their guests could be killed after a
+  single request.
+- `kiln stop` uses the time limit with which the VM was created, and reports a VM as killed only after
+  the kill.

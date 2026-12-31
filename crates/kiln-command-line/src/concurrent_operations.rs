@@ -6,7 +6,7 @@
 
 use std::panic;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
+use std::thread::{self, Builder};
 
 /// The maximum number of VMs that a command changes at the same time.
 const MAX_THREADS: usize = 32;
@@ -16,6 +16,24 @@ const MAX_THREADS: usize = 32;
 ///
 /// The threads inherit the blocked signals of this thread.
 pub(crate) fn for_all<T: Sync, R: Send>(items: &[T], operation: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    for_all_within(MAX_THREADS, items, operation)
+}
+
+/// Does the same as [`for_all`], but for all items at the same time. The operation should mostly
+/// sleep.
+pub(crate) fn for_all_at_once<T: Sync, R: Send>(
+    items: &[T],
+    operation: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    for_all_within(items.len(), items, operation)
+}
+
+/// Applies `operation` to each item in up to `max_threads` threads.
+fn for_all_within<T: Sync, R: Send>(
+    max_threads: usize,
+    items: &[T],
+    operation: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     if let [item] = items {
         return vec![operation(item)];
     }
@@ -28,14 +46,16 @@ pub(crate) fn for_all<T: Sync, R: Send>(items: &[T], operation: impl Fn(&T) -> R
             .collect::<Vec<_>>()
     };
     let mut results = thread::scope(|scope| {
-        let threads: Vec<_> = (0..items.len().min(MAX_THREADS))
-            .map(|_| scope.spawn(work))
+        // This thread works too. If the host refuses further threads, the others do their work.
+        let threads: Vec<_> = (1..items.len().min(max_threads))
+            .map_while(|_| Builder::new().spawn_scoped(scope, work).ok())
             .collect();
-        let results = threads.into_iter().flat_map(|thread| {
-            let results = thread.join();
-            results.unwrap_or_else(|panic| panic::resume_unwind(panic))
-        });
-        results.collect::<Vec<_>>()
+        let mut results = work();
+        for thread in threads {
+            let others = thread.join();
+            results.extend(others.unwrap_or_else(|panic| panic::resume_unwind(panic)));
+        }
+        results
     });
     results.sort_unstable_by_key(|(position, _)| *position);
     results.into_iter().map(|(_, result)| result).collect()
@@ -45,7 +65,7 @@ pub(crate) fn for_all<T: Sync, R: Send>(items: &[T], operation: impl Fn(&T) -> R
 mod tests {
     use std::sync::Barrier;
 
-    use super::{MAX_THREADS, for_all};
+    use super::{MAX_THREADS, for_all, for_all_at_once};
 
     #[test]
     fn results_have_the_order_of_the_items() {
@@ -62,5 +82,7 @@ mod tests {
         // Each operation waits until all of them have started.
         let barrier = Barrier::new(MAX_THREADS);
         for_all(&[(); MAX_THREADS], |()| barrier.wait());
+        let barrier = Barrier::new(MAX_THREADS + 1);
+        for_all_at_once(&[(); MAX_THREADS + 1], |()| barrier.wait());
     }
 }
