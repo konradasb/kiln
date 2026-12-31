@@ -249,7 +249,13 @@ func (c *Client) RecordWorkingSet(
 	// The file becomes visible only when it is complete.
 	path := filepath.Join(directory, workingSetFile)
 	unfinished := path + ".unfinished"
-	file, err := os.OpenFile(unfinished, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// An interrupted attempt leaves its file behind. This attempt needs a new one, because the name
+	// can also be a link.
+	err = os.Remove(unfinished)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("kiln: cannot record a working set: %w", err)
+	}
+	file, err := os.OpenFile(unfinished, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("kiln: cannot record a working set: %w", err)
 	}

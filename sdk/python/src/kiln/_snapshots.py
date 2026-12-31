@@ -92,7 +92,10 @@ def new_working_set(directory: "str | os.PathLike[str]") -> Iterator[int]:
     """Creates the file for a working set. It becomes visible only when it is complete."""
     path = Path(directory) / "working-set"
     unfinished = path.with_name("working-set.unfinished")
-    file = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # An interrupted attempt leaves its file behind. This attempt needs a new one, because the name
+    # can also be a link.
+    unfinished.unlink(missing_ok=True)
+    file = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         yield file
         os.fsync(file)

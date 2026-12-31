@@ -146,11 +146,17 @@ func TestAWorkingSetIsAddedToItsSnapshot(t *testing.T) {
 	directory := scratch(t)
 	state := filepath.Join(directory, "state")
 	os.WriteFile(state, []byte(`{"kiln_snapshot":1,"id":"s1"}`+"\n{}\n"), 0o600)
+	other := filepath.Join(t.TempDir(), "other")
+	os.WriteFile(other, []byte("unrelated"), 0o600)
+	os.Symlink(other, filepath.Join(directory, "working-set.unfinished"))
 	set, err := client.RecordWorkingSet(t.Context(), "web", directory)
 	if err != nil || set.WrittenSize != 8*KiB {
 		t.Errorf("got %+v, %v", set, err)
 	}
 	expectJSON(t, requests()[0].body, `{"snapshot":"s1","file":{"fd":0}}`)
+	if content, _ := os.ReadFile(other); string(content) != "unrelated" {
+		t.Errorf("another file has the content %q", content)
+	}
 	isRefused.Store(true)
 	if _, err := client.RecordWorkingSet(t.Context(), "web", directory); err == nil {
 		t.Error("the working set was recorded")

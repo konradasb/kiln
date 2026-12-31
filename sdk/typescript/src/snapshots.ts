@@ -134,7 +134,10 @@ export async function withNewWorkingSet<T>(
 ): Promise<T> {
   const path = join(directory, "working-set");
   const unfinished = `${path}.unfinished`;
-  const file = await open(unfinished, "w", 0o600);
+  // An interrupted attempt leaves its file behind. This attempt needs a new one, because the name can
+  // also be a link.
+  await rm(unfinished, { force: true });
+  const file = await open(unfinished, "wx", 0o600);
   try {
     const result = await write({ descriptor: file.fd });
     await file.sync();

@@ -1041,3 +1041,4 @@ the release page on GitHub shows this text.
   gave back hotplug memory between the snapshots. Before, every migration of this VM failed.
 - TypeScript SDK: The cleanup after a failed `fork()` no longer uses the `timeoutMs` of the client. With
   a short limit, a child could remain, and a busy parent could lose the file of its new overlay.
+- Go, Python and TypeScript SDKs: Recording a working set always writes to a new file.

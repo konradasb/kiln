@@ -178,7 +178,11 @@ describe("snapshots", () => {
     const { client, requests } = await fakeKiln(t, () => answers.shift() ?? "");
     const state = join(directory, "state");
     await writeFile(state, '{"kiln_snapshot":1,"id":"s1"}\n{}\n');
+    const other = join(await newDirectory(t), "other");
+    await writeFile(other, "unrelated");
+    await symlink(other, join(directory, "working-set.unfinished"));
     assert.equal((await client.recordWorkingSet("web", directory)).written_size, "8KiB");
+    assert.equal(await readFile(other, "utf8"), "unrelated");
     assert.deepEqual(requests[0]?.body, { snapshot: "s1", file: { fd: 0 } });
     await assert.rejects(client.recordWorkingSet("web", directory), ProblemError);
     assert.deepEqual(await names(directory), ["state", "working-set"]);

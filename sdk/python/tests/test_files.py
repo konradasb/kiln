@@ -149,7 +149,12 @@ class SnapshotTest(FakeTest):
         state = self.directory / "state"
         state.write_text('{"kiln_snapshot":1,"id":"s1"}\n{}\n')
         client = self.kiln(respond)
+        other = self.directory / "other"
+        other.write_text("unrelated")
+        (self.directory / "working-set.unfinished").symlink_to(other)
         working_set = client.record_working_set("web", self.directory)
+        self.assertEqual(other.read_text(), "unrelated")
+        other.unlink()
         self.assertEqual(working_set.written_size, "8KiB")
         self.assertEqual(self.requests[0].body, {"snapshot": "s1", "file": {"fd": 0}})
         with self.assertRaises(kiln.ProblemError):
