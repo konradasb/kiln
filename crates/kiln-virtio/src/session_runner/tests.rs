@@ -1,7 +1,7 @@
 //! Tests of devices with several tasks, one of which has a request in flight.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use kiln_event::Event;
@@ -202,6 +202,43 @@ fn a_stop_can_be_cancelled_while_one_queue_has_a_request_in_flight() {
         assert!(queues.wait(A_WHILE).is_none());
         set_in_flight(&device, busy, false);
         assert_eq!(queues.wait(DEADLINE).unwrap().len(), 2);
+    }
+}
+
+/// A task that blocks its worker, as slow storage does, until the sender is dropped.
+struct Blocker(Receiver<()>);
+
+impl Task for Blocker {
+    type Output = ();
+
+    fn run(&mut self, _wakeup: Wakeup) -> Progress {
+        // The time limit lets the test fail instead of hanging.
+        let _ = self.0.recv_timeout(DEADLINE);
+        Progress::Waiting
+    }
+
+    fn finish(self) {}
+}
+
+#[test]
+fn a_cancellation_does_not_wait_for_a_blocked_worker() {
+    for busy in [None, Some(0), Some(1)] {
+        let worker = Arc::new(Worker::start("test").unwrap());
+        let mut device = started_in(vec![Arc::clone(&worker); 2], None);
+        check_service(&mut device);
+        if let Some(busy) = busy {
+            set_in_flight(&device, busy, true);
+        }
+        let (blocking, until) = mpsc::channel();
+        let _blocker = worker.run(|_| Ok(Blocker(until))).unwrap();
+        std::thread::sleep(A_WHILE);
+        let started = Instant::now();
+        let mut queues = device.device.stop();
+        assert!(queues.wait(A_WHILE).is_none());
+        device.device.cancel_stop(queues).unwrap();
+        assert!(started.elapsed() < DEADLINE / 2);
+        drop(blocking);
+        check_service(&mut device);
     }
 }
 

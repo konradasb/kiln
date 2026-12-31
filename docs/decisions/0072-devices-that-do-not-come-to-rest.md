@@ -13,8 +13,9 @@ VM.
   `KILN-E0903`, and no snapshot or clone is created.
 - **A device stop can be revoked.** Devices that have quiesced start a new session, as after any
   pause. A device that has not quiesced keeps its current session: its worker is told to resume
-  starting new requests, and reports whether the session still exists. If the session has just
-  ended, the queues are still available, and a new session starts. No request is therefore lost or
+  starting new requests. The tasks of the session record under a lock whether one of them has ended,
+  so the revocation does not wait for the worker, which a synchronous request to slow storage can
+  block. If the session has just ended, the queues are still available, and a new session starts. No request is therefore lost or
   executed twice, whenever the revocation happens.
 - **The tasks of a device with several queues end together.** A task without outstanding requests
   keeps its queues until the other tasks have none either. A stop can therefore be revoked for all

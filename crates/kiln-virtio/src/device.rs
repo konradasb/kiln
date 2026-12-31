@@ -204,11 +204,12 @@ pub trait Device: Debug + Send + Sync {
     fn abandon_requests(&self) {}
 
     /// Cancels [`Self::stop`] and continues the session. `queues` is the value that
-    /// [`Self::stop`] returned. This method may wait for the workers of the device.
+    /// [`Self::stop`] returned.
     ///
     /// # Errors
     ///
-    /// Fails if the device has no requests in flight any more. It then returns all queues soon.
+    /// Fails if the device has no requests in flight any more, and has returned a queue. It then
+    /// returns the others soon.
     fn cancel_stop(&self, queues: ReturningQueues) -> Result<(), ReturningQueues> {
         self.runner().cancel_stop(queues)
     }

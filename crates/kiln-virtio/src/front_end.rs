@@ -362,8 +362,8 @@ impl FrontEnd {
             phase => phase,
         };
         // The device may have completed its requests in the meantime. It then returns its queues as
-        // soon as its workers run, for which `Device::cancel_stop` waits too. After a time limit,
-        // nothing would serve the queues. A pending reset continues.
+        // soon as its workers run. After a time limit, nothing would serve the queues. A pending
+        // reset continues.
         if matches!(self.phase, Phase::Pausing(_)) {
             self.finish_pause(Duration::MAX);
             self.resume();

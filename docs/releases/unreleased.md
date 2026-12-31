@@ -276,6 +276,8 @@ the release page on GitHub shows this text.
   started again, and its overlays could lack writes that the guest had not flushed.
 - A restored VM could not be started again if Kiln noticed the loss of its snapshot or memory server
   while it added or removed a device.
+- A snapshot or a fork blocked the API of the VM if a synchronous request to a disk or a flush of a
+  pmem image took longer than 5 s. It now fails with `KILN-E0903`, and the VM continues.
 - A snapshot, a crash dump, a migration, a reclaim of free memory or a new pmem device or PCI device
   could block the API of a restored VM while its memory server did not respond.
 - A PCI device that was attached while the guest returned a memory block could keep access to this

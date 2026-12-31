@@ -69,8 +69,8 @@ enum Command {
     Run(TaskId, Box<dyn event_loop::ErasedTask>),
     /// Stop a task.
     Stop(TaskId),
-    /// Cancel the stop of a task, and report whether the task still exists.
-    GoOn(TaskId, Sender<bool>),
+    /// Cancel the stop of a task.
+    GoOn(TaskId),
     /// Run a task, which then checks all its sources.
     Wake(TaskId),
     /// End the thread.
@@ -285,26 +285,16 @@ pub struct StoppingTask {
 }
 
 impl StoppingTask {
-    /// Cancels the stop. This waits for the answer of the worker, which takes no longer than one
-    /// run of each task.
+    /// Cancels the stop, without waiting for the worker, which another task may block.
     ///
-    /// # Errors
-    ///
-    /// Fails if the task has already stopped. Its output is then in the returned channel, unless
-    /// the worker ended first.
-    pub fn go_on<Output>(
-        self,
-        output: Receiver<Output>,
-    ) -> Result<RunningTask<Output>, Receiver<Output>> {
+    /// This has no effect if the task has already stopped. The next stop then returns its output. A
+    /// caller that must know this has to agree with the task on the end, as
+    /// [`Task::is_idle`] allows.
+    pub fn go_on<Output>(self, output: Receiver<Output>) -> RunningTask<Output> {
         let Self { id, commands } = self;
-        let (sender, is_there) = channel();
-        commands.send(Command::GoOn(id, sender));
-        // If the worker has ended, the sender is dropped and `recv` fails.
-        if !is_there.recv().unwrap_or(false) {
-            return Err(output);
-        }
+        commands.send(Command::GoOn(id));
         let stop = StopWhenDropped { id, commands };
-        Ok(RunningTask { stop, output })
+        RunningTask { stop, output }
     }
 }
 

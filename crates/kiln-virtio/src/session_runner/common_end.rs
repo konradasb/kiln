@@ -35,7 +35,7 @@ enum EndPhase {
     Serving,
     /// The tasks complete their requests in flight.
     Stopping,
-    /// No task has requests in flight, and each returns its queues.
+    /// No task has requests in flight, and each returns its queues when its worker runs.
     Over,
 }
 
@@ -46,7 +46,7 @@ enum MemberState {
     Busy,
     /// The task has no requests in flight, and begins none.
     Idle,
-    /// The task does not exist any more.
+    /// The task returns its queues now, or does not exist any more.
     Gone,
 }
 
@@ -85,10 +85,11 @@ impl CommonEnd {
         }
     }
 
-    /// Reverts [`Self::begin`]. Returns `false` if the session is already over.
+    /// Reverts [`Self::begin`]. Returns `false` if a task has already ended.
     pub(super) fn cancel(&self) -> bool {
         let mut state = self.lock();
-        if state.phase == EndPhase::Over {
+        // The tasks end one after the other, and another task can block a worker until then.
+        if state.phase == EndPhase::Over && state.members.contains(&MemberState::Gone) {
             return false;
         }
         state.phase = EndPhase::Serving;
@@ -103,20 +104,26 @@ impl CommonEnd {
         }
     }
 
-    /// Records the state of a task that is to stop. Returns whether the session is over.
+    /// Records the state of a task that is to stop. Returns whether the task must end now.
     fn record(&self, index: usize, new: MemberState) -> bool {
         let mut state = self.lock();
         if let Some(member) = state.members.get_mut(index) {
             *member = new;
         }
         let is_waiting = state.members.contains(&MemberState::Busy);
-        if state.phase == EndPhase::Stopping && !is_waiting {
+        let is_last = state.phase == EndPhase::Stopping && !is_waiting;
+        if is_last {
             state.phase = EndPhase::Over;
-            drop(state);
-            self.wake_all_except(Some(index));
-            return true;
         }
-        state.phase == EndPhase::Over
+        let must_end = state.phase == EndPhase::Over && new != MemberState::Busy;
+        if must_end && let Some(member) = state.members.get_mut(index) {
+            *member = MemberState::Gone;
+        }
+        drop(state);
+        if is_last {
+            self.wake_all_except(Some(index));
+        }
+        must_end
     }
 
     /// Wakes the tasks, so that their workers check whether they can end.
@@ -178,7 +185,7 @@ impl<T: Task> Task for Member<T> {
             MemberState::Busy
         };
         let Membership { end, index } = &self.membership;
-        end.record(*index, state) && is_idle
+        end.record(*index, state)
     }
 
     fn finish(self) -> T::Output {

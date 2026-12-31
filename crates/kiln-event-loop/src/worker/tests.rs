@@ -1,6 +1,6 @@
 //! Tests of a worker with tasks that count.
 
-use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -215,7 +215,7 @@ fn a_task_can_go_on_until_it_has_stopped() {
     for _ in 0..3 {
         let (stopping, output) = task.begin_stop();
         assert!(output.recv_timeout(Duration::from_millis(5)).is_err());
-        task = stopping.go_on(output).unwrap();
+        task = stopping.go_on(output);
         // The task checks its sources again, and its operation is still in flight.
         assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     }
@@ -225,13 +225,15 @@ fn a_task_can_go_on_until_it_has_stopped() {
     while reports.recv_timeout(interval) != Err(RecvTimeoutError::Disconnected) {
         events[0].signal();
     }
-    let output = stopping.go_on(output).unwrap_err();
+    // The cancellation is too late.
+    let output = stopping.go_on(output).stop();
     assert_eq!(output.try_recv(), Ok("finished"));
 
     let (task, _reports) = run(&worker, &events, 0, 1);
     let (stopping, output) = task.begin_stop();
     drop(worker);
-    assert!(stopping.go_on(output).is_err());
+    let output = stopping.go_on(output).stop();
+    assert_eq!(output.try_recv(), Err(TryRecvError::Disconnected));
 }
 
 #[test]

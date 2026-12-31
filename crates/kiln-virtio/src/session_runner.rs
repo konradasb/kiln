@@ -5,7 +5,6 @@ mod request_task;
 
 use std::collections::BTreeMap;
 use std::io;
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use kiln_event_loop::{RunningTask, Sources, StoppingTask, Task, Worker};
@@ -182,12 +181,12 @@ impl SessionRunner {
     }
 
     /// Continues the tasks after [`Self::stop`]. `queues` is the value that [`Self::stop`]
-    /// returned.
+    /// returned. This method does not wait for the workers, which slow storage may block.
     ///
     /// # Errors
     ///
-    /// Fails if no task has requests in flight any more, or if there is no task. The queues then
-    /// arrive soon.
+    /// Fails if a task has already returned its queues, because no task has requests in flight any
+    /// more, or if there is no task. The other queues then arrive as soon as their workers run.
     pub fn cancel_stop(&self, queues: ReturningQueues) -> Result<(), ReturningQueues> {
         let channels = queues.into_channels()?;
         let mut tasks = self.lock();
@@ -200,21 +199,11 @@ impl SessionRunner {
             }
             _ => return Err(ReturningQueues::new(channels)),
         };
-        let results = stopping.drain(..).zip(channels);
-        let results: Vec<_> = results.map(|(task, queues)| task.go_on(queues)).collect();
-        if results.iter().all(Result::is_ok) {
-            *stage = Stage::Running(results.into_iter().filter_map(Result::ok).collect());
-            return Ok(());
-        }
-        // A worker has ended, and its queues are lost.
-        end.release();
-        let stop = |result: Result<RunningTask<_>, Receiver<_>>| match result {
-            Ok(task) => task.stop(),
-            Err(queues) => queues,
-        };
-        Err(ReturningQueues::new(
-            results.into_iter().map(stop).collect(),
-        ))
+        // No task can have stopped, because `end` was still open. If a worker has ended, its queues
+        // are missing after the next stop.
+        let tasks = stopping.drain(..).zip(channels);
+        *stage = Stage::Running(tasks.map(|(task, queues)| task.go_on(queues)).collect());
+        Ok(())
     }
 
     /// Replaces the tasks with those that `start` returns, and ends the previous ones.

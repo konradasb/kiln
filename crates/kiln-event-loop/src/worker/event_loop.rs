@@ -180,11 +180,8 @@ impl EventLoop {
                         state.stop();
                     }
                 }
-                Command::GoOn(id, is_there) => {
-                    let state = self.tasks.get_mut(&id);
-                    // The receiver exists, because the sender of the command waits for this.
-                    let _ = is_there.send(state.is_some());
-                    if let Some(state) = state {
+                Command::GoOn(id) => {
+                    if let Some(state) = self.tasks.get_mut(&id) {
                         state.cancel_stop();
                     }
                 }
