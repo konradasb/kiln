@@ -3,7 +3,6 @@
 //! A process has only one VM, so it also has only one helper, which is a global variable.
 
 use std::io::{self, ErrorKind};
-use std::mem;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -37,7 +36,8 @@ enum State {
     Failed(String),
 }
 
-/// The connection to the helper, which exits when the connection is closed.
+/// The connection to the helper, which exits when the connection is closed. A drop does not wait
+/// for the exit.
 #[derive(Debug)]
 struct Helper {
     /// The process.
@@ -81,19 +81,7 @@ pub(super) fn check() -> io::Result<()> {
 
 /// Ends the helper, if there is one.
 pub(super) fn end() {
-    let previous = mem::replace(&mut *state(), State::Missing);
-    let State::Running(Helper { process, .. }) = previous else {
-        return;
-    };
-    // The kernel keeps the exit code until this process has read it. The VM does not wait for that.
-    let reaper = thread("reaper").spawn(move || {
-        if let Err(error) = retry_on_intr(|| waitpid(Some(process), WaitOptions::empty())) {
-            log::debug!("cannot wait for the helper: {error}");
-        }
-    });
-    if let Err(error) = reaper {
-        log::debug!("the helper remains as a zombie process: {error}");
-    }
+    *state() = State::Missing;
 }
 
 /// Lets the helper install these rules. [`finish_confinement`] waits for the result.
@@ -120,7 +108,8 @@ pub(super) fn finish_confinement() -> io::Result<()> {
 ///
 /// # Errors
 ///
-/// Fails if the helper cannot map the memory, or has ended. No child remains then.
+/// Fails if the helper cannot map the memory, or has ended. No child remains then, unless the
+/// answer of the helper arrives just after the time limit.
 pub(super) fn fork(copies: SentMemory, children: &[Parcel]) -> io::Result<Vec<io::Result<Pid>>> {
     let answers = with(|helper| helper.fork(copies, children))?;
     let answers = answers.map_err(io::Error::other)?.into_iter();
@@ -216,17 +205,39 @@ impl Helper {
     }
 }
 
+impl Drop for Helper {
+    fn drop(&mut self) {
+        // The kernel keeps the exit code until this process has read it. The VM does not wait for
+        // that.
+        let process = self.process;
+        let reaper = thread("reaper").spawn(move || {
+            if let Err(error) = retry_on_intr(|| waitpid(Some(process), WaitOptions::empty())) {
+                log::debug!("cannot wait for the helper: {error}");
+            }
+        });
+        if let Err(error) = reaper {
+            log::debug!("the helper remains as a zombie process: {error}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use rustix::process::getpid;
+    use std::process::Command;
+    use std::time::Instant;
+
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
 
     use super::*;
 
     #[test]
     fn a_refused_fork_does_not_prevent_the_next_one() {
         let (stream, far) = UnixStream::pair().unwrap();
+        // This process takes the place of the helper, and exits at once.
+        let process = Command::new("true").spawn().unwrap().id();
+        let process = Pid::from_raw(process.try_into().unwrap()).unwrap();
         let mut state = State::Running(Helper {
-            process: getpid(),
+            process,
             stream,
             rights: Handover::begin().unwrap().end().unwrap(),
         });
@@ -247,5 +258,12 @@ mod tests {
         drop(far);
         state.perform(|helper| helper.answer()).unwrap_err();
         assert!(matches!(state, State::Failed(_)));
+        // This look at the process does not remove it.
+        let look = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while waitid(WaitId::Pid(process), look).is_ok() {
+            assert!(Instant::now() < deadline, "the helper is a zombie process");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
