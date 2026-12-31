@@ -823,6 +823,12 @@ the release page on GitHub shows this text.
   the environment of a newer VM with the name of the original one.
 - `kiln migrate` refuses a VM from a container image if its initramfs is missing on the destination.
   Previously, it deleted the only copy with the VM on the source, and the VM could not start again.
+- `kiln image` and `kiln run` no longer delete files of the user in the directory that `KILN_IMAGES`
+  selects. Previously, they removed files whose names end with `.new` or begin with `partial-`.
+- `kiln image remove` of a normal user on NFS keeps the disk of a VM that runs in the foreground on
+  another host.
+- `kiln image pull` of an image by its digest converts the image again after an update with a new
+  version of the disk format.
 - A reboot or a stop of a VM also completes the removal of a device that is busy for more than 100 ms.
   Previously, the next guest had the device again, and its files stayed locked.
 - A migration no longer fails after 10 s if a temporary overlay contains many consecutive GiB of

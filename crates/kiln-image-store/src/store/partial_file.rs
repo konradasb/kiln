@@ -63,10 +63,18 @@ impl PartialFile {
 
     /// Returns whether a file is a partial one whose command no longer exists.
     pub(super) fn is_abandoned(path: &Path, name: &str) -> bool {
-        name.starts_with(PREFIX)
+        is_partial(name)
             && open_for_lock(path)
                 .is_ok_and(|file| !matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
     }
+}
+
+/// Returns whether [`PartialFile::create`] could have chosen this name.
+fn is_partial(name: &str) -> bool {
+    let numbers = name.strip_prefix(PREFIX);
+    let numbers = numbers.and_then(|numbers| numbers.split_once('-'));
+    let is_number = |text: &str| text.parse::<u32>().is_ok();
+    numbers.is_some_and(|(process, number)| is_number(process) && is_number(number))
 }
 
 impl Drop for PartialFile {

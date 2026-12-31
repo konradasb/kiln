@@ -31,6 +31,7 @@ use std::{env, iter};
 
 use kiln_oci_image::{Digest, FORMAT_VERSION, Image, ImageConfiguration, ImageReference};
 use kiln_units::ByteSize;
+use rustix::io::Errno;
 
 use crate::error::StoreError;
 use locks::Lock;
@@ -250,8 +251,10 @@ impl ImageStore {
     ///
     /// Fails if there is no such image, or if several images match.
     pub fn find(&self, name: &str) -> Result<StoredImage, StoreError> {
+        // Another command adds a disk before its name, so the names come first here.
+        let names = self.names()?;
         let images = self.images()?;
-        let digest = self.names()?.resolve(name, &images)?;
+        let digest = names.resolve(name, &images)?;
         // A disk in an older version of the format is as good, and is still there after an update
         // of Kiln.
         let versions = images.into_iter().filter(|image| image.digest == digest);
@@ -341,10 +344,11 @@ impl ImageStore {
             let is_orphaned_record = DiskName::of_record(&entry)
                 .is_some_and(|name| !name.disk(&self.directory).exists());
             // Only a command that has locked the store writes a document.
-            let is_unfinished = path
-                .extension()
-                .is_some_and(|extension| extension == UNFINISHED);
-            if is_orphaned_record || is_unfinished || PartialFile::is_abandoned(&path, &entry) {
+            let is_abandoned = is_orphaned_record
+                || is_unfinished_document(&entry)
+                || PartialFile::is_abandoned(&path, &entry);
+            // The user can select a directory that also contains other things.
+            if is_abandoned && fs::symlink_metadata(&path).is_ok_and(|file| file.is_file()) {
                 remove_file(&path)?;
             }
         }
@@ -385,6 +389,12 @@ impl ImageStore {
         (disk.is_file() && disk.len() == record.size).then_some((record, disk))
     }
 
+    /// Returns whether the store has the disk of an image in the current version of the format.
+    pub(crate) fn has_current_disk(&self, digest: Digest) -> bool {
+        let format = FORMAT_VERSION;
+        self.record(&DiskName { digest, format }).is_some()
+    }
+
     /// Returns the names of all images.
     fn names(&self) -> Result<Names, StoreError> {
         Names::read(&self.directory)
@@ -412,8 +422,16 @@ impl ImageStore {
 
 /// Locks a disk as its only user. Returns nothing if a VM has opened it.
 fn claim(path: &Path) -> io::Result<Option<File>> {
-    let file = open_for_lock(path)?;
-    match file.try_lock() {
+    let mut file = open_for_lock(path)?;
+    let mut locked = file.try_lock();
+    if let Err(TryLockError::Error(error)) = &locked
+        && error.raw_os_error() == Some(Errno::BADF.raw_os_error())
+    {
+        // The user of the disk could be on another host.
+        file = open_read_only_file_for_writing(path)?;
+        locked = file.try_lock();
+    }
+    match locked {
         Err(TryLockError::WouldBlock) => Ok(None),
         // Not every network file system supports the lock.
         Ok(()) | Err(TryLockError::Error(_)) => Ok(Some(file)),
@@ -425,6 +443,23 @@ fn claim(path: &Path) -> io::Result<Option<File>> {
 fn open_for_lock(path: &Path) -> io::Result<File> {
     let file = File::options().read(true).write(true).open(path);
     file.or_else(|_| File::open(path))
+}
+
+/// Opens a file for writing that not even its owner may write. The file is read-only again
+/// afterwards.
+fn open_read_only_file_for_writing(path: &Path) -> io::Result<File> {
+    let permissions = fs::metadata(path)?.permissions();
+    fs::set_permissions(path, Permissions::from_mode(0o600))?;
+    let file = File::options().read(true).write(true).open(path);
+    fs::set_permissions(path, permissions)?;
+    file
+}
+
+/// Returns whether a file is a document of the store that a command has not completed.
+fn is_unfinished_document(name: &str) -> bool {
+    let document = name.strip_suffix(UNFINISHED);
+    let document = document.map(|start| format!("{start}json"));
+    document.is_some_and(|name| name == names::FILE || DiskName::of_record(&name).is_some())
 }
 
 /// Removes a file, unless the user has already done so.

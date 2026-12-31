@@ -293,6 +293,59 @@ fn files_of_killed_commands_are_removed() {
 }
 
 #[test]
+fn files_of_the_user_stay() {
+    let store = TestStore::new();
+    store.add("one", &["one"]).unwrap();
+    let directory = &store.0.directory;
+    let files = [
+        "nginx.conf.new",
+        "partial-results.csv",
+        "partial-1-a",
+        "new",
+    ];
+    for name in files {
+        fs::write(directory.join(name), "content").unwrap();
+    }
+    let directories = ["site.new", "partial-1-2"];
+    for name in directories {
+        fs::create_dir(directory.join(name)).unwrap();
+    }
+    drop(store.0.partial_file().unwrap());
+    store.0.remove("missing", &unused).unwrap_err();
+    store.0.remove("one", &unused).unwrap();
+    for name in files.iter().chain(&directories) {
+        assert!(directory.join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_disk_in_an_older_format_is_not_current() {
+    let store = TestStore::new();
+    let image = store.add("one", &["one"]).unwrap();
+    assert!(store.0.has_current_disk(image.digest));
+    let current = format!("-v{FORMAT_VERSION}.");
+    for extension in ["ext4", "json"] {
+        let file = image.disk.with_extension(extension);
+        let old = file.to_str().unwrap().replace(&current, "-v0.");
+        fs::rename(&file, old).unwrap();
+    }
+    assert!(!store.0.has_current_disk(image.digest));
+    // The disk is still usable.
+    assert_eq!(store.0.find("one").unwrap().digest, image.digest);
+}
+
+#[test]
+fn a_read_only_disk_can_be_locked_through_a_writable_file() {
+    let store = TestStore::new();
+    let image = store.add("one", &["one"]).unwrap();
+    let file = open_read_only_file_for_writing(&image.disk).unwrap();
+    let flags = rustix::fs::fcntl_getfl(&file).unwrap();
+    assert!(flags.contains(rustix::fs::OFlags::RDWR));
+    let mode = fs::metadata(&image.disk).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o444);
+}
+
+#[test]
 fn files_that_the_user_has_removed_are_created_again() {
     let store = TestStore::new();
     let image = store.add("one", &["one"]).unwrap();

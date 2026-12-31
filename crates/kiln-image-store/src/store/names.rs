@@ -11,7 +11,7 @@ use super::{StoredImage, write_document};
 use crate::error::StoreError;
 
 /// The file with the names.
-const FILE: &str = "names.json";
+pub(super) const FILE: &str = "names.json";
 
 /// The algorithm in the text of a digest, which users can leave out.
 const ALGORITHM: &str = "sha256:";

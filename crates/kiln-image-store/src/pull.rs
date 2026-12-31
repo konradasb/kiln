@@ -85,9 +85,11 @@ impl ImageStore {
         observe: &dyn Fn(PullStep) -> bool,
     ) -> Result<Imported, StoreError> {
         let names = slice::from_ref(reference);
-        // A name with a digest always means the same image.
+        // A name with a digest always means the same image, but an update of Kiln can have a new
+        // version of the format.
         if reference.digest().is_some()
             && let Ok(image) = self.find(&reference.to_string())
+            && self.has_current_disk(image.digest)
         {
             return Ok(Imported {
                 image,

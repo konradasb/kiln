@@ -71,6 +71,20 @@ fn an_image_is_pulled_once() {
     // Neither the layers nor other temporary files remain.
     let files = user.files();
     assert_eq!(files.len(), 3, "{files:?}");
+
+    // An update of Kiln had a new version of the format.
+    let directory = user.0.join("images");
+    for file in files.iter().filter(|name| name.starts_with("sha256-")) {
+        let (start, end) = file.split_once("-v").unwrap();
+        let (_, extension) = end.split_once('.').unwrap();
+        let old = directory.join(format!("{start}-v0.{extension}"));
+        fs::rename(directory.join(file), old).unwrap();
+    }
+    user.image(&["pull", &exact]);
+    assert!(registry.requests().len() > requests);
+    for file in files {
+        assert!(directory.join(&file).exists(), "{file}");
+    }
 }
 
 #[test]
