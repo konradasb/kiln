@@ -1003,3 +1003,12 @@ the release page on GitHub shows this text.
   server responds.
 - In the SDKs for Go, Python and TypeScript, a disk with `direct_io` no longer leaves an empty
   overlay file if the file system refuses direct I/O.
+- `kiln update` applies several `--net` flags for one network card together. The last one replaced
+  the others without a message, so that `--net reach=dns --net send_rate_limit.bandwidth=50MiB` did
+  not restrict the egress.
+- `kiln update --net id=1,…` fails, because the ID is not a text. It changed the card `net0`. The
+  correct form is `id="1"`.
+- `kiln disk merge --vm` leaves no file after a request that was never sent, and changes nothing if
+  the record of the VM cannot be written.
+- A fork that failed because the process of the VM ended leaves no empty overlay.
+- The limit of open references of a shared directory also applies to files that the guest has removed.

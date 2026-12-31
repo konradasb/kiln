@@ -60,12 +60,19 @@ impl Update {
     fn document(&self) -> Result<UpdateVm, Failure> {
         let mut document = Value::Object(Map::new());
         for fields in &self.networks {
-            let mut table = fields.to_table("tap");
-            split_lists(&mut table, NETWORK_LISTS);
-            let id = table.as_object_mut().and_then(|table| table.remove("id"));
-            let id = id.as_ref().and_then(Value::as_str);
-            let networks = child(&mut document, "networks");
-            put(networks, &[id.unwrap_or(FIRST_NETWORK)], table);
+            let table = fields.to_table("tap");
+            let id = match table.get("id") {
+                None => FIRST_NETWORK,
+                Some(Value::String(id)) => id,
+                Some(other) => return Err(no_text(other)),
+            };
+            // Another flag may have changed other fields of the same card.
+            let card = child(child(&mut document, "networks"), id);
+            fields.put_into(card, "tap");
+            split_lists(card, NETWORK_LISTS);
+            if let Some(card) = card.as_object_mut() {
+                card.remove("id");
+            }
         }
         for Field { path, value } in &self.settings {
             put(&mut document, path, value.clone());
@@ -75,6 +82,15 @@ impl Update {
             detail: format!("the change is not possible while the VM is running: {error}"),
             fix: Some("see the examples in `kiln update --help`".to_owned()),
         })
+    }
+}
+
+/// Returns the failure for the ID of a network card that is JSON, but no text.
+fn no_text(id: &Value) -> Failure {
+    Failure {
+        code: ErrorCode::InvalidValue,
+        detail: format!("the `id` of a network card is a text, and not `{id}`"),
+        fix: Some(format!("put it in quotes: `--net 'id=\"{id}\"'`")),
     }
 }
 
@@ -119,6 +135,29 @@ mod tests {
             "pmem": { "pmem0": { "rate_limit": { "operations": 100 } } },
         });
         assert_eq!(document(&flags).unwrap(), expected);
+    }
+
+    #[test]
+    fn several_flags_can_change_the_same_network_card() {
+        let flags = [
+            "--net=reach=dns",
+            "--net=id=net0,send_rate_limit.bandwidth=50MiB",
+            "--net=send_rate_limit.operations=9",
+        ];
+        let limit = serde_json::json!({ "bandwidth": "50MiB", "operations": 9 });
+        let card = serde_json::json!({ "reach": ["dns"], "send_rate_limit": limit });
+        let expected = serde_json::json!({ "networks": { "net0": card } });
+        assert_eq!(document(&flags).unwrap(), expected);
+    }
+
+    #[test]
+    fn the_id_of_a_network_card_is_never_ignored() {
+        for id in ["1", "true", "{}"] {
+            let failure = document(&[&format!("--net=id={id},reach=[]")]).unwrap_err();
+            assert_eq!(failure.code, ErrorCode::InvalidValue, "{id}");
+        }
+        let expected = serde_json::json!({ "networks": { "1": { "reach": [] } } });
+        assert_eq!(document(&["--net=id=\"1\",reach=[]"]).unwrap(), expected);
     }
 
     #[test]
