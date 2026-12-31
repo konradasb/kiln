@@ -927,3 +927,5 @@ the release page on GitHub shows this text.
   example after an I/O error. Previously, the program in the guest took the data so far for complete.
 - An ELF kernel for x86-64 with zero-initialised thread-local variables (`.tbss`) is loaded completely.
   Previously, the data after these variables was missing in the memory of the guest.
+- If `Client.Fork` of the Go SDK is cancelled, it ends all children of a parent that is still busy.
+  Previously, only the first child received the request, and the others could remain without a socket.

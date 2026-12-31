@@ -206,6 +206,58 @@ func TestAForkByABusyParentKeepsTheEmptyOverlays(t *testing.T) {
 	}
 }
 
+func TestACancelledForkEndsAllChildren(t *testing.T) {
+	defer func(patience time.Duration) { cleanupPatience = patience }(cleanupPatience)
+	cleanupPatience = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	isOver := make(chan struct{})
+	listeners := make(chan net.Listener, 2)
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") && ctx.Err() == nil {
+			return 200, vmDocument("[]")
+		}
+		if !strings.HasPrefix(request.line, "GET") {
+			for _, file := range request.files {
+				listener, err := net.FileListener(file)
+				if err != nil {
+					t.Error(err)
+					continue
+				}
+				listeners <- listener
+			}
+		}
+		// The children are created after the end of the request.
+		cancel()
+		<-isOver
+		return 0, ""
+	})
+	defer close(isOver)
+	directory := scratch(t)
+	var children []Child
+	for _, name := range []string{"a", "b"} {
+		children = append(children, Child{Name: name, Socket: filepath.Join(directory, name+".sock")})
+	}
+	if _, err := client.Fork(ctx, "web", children); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for _, child := range children {
+		listener := (<-listeners).(*net.UnixListener)
+		defer listener.Close()
+		listener.SetDeadline(time.Now().Add(time.Second))
+		conn, err := listener.Accept()
+		if err != nil {
+			t.Errorf("%s: %v", child.Name, err)
+			continue
+		}
+		defer conn.Close()
+		request, _ := readFakeRequest(t, conn.(*net.UnixConn))
+		if request.line != "DELETE /v1/vms/"+child.Name {
+			t.Error(request.line)
+		}
+	}
+}
+
 func TestAForkWithAnInvalidResponseEndsTheChildren(t *testing.T) {
 	received := make(chan string, 1)
 	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {

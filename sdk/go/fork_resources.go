@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -58,10 +59,15 @@ func (r *resources) endChildren(ctx context.Context, children []Child) {
 	defer cancel()
 	// Once this program has closed its copy of a child's socket, only the child
 	// itself can answer there. The request waits while the child is being created.
+	// Every child must receive one before the time limit, even if none answers.
 	r.closeFiles()
+	var requests sync.WaitGroup
 	for _, child := range children {
-		_ = NewClient(child.Socket).Delete(ctx, child.Name)
+		requests.Go(func() {
+			_ = NewClient(child.Socket).Delete(ctx, child.Name)
+		})
 	}
+	requests.Wait()
 }
 
 // cleanupPatience is the time limit of each request of a cleanup. Tests shorten
