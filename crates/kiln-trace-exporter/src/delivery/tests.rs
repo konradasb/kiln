@@ -140,3 +140,43 @@ fn an_absent_or_silent_collector_delays_a_batch_only_until_the_time_limit() {
     destination(&url).deliver(b"{}").unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(4));
 }
+
+/// A file on a file system with this much space.
+struct Limited {
+    /// The content.
+    content: Vec<u8>,
+    /// The space, in bytes.
+    space: usize,
+}
+
+impl Write for Limited {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = bytes.len().min(self.space);
+        if count == 0 {
+            return Err(ErrorKind::StorageFull.into());
+        }
+        self.space -= count;
+        self.content.extend_from_slice(&bytes[..count]);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_line_after_an_incomplete_one_is_separate() {
+    let content = Vec::new();
+    let mut file = LineFile::new(Limited { content, space: 7 });
+    file.append(b"one").unwrap();
+    // The first attempt writes a part, and the second one nothing.
+    for _ in 0..2 {
+        let error = file.append(b"second").unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::StorageFull);
+    }
+    file.file.space = 100;
+    file.append(b"third").unwrap();
+    file.append(b"fourth").unwrap();
+    assert_eq!(file.file.content, b"one\nsec\nthird\nfourth\n");
+}

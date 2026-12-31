@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::{env, fs, process};
 
 use super::*;
+use crate::delivery::LineFile;
 
 /// A span, in the encoding of the VM process.
 const SPAN: &str = r#"{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","name":"vm.pause","kind":1,"startTimeUnixNano":"1","endTimeUnixNano":"2"}"#;
@@ -68,7 +69,7 @@ fn each_line_of_a_file_is_an_export_request() {
     let resource = [("service.name".to_owned(), "kiln".to_owned())];
     export_all(
         &mut source,
-        &mut Destination::File(file),
+        &mut Destination::File(LineFile::new(file)),
         &resource,
         "a file",
     );

@@ -1120,9 +1120,14 @@ the release page on GitHub shows this text.
 - A command with another runtime directory, such as `sudo kiln rm web` outside a login session, no
   longer removes or replaces the initramfs of a running VM in the foreground with the same name.
 - The console log of a VM continues after its file system was full. Before, one failed write ended
-  the log until the end of the VM.
+  the log until the end of the VM. The same applies to a pipe that another process has set to
+  non-blocking mode.
 - A full file system during a fork only delays the flushes of the VM and its children until there is
   space. Before, all their flushes failed until the VMs were started again.
 - The CLI and the SDKs for Rust and Python connect to a remote host if only its first address does not
   answer, for example because a network drops IPv6 packets. Before, this address used the whole time
   limit.
+- `kiln events` continues if the process of the VM closes its connections because it has too many open
+  files. Before, the command ended successfully although the VM was running.
+- A trace file has no damaged line after a batch for which the file system had too little space.
+  Before, the next batch continued the incomplete line.

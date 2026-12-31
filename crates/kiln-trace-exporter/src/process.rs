@@ -24,7 +24,7 @@ use rustix::process::{chdir, setsid};
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
 
 use crate::connection::Address;
-use crate::delivery::Destination;
+use crate::delivery::{Destination, LineFile};
 use crate::endpoint::Endpoint;
 use crate::export_loop::{Received, SpanSource, export_all};
 use crate::settings::{ExporterSettings, LogOutput};
@@ -85,7 +85,7 @@ fn export(
 ) -> io::Result<()> {
     detach(&source.socket, log_output)?;
     let mut destination = match (&settings.endpoint, file) {
-        (_, Some(file)) => Destination::File(file),
+        (_, Some(file)) => Destination::File(LineFile::new(file)),
         (Endpoint::Http { host, port, .. }, None) => {
             let Some(addresses) = resolve(host, *port, &mut source) else {
                 return Ok(());

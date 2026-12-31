@@ -31,7 +31,47 @@ pub(crate) enum Destination {
         timeout: Duration,
     },
     /// A file, to which each batch is appended as a line.
-    File(File),
+    File(LineFile<File>),
+}
+
+/// A file of lines, to which several processes can append.
+#[derive(Debug)]
+pub(crate) struct LineFile<Output> {
+    /// The file.
+    file: Output,
+    /// Whether the last write of this process ended within a line, for example because the file
+    /// system was full. Another process may have written since, so the part cannot be removed.
+    is_torn: bool,
+}
+
+impl<Output: Write> LineFile<Output> {
+    /// Returns the file, whose last line is complete.
+    pub(crate) fn new(file: Output) -> Self {
+        Self {
+            file,
+            is_torn: false,
+        }
+    }
+
+    /// Appends a line. After an incomplete one, it begins on a new line.
+    fn append(&mut self, line: &[u8]) -> io::Result<()> {
+        let start: &[u8] = if self.is_torn { b"\n" } else { b"" };
+        // One write for the whole line, because several processes can append to the file.
+        let text = [start, line, b"\n"].concat();
+        let mut left = &*text;
+        while !left.is_empty() {
+            match self.file.write(left) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(count) => {
+                    left = left.get(count..).unwrap_or_default();
+                    self.is_torn = !left.is_empty();
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The reason why a batch was not delivered.
@@ -82,11 +122,7 @@ impl Destination {
     /// Delivers a batch. Repeats the request after a temporary failure, until the time limit.
     pub(crate) fn deliver(&mut self, body: &[u8]) -> Result<(), DeliveryError> {
         let (address, head, timeout) = match self {
-            Self::File(file) => {
-                // One write for the whole line, because several processes can append to the file.
-                let line = [body, b"\n"].concat();
-                return Ok(file.write_all(&line)?);
-            }
+            Self::File(file) => return Ok(file.append(body)?),
             Self::Collector {
                 address,
                 head,
