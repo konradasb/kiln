@@ -4,10 +4,11 @@
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use kiln_lab_files::{RunningProgram, end_of};
+use kiln_lab_files::{RunningProgram, end_of, kiln_program};
 use kiln_test_files::TestDirectory;
 
 /// The request that is sent.
@@ -16,13 +17,22 @@ const REQUEST: &[u8] = b"POST /v1/vms/web/migrations HTTP/1.1\r\n\r\n";
 /// The number of SIGTERM.
 const SIGTERM: i32 = 15;
 
+/// Returns the path of `kiln`. On Linux, another host than the one that builds it runs the tests.
+fn program() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        env!("CARGO_BIN_EXE_kiln").into()
+    } else {
+        kiln_program()
+    }
+}
+
 /// Starts a relay, and returns it with the connection to the VM, which has received the request.
 /// The input of the relay has ended.
 fn relayed_request() -> (RunningProgram, UnixStream) {
     let directory = TestDirectory::new("relay");
     let socket = directory.join("api");
     let listener = UnixListener::bind(&socket).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kiln"));
+    let mut command = Command::new(program());
     command.arg("relay").arg("--socket").arg(&socket);
     command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut relay = RunningProgram::start(&mut command).unwrap();
