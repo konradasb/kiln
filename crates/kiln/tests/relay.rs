@@ -1,0 +1,74 @@
+//! Tests of `kiln relay` with a simulated process of a VM.
+#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use kiln_lab_files::{RunningProgram, end_of};
+use kiln_test_files::TestDirectory;
+
+/// The request that is sent.
+const REQUEST: &[u8] = b"POST /v1/vms/web/migrations HTTP/1.1\r\n\r\n";
+
+/// The number of SIGTERM.
+const SIGTERM: i32 = 15;
+
+/// Starts a relay, and returns it with the connection to the VM, which has received the request.
+/// The input of the relay has ended.
+fn relayed_request() -> (RunningProgram, UnixStream) {
+    let directory = TestDirectory::new("relay");
+    let socket = directory.join("api");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kiln"));
+    command.arg("relay").arg("--socket").arg(&socket);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut relay = RunningProgram::start(&mut command).unwrap();
+    relay.stdin.take().unwrap().write_all(REQUEST).unwrap();
+    let (mut connection, _) = listener.accept().unwrap();
+    let mut received = [0; REQUEST.len()];
+    connection.read_exact(&mut received).unwrap();
+    assert_eq!(received, REQUEST);
+    // The end of the input does not cancel the request.
+    let timeout = |timeout| connection.set_read_timeout(Some(timeout)).unwrap();
+    timeout(Duration::from_millis(100));
+    let error = (&connection).read(&mut received).unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        ErrorKind::WouldBlock | ErrorKind::TimedOut
+    ));
+    timeout(Duration::from_secs(60));
+    (relay, connection)
+}
+
+/// Sends SIGTERM to a relay.
+fn terminate(relay: &RunningProgram) {
+    let mut kill = Command::new("kill");
+    kill.args(["-TERM", &relay.id().to_string()]);
+    assert!(kill.status().unwrap().success());
+}
+
+#[test]
+fn a_signal_cancels_the_request_and_keeps_the_response() {
+    let (mut relay, mut connection) = relayed_request();
+    terminate(&relay);
+    assert_eq!(connection.read(&mut [0]).unwrap(), 0);
+    connection.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+    drop(connection);
+    let mut response = String::new();
+    let mut output = relay.stdout.take().unwrap();
+    output.read_to_string(&mut response).unwrap();
+    assert_eq!(response, "HTTP/1.1 200 OK\r\n\r\n");
+    assert!(end_of(&mut relay).unwrap().success());
+}
+
+#[test]
+fn a_second_signal_ends_the_relay() {
+    let (mut relay, mut connection) = relayed_request();
+    terminate(&relay);
+    assert_eq!(connection.read(&mut [0]).unwrap(), 0);
+    terminate(&relay);
+    assert_eq!(end_of(&mut relay).unwrap().signal(), Some(SIGTERM));
+}

@@ -1765,6 +1765,10 @@ to add the device: `connection` and `directory`.
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.
 
+SIGTERM cancels a request that has been sent: the command ends its direction of the connection, and
+waits for the response. It can still be a success, for example after a migration that could no
+longer be cancelled. A second SIGTERM ends the command.
+
 ## kiln explain
 
 Explain the cause and the fix of an error code.

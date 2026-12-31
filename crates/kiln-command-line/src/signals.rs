@@ -120,6 +120,26 @@ impl AsFd for EndSignals {
     }
 }
 
+/// Receives a SIGTERM that requests the cancellation of an operation.
+#[derive(Debug)]
+pub(crate) struct CancelSignal(SigSet);
+
+impl CancelSignal {
+    /// Blocks the signal for this thread and all threads that it starts later.
+    pub(crate) fn block() -> io::Result<Self> {
+        let signal = SigSet::from(Signal::SIGTERM);
+        signal.thread_block()?;
+        Ok(Self(signal))
+    }
+
+    /// Waits for the signal. The next one ends this process, as long as this thread exists.
+    pub(crate) fn wait(self) -> io::Result<()> {
+        // Unlike a file, this also removes the pending signal on macOS.
+        self.0.wait()?;
+        Ok(self.0.thread_unblock()?)
+    }
+}
+
 /// Receives the signals for a new size of the terminal.
 #[derive(Debug)]
 pub(crate) struct SizeChanges(SignalFile);

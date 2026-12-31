@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::num::NonZero;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -24,6 +25,7 @@ use crate::Error;
 use crate::failure::{Failure, host_failure};
 use crate::inherited_files::duplicates;
 use crate::network::{NetworksToPass, parse_card};
+use crate::signals::CancelSignal;
 
 /// The size of a single read in bytes.
 const PIECE_SIZE: usize = 64 << 10;
@@ -62,7 +64,11 @@ With `vhost-user=DEVICE`, the flag connects to the back end, and passes two desc
 to add the device: `connection` and `directory`.
 
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
-the sockets that it created.")]
+the sockets that it created.
+
+SIGTERM cancels a request that has been sent: the command ends its direction of the connection, and
+waits for the response. It can still be a success, for example after a migration that could no
+longer be cancelled. A second SIGTERM ends the command.")]
 pub(crate) struct Relay {
     /// Path of the API socket.
     #[arg(long, value_name = "PATH")]
@@ -229,7 +235,24 @@ impl Relay {
             send_first(&sender, first, &files)?;
             files.keep_sockets();
         }
-        // The input can stay open after the response, so this process does not wait for the thread.
+        let cancellation = CancelSignal::block();
+        let cancellation =
+            cancellation.map_err(|error| host_failure("to receive signals", &error))?;
+        let cancelled = connection.try_clone();
+        let cancelled =
+            cancelled.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
+        // This process waits for neither thread: the input can stay open after the response, and
+        // usually no signal arrives.
+        thread::spawn(move || {
+            if cancellation.wait().is_ok() {
+                // This fails if the VM has closed the connection.
+                let _ = cancelled.shutdown(Shutdown::Write);
+                // Only this thread accepts the next signal.
+                loop {
+                    thread::park();
+                }
+            }
+        });
         thread::spawn(move || io::copy(&mut input, &mut &sender));
         let mut connection = BlockingReader(&connection);
         loop {
