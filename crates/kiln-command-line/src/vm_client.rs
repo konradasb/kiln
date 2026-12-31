@@ -241,23 +241,10 @@ impl VmClient {
 /// Returns the kind of the device with this ID, if there is one. The ID of any other device takes
 /// precedence over the same tag of a shared directory.
 fn kind_of(id: &str, spec: &VmSpec) -> Option<DeviceKind> {
-    let is_it = |other: &Option<String>| other.as_deref() == Some(id);
-    if spec.disks.iter().any(|disk| is_it(&disk.id)) {
-        Some(DeviceKind::Disk)
-    } else if spec.networks.iter().any(|card| is_it(&card.id)) {
-        Some(DeviceKind::Network)
-    } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
-        Some(DeviceKind::Host)
-    } else if spec.vhost_user.iter().any(|device| is_it(&device.id)) {
-        Some(DeviceKind::VhostUser)
-    } else if spec.pmem.iter().any(|device| is_it(&device.id)) {
-        Some(DeviceKind::Pmem)
-    } else {
-        let mut shares = spec.shares.iter();
-        shares
-            .any(|share| is_it(&share.tag))
-            .then_some(DeviceKind::Share)
-    }
+    let mut kinds = DeviceKind::WITH_DISTINCT_IDS
+        .into_iter()
+        .chain([DeviceKind::Share]);
+    kinds.find(|kind| kind.ids(spec).contains(&Some(id)))
 }
 
 /// Requests with files of this host, for its own VMs.

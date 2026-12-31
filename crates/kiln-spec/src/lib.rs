@@ -14,6 +14,7 @@ mod boot;
 mod cpu;
 mod deadline;
 mod descriptors;
+mod device_kind;
 mod devices;
 mod direct_io;
 mod disk_format;
@@ -46,6 +47,7 @@ pub use boot::{BootSpec, EmbeddedBoot};
 pub use cpu::CpuSpec;
 pub use deadline::{DeadlineAction, DeadlineSpec};
 pub use descriptors::{PassedPath, descriptor_in};
+pub use device_kind::DeviceKind;
 pub use devices::{
     DiskFormat, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, VsockSpec,
 };

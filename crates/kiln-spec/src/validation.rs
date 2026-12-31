@@ -8,8 +8,8 @@ use kiln_units::ByteSize;
 use crate::descriptors::{PassedPath, descriptor_in};
 use crate::error::{Problem, Step};
 use crate::{
-    BootSpec, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, SpecError, VmSpec,
-    VsockSpec, metadata,
+    BootSpec, DeviceKind, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec,
+    SpecError, VmSpec, VsockSpec, metadata,
 };
 
 /// The page size of the guest.
@@ -51,23 +51,10 @@ impl VmSpec {
     /// Assigns an ID to each device without one. The ID consists of the device type and the
     /// position in the list, such as `disk0`.
     pub fn name_devices(&mut self) {
-        for (position, disk) in self.disks.iter_mut().enumerate() {
-            disk.id.get_or_insert_with(|| format!("disk{position}"));
-        }
-        for (position, network) in self.networks.iter_mut().enumerate() {
-            network.id.get_or_insert_with(|| format!("net{position}"));
-        }
-        for (position, share) in self.shares.iter_mut().enumerate() {
-            share.tag.get_or_insert_with(|| format!("share{position}"));
-        }
-        for (position, device) in self.vhost_user.iter_mut().enumerate() {
-            device.id.get_or_insert_with(|| format!("vhost{position}"));
-        }
-        for (position, device) in self.pmem.iter_mut().enumerate() {
-            device.id.get_or_insert_with(|| format!("pmem{position}"));
-        }
-        for (position, device) in self.host_devices.iter_mut().enumerate() {
-            device.id.get_or_insert_with(|| format!("host{position}"));
+        for kind in DeviceKind::ALL {
+            for (position, id) in kind.ids_mut(self).into_iter().enumerate() {
+                id.get_or_insert_with(|| format!("{}{position}", kind.id_prefix()));
+            }
         }
     }
 
@@ -180,24 +167,12 @@ impl VmSpec {
 
     /// Checks that the device IDs are unique, because the API identifies devices by their IDs.
     fn check_device_ids(&self) -> Result<(), SpecError> {
-        let disks = self.disks.iter().map(|disk| &disk.id).enumerate();
-        let networks = self.networks.iter().map(|network| &network.id).enumerate();
-        let disks = disks.map(|(position, id)| ("disks", position, id));
-        let networks = networks.map(|(position, id)| ("networks", position, id));
-        let back_ends = self.vhost_user.iter().map(|device| &device.id).enumerate();
-        let back_ends = back_ends.map(|(position, id)| ("vhost_user", position, id));
-        let pmem = self.pmem.iter().map(|device| &device.id).enumerate();
-        let pmem = pmem.map(|(position, id)| ("pmem", position, id));
-        let host = self
-            .host_devices
-            .iter()
-            .map(|device| &device.id)
-            .enumerate();
-        let host = host.map(|(position, id)| ("host_devices", position, id));
-        let ids = disks.chain(networks).chain(back_ends);
-        let ids = ids.chain(pmem).chain(host);
+        let positions = DeviceKind::WITH_DISTINCT_IDS.into_iter().flat_map(|kind| {
+            let ids = kind.ids(self).into_iter().enumerate();
+            ids.map(move |(position, id)| (kind, position, id))
+        });
         let mut known = BTreeSet::new();
-        for (kind, position, id) in ids {
+        for (kind, position, id) in positions {
             let Some(id) = id else { continue };
             let checked = check_name(id).and_then(|()| {
                 let is_new = known.insert(id);
@@ -206,7 +181,7 @@ impl VmSpec {
             });
             checked.map_err(|error| {
                 let entry = error.within_field("id").within(Step::Entry(position));
-                entry.within_field(kind)
+                entry.within_field(kind.field())
             })?;
         }
         Ok(())

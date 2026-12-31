@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::error::{Step, pointer_to};
 use crate::paths::{self, Located, PathField};
-use crate::{NetworkBackend, NetworkSpec, SerialOutput, VmSpec};
+use crate::{DeviceKind, NetworkBackend, NetworkSpec, SerialOutput, VmSpec};
 
 /// The device with which the host kernel serves the queues of a network card.
 const VHOST_NET: &str = "/dev/vhost-net";
@@ -270,7 +270,7 @@ impl VmSpec {
         };
         match steps {
             [Step::Field(section), Step::Entry(position), rest @ ..] => {
-                let id = self.device_id(section, *position).cloned();
+                let id = self.device_id(section, *position).map(str::to_owned);
                 let device = id.unwrap_or_else(|| position.to_string());
                 (part(section, Some(device)), rest)
             }
@@ -281,16 +281,11 @@ impl VmSpec {
     }
 
     /// Returns the ID or the tag of the device at this position of a section.
-    fn device_id(&self, section: &str, position: usize) -> Option<&String> {
-        match section {
-            "disks" => self.disks.get(position)?.id.as_ref(),
-            "networks" => self.networks.get(position)?.id.as_ref(),
-            "shares" => self.shares.get(position)?.tag.as_ref(),
-            "vhost_user" => self.vhost_user.get(position)?.id.as_ref(),
-            "pmem" => self.pmem.get(position)?.id.as_ref(),
-            "host_devices" => self.host_devices.get(position)?.id.as_ref(),
-            _ => None,
-        }
+    fn device_id(&self, section: &str, position: usize) -> Option<&str> {
+        let kind = DeviceKind::ALL
+            .into_iter()
+            .find(|kind| kind.field() == section)?;
+        kind.ids(self).get(position).copied()?
     }
 }
 

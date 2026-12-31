@@ -283,24 +283,19 @@ fn check_new(spec: &VmSpec) -> Result<(), HotplugError> {
 /// Checks that no removable device has the explicit ID of a new device. The tag of a shared
 /// directory may be the same.
 fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
-    let kinds = DeviceKind::ALL.into_iter();
-    check_unused(spec, id, kinds.filter(|kind| *kind != DeviceKind::Share))
+    check_unused(spec, id, &DeviceKind::WITH_DISTINCT_IDS)
 }
 
 /// Checks that no removable device has the explicit tag of a new shared directory. The ID of
 /// another device counts too, because `kiln device rm` accepts both.
 fn check_tag(spec: &VmSpec, tag: Option<&str>) -> Result<(), HotplugError> {
-    check_unused(spec, tag, DeviceKind::ALL.into_iter())
+    check_unused(spec, tag, &DeviceKind::ALL)
 }
 
 /// Checks that no device of these kinds has this explicit ID.
-fn check_unused(
-    spec: &VmSpec,
-    id: Option<&str>,
-    mut kinds: impl Iterator<Item = DeviceKind>,
-) -> Result<(), HotplugError> {
+fn check_unused(spec: &VmSpec, id: Option<&str>, kinds: &[DeviceKind]) -> Result<(), HotplugError> {
     match id {
-        Some(id) if kinds.any(|kind| kind.ids(spec).contains(&Some(id))) => {
+        Some(id) if kinds.iter().any(|kind| kind.ids(spec).contains(&Some(id))) => {
             Err(HotplugError::Exists { id: id.to_owned() })
         }
         _ => Ok(()),

@@ -3,7 +3,6 @@
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 mod console;
-mod device_kind;
 mod devices;
 mod disk_images;
 mod disk_layers;
@@ -27,7 +26,6 @@ use linux as system;
 use macos as system;
 
 pub use console::{AttachError, ConsoleClient, ConsoleFiles, ConsoleOutput};
-pub use device_kind::DeviceKind;
 pub use devices::Devices;
 pub use disk_images::{ImageFileError, convert_image, inspect_image};
 pub use disk_layers::{MergeError, merge_layers};
@@ -41,6 +39,7 @@ pub use kiln_memory::MemoryState;
 pub use kiln_net::{FrameActivity, FrameStream, NetworkActivity, Tap, TapError};
 pub use kiln_pmem::PmemActivity;
 pub use kiln_shared_directory::ShareActivity;
+pub use kiln_spec::DeviceKind;
 pub use kiln_user_network::{
     UserNetworkError, connect_to_passt, start_user_network, use_connection,
 };

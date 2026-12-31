@@ -7,7 +7,7 @@ use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, PassedFile, Vm,
 };
 use kiln_spec::{
-    DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec, VmSpec,
+    DeviceKind, DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec, VmSpec,
 };
 use serde::Serialize;
 
@@ -48,7 +48,7 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         if disk.id.is_none() {
-            disk.id = Some(free_id(&self.vm(name)?.spec, "disk"));
+            disk.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Disk));
         }
         let OpenDisk {
             request,
@@ -98,7 +98,7 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         if network.id.is_none() {
-            network.id = Some(free_id(&self.vm(name)?.spec, "net"));
+            network.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Network));
         }
         self.add_network_with_files(name, open_network(network)?)
     }
@@ -151,7 +151,7 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         if share.tag.is_none() {
-            share.tag = Some(free_id(&self.vm(name)?.spec, "share"));
+            share.tag = Some(free_id(&self.vm(name)?.spec, DeviceKind::Share));
         }
         self.add_share_with_files(name, open_share(share)?)
     }
@@ -201,7 +201,7 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         if device.id.is_none() {
-            device.id = Some(free_id(&self.vm(name)?.spec, "vhost"));
+            device.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::VhostUser));
         }
         self.add_vhost_user_with_files(name, open_vhost_user(device)?)
     }
@@ -255,7 +255,7 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         if device.id.is_none() {
-            device.id = Some(free_id(&self.vm(name)?.spec, "pmem"));
+            device.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Pmem));
         }
         self.add_pmem_with_files(name, open_pmem(device)?)
     }
@@ -291,7 +291,7 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         if device.id.is_none() {
-            device.id = Some(free_id(&self.vm(name)?.spec, "host"));
+            device.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Host));
         }
         self.add_host_device_with_files(name, open_host_device(device)?)
     }
@@ -348,19 +348,8 @@ pub(super) fn device_path(name: &str, kind: &str, id: &str) -> String {
 /// Returns the IDs of all devices that can be removed, except for the tags of shared directories. A
 /// tag can be the same as an ID.
 pub(super) fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
-    let disks = spec.disks.iter().filter_map(|disk| disk.id.as_deref());
-    let networks = spec.networks.iter().filter_map(|card| card.id.as_deref());
-    let vhost_user = spec
-        .vhost_user
-        .iter()
-        .filter_map(|device| device.id.as_deref());
-    let pmem = spec.pmem.iter().filter_map(|device| device.id.as_deref());
-    let hosts = spec
-        .host_devices
-        .iter()
-        .filter_map(|device| device.id.as_deref());
-    let virtio = disks.chain(networks).chain(vhost_user).chain(pmem);
-    virtio.chain(hosts)
+    let kinds = DeviceKind::WITH_DISTINCT_IDS.into_iter();
+    kinds.flat_map(|kind| kind.ids(spec)).flatten()
 }
 
 /// Returns the tags of all shared directories.
@@ -368,8 +357,9 @@ pub(super) fn tags(spec: &VmSpec) -> impl Iterator<Item = &str> {
     spec.shares.iter().filter_map(|share| share.tag.as_deref())
 }
 
-/// Returns the first ID with this prefix and a number that no device has.
-fn free_id(spec: &VmSpec, prefix: &str) -> String {
+/// Returns the first generated ID for a device of this kind that no device has.
+fn free_id(spec: &VmSpec, kind: DeviceKind) -> String {
+    let prefix = kind.id_prefix();
     let mut candidates = (0_u32..).map(|number| format!("{prefix}{number}"));
     let is_used = |candidate: &str| ids(spec).chain(tags(spec)).any(|id| id == candidate);
     let free = candidates.find(|candidate| !is_used(candidate));
