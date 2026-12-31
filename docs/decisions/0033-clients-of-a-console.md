@@ -17,7 +17,8 @@ it. People want to attach a terminal and later detach, and programs want the sam
   that, the oldest output is dropped, and a note in its place reports how much. When the VM exits,
   all clients together get half a second to drain the rest.
 - **Input is never dropped**, since people paste into terminals. If the guest does not read, the
-  client's connection fills up.
+  client's connection fills up. The clients and the input file take turns, so the Ctrl-C of one
+  client arrives while another one pastes a large file.
 - **A half-closed connection is treated as closed.** To keep the other direction open, Kiln would
   have to distinguish clients that have left from clients that are merely silent.
 - **At most 16 clients**, to bound memory and file usage.

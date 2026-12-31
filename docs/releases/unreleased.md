@@ -994,3 +994,6 @@ the release page on GitHub shows this text.
   can no longer write to another file after a snapshot and a restore. Its writes fail.
 - The errors of `kiln resume`, `kiln update`, `kiln debug` and of a disk that is added contain the
   same fix as those of other commands with the same cause.
+- The console of a VM passes on the input of all clients in turn. One client with endless input no
+  longer blocks the clients that attached after it.
+- A client attaches to the console at once, also while `serial.rate_limit` delays the output.

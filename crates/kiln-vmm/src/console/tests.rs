@@ -565,3 +565,52 @@ fn output_beyond_the_rate_limit_is_delayed_except_at_the_end() {
     reader.read_to_string(&mut rest).unwrap();
     assert_eq!(rest, "a".repeat(1000));
 }
+
+/// Asserts that the guest receives the Ctrl-C of a client despite endless other input.
+fn assert_ctrl_c_arrives(port: &Port, client: &mut UnixStream) {
+    // The buffers are full before the client types.
+    thread::sleep(Duration::from_millis(100));
+    client.write_all(&[3]).unwrap();
+    // This is a multiple of the capacity of all buffers.
+    let arrived = (0..100).any(|_| port.read(1000).contains(&3));
+    assert!(arrived, "the guest received only the other input");
+}
+
+#[test]
+fn a_client_with_endless_input_does_not_block_others() {
+    let port = Port::new(None, null(), None);
+    let mut busy = port.attach();
+    let mut other = port.attach();
+    let flood = thread::spawn(move || while busy.write_all(&[b'x'; 4096]).is_ok() {});
+    assert_ctrl_c_arrives(&port, &mut other);
+    port.end();
+    flood.join().unwrap();
+}
+
+#[test]
+fn an_endless_input_file_does_not_block_clients() {
+    let port = Port::new(Some(File::open("/dev/zero").unwrap()), null(), None);
+    let mut client = port.attach();
+    assert_ctrl_c_arrives(&port, &mut client);
+    port.end();
+}
+
+#[test]
+fn a_rate_limit_does_not_delay_the_greeting_of_a_client() {
+    let rate = Rate {
+        per_second: 1.try_into().unwrap(),
+        burst: Some(0),
+    };
+    let limit = RateLimit {
+        bandwidth: Some(rate),
+        ..RateLimit::default()
+    };
+    let limits = RateLimits::new(limit, None);
+    // As after a large write, the next output is allowed in 17 minutes.
+    limits.spend(ByteSize::from_kib(1));
+    let output = ConsoleOutput::file(null(), None).unwrap();
+    let port = Port::limited(None, output, None, limits);
+    // This waits for the greeting for at most `DEADLINE`.
+    drop(port.attach());
+    port.end();
+}

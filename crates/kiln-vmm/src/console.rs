@@ -198,6 +198,9 @@ pub(crate) struct ConsoleTask {
     input: Option<InputFile>,
     /// Input for which the guest had no space.
     waiting: Vec<u8>,
+    /// Whether the clients are the first to use free space for input, because the input file used
+    /// all of it before.
+    clients_first: bool,
     /// The output file.
     output: OutputWriter,
     /// Whether a write has failed. The output of the current guest is then dropped.
@@ -284,6 +287,7 @@ impl ConsoleTask {
             guest,
             input: input.transpose()?,
             waiting: Vec::new(),
+            clients_first: false,
             output: OutputWriter::new(files.output, sources, OUTPUT)?,
             has_failed: false,
             limits,
@@ -297,6 +301,9 @@ impl ConsoleTask {
     /// Writes the output of the guest, unless a rate limit applies.
     fn write_limited_output(&mut self) -> Progress {
         if let Some(time) = self.limits.paused_until() {
+            // The limits do not apply to the greeting of a new client, and already include the
+            // output that a client has not received yet.
+            self.clients.send_pending(&self.guest.entrance);
             return Progress::Paused(time);
         }
         let size = self.write_output();
@@ -336,12 +343,27 @@ impl ConsoleTask {
     /// that case.
     fn move_input(&mut self) -> bool {
         self.give_waiting();
-        let is_from_file = self.read_file();
-        let entrance = &self.guest.entrance;
-        let clients = &mut self.clients;
-        let is_from_client = clients.read(&mut self.waiting, INPUT_CAPACITY, entrance);
+        let (is_from_file, is_from_client);
+        // With an end key, the file is always read first, because its excess input is dropped.
+        if self.clients_first && self.end_key.is_none() {
+            is_from_client = self.read_clients();
+            is_from_file = self.read_file();
+        } else {
+            is_from_file = self.read_file();
+            is_from_client = self.read_clients();
+        }
+        if is_from_file != is_from_client {
+            self.clients_first = is_from_file;
+        }
         self.give_waiting();
         is_from_file || is_from_client
+    }
+
+    /// Reads input from the clients. Returns whether there was any.
+    fn read_clients(&mut self) -> bool {
+        let entrance = &self.guest.entrance;
+        self.clients
+            .read(&mut self.waiting, INPUT_CAPACITY, entrance)
     }
 
     /// Reads input from the file. Returns whether there was any.

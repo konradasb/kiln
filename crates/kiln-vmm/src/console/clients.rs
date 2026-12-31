@@ -141,8 +141,16 @@ impl Clients {
         self.keep(entrance, |client| client.print(lost, bytes).is_ok());
     }
 
+    /// Sends output that did not fit into the connections before, without blocking.
+    pub(super) fn send_pending(&mut self, entrance: &Entrance) {
+        self.print(0, &[], entrance);
+    }
+
     /// Appends input of the clients to `input`, up to `capacity`. Returns whether there may be
     /// more.
+    ///
+    /// If the space is not enough for all clients, the next call starts with the first client that
+    /// had none. A client that always has input therefore does not block others.
     pub(super) fn read(
         &mut self,
         input: &mut Vec<u8>,
@@ -150,20 +158,27 @@ impl Clients {
         entrance: &Entrance,
     ) -> bool {
         let mut has_more = false;
+        let mut served = 0_usize;
+        let mut is_full = false;
         self.keep(entrance, |client| {
-            if capacity.saturating_sub(input.len()) < READ_SIZE {
+            is_full |= capacity.saturating_sub(input.len()) < READ_SIZE;
+            if is_full {
                 return !client.has_hung_up();
             }
             match client.read() {
-                Ok(Some(bytes)) => {
-                    input.extend(bytes);
-                    has_more = true;
+                Ok(bytes) => {
+                    if let Some(bytes) = bytes {
+                        input.extend(bytes);
+                        has_more = true;
+                    }
+                    served = served.saturating_add(1);
                     true
                 }
-                Ok(None) => true,
                 Err(_) => false,
             }
         });
+        // The served clients are still present, so their number is at most the length.
+        self.present.rotate_left(served);
         has_more
     }
 
