@@ -317,7 +317,7 @@ export class Client {
    * Returns the events of a VM: first those in the past, and then new ones as they occur.
    *
    * The iteration ends when the VM is deleted or its process ends. The `timeoutMs` of the client does
-   * not apply.
+   * not apply, except to a check of a remote VM at the end.
    */
   async *events(name: string, options: EventsOptions = {}): AsyncGenerator<Event, void, void> {
     const { after, signal } = options;
@@ -346,12 +346,35 @@ export class Client {
       }
       // An abort can look like the end of the response.
       signal?.throwIfAborted();
+      await this.#checkEnd(name, signal);
     } catch (error) {
       signal?.throwIfAborted();
       throw connectionError(error);
     } finally {
       response.destroy();
     }
+  }
+
+  /**
+   * Checks after the end of the events of a VM that the VM no longer exists. Node.js does not report
+   * that a TLS connection was cut, so the end of the events alone does not show this.
+   */
+  async #checkEnd(name: string, signal?: AbortSignal): Promise<void> {
+    if (typeof this.#server === "string") {
+      return;
+    }
+    try {
+      await this.vm(name, { signal });
+    } catch (error) {
+      const isDeleted =
+        error instanceof ProblemError && error.problem.code === ErrorCode.VmNotFound;
+      // A gateway accepts connections without the process of the VM, and then closes them.
+      if (isDeleted || error instanceof ConnectionLostError) {
+        return;
+      }
+      throw error;
+    }
+    throw new ConnectionLostError("the connection ended early: the VM still exists");
   }
 
   /** Waits until a VM has stopped, and returns the reason. The `timeoutMs` does not apply. */

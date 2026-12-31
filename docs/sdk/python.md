@@ -949,6 +949,7 @@ Returns the past events of a VM, followed by new ones as they occur.
 
 It skips all events up to the `id` in `after`. The iterator ends when the VM is deleted
 or its process has ended. After the timeout, in seconds, it raises a `TimeoutError`.
+The timeout of the client applies only until the server responds.
 
 <a name="Client.wait"></a>
 #### Client.wait()

@@ -252,7 +252,8 @@ async function exchange(
         },
         createConnection: () => connection,
       });
-      // There can be more than one. Those after the response reach its reader through the response.
+      // There can be more than one. After one that follows the response, Node.js ends the response,
+      // as an incomplete one if its length is known.
       request.on("error", reject);
       request.once("response", (response) => {
         response.once("close", stopWatching);

@@ -127,12 +127,23 @@ describe("Client.remote", () => {
 
   test("events end with the connection", async (t) => {
     const event = { id: 1, time: "2026-12-23T01:02:03Z", type: "started" };
-    const client = await remoteKiln(t, () => `${HEAD}data:${JSON.stringify(event)}\n\n`);
-    const ids = [];
-    for await (const { id } of client.events("web")) {
-      ids.push(id);
-    }
-    assert.deepEqual(ids, [1]);
+    const vms: Answer[] = [[200, vmDocument()], [404, NOT_FOUND], ""];
+    const client = await remoteKiln(t, ({ line }) =>
+      line.endsWith("/events") ? `${HEAD}data:${JSON.stringify(event)}\n\n` : (vms.shift() ?? ""),
+    );
+    const ids: number[] = [];
+    const follow = async () => {
+      for await (const { id } of client.events("web")) {
+        ids.push(id);
+      }
+    };
+    // The VM still exists, so the connection was cut.
+    await assert.rejects(follow(), ConnectionLostError);
+    // The VM was deleted.
+    await follow();
+    // The process of the VM has ended, and the gateway closes the connection.
+    await follow();
+    assert.deepEqual(ids, [1, 1, 1]);
   });
 
   test("a console carries both directions", async (t) => {

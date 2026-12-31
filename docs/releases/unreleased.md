@@ -997,3 +997,7 @@ the release page on GitHub shows this text.
 - The console of a VM passes on the input of all clients in turn. One client with endless input no
   longer blocks the clients that attached after it.
 - A client attaches to the console at once, also while `serial.rate_limit` delays the output.
+- In the SDKs for Go and TypeScript, the events of a remote VM end with an error if the connection
+  was cut. They ended as if the VM had been deleted.
+- In the Python SDK, the `timeout` of the client also applies to `events` and `wait`, until the
+  server responds.

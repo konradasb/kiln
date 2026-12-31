@@ -807,7 +807,7 @@ Kills and removes a VM. Its process then exits.
 Returns the events of a VM: first those in the past, and then new ones as they occur.
 
 The iteration ends when the VM is deleted or its process ends. The `timeoutMs` of the client does
-not apply.
+not apply, except to a check of a remote VM at the end.
 
 ###### Parameters
 
