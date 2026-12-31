@@ -265,10 +265,13 @@ impl VmClient {
         &self.client
     }
 
+    // The additions have no time limit. A guest that still loads its memory delays them, and the VM
+    // process adds the device even if the client has left. The device would then not be recorded.
+
     /// Adds a disk with open files. The error is that of the client, which shows whether the VM can
     /// have the disk.
     pub(crate) fn add_disk(&self, disk: AddDisk<OwnedFd>) -> Result<Vm, ClientError> {
-        self.quick().add_disk_with_files(&self.name, disk)
+        self.client.add_disk_with_files(&self.name, disk)
     }
 
     /// Merges the layers of a disk that its spec does not contain into a new file.
@@ -295,26 +298,26 @@ impl VmClient {
 
     /// Adds a network card with open files.
     pub(crate) fn add_network(&self, network: AddNetwork<OwnedFd>) -> Result<Vm, ClientError> {
-        self.quick().add_network_with_files(&self.name, network)
+        self.client.add_network_with_files(&self.name, network)
     }
 
     /// Adds an open shared directory.
     pub(crate) fn add_share(&self, share: AddShare<OwnedFd>) -> Result<Vm, ClientError> {
-        self.quick().add_share_with_files(&self.name, share)
+        self.client.add_share_with_files(&self.name, share)
     }
 
     /// Adds a vhost-user device with a connection to its back end, whose replies can take 5 s.
     pub(crate) fn add_vhost_user(&self, device: AddVhostUser<OwnedFd>) -> Result<Vm, ClientError> {
-        self.quick().add_vhost_user_with_files(&self.name, device)
+        self.client.add_vhost_user_with_files(&self.name, device)
     }
 
     /// Adds a pmem device with an open image.
     pub(crate) fn add_pmem(&self, device: AddPmem<OwnedFd>) -> Result<Vm, ClientError> {
-        self.quick().add_pmem_with_files(&self.name, device)
+        self.client.add_pmem_with_files(&self.name, device)
     }
 
-    /// Adds a PCI device of the host with open files. There is no time limit, because the kernel
-    /// pins the whole memory of the guest first.
+    /// Adds a PCI device of the host with open files. The kernel pins the whole memory of the guest
+    /// first.
     pub(crate) fn add_host_device(
         &self,
         device: AddHostDevice<OwnedFd>,

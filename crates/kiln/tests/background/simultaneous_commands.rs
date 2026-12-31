@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::interruptions::{SIGTERM, send};
 use crate::kill;
-use crate::user::{COUNT, FORKABLE, Outcome, User};
+use crate::user::{COUNT, FORKABLE, HOTPLUG, Outcome, User};
 
 /// The number of attempts to interrupt a command, each at a later moment.
 const ATTEMPTS: u32 = 40;
@@ -59,6 +59,38 @@ fn expect_recorded_disks(user: &User, name: &str) {
     let recorded: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     let now = user.inspect(name);
     assert_eq!(recorded["spec"]["disks"], now["spec"]["disks"], "{name}");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn simultaneous_additions_choose_different_ids() {
+    let user = User::new();
+    user.run_script(&["run", "--detach", HOTPLUG], "web", COUNT);
+    let images: Vec<_> = (0..4)
+        .map(|number| user.directory.join(format!("image{number}")))
+        .collect();
+    let additions: Vec<_> = images
+        .iter()
+        .map(|image| {
+            File::create(image).unwrap().set_len(1 << 20).unwrap();
+            start(
+                &user,
+                &["device", "add", "web", "--disk", image.to_str().unwrap()],
+            )
+        })
+        .collect();
+    for mut addition in additions {
+        assert!(end_of(&mut addition).unwrap().success());
+    }
+    let disks = user.inspect("web")["spec"]["disks"].clone();
+    let mut ids: Vec<_> = disks.as_array().unwrap().iter().collect();
+    ids.sort_by_key(|disk| disk["id"].to_string());
+    let ids: Vec<_> = ids
+        .iter()
+        .map(|disk| disk["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["disk0", "disk1", "disk2", "disk3", "disk4"]);
+    expect_recorded_disks(&user, "web");
 }
 
 #[test]

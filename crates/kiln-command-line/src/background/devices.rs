@@ -5,6 +5,8 @@
 //! from the recorded spec before each use. The process is untrusted, but it can only take devices
 //! away in this manner, and never add one.
 
+mod new_ids;
+
 use std::collections::BTreeSet;
 use std::fs;
 
@@ -18,15 +20,54 @@ use kiln_spec::{
     VmSpec,
 };
 
+use self::new_ids::name_new_devices;
 use super::BackgroundVm;
 use super::open_networks::{create_network, open_tap, open_user_network};
 use crate::failure::Failure;
 use crate::vm_client::leaves_files_unused;
 
 impl BackgroundVm {
+    /// Adds the devices in `new` one after the other, and passes the ID of each to `report`. A
+    /// device without an ID gets a free one.
+    pub(crate) fn add_devices(
+        &self,
+        mut new: VmSpec,
+        report: &mut dyn FnMut(&str),
+    ) -> Result<(), Failure> {
+        // Another command could otherwise choose the same IDs.
+        let change = self.begin_change()?;
+        name_new_devices(&mut new, &self.vm()?.spec);
+        // After a signal, the end of the change ends this process.
+        let mut add_each = |id: Option<String>, add: &dyn Fn() -> Result<(), Failure>| {
+            if change.signals.are_absent() {
+                add()?;
+                report(&id.unwrap_or_default());
+            }
+            Ok::<_, Failure>(())
+        };
+        for disk in new.disks {
+            add_each(disk.id.clone(), &|| self.add_disk(disk.clone()))?;
+        }
+        for card in new.networks {
+            add_each(card.id.clone(), &|| self.add_network(card.clone()))?;
+        }
+        for share in new.shares {
+            add_each(share.tag.clone(), &|| self.add_share(share.clone()))?;
+        }
+        for device in new.vhost_user {
+            add_each(device.id.clone(), &|| self.add_vhost_user(device.clone()))?;
+        }
+        for device in new.pmem {
+            add_each(device.id.clone(), &|| self.add_pmem(device.clone()))?;
+        }
+        for device in new.host_devices {
+            add_each(device.id.clone(), &|| self.add_host_device(device.clone()))?;
+        }
+        Ok(())
+    }
+
     /// Adds a disk with an ID.
-    pub(crate) fn add_disk(&self, disk: DiskSpec) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
+    fn add_disk(&self, disk: DiskSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded_before_addition()?;
         let OpenDisk {
             request,
@@ -47,8 +88,7 @@ impl BackgroundVm {
     }
 
     /// Adds a network card with an ID, and creates its network.
-    pub(crate) fn add_network(&self, card: NetworkSpec) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
+    fn add_network(&self, mut card: NetworkSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded_before_addition()?;
         let id = card.id.as_deref().unwrap_or_default();
         let files = match (card.backend, &card.tap) {
@@ -63,7 +103,11 @@ impl BackgroundVm {
             _ => create_network(id, &card)?,
         };
         let added = self.client.add_network(with_files(card.clone(), files));
-        added.map_err(|error| self.client.failure(error))?;
+        let now = added.map_err(|error| self.client.failure(error))?.spec;
+        // The VM has generated a missing address, which the card keeps at the next start. The
+        // address causes no action on the host.
+        let added = now.networks.iter().find(|other| other.id == card.id);
+        card.mac = card.mac.or(added.and_then(|added| added.mac));
         let networks = &mut recorded.spec.networks;
         networks.retain(|other| other.id != card.id);
         networks.push(card);
@@ -71,8 +115,7 @@ impl BackgroundVm {
     }
 
     /// Adds a shared directory with a tag.
-    pub(crate) fn add_share(&self, share: ShareSpec) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
+    fn add_share(&self, share: ShareSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded_before_addition()?;
         let added = self.client.add_share(open_share(share.clone())?);
         added.map_err(|error| self.client.failure(error))?;
@@ -83,11 +126,13 @@ impl BackgroundVm {
     }
 
     /// Adds a vhost-user device with an ID.
-    pub(crate) fn add_vhost_user(&self, device: VhostUserSpec) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
+    fn add_vhost_user(&self, mut device: VhostUserSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded_before_addition()?;
         let added = self.client.add_vhost_user(open_vhost_user(device.clone())?);
-        added.map_err(|error| self.client.failure(error))?;
+        let now = added.map_err(|error| self.client.failure(error))?.spec;
+        // The address of a network card, as above.
+        let added = now.vhost_user.iter().find(|other| other.id == device.id);
+        device.mac = device.mac.or(added.and_then(|added| added.mac));
         let devices = &mut recorded.spec.vhost_user;
         devices.retain(|other| other.id != device.id);
         devices.push(device);
@@ -95,8 +140,7 @@ impl BackgroundVm {
     }
 
     /// Adds a pmem device with an ID.
-    pub(crate) fn add_pmem(&self, device: PmemSpec) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
+    fn add_pmem(&self, device: PmemSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded_before_addition()?;
         let added = self.client.add_pmem(open_pmem(device.clone())?);
         added.map_err(|error| self.client.failure(error))?;
@@ -107,8 +151,7 @@ impl BackgroundVm {
     }
 
     /// Adds a PCI device of the host with an ID.
-    pub(crate) fn add_host_device(&self, device: HostDeviceSpec) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
+    fn add_host_device(&self, device: HostDeviceSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded_before_addition()?;
         let added = self
             .client

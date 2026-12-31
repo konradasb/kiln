@@ -934,3 +934,9 @@ the release page on GitHub shows this text.
 - The `timeout` of a remote client in the Python SDK includes the lookup of the host name.
 - A remote console, or a remote connection to a program in the guest, of the Go SDK delivers all input
   from before `Close`, also if output still arrives. Previously, the last input could be lost.
+- A network card that `kiln device add` adds keeps its generated MAC address when the VM is stopped and
+  started again. Previously, it received a new one.
+- `kiln device add` waits until the VM has added the device, also if the guest is still loading its
+  memory. Previously, the command failed after 30 s, but the VM could add the device later, and lost it
+  at its next start.
+- Several `kiln device add` commands at the same time choose different IDs for their devices.

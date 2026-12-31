@@ -72,39 +72,8 @@ impl Add {
     /// Adds the devices one after the other, and prints the ID of each.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let vm = BackgroundVm::named(&self.name)?;
-        let mut spec = self.devices()?;
-        name_new_devices(&mut spec, &vm.vm()?.spec);
         let mut names = PrintedNames::new(output);
-        for disk in spec.disks {
-            let id = disk.id.clone().unwrap_or_default();
-            vm.add_disk(disk)?;
-            names.print(&id);
-        }
-        for card in spec.networks {
-            let id = card.id.clone().unwrap_or_default();
-            vm.add_network(card)?;
-            names.print(&id);
-        }
-        for share in spec.shares {
-            let tag = share.tag.clone().unwrap_or_default();
-            vm.add_share(share)?;
-            names.print(&tag);
-        }
-        for device in spec.vhost_user {
-            let id = device.id.clone().unwrap_or_default();
-            vm.add_vhost_user(device)?;
-            names.print(&id);
-        }
-        for device in spec.pmem {
-            let id = device.id.clone().unwrap_or_default();
-            vm.add_pmem(device)?;
-            names.print(&id);
-        }
-        for device in spec.host_devices {
-            let id = device.id.clone().unwrap_or_default();
-            vm.add_host_device(device)?;
-            names.print(&id);
-        }
+        vm.add_devices(self.devices()?, &mut |id| names.print(id))?;
         Ok(names.finish()?)
     }
 
@@ -127,54 +96,9 @@ impl Add {
     }
 }
 
-/// Assigns the first free ID, such as `disk1`, to each new device without one. `existing` is the
-/// spec of the VM.
-fn name_new_devices(new: &mut VmSpec, existing: &VmSpec) {
-    let ids = |spec: &VmSpec| {
-        let disks = spec.disks.iter().filter_map(|disk| disk.id.clone());
-        let networks = spec.networks.iter().filter_map(|card| card.id.clone());
-        let hosts = spec.host_devices.iter();
-        let hosts = hosts.filter_map(|device| device.id.clone());
-        let shares = spec.shares.iter().filter_map(|share| share.tag.clone());
-        let vhost_user = spec.vhost_user.iter();
-        let vhost_user = vhost_user.filter_map(|device| device.id.clone());
-        let pmem = spec.pmem.iter().filter_map(|device| device.id.clone());
-        let named = disks.chain(networks).chain(shares).chain(vhost_user);
-        named.chain(pmem).chain(hosts).collect::<Vec<_>>()
-    };
-    let mut used = [ids(existing), ids(new)].concat();
-    let mut free = |prefix: &str| {
-        let mut candidates = (0_u32..).map(|number| format!("{prefix}{number}"));
-        let id = candidates.find(|candidate| !used.contains(candidate));
-        used.extend(id.clone());
-        id
-    };
-    for disk in new.disks.iter_mut().filter(|disk| disk.id.is_none()) {
-        disk.id = free("disk");
-    }
-    for card in new.networks.iter_mut().filter(|card| card.id.is_none()) {
-        card.id = free("net");
-    }
-    for share in new.shares.iter_mut().filter(|share| share.tag.is_none()) {
-        share.tag = free("share");
-    }
-    let devices = new.vhost_user.iter_mut();
-    for device in devices.filter(|device| device.id.is_none()) {
-        device.id = free("vhost");
-    }
-    for device in new.pmem.iter_mut().filter(|device| device.id.is_none()) {
-        device.id = free("pmem");
-    }
-    let devices = new.host_devices.iter_mut();
-    for device in devices.filter(|device| device.id.is_none()) {
-        device.id = free("host");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use clap::Parser;
-    use serde_json::json;
 
     use super::*;
 
@@ -186,41 +110,14 @@ mod tests {
     }
 
     #[test]
-    fn new_devices_get_free_ids() {
-        let words = [
-            "add",
-            "web",
-            "--disk=/a",
-            "--disk=id=disk2,path=/b",
-            "--disk=/c",
-            "--net=tap1",
-            "--share=/src",
-            "--share=path=/data,read_only=true",
-            "--vhost-user=type=block,socket=/disk.sock",
-            "--pmem=/tools.ext4",
-            "--host-device=01:00.0",
-        ];
-        let program = Program::try_parse_from(words).unwrap();
-        let mut new = program.add.devices().unwrap();
-        let existing = json!({
-            "disks": [{ "id": "disk0", "path": "/" }],
-            "shares": [{ "tag": "share0", "path": "/" }],
-            "pmem": [{ "id": "pmem0", "path": "/" }],
-        });
-        name_new_devices(&mut new, &VmSpec::from_value(existing).unwrap());
-        let disks: Vec<_> = new.disks.iter().map(|disk| disk.id.as_deref()).collect();
-        assert_eq!(disks, [Some("disk1"), Some("disk2"), Some("disk3")]);
-        assert_eq!(new.networks[0].id.as_deref(), Some("net0"));
-        let shares: Vec<_> = new
-            .shares
-            .iter()
-            .map(|share| share.tag.as_deref())
-            .collect();
-        assert_eq!(shares, [Some("share1"), Some("share2")]);
-        assert!(new.shares[1].read_only);
-        assert_eq!(new.vhost_user[0].id.as_deref(), Some("vhost0"));
-        assert_eq!(new.pmem[0].id.as_deref(), Some("pmem1"));
-        assert_eq!(new.host_devices[0].id.as_deref(), Some("host0"));
+    fn the_devices_have_absolute_paths() {
+        let words = ["add", "web", "--disk=a", "--share=path=data,read_only=true"];
+        let spec = Program::try_parse_from(words).unwrap().add.devices();
+        let spec = spec.unwrap();
+        let directory = env::current_dir().unwrap();
+        assert_eq!(spec.disks[0].path, directory.join("a"));
+        assert_eq!(spec.shares[0].path, directory.join("data"));
+        assert!(spec.shares[0].read_only);
     }
 
     #[test]

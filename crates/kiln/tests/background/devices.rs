@@ -70,11 +70,14 @@ fn a_running_vm_gets_and_loses_devices() {
     let spec = user.inspect("web")["spec"].take();
     assert_eq!(ids(&spec), ["disk0", "disk1", "net0"]);
     assert_eq!(spec["disks"][1]["overlay"], path("web.overlay"));
+    let address = spec["networks"][0]["mac"].clone();
+    assert!(address.is_string());
 
     // The VM has the devices after a restart too.
     user.kiln(&["stop", "--force", "web"]);
     let before = reports(&user).len();
     user.kiln(&["start", "web"]);
+    assert_eq!(user.inspect("web")["spec"]["networks"][0]["mac"], address);
     // The log still contains the reports from before the restart. A guest that is still booting can
     // miss a removal request.
     wait_until("a report after the restart", || {
