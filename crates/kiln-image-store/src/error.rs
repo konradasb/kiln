@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use kiln_error_codes::ErrorCode;
-use kiln_oci_image::ImageError;
+use kiln_oci_image::{Digest, ImageError};
 use kiln_registry::RegistryError;
 use thiserror::Error;
 
@@ -37,6 +37,14 @@ pub enum StoreError {
     /// The image is invalid or not supported.
     #[error(transparent)]
     Image(#[from] ImageError),
+    /// The requested name has the digest of another image.
+    #[error("the image cannot have the name `{name}`, because its digest is {digest}")]
+    OtherDigest {
+        /// The name.
+        name: String,
+        /// The digest of the image.
+        digest: Digest,
+    },
     /// The image cannot be downloaded.
     #[error(transparent)]
     Registry(#[from] RegistryError),
@@ -114,6 +122,7 @@ impl StoreError {
             Self::Registry(error) => error.code(),
             Self::Source { .. }
             | Self::Image(_)
+            | Self::OtherDigest { .. }
             | Self::Refused(_)
             | Self::TooLong
             | Self::TooMuchMemory
@@ -136,6 +145,7 @@ impl StoreError {
             Self::NotWritten(_) | Self::Registry(RegistryError::Storage(_)) => {
                 Some("free some storage, or set `KILN_IMAGES` to a directory on another disk")
             }
+            Self::OtherDigest { .. } => Some("use a name without a digest"),
             Self::NotFound(_) => Some("list the images with `kiln image list`"),
             Self::Ambiguous(_) => Some("use more digits of the digest"),
             Self::InUse { .. } => Some("remove the VM first, for example with `kiln rm`"),

@@ -188,6 +188,12 @@ fn an_invalid_image_is_refused_and_leaves_no_files() {
     // The confined process finds this error.
     user.expect_failure(&["import", "damaged.tar"], 1, "layer 1 is damaged");
     assert_eq!(user.files(), [""; 0]);
+    let other = format!("app@{}", Digest::of(b"another image"));
+    user.expect_failure(
+        &["import", "--name", &other, "one.tar"],
+        1,
+        "use a name without a digest",
+    );
     user.expect_failure(
         &["import", "--select", "app:2", "one.tar"],
         1,

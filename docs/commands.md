@@ -1341,6 +1341,9 @@ SOURCE is an archive of `docker save`, or an archive or a directory with an OCI 
 `skopeo copy` and `docker buildx build --output type=oci` create. An archive can be compressed with
 gzip or zstd.
 
+An image cannot have a name with the digest of another image. The command ignores such names in the
+source, and refuses one from `--name`.
+
 The command prints the names of the image, or its digest if it has none. If the store already
 contains the image, only its names change. If Ctrl-C interrupts the import, no new file remains.
 

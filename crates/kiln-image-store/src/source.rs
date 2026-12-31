@@ -41,8 +41,8 @@ impl ImageStore {
     ///
     /// # Errors
     ///
-    /// Fails if the source has no such image, if the image is invalid, or if the store cannot be
-    /// written.
+    /// Fails if the source has no such image, if the image is invalid, if `name` has the digest of
+    /// another image, or if the store cannot be written.
     pub fn import(
         &self,
         source: &ImageSource,
@@ -107,6 +107,12 @@ impl ImageStore {
         name: Option<&ImageReference>,
         is_wanted: &dyn Fn() -> bool,
     ) -> Result<Imported, StoreError> {
+        if let Some(name) = name.filter(|name| !image.can_have_name(name)) {
+            return Err(StoreError::OtherDigest {
+                name: name.to_string(),
+                digest: *image.digest(),
+            });
+        }
         let names = name.map_or(image.names(), std::slice::from_ref);
         let stored = self.add(image, names, is_wanted, |disk| {
             write_confined(image, layers, disk, is_wanted)

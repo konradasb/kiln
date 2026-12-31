@@ -114,6 +114,8 @@ pub struct Image {
     digest: Digest,
     /// The names in the directory or the archive.
     names: Vec<ImageReference>,
+    /// The digests of the documents that led to the image, such as an index of several platforms.
+    origins: Vec<Digest>,
     /// The platform in the configuration.
     platform: Platform,
     /// The settings of the program.
@@ -144,15 +146,17 @@ impl Image {
         names.sort();
         names.dedup();
         let mut descriptor = select_platform(selected, selection.architecture)?;
+        let mut origins = Vec::new();
         for _ in 0..MAX_INDEX_DEPTH {
             match descriptor.kind() {
                 MediaType::Manifest => {
                     let manifest = read_document(source, &descriptor.digest, "manifest")?;
                     let image = Self::from_manifest(&manifest, source, selection.architecture)?;
-                    return Ok(image.with_names(names));
+                    return Ok(Self { origins, ..image }.with_names(names));
                 }
                 MediaType::Index => {
                     let index = read_document(source, &descriptor.digest, "index")?;
+                    origins.push(descriptor.digest);
                     let index = parse::<Index>(&index, "index")?;
                     descriptor = select_platform(index.manifests, selection.architecture)?;
                 }
@@ -230,6 +234,7 @@ impl Image {
         Ok(Self {
             digest,
             names: Vec::new(),
+            origins: Vec::new(),
             platform: Platform {
                 architecture: configuration.architecture,
                 os: configuration.os,
@@ -265,9 +270,18 @@ impl Image {
         &self.digest
     }
 
-    /// Adds the names of the image.
-    pub(crate) fn with_names(self, names: Vec<ImageReference>) -> Self {
+    /// Adds the names of the image, except those that belong to another image.
+    pub(crate) fn with_names(self, mut names: Vec<ImageReference>) -> Self {
+        names.retain(|name| self.can_have_name(name));
         Self { names, ..self }
+    }
+
+    /// Returns whether the image can have this name. A digest in a name must be that of the image,
+    /// or of an index that contains it.
+    #[must_use]
+    pub fn can_have_name(&self, name: &ImageReference) -> bool {
+        let is_known = |digest: &Digest| self.digest == *digest || self.origins.contains(digest);
+        name.digest().is_none_or(is_known)
     }
 
     /// Returns the names that the image has in its directory or archive.

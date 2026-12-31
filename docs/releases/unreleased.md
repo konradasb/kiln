@@ -962,3 +962,5 @@ the release page on GitHub shows this text.
   renames it, or uses another spelling of its name on a file system that ignores case.
 - Shared directories: the VM process no longer receives the descriptor of a directory that a hostile
   guest opens as a file.
+- `kiln image import` accepts a name with a digest, such as `alpine@sha256:...`, only for the image
+  with this digest. A complete digest never selects an image by its name.

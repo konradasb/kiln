@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::Cursor;
+use std::slice;
 
 use kiln_test_files::TestDirectory;
 
@@ -450,6 +451,33 @@ fn an_image_has_its_complete_names() {
     let tag = r#""org.opencontainers.image.ref.name":"latest""#;
     let start = index(&[named_descriptor(tag)]);
     let image = Image::from_index(&start, &store, &named("latest")).unwrap();
+    assert_eq!(image.names(), []);
+}
+
+/// A name with a digest promises this content.
+#[test]
+fn an_image_has_no_name_with_another_digest() {
+    let mut store = image("content");
+    let manifest = store.manifest.clone();
+    let digest = store.add(&manifest);
+    let nested = store.add(&index(&[descriptor(MANIFEST, digest, "")]));
+    let other = Digest::of(b"another image");
+    let names_with = |digest: Digest| {
+        let start = index(&[descriptor(INDEX, nested, &name(&format!("app@{digest}")))]);
+        let image = Image::from_index(&start, &store, &Selection::default()).unwrap();
+        image.names().len()
+    };
+    assert_eq!([nested, digest, other].map(names_with), [1, 1, 0]);
+
+    let directory = Directory::new();
+    let layer = layer(&[file("file", "content")]);
+    let archive = docker_archive(
+        &format!("app@{other}"),
+        slice::from_ref(&layer),
+        &[Digest::of(&layer)],
+    );
+    let archive = directory.archive(&archive).unwrap();
+    let image = archive.image(&Selection::default()).unwrap();
     assert_eq!(image.names(), []);
 }
 

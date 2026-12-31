@@ -118,6 +118,10 @@ fn an_image_is_found_by_its_names_and_its_digest() {
     assert_eq!(metadata.len(), one.size.as_u64());
     assert!(one.storage < one.size && one.storage.as_u64() > 0);
 
+    // This text is also a tag of a repository with the name `sha256`.
+    store.add("two", &[&digest]).unwrap();
+    assert_eq!(store.0.find(&digest).unwrap().disk, one.disk);
+
     // A name moves to a new image.
     store.add("two", &["one"]).unwrap();
     assert_eq!(store.0.find("one").unwrap().disk, two.disk);

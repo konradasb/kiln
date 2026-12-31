@@ -52,9 +52,11 @@ impl Names {
     }
 
     /// Returns the digest of the image with a name, a digest or the start of a digest. As in
-    /// Docker, a name takes precedence over the start of a digest.
+    /// Docker, a name takes precedence over the start of a digest, but not over a complete one.
     pub(super) fn resolve(&self, name: &str, images: &[StoredImage]) -> Result<Digest, StoreError> {
-        let named = name.parse().ok().and_then(|name| self.0.get(&name));
+        let is_digest = name.parse::<Digest>().is_ok();
+        let reference = name.parse().ok().filter(|_| !is_digest);
+        let named = reference.and_then(|name| self.0.get(&name));
         if let Some(digest) = named
             && images.iter().any(|image| image.digest == *digest)
         {
