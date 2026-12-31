@@ -1,5 +1,7 @@
 //! Tests of the download of layers.
 
+use kiln_error_codes::ErrorCode;
+
 use super::*;
 
 /// Starts a registry that changes the responses with layers. The function receives the number of
@@ -136,9 +138,13 @@ fn a_layer_with_another_size_is_refused() {
 
 #[test]
 fn a_missing_layer_is_an_error() {
-    let registry = changing(|_, _| TestResponse::new(404, ""));
+    let answer = r#"{"errors": [{"code": "BLOB_UNKNOWN", "message": "blob unknown"}]}"#;
+    let registry = changing(move |_, _| TestResponse::new(404, answer));
     let error = result(&registry).unwrap_err();
-    assert!(matches!(error, RegistryError::NotFound { .. }), "{error:?}");
+    assert_eq!(error.code(), ErrorCode::RegistryResponse);
+    let text = error.to_string();
+    assert!(text.contains("is missing, blobs/sha256:"), "{text}");
+    assert!(text.ends_with(": blob unknown"), "{text}");
 }
 
 #[test]

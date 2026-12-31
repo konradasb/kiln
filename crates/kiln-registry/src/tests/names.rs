@@ -103,6 +103,38 @@ fn a_missing_image_is_an_error_with_its_name() {
 }
 
 #[test]
+fn a_large_configuration_is_an_error_with_its_name() {
+    let image = image();
+    let registry = TestRegistry::start(move |request| {
+        if request.target.contains("/blobs/") {
+            return TestResponse::new(200, " ".repeat(5 << 20));
+        }
+        serve_image(&image, request)
+    });
+    let error = find(&registry).unwrap_err().to_string();
+    assert!(
+        error.starts_with("the configuration of the image has more"),
+        "{error}"
+    );
+}
+
+/// A storage service for the configuration refuses the first connection.
+#[test]
+fn a_refused_connection_after_the_manifest_is_repeated() {
+    let image = image();
+    let attempts = AtomicUsize::new(0);
+    let registry = TestRegistry::start(move |request| {
+        let is_first = || attempts.fetch_add(1, Ordering::Relaxed) == 0;
+        if request.target.contains("/blobs/") && is_first() {
+            let location = "http://127.0.0.1:1/configuration";
+            return TestResponse::new(307, "").with("Location", location);
+        }
+        serve_image(&image, request)
+    });
+    find(&registry).unwrap();
+}
+
+#[test]
 fn wrong_content_is_refused() {
     let image = image();
     let other = Digest::of(b"other");

@@ -190,6 +190,8 @@ pub(crate) struct Session<'registry> {
     repository: String,
     /// The complete name of the image.
     image: String,
+    /// The path of the document that the name of the image refers to.
+    first_document: String,
     /// The current authorization.
     authorization: Mutex<Option<Authorization>>,
 }
@@ -201,8 +203,13 @@ impl<'registry> Session<'registry> {
         reference: &ImageReference,
         authorization: Option<Authorization>,
     ) -> Self {
+        let selector = match (reference.digest(), reference.tag()) {
+            (Some(digest), _) => digest.to_string(),
+            (None, tag) => tag.unwrap_or_default().to_owned(),
+        };
         Self {
             registry,
+            first_document: format!("manifests/{selector}"),
             repository: reference.repository().to_owned(),
             image: reference.to_string(),
             authorization: Mutex::new(authorization),
@@ -226,22 +233,18 @@ impl<'registry> Session<'registry> {
         architecture: Architecture,
     ) -> Result<ImageDocuments, Failure> {
         let mut digest = reference.digest().copied();
-        let mut selector = match (&digest, reference.tag()) {
-            (Some(digest), _) => digest.to_string(),
-            (None, tag) => tag.unwrap_or_default().to_owned(),
-        };
+        let mut path = self.first_document.clone();
         for _ in 0..=MAX_INDEX_DEPTH {
-            let path = format!("manifests/{selector}");
-            let manifest = self.document(client, &path, "the manifest", digest.as_ref())?;
+            let manifest = self.document(client, &path, "manifest", digest.as_ref())?;
             match ManifestDocument::read(manifest.as_bytes(), architecture)? {
                 ManifestDocument::Index(next) => {
-                    selector = next.to_string();
+                    path = format!("manifests/{next}");
                     digest = Some(next);
                 }
                 ManifestDocument::Manifest(digest) => {
                     let path = format!("blobs/{digest}");
-                    let part = "the configuration";
-                    let configuration = self.document(client, &path, part, Some(&digest))?;
+                    let name = "configuration";
+                    let configuration = self.document(client, &path, name, Some(&digest))?;
                     let authorization = self.authorization();
                     return Ok(ImageDocuments {
                         manifest,
@@ -259,13 +262,18 @@ impl<'registry> Session<'registry> {
         &self,
         client: &mut HttpClient<'_>,
         path: &str,
-        part: &str,
+        name: &'static str,
         digest: Option<&Digest>,
     ) -> Result<String, Failure> {
         let headers = [("Accept", DOCUMENT_TYPES.to_owned())];
         // The configuration has another type.
         let headers = headers.get(usize::from(path.starts_with("blobs/"))..);
-        let content = repeat(Phase::Start, || {
+        let phase = if path == self.first_document {
+            Phase::Start
+        } else {
+            Phase::Transfer
+        };
+        let content = repeat(phase, || {
             let mut fetched = self.get(client, path, headers.unwrap_or_default())?;
             let origin = fetched.url.origin.clone();
             let mut content = Vec::new();
@@ -276,12 +284,12 @@ impl<'registry> Session<'registry> {
             Ok(content)
         })?;
         if u64::try_from(content.len()).is_ok_and(|size| size > MAX_DOCUMENT_SIZE) {
-            return Err(ImageError::DocumentSize("manifest").into());
+            return Err(ImageError::DocumentSize(name).into());
         }
         if let Some(expected) = digest {
-            check_digest(part, expected, &Digest::of(&content))?;
+            check_digest(&format!("the {name}"), expected, &Digest::of(&content))?;
         }
-        let invalid = |_| RegistryError::Image(format!("{part} of the image is not a text"));
+        let invalid = |_| RegistryError::Image(format!("the {name} of the image is not a text"));
         Ok(String::from_utf8(content).map_err(invalid)?)
     }
 
@@ -300,15 +308,16 @@ impl<'registry> Session<'registry> {
         let used = self.authorization();
         let fetched = fetch(client, hosts, &url, used.as_ref(), headers)?;
         if fetched.response.status != 401 || fetched.url.origin != url.origin {
-            return self.checked(fetched);
+            return self.checked(path, fetched);
         }
         let challenges = fetched.response.headers("www-authenticate");
         let challenges: Vec<_> = challenges.flat_map(Challenge::parse_all).collect();
         let renewed = self.renew(client, used.as_ref(), &challenges)?;
         if renewed.is_none() {
-            return self.checked(fetched);
+            return self.checked(path, fetched);
         }
-        self.checked(fetch(client, hosts, &url, renewed.as_ref(), headers)?)
+        let fetched = fetch(client, hosts, &url, renewed.as_ref(), headers)?;
+        self.checked(path, fetched)
     }
 
     /// Returns the current authorization.
@@ -343,8 +352,8 @@ impl<'registry> Session<'registry> {
         Ok(current.clone())
     }
 
-    /// Returns the response, or the failure for its status.
-    fn checked(&self, mut fetched: Fetched) -> Result<Fetched, Failure> {
+    /// Returns the response to a request for this path, or the failure for its status.
+    fn checked(&self, path: &str, mut fetched: Fetched) -> Result<Fetched, Failure> {
         let status = fetched.response.status;
         if matches!(status, 200 | 206 | 416) {
             return Ok(fetched);
@@ -358,7 +367,15 @@ impl<'registry> Session<'registry> {
         let host = fetched.url.origin.to_string();
         if fetched.url.origin == self.registry.url.origin {
             match status {
-                404 => return Err(RegistryError::NotFound { registry, name }.into()),
+                404 if path == self.first_document => {
+                    return Err(RegistryError::NotFound { registry, name }.into());
+                }
+                404 => {
+                    let ServerMessage(text) = message;
+                    let separator = if text.is_empty() { "" } else { ": " };
+                    let reason = format!("a part of `{name}` is missing, {path}{separator}{text}");
+                    return Err(Failure::response(&host, reason));
+                }
                 401 | 403 => {
                     let reason = message.0;
                     let error = RegistryError::AccessDenied {

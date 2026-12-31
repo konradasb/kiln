@@ -984,3 +984,5 @@ the release page on GitHub shows this text.
   `RUN chown -R` in an image built from scratch. Previously, the guest could not create directories
   on such a disk, and marked its filesystem as damaged. After the update, run `kiln image pull` or
   `kiln image import` again for such an image, and create its VMs again.
+- The error for a missing layer names it, instead of claiming that the registry has no such image. A
+  download also survives a refused connection after the manifest.
