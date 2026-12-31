@@ -181,7 +181,7 @@ Kiln writes its own log to standard error, or to `kiln.log` for a background VM.
 or `KILN_LOG_FORMAT=json` writes a JSON object per line, for tools such as Loki or Elasticsearch:
 
 ```json
-{"time":"2026-12-26T18:49:04.601Z","level":"warn","target":"kiln_block::queue","message":"…","vm":"web","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}
+{"time":"2026-12-26T18:49:04.601Z","level":"warn","target":"kiln_block::task::served_queue","message":"…","vm":"web","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}
 ```
 
 | Field | Content |
@@ -199,9 +199,9 @@ or `KILN_LOG_FORMAT=json` writes a JSON object per line, for tools such as Loki 
   a message has at most 2 KiB. A guest can therefore not forge an entry.
 - **A rate limit applies to each place in the code** that logs messages, because a guest can cause
   warnings. Each place can log 10 messages at once, and then one per minute. Kiln then logs a
-  summary such as `37 similar messages of kiln_block::queue suppressed`, with an example. The
-  summary comes with the next warning after a minute, or at the end of the process. The limit does
-  not apply to the levels `info`, `debug` and `trace`.
+  summary such as `37 similar messages of kiln_block::task::served_queue suppressed`, with an
+  example. The summary comes with the next warning after a minute, or at the end of the process. The
+  limit does not apply to the levels `info`, `debug` and `trace`.
 - **A crash of Kiln itself** is reported as text in both formats.
 
 ## Internals

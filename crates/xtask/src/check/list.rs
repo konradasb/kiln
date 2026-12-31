@@ -2,8 +2,8 @@
 
 use super::tool::Tool;
 
-/// The target of the lints and the documentation. Kiln runs only on Linux, so this target applies
-/// on all development machines.
+/// The target of the lints and the documentation on all development machines. With the target of a
+/// Mac, the lints would omit the code for Linux.
 pub(super) const TARGET: &str = "x86_64-unknown-linux-musl";
 
 /// The target of the fuzz targets. Parts of a dependency are in C, and Linux needs no

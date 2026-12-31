@@ -27,10 +27,11 @@ impl<'file> From<&'file File> for FilePlace<'file> {
 }
 
 impl GuestMemory {
-    /// Writes the whole memory to an empty file, whose size becomes that of the memory. `goes_on`
-    /// is called before each piece with the size of the piece, and stops the operation by returning
-    /// `false`. The host starts to write large amounts of data to the disk concurrently, but only a
-    /// sync writes all of it and makes the file durable.
+    /// Writes the whole memory to an empty file, whose size becomes that of the memory. Pages of
+    /// zeros become holes. `goes_on` is called before each piece with the size of the piece, and
+    /// stops the operation by returning `false`.
+    ///
+    /// The data stays in the page cache until the caller syncs the file, which makes it durable.
     ///
     /// The memory must not change during this operation. Otherwise the file is inconsistent.
     ///
