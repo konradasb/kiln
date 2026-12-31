@@ -15,7 +15,7 @@ use kiln_memory_protocol::{
 use kiln_message_socket::displayable;
 
 use super::chunk::{Content, file_in_memory};
-use super::{AtEnd, Chunk, Memory, Server, Vm};
+use super::{AtEnd, Chunk, Memory, MemorySource, Server, Vm};
 use crate::connection::{Connection, Event};
 use crate::error::catch;
 use crate::fetch_queue::FetchQueue;
@@ -226,7 +226,7 @@ impl Session<'_> {
     fn announce_zeros(&mut self) -> Result<(), ServerError> {
         let mut zeros = 0..0;
         for chunk in 0..self.memory.count() {
-            if self.memory.source.is_zero(chunk) {
+            if self.call(chunk, |source| source.is_zero(chunk))? {
                 self.queue.skip(chunk);
                 if zeros.is_empty() {
                     zeros.start = chunk;
@@ -250,7 +250,7 @@ impl Session<'_> {
         match message {
             KilnMessage::Want(part) => {
                 for chunk in self.memory.chunks(part)? {
-                    self.want(chunk);
+                    self.want(chunk)?;
                 }
             }
             KilnMessage::Soon { ranges } => self.expect(&ranges)?,
@@ -270,15 +270,27 @@ impl Session<'_> {
     }
 
     /// Requests a chunk that the guest waits for.
-    fn want(&mut self, chunk: u64) {
+    fn want(&mut self, chunk: u64) -> Result<(), ServerError> {
         let index = usize::try_from(chunk).ok();
         let waited = index.and_then(|index| self.waited.get_mut(index));
         // Each chunk is fetched once, so a later request changes nothing.
         if let Some(waited @ false) = waited {
             *waited = true;
-            self.memory.source.waited(chunk);
+            self.call(chunk, |source| source.waited(chunk))?;
             self.wanted.push(chunk);
         }
+        Ok(())
+    }
+
+    /// Calls a function of the source for a chunk. A panic is an error, which the VM reports.
+    /// Otherwise, the VM would connect again, and the panic could occur again.
+    fn call<T>(
+        &self,
+        chunk: u64,
+        function: impl FnOnce(&dyn MemorySource) -> T,
+    ) -> Result<T, ServerError> {
+        let result = catch(|| Ok(function(&*self.memory.source)));
+        result.map_err(|source| ServerError::Fetch { chunk, source })
     }
 
     /// Gives the chunks in these ranges priority over earlier ones to prefetch.

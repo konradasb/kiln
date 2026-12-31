@@ -88,6 +88,37 @@ fn a_vm_hears_why_a_chunk_is_missing() {
     );
 }
 
+/// A memory whose functions panic for the chunk 1.
+struct Panicking {
+    /// Whether the chunk is known to contain zeros.
+    checks_zeros: bool,
+}
+
+impl MemorySource for Panicking {
+    fn fetch(&self, chunk: u64, _: &Cancellation) -> Result<Chunk, SourceError> {
+        Ok(Chunk::bytes(page(chunk)))
+    }
+
+    fn is_zero(&self, chunk: u64) -> bool {
+        assert!(chunk != 1 || !self.checks_zeros);
+        false
+    }
+
+    fn waited(&self, chunk: u64) {
+        assert_ne!(chunk, 1);
+    }
+}
+
+#[test]
+fn a_vm_hears_about_each_panic() {
+    let reason = "chunk 1: a function of the server panicked";
+    let want = r#"{"want":{"position":4096,"size":4096}}"#;
+    for (checks_zeros, messages) in [(true, vec![HELLO]), (false, vec![HELLO, want])] {
+        let vm = connect(memory(2, Panicking { checks_zeros }));
+        check_failure(&vm, &messages, reason);
+    }
+}
+
 #[test]
 fn a_violation_of_the_protocol_ends_the_connection() {
     let hello = |fields: &str| {
