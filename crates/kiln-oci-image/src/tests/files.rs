@@ -222,6 +222,27 @@ fn a_sparse_file_can_have_an_empty_map() {
     assert_eq!(files["hole"].kind, FoundKind::File([].into()));
 }
 
+/// GNU tar stores a placeholder in `path`, for programs without support for sparse files.
+#[test]
+fn a_sparse_file_has_its_own_name() {
+    let mut writer = ArchiveWriter::default();
+    let records = Header {
+        path: b"pax",
+        kind: b'x',
+        ..Header::default()
+    };
+    writer.add(
+        &records,
+        b"24 GNU.sparse.size=5000\n19 GNU.sparse.map=\n24 GNU.sparse.name=hole\n\
+          29 path=GNUSparseFile.1/hole\n",
+    );
+    let (header, content) = file("GNUSparseFile.1/hole", "");
+    writer.add(&header, content);
+    let files = convert(&[writer.finish()]).unwrap();
+    assert_eq!(files["hole"].size, 5000);
+    assert!(!files.contains_key("GNUSparseFile.1/hole"));
+}
+
 #[test]
 fn a_file_with_many_extents_has_a_tree() {
     let segments: Vec<_> = (0..2000)

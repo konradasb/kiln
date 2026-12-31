@@ -81,6 +81,9 @@ impl SparseMap {
 /// The properties of a sparse file in pax records.
 #[derive(Debug, Default)]
 pub(super) struct PaxSparse {
+    /// The path of the file. The other paths of the entry can be placeholders, for programs without
+    /// support for sparse files.
+    pub(super) path: Option<Vec<u8>>,
     /// The size of the file, including the holes.
     pub(super) size: u64,
     /// The parts that the records contain.

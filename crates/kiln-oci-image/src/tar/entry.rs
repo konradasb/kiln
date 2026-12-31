@@ -117,7 +117,8 @@ fn entry(
             nanoseconds: 0,
         },
     };
-    let path = long_path.or(records.path);
+    let sparse_path = records.sparse.and_then(|sparse| sparse.path);
+    let path = sparse_path.or(long_path).or(records.path);
     let attributes = records.attributes.into_iter();
     Ok(Entry {
         path: path.unwrap_or_else(|| header.path()),

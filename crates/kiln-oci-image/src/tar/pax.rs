@@ -77,8 +77,7 @@ impl PaxRecords {
         let number = || decimal(value).ok_or(TarError::SparseMap);
         match key {
             b"major" => sparse.is_map_in_content = number()? == 1,
-            // The path in the header is only for programs without support for sparse files.
-            b"name" => self.path = name(value)?,
+            b"name" => sparse.path = name(value)?,
             b"size" | b"realsize" => sparse.size = number()?,
             b"offset" => sparse.start_segment(number()?)?,
             b"numbytes" => sparse.end_segment(number()?)?,
@@ -220,6 +219,18 @@ mod tests {
         assert_eq!(records.attributes[&b"user.name"[..]], b"v\0v");
         let records = PaxRecords::read(b"9 path=a\n8 path=\n").unwrap();
         assert_eq!(records.path, None);
+    }
+
+    /// GNU tar can write the records in both orders.
+    #[test]
+    fn the_name_of_a_sparse_file_is_not_its_path_in_the_archive() {
+        let name = "28 GNU.sparse.name=dir/file\n";
+        let path = "33 path=dir/GNUSparseFile.1/file\n";
+        for content in [format!("{name}{path}"), format!("{path}{name}")] {
+            let records = PaxRecords::read(content.as_bytes()).unwrap();
+            let sparse = records.sparse.unwrap();
+            assert_eq!(sparse.path.as_deref(), Some(&b"dir/file"[..]));
+        }
     }
 
     #[test]
