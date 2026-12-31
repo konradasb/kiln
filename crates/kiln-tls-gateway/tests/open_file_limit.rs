@@ -12,6 +12,12 @@ use kiln_tls_gateway::{Gateway, VmPresence};
 use rustix::event::poll;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
+/// Waits until the listener has a client. The host can report the connection to the client earlier.
+fn wait_for_client(gateway: &Gateway) {
+    let mut listener: Vec<_> = gateway.files().take(1).collect();
+    assert_eq!(poll(&mut listener, None), Ok(1));
+}
+
 #[test]
 fn a_gateway_without_file_descriptors_waits_before_it_accepts_again() {
     let directory = TestDirectory::new("gateway-limit");
@@ -22,10 +28,7 @@ fn a_gateway_without_file_descriptors_waits_before_it_accepts_again() {
     let mut gateway = Gateway::open(anywhere, &credentials, &socket).unwrap();
     let address = gateway.address().unwrap();
     let first = TcpStream::connect(address).unwrap();
-    // The host can report the connection to the client before the listener has it.
-    let mut listener: Vec<_> = gateway.files().take(1).collect();
-    assert_eq!(poll(&mut listener, None).unwrap(), 1);
-    drop(listener);
+    wait_for_client(&gateway);
     let limit = getrlimit(Resource::Nofile);
     // The standard streams are open, so no further descriptor is available.
     let exhausted = Rlimit {
@@ -48,6 +51,7 @@ fn a_gateway_without_file_descriptors_waits_before_it_accepts_again() {
     // macOS has disconnected the first client.
     drop(first);
     let _second = TcpStream::connect(address).unwrap();
+    wait_for_client(&gateway);
     gateway.serve();
     assert!(
         gateway.files().count() > 2,
