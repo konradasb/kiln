@@ -374,6 +374,35 @@ fn a_vm_without_its_server_stops_at_its_deadline() {
     vm.act(Action::Start).unwrap();
 }
 
+/// KVM waits for all running vCPUs when it starts to log their writes, and these wait for memory.
+///
+/// Linux lets only a process wait for missing memory, if it can. The server therefore ends while
+/// the vCPUs access the first pages, for which they wait themselves.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_snapshot_begins_without_the_memory_server() {
+    let saved = Saved::new("unserved");
+    let (memory, server) = (saved.memory(), listen(saved.memory_socket.path()));
+    let server = thread::spawn(move || serve_first(&mut server.accept().unwrap(), &memory));
+    let mut vm = restore(&saved.directory, saved.origin());
+    vm.act(Action::Resume).unwrap();
+    server.join().unwrap();
+    thread::sleep(ABSENCE);
+    check_restoring(&vm);
+    let target = Directory::new("unserved-again");
+    let started = Instant::now();
+    vm.save(target.files()).unwrap();
+    let elapsed = started.elapsed();
+    println!("the start of the snapshot took {elapsed:?}");
+    assert_eq!(vm.state(), VmState::Running);
+    // KVM on aarch64 cannot interrupt a vCPU that waits for memory.
+    if cfg!(target_arch = "x86_64") {
+        assert!(elapsed < LONG_ABSENCE / 2, "{elapsed:?}");
+        check_restoring(&vm);
+    }
+    kill_in_time(&mut vm);
+}
+
 /// Kills a VM, and checks that this did not take until the time limit of the server.
 fn kill_in_time(vm: &mut Vm) {
     let started = Instant::now();

@@ -136,8 +136,8 @@ impl Vm {
     /// spec of the VM contains the device from then on. `files` are the open files of the device.
     ///
     /// If the VM has no such device yet, this method waits until all of the guest memory is
-    /// allocated and pinned. The guest runs in the meantime, and is paused while the device is
-    /// connected.
+    /// allocated and pinned. The guest runs in the meantime, unless some of its memory is
+    /// missing, and is paused while the device is connected.
     ///
     /// # Errors
     ///
@@ -152,9 +152,10 @@ impl Vm {
         self.check_hotplug()?;
         let (spec, device) =
             self.check_new(DeviceKind::Host, device, |spec| &mut spec.host_devices)?;
-        let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
-        let device = create(|| parts.take_host_device(spec, device, files))?;
-        self.plug_with(|parts| parts.plug_host_device(device))
+        self.extend_memory(
+            |parts| parts.take_host_device(spec, device, files),
+            Parts::plug_host_device,
+        )
     }
 
     /// Copies the values from the machine that hotplug can change.
@@ -227,6 +228,25 @@ impl Vm {
     /// Connects a device to the guest.
     fn plug(&mut self, device: UnpluggedDevice) -> Result<(), HotplugError> {
         self.plug_with(|parts| parts.plug(device))
+    }
+
+    /// Creates a device that changes or completes the guest memory with `create_device`, and
+    /// connects it to the guest with `plug`. If memory is missing, one pause contains both steps.
+    /// Otherwise, the guest runs during the first one.
+    fn extend_memory<T>(
+        &mut self,
+        create_device: impl FnOnce(&mut Parts) -> Result<T, MachineError>,
+        plug: impl FnOnce(&mut Parts, T) -> Result<(), MachineError>,
+    ) -> Result<(), HotplugError> {
+        let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
+        if parts.is_restoring() {
+            return self.plug_with(|parts| {
+                let device = try_in_span("device.create", || create_device(parts))?;
+                plug(parts, device)
+            });
+        }
+        let device = create(|| create_device(parts))?;
+        self.plug_with(|parts| plug(parts, device))
     }
 
     /// Connects a device to the guest with `plug`, while the vCPUs are paused.

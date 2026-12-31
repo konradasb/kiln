@@ -16,8 +16,8 @@ use kiln_memory::GuestMemory;
 use kiln_memory_hotplug::HeldBlocks;
 use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
 
+use super::Parts;
 use super::overlay_copies::OverlayCopies;
-use super::{Parts, RunningMachine};
 use crate::migration::OverlayPass;
 use crate::snapshot::{MemoryPass, PassPages, SnapshotError, SnapshotTarget, random_snapshot_id};
 
@@ -62,14 +62,15 @@ pub(crate) enum LiveCopyStep {
     Rest,
 }
 
-impl RunningMachine {
-    /// Starts to copy the memory while the guest is running. Returns `None` if this has no
+impl Parts {
+    /// Starts to copy the memory of a running guest. Returns `None` if this has no
     /// advantage: for a stream, if little has changed since the parent snapshot, or for a file if
     /// the host supports copy-on-write copies of the memory. Also returns `None` if the hypervisor
     /// cannot log the writes of the guest, or if the log would lack the writes of a device: a PCI
     /// device of the host, or a vhost-user device whose back end cannot log them.
     ///
     /// The event [`MemoryCopied`](crate::MachineEvent::MemoryCopied) reports the end of each pass.
+    /// The vCPUs must be paused during this call if some of the memory is missing.
     ///
     /// # Errors
     ///
@@ -79,24 +80,23 @@ impl RunningMachine {
         &mut self,
         target: &Arc<SnapshotTarget>,
     ) -> Result<Option<LiveCopy>, SnapshotError> {
-        let parts = &mut self.parts;
         if let Some(parent) = target.parent() {
-            parts.check_parent(parent)?;
+            self.check_parent(parent)?;
         }
         let is_migration = matches!(&**target, SnapshotTarget::Migration(_));
         if !is_migration && (target.memory_file().is_none() || GuestMemory::HAS_FROZEN_COPIES) {
             return Ok(None);
         }
-        if parts.board.vm.written_page_recorder().is_none() {
+        if self.board.vm.written_page_recorder().is_none() {
             return Ok(None);
         }
-        if !parts.io_devices.back_ends_can_log() || !parts.spec.host_devices.is_empty() {
+        if !self.io_devices.back_ends_can_log() || !self.spec.host_devices.is_empty() {
             return Ok(None);
         }
         let id = random_snapshot_id()?;
-        let overlays = OverlayCopies::begin(parts, target)?;
-        parts.start_write_log()?;
-        let pages = match (target.parent(), &parts.changes) {
+        let overlays = OverlayCopies::begin(self, target)?;
+        self.start_write_log()?;
+        let pages = match (target.parent(), &self.changes) {
             (Some(_), Some(changes)) if size_of_pages(changes.pages()) <= REMAINDER => {
                 return Ok(None);
             }
@@ -109,11 +109,11 @@ impl RunningMachine {
             is_wanted: target.new_flag(),
             pass_count: 0,
             copied: 0,
-            written: PageSet::new(parts.board.memory().whole_file_size() / PAGE_SIZE),
+            written: PageSet::new(self.board.memory().whole_file_size() / PAGE_SIZE),
             overlays,
-            _held_memory: is_migration.then(|| parts.memory_devices.hold()).flatten(),
+            _held_memory: is_migration.then(|| self.memory_devices.hold()).flatten(),
         };
-        copy.begin_pass(parts, pages);
+        copy.begin_pass(self, pages);
         Ok(Some(copy))
     }
 }
@@ -216,10 +216,12 @@ impl LiveCopy {
     }
 
     /// Cancels the copy without waiting. The next incremental snapshot is still complete, because
-    /// the machine has kept all logged changes.
-    pub(crate) fn cancel(self, parts: &Parts) {
+    /// the machine has kept all logged changes. `parts` is the machine, unless it no longer exists.
+    pub(crate) fn cancel(self, parts: Option<&Parts>) {
         self.is_wanted.store(false, Ordering::Release);
-        parts.end_write_log();
+        if let Some(parts) = parts {
+            parts.end_write_log();
+        }
     }
 }
 

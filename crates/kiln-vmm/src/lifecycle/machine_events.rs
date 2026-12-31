@@ -58,7 +58,12 @@ impl Vm {
                 description,
                 handover,
             } => self.end_handover(description, handover),
-            MachineEvent::MemoryRestored => self.is_memory_restored = true,
+            MachineEvent::MemoryRestored => {
+                self.is_memory_restored = true;
+                if let Some(parts) = self.parts() {
+                    parts.end_unused_log();
+                }
+            }
             // The caller removes the device.
             MachineEvent::DeviceEjected => {}
             MachineEvent::EjectedDisksWritten => {

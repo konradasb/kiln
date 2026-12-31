@@ -17,10 +17,8 @@ use schemars::{Schema, SchemaGenerator};
 use crate::event_stream::{self, EventStream};
 use crate::http::{Request, Response, malformed};
 use crate::upgraded_connection::{Line, Protocol};
-use crate::{
-    Action, CreateDump, CreateSnapshot, PauseProgress, Problem, Version, VmService, request_span,
-};
-use operations::{perform, read};
+use crate::{Action, PauseProgress, Problem, Version, VmService, request_span};
+use operations::perform;
 pub(crate) use table::ROUTES;
 
 /// An operation of the API.
@@ -160,23 +158,22 @@ impl Operation {
         )
     }
 
-    /// Returns whether the operation pauses the guest before it returns. A snapshot or a dump does
-    /// so for a stream, also if the stream goes to a file. Otherwise, it first copies the memory of
-    /// the running guest.
-    fn pauses_guest(self, body: &[u8]) -> bool {
-        match self {
+    /// Returns whether the operation pauses the guest before it returns, at least while some of the
+    /// guest memory is missing.
+    fn pauses_guest(self) -> bool {
+        matches!(
+            self,
             Self::Act(Action::Pause)
-            | Self::Add(_)
-            | Self::MergeUnlistedLayers
-            | Self::UseMergedLayer
-            | Self::Fork
-            | Self::Upgrade(Protocol::Debugger) => true,
-            Self::Save => {
-                read::<CreateSnapshot>(body).is_ok_and(|request| request.stream.is_some())
-            }
-            Self::Dump => read::<CreateDump>(body).is_ok_and(|request| request.stream.is_some()),
-            _ => false,
-        }
+                | Self::Add(_)
+                | Self::MergeUnlistedLayers
+                | Self::UseMergedLayer
+                | Self::Save
+                | Self::Dump
+                | Self::Migrate
+                | Self::Reclaim
+                | Self::Fork
+                | Self::Upgrade(Protocol::Debugger)
+        )
     }
 
     /// Returns whether the operation has parameters in the body of the request.
@@ -268,7 +265,7 @@ pub(crate) fn answer(
         Ok(found) => found,
         Err(response) => return Outcome::Answered(response),
     };
-    let pauses_guest = route.operation.pauses_guest(&request.body);
+    let pauses_guest = route.operation.pauses_guest();
     if pauses_guest && service.begin_pause(names.vm) == PauseProgress::Waiting {
         return Outcome::Postponed(line.files);
     }

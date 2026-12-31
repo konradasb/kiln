@@ -85,18 +85,15 @@ fn unplugged_pages(memory: &GuestMemory) -> PageSet {
 }
 
 impl RunningMachine {
-    /// Requests the free memory of the guest, with a time limit. Writes of the guest are logged
-    /// until [`Parts::end_hinting`], which slows the guest down.
+    /// Requests the free memory of the guest, with a time limit. The caller must have started the
+    /// log of writes ([`Parts::start_write_log`]), which slows the guest down until
+    /// [`Parts::end_hinting`].
     ///
     /// # Errors
     ///
-    /// Fails if the host cannot log writes.
-    pub(crate) fn hint_free_memory(
-        &mut self,
-        timeout: Duration,
-    ) -> Result<HintedMemory, MachineError> {
-        let parts = &mut self.parts;
-        parts.start_write_log()?;
+    /// Fails if the host is out of random numbers.
+    pub(crate) fn hint_free_memory(&self, timeout: Duration) -> Result<HintedMemory, MachineError> {
+        let parts = &self.parts;
         let hints = match &parts.memory_devices.balloon {
             Some(balloon) => balloon
                 .hint_free_memory(timeout)
@@ -126,13 +123,16 @@ impl Parts {
     /// Starts to log the writes of the guest and the devices. Fails if the host cannot log them, or
     /// if the host kernel or the back end of a device continues to write to the memory without a
     /// log.
-    pub(super) fn start_write_log(&mut self) -> Result<(), MachineError> {
+    ///
+    /// The vCPUs must be paused if some of the memory is missing.
+    pub(crate) fn start_write_log(&mut self) -> Result<(), MachineError> {
         if self.changes.is_some() {
             // The log is already active, for the next incremental snapshot.
             self.take_logged_pages()?;
             return Ok(());
         }
         self.io_devices.begin_write_logs(&self.spec)?;
+        self.is_log_unused.set(false);
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         memory.track_written_pages();
         let _ = memory.take_written_pages();
@@ -149,12 +149,27 @@ impl Parts {
         self.end_write_log();
     }
 
-    /// Stops the log of writes, unless the next incremental snapshot needs it.
+    /// Stops the log of writes, unless the next incremental snapshot needs it. While memory is
+    /// missing, the hypervisor continues its log until the next pause of the vCPUs, or until all
+    /// memory has arrived.
     pub(crate) fn end_write_log(&self) {
         if self.changes.is_some() {
             return;
         }
         self.io_devices.end_write_logs();
+        self.is_log_unused.set(true);
+        // KVM waits for all running vCPUs, which can wait for the memory.
+        if !self.is_restoring() {
+            self.end_unused_log();
+        }
+    }
+
+    /// Stops the log of the hypervisor if nothing needs it. If some of the memory is missing, the
+    /// vCPUs must be paused.
+    pub(crate) fn end_unused_log(&self) {
+        if !self.is_log_unused.take() || self.changes.is_some() {
+            return;
+        }
         let recorder = self.board.vm.written_page_recorder();
         let stopped = recorder.map(WrittenPageRecorder::stop_tracking_written_pages);
         if let Some(Err(error)) = stopped {

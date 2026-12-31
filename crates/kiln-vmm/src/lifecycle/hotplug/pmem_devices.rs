@@ -4,7 +4,8 @@ use std::os::fd::OwnedFd;
 
 use kiln_spec::PmemSpec;
 
-use super::{HotplugError, create};
+use super::HotplugError;
+use crate::machine::Parts;
 use crate::{DeviceKind, Vm};
 
 impl Vm {
@@ -12,7 +13,8 @@ impl Vm {
     /// VM contains the device from then on.
     ///
     /// `image` must be open with the access that the spec requests. The guest runs while the image
-    /// is mapped, and is paused while the device is connected.
+    /// is mapped, unless some of its memory is missing, and is paused while the device is
+    /// connected.
     ///
     /// # Errors
     ///
@@ -22,8 +24,6 @@ impl Vm {
     pub fn add_pmem(&mut self, device: PmemSpec, image: OwnedFd) -> Result<(), HotplugError> {
         self.check_hotplug()?;
         let (spec, device) = self.check_new(DeviceKind::Pmem, device, |spec| &mut spec.pmem)?;
-        let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
-        let device = create(|| parts.create_pmem(spec, device, image))?;
-        self.plug(device)
+        self.extend_memory(|parts| parts.create_pmem(spec, device, image), Parts::plug)
     }
 }

@@ -25,6 +25,13 @@ for missing memory. The pause then takes until the memory server responds, up to
 - **The request is executed even if its client leaves,** like all other requests. The vCPUs
   therefore never stand still without a request that ends this.
 
+- **A change of the memory of the hypervisor is such an operation while memory is missing.** KVM
+  waits for all running vCPUs when a memory slot changes: at the start and the end of the log of
+  writes for a snapshot of a running guest or for a reclaim, and for a pmem device. The control
+  thread would wait for the vCPUs, these for the pager, and the pager after a loss of the memory for
+  the control thread. The vCPUs are therefore paused for the start of the log and for the pmem
+  device. The end of the log is postponed until the next pause, or until all memory has arrived.
+
 **Rejected.**
 
 - *A pause that ends with an event.* Each operation would be divided into two parts, with its

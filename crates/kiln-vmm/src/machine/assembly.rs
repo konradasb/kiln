@@ -1,5 +1,6 @@
 //! The assembly of a machine without its vCPUs, for a boot and for a restore.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::mem;
 use std::net::Ipv4Addr;
@@ -146,6 +147,7 @@ impl Assembly {
             read_ahead: None,
             early_use: EarlyUse::Unknown(NOT_RESTORED),
             held_vcpus: Vec::new(),
+            is_log_unused: Cell::new(false),
         }
     }
 }

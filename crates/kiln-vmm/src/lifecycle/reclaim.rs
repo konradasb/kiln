@@ -27,7 +27,7 @@ impl Vm {
     /// The VM continues in these cases. If the machine itself fails, the VM has stopped.
     pub fn reclaim_free_memory(&mut self) -> Result<ByteSize, GuestResourceError> {
         let state = self.state();
-        let Phase::Running(machine) = &mut self.phase else {
+        let Phase::Running(machine) = &self.phase else {
             return Err(GuestResourceError::NotRunning { state });
         };
         if machine.parts().memory_devices().balloon().is_none() {
@@ -43,15 +43,22 @@ impl Vm {
         if self.debugger.is_some() {
             return Err(GuestResourceError::DebuggerAttached);
         }
-        let result = machine
-            .hint_free_memory(TIMEOUT)
-            .map_err(GuestResourceError::from)
-            .and_then(|hinted| self.discard(hinted));
+        let result = self.hint().and_then(|hinted| self.discard(hinted));
         // The guest must regain its memory, even after an error.
         if let Some(parts) = self.parts() {
             Parts::end_hinting(parts);
         }
         result
+    }
+
+    /// Requests the free memory of the guest, while its writes are logged.
+    fn hint(&mut self) -> Result<HintedMemory, GuestResourceError> {
+        let is_logging = self.change_memory(Parts::start_write_log);
+        is_logging.ok_or(GuestResourceError::MachineGone)??;
+        let Phase::Running(machine) = &self.phase else {
+            return Err(GuestResourceError::MachineGone);
+        };
+        Ok(machine.hint_free_memory(TIMEOUT)?)
     }
 
     /// Pauses the machine, and discards the reported memory.

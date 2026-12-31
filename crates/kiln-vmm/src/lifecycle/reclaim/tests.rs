@@ -52,10 +52,7 @@ fn writes_after_a_hint_are_preserved() {
     }
     let mut discarded = Vec::new();
     while vm.state() == VmState::Running && started.elapsed() < Duration::from_secs(240) {
-        let Phase::Running(machine) = &mut vm.phase else {
-            break;
-        };
-        let hinted = machine.hint_free_memory(TIMEOUT).unwrap();
+        let hinted = vm.hint().unwrap();
         thread::sleep(Duration::from_millis(50));
         discarded.extend(vm.discard(hinted).ok());
         if let Some(parts) = vm.parts() {

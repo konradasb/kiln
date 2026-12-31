@@ -136,15 +136,15 @@ impl Vm {
             return Err(SnapshotError::InProgress);
         }
         // The copy of the memory and the pause hold the plugged memory themselves.
-        let _held_until_then = match (&target, self.parts()) {
-            (SnapshotTarget::Migration(migration), Some(parts)) => parts.describe_for(migration)?,
+        let _held_until_then = match &target {
+            SnapshotTarget::Migration(migration) => self
+                .change_memory(|parts| parts.describe_for(migration))
+                .transpose()?
+                .flatten(),
             _ => None,
         };
         let target = Arc::new(target);
-        if self.unfinished_snapshot.is_none()
-            && let Phase::Running(machine) = &mut self.phase
-            && let Some(live_copy) = machine.begin_live_copy(&target)?
-        {
+        if let Some(live_copy) = self.begin_live_copy(&target)? {
             self.unfinished_snapshot = Some(UnfinishedSnapshot::Memory(live_copy));
         } else {
             self.halt_and_save(target, None)?;
@@ -152,6 +152,26 @@ impl Vm {
         // After an error, another snapshot can be in progress, which has its own trace.
         self.snapshot_trace = kiln_trace::current();
         Ok(())
+    }
+
+    /// Starts to copy the memory if the VM is running and has no snapshot in progress. Returns
+    /// `None` if the VM must be paused for the whole snapshot.
+    fn begin_live_copy(
+        &mut self,
+        target: &Arc<SnapshotTarget>,
+    ) -> Result<Option<LiveCopy>, SnapshotError> {
+        if self.unfinished_snapshot.is_some() || !matches!(self.phase, Phase::Running(_)) {
+            return Ok(None);
+        }
+        let begun = self.change_memory(|parts| parts.begin_live_copy(target));
+        let live_copy = begun.transpose()?.flatten();
+        if let Some(live_copy) = live_copy {
+            if matches!(self.phase, Phase::Running(_)) {
+                return Ok(Some(live_copy));
+            }
+            live_copy.cancel(self.parts());
+        }
+        Ok(None)
     }
 
     /// Checks that no device has state outside this process that a snapshot cannot contain.
@@ -218,7 +238,7 @@ impl Vm {
                 saved
             }
             Err(error) => {
-                live_copy.cancel(parts);
+                live_copy.cancel(Some(parts));
                 Err(error)
             }
         }
@@ -317,7 +337,9 @@ impl Vm {
             }));
             match (unfinished, self.parts_mut()) {
                 (UnfinishedSnapshot::Layers(merge), _) => merge.cancel(),
-                (UnfinishedSnapshot::Memory(live_copy), Some(parts)) => live_copy.cancel(parts),
+                (UnfinishedSnapshot::Memory(live_copy), parts) => {
+                    live_copy.cancel(parts.as_deref());
+                }
                 (UnfinishedSnapshot::Disks { snapshot, .. }, Some(parts)) => {
                     snapshot.cancel();
                     parts.forget_snapshot(snapshot);

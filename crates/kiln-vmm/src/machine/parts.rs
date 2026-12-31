@@ -1,6 +1,7 @@
 //! The parts of a machine except the vCPUs, and the operations on them that do not depend on the
 //! state of the vCPUs.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
@@ -97,6 +98,8 @@ pub(crate) struct Parts {
     pub(super) early_use: EarlyUse,
     /// The vCPUs that a debugger keeps stopped, by index.
     pub(super) held_vcpus: Vec<usize>,
+    /// Whether the hypervisor still logs the writes of the guest although nothing needs the log.
+    pub(super) is_log_unused: Cell<bool>,
 }
 
 impl Parts {
@@ -189,7 +192,7 @@ impl Parts {
     }
 
     /// Returns whether some of the guest memory is missing.
-    fn is_restoring(&self) -> bool {
+    pub(crate) fn is_restoring(&self) -> bool {
         matches!(self.board.memory().state(), MemoryState::Restoring { .. })
     }
 
@@ -323,6 +326,7 @@ impl Parts {
         vcpus.start_threads()?;
         self.loader.wait_until_confined()?;
         self.board.grant_memory()?;
+        self.end_unused_log();
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         let mut vcpus = match self.stopped_clocks.take() {
             Some(clocks) => {

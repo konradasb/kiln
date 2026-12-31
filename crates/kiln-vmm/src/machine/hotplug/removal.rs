@@ -119,7 +119,12 @@ impl Parts {
             }
             Some(self.forget(removable))
         });
-        let devices: Vec<_> = removed.collect();
+        let mut devices: Vec<_> = removed.collect();
+        if self.is_restoring() {
+            // KVM later waits for the running vCPUs, which can wait for missing memory.
+            let images = devices.iter_mut().filter_map(|device| device.image.take());
+            images.for_each(|image| self.release_image(&image));
+        }
         let disks = devices.iter().filter_map(|device| device.disk.as_ref());
         let writers = disks.map(|(disk, spec)| (disk.disk_writer(), spec.clone()));
         let (writers, disks): (Vec<_>, Vec<_>) =
