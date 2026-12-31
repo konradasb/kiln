@@ -10,4 +10,4 @@ mod merging;
 
 pub use counter::{Counter, Gauge, Traffic, TrafficCounter};
 pub use exposition::{CONTENT_TYPE, Exposition, Family, Histogram, Value};
-pub use merging::merge;
+pub use merging::{Document, merge};

@@ -341,13 +341,16 @@ to the user that the VM runs as.**
   process. For untrusted guests, leave it at `false`, the default.
 - **vsock** reaches a program on the host only if you listen on the VM's socket for that port.
 
-## Traces and logs
+## Traces, metrics and logs
 
 - **The [export of traces](tracing.md) uses a separate process.** Its system call filter permits
   only stream sockets, and Landlock limits TCP connections to the port of the collector. No thread
   of the VM process can create a TCP connection on hosts whose Landlock has rules for TCP.
 - **A compromised VM process can send false spans** to your collector, even as part of the traces of
   other VMs. It can read the headers for the collector, so do not put credentials there.
+- **A compromised VM process can report false [metrics](metrics.md)** about its own VM. `kiln metrics`
+  leaves out samples of other VMs and invalid lines, which would make Prometheus refuse the metrics
+  of all VMs.
 - **Log messages can contain text from the guest.** Kiln escapes control characters, and limits the
   length and the number of messages.
 

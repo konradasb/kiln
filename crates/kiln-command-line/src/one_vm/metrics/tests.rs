@@ -1,6 +1,6 @@
 //! Tests of the metrics document without a VM.
 
-use kiln_metrics::Traffic;
+use kiln_metrics::{Document, Traffic, merge};
 use kiln_vmm::{
     DiskActivity, GuestStatistics, NetworkActivity, PmemActivity, ShareActivity, Statistic,
     StatisticValue, VcpuActivity, VsockActivity,
@@ -113,6 +113,14 @@ fn the_documented_metrics_are_complete() {
         .map(|row| format!("kiln_{}", row.split_once('`').unwrap().0))
         .collect();
     assert_eq!(names(&numbers().to_text()), documented);
+}
+
+/// `kiln metrics` leaves out lines that no Kiln process would write.
+#[test]
+fn a_document_of_kiln_is_valid() {
+    let text = &*numbers().to_text();
+    let vm = Some("web");
+    assert_eq!(merge([Document { text, vm }]), text);
 }
 
 #[test]

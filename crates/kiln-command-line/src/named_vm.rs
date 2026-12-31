@@ -70,14 +70,6 @@ impl NamedVm {
         }
     }
 
-    /// Returns the metrics of the VM in the Prometheus text format.
-    pub(crate) fn metrics(&self) -> Result<String, Failure> {
-        match self {
-            Self::Background(vm) => vm.metrics(),
-            Self::Remote(client) => client.metrics(),
-        }
-    }
-
     /// Returns the client of the guest agent. `wait` is the time limit of each request.
     pub(crate) fn agent(&self, wait: Duration) -> Result<GuestAgent, Failure> {
         let (label, vm) = (self.label(), self.vm()?);

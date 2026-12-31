@@ -45,7 +45,9 @@ flowchart LR
 - **`Exposition`** writes the text format: counters, gauges and histograms. It escapes label values,
   so the ID of a disk cannot break the document.
 - **`merge`** combines the documents of several VMs. The format requires that all samples of a
-  metric are together, so the documents cannot be concatenated.
+  metric are together, so the documents cannot be concatenated. A guest may have compromised the
+  process that wrote a document. `merge` therefore leaves out invalid lines and samples of other
+  VMs, which could make Prometheus refuse the metrics of all VMs.
 
 Reading metrics does not involve the device threads. A slow monitoring system therefore has no
 effect on a VM.
@@ -56,7 +58,9 @@ effect on a VM.
 - **Two threads update one counter at the same time,** contrary to the design. An update can be
   lost. Nothing else happens.
 - **Documents of different Kiln versions are merged.** If they describe a metric differently, the
-  first description is used.
+  first description is used. If they disagree on its type, the metric becomes `untyped`, and keeps
+  the samples of all documents.
+- **A document contains invalid lines.** They are left out, without a message.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -73,6 +77,7 @@ effect on a VM.
 | `counter.rs` | counters and gauges |
 | `exposition.rs` | the writer for the text format |
 | `merging.rs` | merging of several documents |
+| `merging/line.rs` | validation of their lines |
 
 The metrics themselves are counted by the devices, and collected in `kiln-command-line`.
 [docs/metrics.md](../../docs/metrics.md) lists all of them.
@@ -83,7 +88,8 @@ The metrics themselves are counted by the devices, and collected in `kiln-comman
 cargo test -p kiln-metrics
 ```
 
-The tests cover the format, label values with special characters, and merging.
+The tests cover the format, label values with special characters, and merging,
+also with documents of a hostile process.
 
 ## Design decisions
 
