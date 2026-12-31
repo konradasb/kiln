@@ -31,14 +31,10 @@ impl Vm {
     /// settings, which it receives with the state of the guest. After a migration with an unknown
     /// result, changes are possible again, because the guest may have to continue here.
     pub fn check_settings_can_change(&self) -> Result<(), SnapshotError> {
-        match &self.phase {
-            Phase::Saving(saving)
-                if saving.purpose == Purpose::Migration && saving.owner != Owner::Unknown =>
-            {
-                Err(SnapshotError::SettingsSent)
-            }
-            _ => Ok(()),
+        if self.is_owned_by(&[Owner::Here, Owner::Destination]) {
+            return Err(SnapshotError::SettingsSent);
         }
+        Ok(())
     }
 
     /// Unlocks the disk images, and releases the VM to the destination.
@@ -55,7 +51,7 @@ impl Vm {
         let parts = saving.machine.parts();
         if let Err(error) = parts.unlock_disks() {
             // Some of the images may be unlocked.
-            saving.owner = Owner::Unknown;
+            saving.purpose = Purpose::Migration(Owner::Unknown);
             self.snapshot_outcome = Some(Err(error.into()));
             self.go_on_here();
             return;
@@ -65,7 +61,7 @@ impl Vm {
             Afterwards::StayPaused => GuestState::Paused,
         };
         parts.hand_over(vm, guest);
-        saving.owner = Owner::Destination;
+        saving.purpose = Purpose::Migration(Owner::Destination);
     }
 
     /// Ends a migration after the handover.
@@ -91,13 +87,13 @@ impl Vm {
                 self.snapshot_outcome = Some(Ok(Saved::Snapshot(description)));
             }
             Handover::Refused(refusal) => {
-                saving.owner = Owner::Unknown;
+                saving.purpose = Purpose::Migration(Owner::Unknown);
                 let error = MigrationError::Refused(refusal);
                 self.snapshot_outcome = Some(Err(error.into()));
                 self.go_on_here();
             }
             Handover::Unknown(source) => {
-                saving.owner = Owner::Unknown;
+                saving.purpose = Purpose::Migration(Owner::Unknown);
                 self.snapshot_outcome = Some(Err(SnapshotError::OutcomeUnknown { source }));
             }
         }
@@ -114,14 +110,14 @@ impl Vm {
         }
         let started = Instant::now();
         while let Phase::Saving(saving) = &mut self.phase
-            && saving.owner == Owner::Destination
+            && saving.purpose == Purpose::Migration(Owner::Destination)
         {
             saving.afterwards = Afterwards::StayPaused;
             let left = HANDOVER_TIMEOUT.saturating_sub(started.elapsed());
             if let Some(event) = saving.machine.parts().events().wait(left) {
                 self.take_event(event);
             } else {
-                saving.owner = Owner::Unknown;
+                saving.purpose = Purpose::Migration(Owner::Unknown);
                 let source = io::Error::from(ErrorKind::TimedOut).into();
                 self.snapshot_outcome = Some(Err(SnapshotError::OutcomeUnknown { source }));
             }
@@ -131,7 +127,7 @@ impl Vm {
 
     /// Returns whether the VM is released, and the destination has not replied yet.
     fn is_handed_over(&self) -> bool {
-        matches!(&self.phase, Phase::Saving(saving) if saving.owner == Owner::Destination)
+        self.is_owned_by(&[Owner::Destination])
     }
 
     /// Continues a VM that the destination does not have. If another VM uses its disks already, it
@@ -178,7 +174,7 @@ impl Vm {
     /// Returns whether the result of a migration is unknown, so that the guest may run on the
     /// destination.
     pub(super) fn has_unknown_owner(&self) -> bool {
-        matches!(&self.phase, Phase::Saving(saving) if saving.owner == Owner::Unknown)
+        self.is_owned_by(&[Owner::Unknown])
     }
 
     /// Returns whether this VM was released to the destination of a migration, and has not been
@@ -186,6 +182,18 @@ impl Vm {
     /// [`Self::take_snapshot_outcome`] returns the outcome of the handover.
     #[must_use]
     pub fn is_released(&self) -> bool {
-        matches!(&self.phase, Phase::Saving(saving) if saving.owner != Owner::Here)
+        self.is_owned_by(&[Owner::Destination, Owner::Unknown])
+    }
+
+    /// Returns whether the VM is paused for a migration, during which one of these processes may
+    /// run the guest.
+    fn is_owned_by(&self, owners: &[Owner]) -> bool {
+        match &self.phase {
+            Phase::Saving(saving) => match saving.purpose {
+                Purpose::Migration(owner) => owners.contains(&owner),
+                Purpose::Snapshot => false,
+            },
+            _ => false,
+        }
     }
 }

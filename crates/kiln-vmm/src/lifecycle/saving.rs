@@ -24,8 +24,6 @@ pub(super) struct Saving {
     pub(super) afterwards: Afterwards,
     /// The purpose of the saved state.
     pub(super) purpose: Purpose,
-    /// The process that may run the guest.
-    pub(super) owner: Owner,
     /// The span of the pause, which ends when the guest may run.
     pub(super) capture: Span,
 }
@@ -37,10 +35,10 @@ pub(super) enum Purpose {
     Snapshot,
     /// A migration. The guest continues with this state on the destination, unless the migration
     /// fails.
-    Migration,
+    Migration(Owner),
 }
 
-/// The process that may run the guest of a paused VM.
+/// The process that may run the guest during a migration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Owner {
     /// This process.
@@ -258,10 +256,10 @@ impl Vm {
             return Err(SnapshotError::Interrupted);
         }
         let purpose = match *target {
-            SnapshotTarget::Migration(_) => Purpose::Migration,
+            SnapshotTarget::Migration(_) => Purpose::Migration(Owner::Here),
             _ => Purpose::Snapshot,
         };
-        let is_migration = purpose == Purpose::Migration;
+        let is_migration = purpose != Purpose::Snapshot;
         let time_to_deadline = self.time_to_deadline().filter(|_| is_migration);
         match machine.save(target, live_copy, time_to_deadline) {
             Ok(machine) => {
@@ -269,7 +267,6 @@ impl Vm {
                     machine,
                     afterwards,
                     purpose,
-                    owner: Owner::Here,
                     capture,
                 }));
                 Ok(())
@@ -465,7 +462,7 @@ impl Vm {
             });
         }
         if let Phase::Saving(saving) = &mut self.phase {
-            if saving.owner == Owner::Destination {
+            if saving.purpose == Purpose::Migration(Owner::Destination) {
                 // The destination already knows whether the guest is to run.
                 return Err(ActionError::SnapshotInProgress);
             }
