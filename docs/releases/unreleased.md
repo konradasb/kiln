@@ -818,6 +818,10 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- `kiln start` keeps the changes that `kiln update`, `kiln resize` and `kiln balloon` made to a
+  background VM, such as a shorter `reach`, another number of vCPUs or a removed deadline.
+  Previously, a stopped VM started again with its original settings, so a guest could regain a
+  network that it had lost. So could a clone. The memory size at the start remains the original one.
 - After the host has failed to write a raw disk or a pmem image, no later snapshot or migration of the
   VM succeeds, and a flush of a guest reports the failure also for a device that was added to the
   running VM. Previously, a second attempt could succeed although data was lost.

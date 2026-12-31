@@ -258,7 +258,8 @@ J5040. A script in the guest polled `/sys` and brought the vCPU online, instead 
 
 ## Restarts, snapshots and forks
 
-- **`kiln start`** gives the VM the devices and the number of vCPUs that it had when it stopped.
+- **`kiln start`** gives the VM the devices and the number of vCPUs that `kiln` commands last
+  requested, without the devices that the guest has released.
 - **A snapshot** contains all devices of its point in time, and a restore needs their files. During
   a snapshot, Kiln refuses changes of the devices.
 - **A forked child** has the devices and the vCPUs of its parent. Later changes affect only one of

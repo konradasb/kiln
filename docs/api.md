@@ -124,6 +124,10 @@ curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
 The spec of the VM contains the new values from then on, including in snapshots. The current
 size of a disk is not part of the spec, but in the field `disks` of the VM.
 
+`kiln start` starts a stopped background VM in a new process, from the spec that the `kiln` commands
+have recorded. It contains the changes by `kiln update`, `kiln resize` and `kiln balloon`, except of
+the memory size, but not those by other clients of the API.
+
 ## Events
 
 ```sh

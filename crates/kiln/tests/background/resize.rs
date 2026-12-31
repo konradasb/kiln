@@ -53,6 +53,9 @@ fn the_number_of_vcpus_can_be_changed() {
             user.inspect("web")["cpu"]["count"] == count && online() == count
         });
     }
+    user.kiln(&["stop", "--force", "web"]);
+    user.kiln(&["start", "web"]);
+    assert_eq!(user.inspect("web")["spec"]["cpu"]["count"], 3);
     let refused = ["resize", "web", "--cpus=5"];
     user.expect_failure(&refused, 2, "from 1 to 4");
     user.kiln(&["rm", "--force", "web"]);

@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_api::{Vm, VmState};
+use kiln_api::{UpdateVm, Vm, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::{Error as ClientError, GuestAgent};
 use kiln_spec::descriptor_in;
@@ -59,6 +59,14 @@ impl NamedVm {
         match self {
             Self::Background(vm) => vm.vm(),
             Self::Remote(client) => client.describe(),
+        }
+    }
+
+    /// Changes the settings of the VM.
+    pub(crate) fn update(&self, update: UpdateVm) -> Result<(), Failure> {
+        match self {
+            Self::Background(vm) => vm.update(update),
+            Self::Remote(client) => client.update(&update),
         }
     }
 

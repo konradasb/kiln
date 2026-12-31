@@ -32,6 +32,12 @@ fn the_egress_policy_can_change() {
         (reach("web-1"), reach("web")),
         (json!([]), json!(["internet"]))
     );
+    // A guest that has lost its network does not regain it.
+    for (vm, expected) in [("web", json!(["internet"])), ("web-1", json!([]))] {
+        user.kiln(&["stop", "--force", vm]);
+        user.kiln(&["start", vm]);
+        assert_eq!(reach(vm), expected);
+    }
     let wrong = ["update", "web", "--net=id=net1,reach=internet"];
     user.expect_failure(&wrong, 2, "KILN-E0205");
 }

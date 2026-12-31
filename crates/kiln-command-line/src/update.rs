@@ -52,7 +52,7 @@ impl Update {
     /// Changes the VM.
     pub(crate) fn run(&self) -> Result<(), Error> {
         let update = self.document()?;
-        NamedVm::find(&self.name)?.client().update(&update)?;
+        NamedVm::find(&self.name)?.update(update)?;
         Ok(())
     }
 

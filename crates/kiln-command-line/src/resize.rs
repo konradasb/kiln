@@ -52,7 +52,7 @@ impl Resize {
                 },
             )
         });
-        vm.client().update(&UpdateVm {
+        vm.update(UpdateVm {
             cpu,
             memory,
             disks: disks.collect(),

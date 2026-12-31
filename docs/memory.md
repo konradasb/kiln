@@ -65,6 +65,7 @@ $ kiln resize web --memory 4GiB
   a moment.
 - **When the memory shrinks, the guest returns only what it can free**, so it may keep some of it.
   It always keeps the memory that it booted with.
+- **`kiln start` of a stopped VM** boots it with its original size, not with the last target.
 - **Shrinking can exhaust the guest's kernel memory.** The Linux kernel allocates its own data
   mostly from the boot memory. To free a block, Linux moves programs' pages and files out of it,
   possibly into the boot memory. If they fill the boot memory, the guest can fail to grow again

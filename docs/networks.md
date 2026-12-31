@@ -204,7 +204,8 @@ are already open. The update involves nothing on the host, so it needs no privil
 in a [jail](jail.md).
 
 From then on, the VM's spec contains the new list. Snapshots and forked clones inherit it, and each
-of them can be given a different one.
+of them can be given a different one. After `kiln update`, the list also applies when `kiln start`
+starts the stopped VM again. A [change over the API](api.md#changes-to-a-running-vm) does not.
 
 ### Caveats
 
