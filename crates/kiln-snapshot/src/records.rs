@@ -241,6 +241,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn data_can_bypass_the_buffer() {
+        // The data after the record is larger than the buffer.
+        let data: Vec<u8> = (0..=250).cycle().take(100_000).collect();
+        let stream = [b"[1,2]\n", &data[..]].concat();
+        let mut reader = RecordReader::<_, ()>::new(&stream[..]);
+        assert_eq!(reader.read_record::<[u8; 2]>().unwrap(), [1, 2]);
+        let mut received = vec![0; data.len()];
+        let buffered = reader.take_buffered(&mut received);
+        assert!((1..data.len()).contains(&buffered));
+        let rest = &mut received[buffered..];
+        reader.input().read_exact(rest).unwrap();
+        assert!(received == data);
+        assert_eq!(reader.take_buffered(&mut received), 0);
+    }
+
+    #[test]
+    fn the_problem_of_an_incomplete_stream_is_named() {
+        let problem = |stream: &[u8]| {
+            let mut reader = RecordReader::<_, ()>::new(stream);
+            reader.read_line().unwrap_err().to_string()
+        };
+        assert!(problem(b"[1").ends_with("ends before its last record"));
+        assert!(problem(&[b'x'; 5000]).ends_with("a line is too long"));
+        let mut reader = RecordReader::<_, ()>::new(&b"data"[..]);
+        let error = reader.read_data(&mut [0; 5]).unwrap_err().to_string();
+        assert!(error.ends_with("ends within a block of data"), "{error}");
+    }
+
+    #[test]
     fn runs_cover_all_data() {
         assert_eq!(runs(&[]).count(), 0);
         let mut data = vec![0; 5 * BLOCK_BYTES + 7];

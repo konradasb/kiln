@@ -195,11 +195,15 @@ mod tests {
         with_page(0, 1).unwrap();
         with_page(1, 1).unwrap_err();
         with_page(u64::MAX, 1).unwrap_err();
-        // A sector behind the end within the last page.
-        let mut page = SectorMap::empty_page();
-        page[2] = 1.into();
-        let page = [U64::new(0).as_bytes(), page.as_bytes()].concat();
-        Layers::from_message(&[&message[..], &page].concat()).unwrap_err();
+        // The last sector, and the first one behind the end.
+        let with_sector = |sector: usize| {
+            let mut page = SectorMap::empty_page();
+            page[sector / 64] = (1 << (sector % 64)).into();
+            let page = [U64::new(0).as_bytes(), page.as_bytes()].concat();
+            Layers::from_message(&[&message[..], &page].concat())
+        };
+        with_sector(99).unwrap();
+        with_sector(100).unwrap_err();
     }
 
     proptest! {

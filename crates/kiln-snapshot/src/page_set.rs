@@ -252,6 +252,7 @@ mod tests {
         // The page in this bitmap has no number, and does not become page 1.
         pages.insert_bitmap(u64::MAX - 1, &[0b1000]);
         assert_eq!(pages.to_bytes(), [0b1001, 0b1001]);
+        assert_eq!((pages.page_count(), pages.count()), (12, 4));
     }
 
     #[test]

@@ -147,6 +147,13 @@ fn the_metadata_lists_the_disks() {
     );
     assert!(file.contains(field), "{file}");
     assert_eq!(read(&file).unwrap().0, several);
+    let changes = Some(DiskContents::Changes);
+    assert_eq!(several.contents_of_disk("data"), changes);
+    assert_eq!(several.contents_of_disk("disk1"), None);
+    assert!(SavedDisk::is_file_name(&SavedDisk::file_name("data")));
+    for other in ["data", "disk-", "disk-../state"] {
+        assert!(!SavedDisk::is_file_name(other), "{other}");
+    }
 
     let full = Description {
         parent: None,
@@ -190,6 +197,21 @@ proptest! {
         file[start + position] ^= change;
         prop_assert!(read_state::<Value>(&file[..]).is_err());
     }
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_not_called_incomplete() {
+    struct Unreadable;
+    impl Read for Unreadable {
+        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+            Err(ErrorKind::PermissionDenied.into())
+        }
+    }
+    let (header, _) = FORMAT_1.split_once('\n').unwrap();
+    let header = format!("{header}\n");
+    assert!(!is_complete_state(header.as_bytes()).unwrap());
+    let error = is_complete_state(header.as_bytes().chain(Unreadable)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
 }
 
 #[test]

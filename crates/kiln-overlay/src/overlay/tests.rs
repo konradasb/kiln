@@ -7,7 +7,7 @@ use kiln_test_files::{TestDirectory, unlinked_file};
 use super::*;
 use crate::header::tests::first_version;
 use crate::layout::SECTORS_IN_PAGE;
-use crate::{HEADER_SIZE, MAX_LAYERS, SECTOR_SIZE};
+use crate::{HEADER_SIZE, MAX_LAYERS, MAX_STEPS, SECTOR_SIZE};
 
 /// The disk size in the tests in sectors, which is slightly more than two map pages.
 pub(super) const COUNT: u64 = 2 * SECTORS_IN_PAGE + 100;
@@ -143,6 +143,41 @@ fn a_map_that_was_not_written_is_written_later() {
     let overlay = open(&file).unwrap();
     assert_eq!(overlay.run(0..1).place, Place::Overlay);
     assert_eq!(overlay.run(COUNT - 1..COUNT).place, Place::Overlay);
+}
+
+#[test]
+fn the_steps_of_a_commit_are_limited() {
+    let file = unlinked_file(b"");
+    let page_count = u64::from(MAX_STEPS) + 1;
+    let sector_count = page_count * SECTORS_IN_PAGE;
+    let layers = Layers::none(sector_count);
+    let mut overlay = Overlay::open(&file, sector_count, layers, WhenNew::Create).unwrap();
+    assert!(overlay.is_empty() && !overlay.has_changes());
+    for page in 0..page_count {
+        overlay.insert(page * SECTORS_IN_PAGE..page * SECTORS_IN_PAGE + 1);
+    }
+    assert!(!overlay.is_empty() && overlay.has_changes());
+    overlay.begin_commit().unwrap();
+    assert!(!overlay.has_changes());
+    assert!(matches!(overlay.next_step(), Some(Step::Sync)));
+    assert_eq!(overlay.end_step(StepOutcome::Done), None);
+    for _ in 0..MAX_STEPS {
+        assert!(matches!(overlay.next_step(), Some(Step::WritePage { .. })));
+    }
+    assert!(overlay.next_step().is_none());
+    assert_eq!(overlay.end_step(StepOutcome::Done), None);
+    assert!(matches!(overlay.next_step(), Some(Step::WritePage { .. })));
+    assert!(overlay.next_step().is_none());
+}
+
+#[test]
+fn a_commit_without_a_change_of_the_map_needs_one_sync() {
+    let file = unlinked_file(b"");
+    let mut overlay = create(&file);
+    overlay.begin_commit().unwrap();
+    assert!(matches!(overlay.next_step(), Some(Step::Sync)));
+    let outcome = overlay.end_step(StepOutcome::Done);
+    assert_eq!(outcome, Some(CommitOutcome::Durable));
 }
 
 #[test]
@@ -288,12 +323,15 @@ fn a_freeze_that_is_interrupted_can_be_ended() {
     overlay.insert(0..1);
     overlay.commit(&file).unwrap();
     overlay.insert(1..2);
+    assert!(!Layers::is_freezing(&file).unwrap());
     overlay.begin_freeze(&file).unwrap();
+    assert!(Layers::is_freezing(&file).unwrap());
     let error = open(&file).unwrap_err();
     assert!(matches!(error, OverlayError::Frozen), "{error}");
     let error = Layers::open([&file], COUNT).unwrap_err();
     assert!(matches!(error, OverlayError::Freezing), "{error}");
     Layers::end_interrupted_freeze(&file).unwrap();
+    assert!(!Layers::is_freezing(&file).unwrap());
     let layers = Layers::open([&file], COUNT).unwrap();
     assert_eq!(layers.run(0..COUNT).end, 1);
 

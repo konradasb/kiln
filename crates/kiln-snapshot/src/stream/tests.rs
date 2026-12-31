@@ -8,6 +8,7 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
+use crate::state_file::MAX_FILE_BYTES;
 use crate::{Checksum, Description, DiskContents, PageSet, SavedDisk, SnapshotId, write_state};
 
 /// The size of the guest's memory: three pages.
@@ -208,6 +209,28 @@ fn a_modified_stream_is_rejected() {
     ] {
         let error = error_without(old, new);
         assert!(error.contains(problem), "{old}: {error}");
+    }
+}
+
+#[test]
+fn a_stream_must_start_with_the_whole_state() {
+    let length = first_files().0.len();
+    let file = |name: &str, bytes: u64| format!(r#"{{"name":"{name}","bytes":{bytes}}}"#);
+    let data = |position, bytes| format!(r#"{{"position":{position},"bytes":{bytes}}}"#);
+    let bytes = u64::try_from(length).unwrap();
+    for (old, new, problem) in [
+        (file("state", bytes), file("other", bytes), "does not start"),
+        (
+            file("state", bytes),
+            file("state", MAX_FILE_BYTES + 1),
+            "does not start",
+        ),
+        (data(0, length), data(1, length), "has a gap"),
+        (data(0, length), data(0, length + 1), "too long"),
+        (data(0, length), data(0, 0), "too long"),
+    ] {
+        let error = error_without(&old, &new);
+        assert!(error.contains(problem), "{new}: {error}");
     }
 }
 
