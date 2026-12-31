@@ -93,7 +93,13 @@ impl Migrate {
         let progress = ProgressLine::show(&source);
         let migrated = source.migrate(&destination, &options)?;
         drop(progress);
-        // A stopped background VM can be started again, which must not happen to this one.
+        // A stopped background VM can be started again, which must not happen to this one. The
+        // record also counts if this process is killed before the removal.
+        if let NamedVm::Background(vm) = &vm
+            && let Err(failure) = vm.record_migration()
+        {
+            log::warn!("cannot record the migration: {}", failure.detail);
+        }
         let removed = vm.remove(Removable::Any);
         // The destination can have reserved another name. The migration has succeeded even if the
         // destination does not answer any more.

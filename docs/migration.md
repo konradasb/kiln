@@ -232,7 +232,9 @@ field is new in version 1.4 of the API.
 
 The second request returns when the guest runs on the destination. The VM on the source is then
 stopped, with the reason `migrated`, and cannot be started again. A client removes it with
-`DELETE /v1/vms/web`.
+`DELETE /v1/vms/web`. It must do so at once if the source is a background VM. Only `kiln migrate`
+records the migration in the files of the VM. After a restart of the source host, or if the process
+of the VM was killed, `kiln start` would otherwise start a second copy of the guest.
 
 The SDKs do both, also over TLS:
 

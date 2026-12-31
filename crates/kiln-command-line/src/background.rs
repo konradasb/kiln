@@ -351,18 +351,34 @@ impl BackgroundVm {
         }
     }
 
+    /// Records that the VM has migrated, so that it does not start again after the end of its
+    /// process.
+    pub(crate) fn record_migration(&self) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
+        let mut recorded = self.directory.read_vm()?;
+        recorded.stop = Some(Stop {
+            reason: StopReason::Migrated,
+            problem: None,
+            exit_code: None,
+        });
+        self.directory.write_vm(&recorded)
+    }
+
     /// Returns the state of a VM whose process ended without removing the directory.
     fn vm_without_process(&self) -> Result<Vm, Failure> {
         self.check_that_it_has_arrived()?;
         let recorded = self.directory.read_vm()?;
         let detail = format!("process {} no longer exists", recorded.process.id);
+        let migrated = recorded.stop.as_ref();
+        let migrated = migrated.filter(|stop| stop.reason == StopReason::Migrated);
+        let stop = migrated.cloned().unwrap_or_else(|| Stop {
+            reason: StopReason::Failed,
+            problem: Some(Problem::new(ErrorCode::ProcessGone, detail)),
+            exit_code: None,
+        });
         Ok(Vm {
             state: VmState::Stopped,
-            stop: Some(Stop {
-                reason: StopReason::Failed,
-                problem: Some(Problem::new(ErrorCode::ProcessGone, detail)),
-                exit_code: None,
-            }),
+            stop: Some(stop),
             // The recorded values are those at the start.
             panicked: false,
             memory: None,
@@ -467,8 +483,31 @@ mod tests {
     use std::time::Instant;
 
     use kiln_test_files::TestDirectory;
+    use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_migrated_vm_does_not_start_after_the_end_of_its_process() {
+        let files = TestDirectory::new("migrated");
+        let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+        fs::create_dir_all(directory.api_socket().parent().unwrap()).unwrap();
+        let recorded = json!({
+            "name": "web",
+            "state": "running",
+            "process": { "id": 1, "uptime_ms": 0 },
+            "spec": { "boot": { "kernel": "/vmlinux" } },
+        });
+        let recorded: Vm = serde_json::from_value(recorded).unwrap();
+        directory.write_vm(&recorded).unwrap();
+        let vm = BackgroundVm::new(directory);
+        let reason = || vm.vm().unwrap().stop.unwrap().reason;
+        assert_eq!(reason(), StopReason::Failed);
+        vm.record_migration().unwrap();
+        assert_eq!(reason(), StopReason::Migrated);
+        let failure = vm.start().unwrap_err();
+        assert!(failure.detail.contains("has migrated"), "{failure:?}");
+    }
 
     #[test]
     fn a_process_that_does_not_respond_does_not_delay_a_command() {

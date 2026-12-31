@@ -919,3 +919,5 @@ the release page on GitHub shows this text.
   off before it starts its vsock driver.
 - If `kiln update` fails after a part of the changes, the VM keeps this part also after a restart.
   Previously, `kiln start` undid it, so a guest could regain a network that it had lost.
+- `kiln start` refuses a VM that `kiln migrate` has moved to another host also if its process has
+  ended before the removal of its files. Previously, the guest could run twice.
