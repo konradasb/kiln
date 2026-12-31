@@ -82,7 +82,10 @@ fn a_file_that_was_not_given_is_closed() {
     let file = File::open("/dev/null").unwrap();
     let work = || {
         let error = (&file).read(&mut [0]).unwrap_err();
-        assert_eq!(error.raw_os_error(), Some(Errno::BADF.raw_os_error()));
+        // On macOS, the queue for the end of the parent can have the number of the closed file. It
+        // cannot be read either.
+        let expected = [Errno::BADF, Errno::NXIO].map(Errno::raw_os_error);
+        assert!(expected.map(Some).contains(&error.raw_os_error()));
         Ok(())
     };
     run(work).unwrap();

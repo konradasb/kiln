@@ -10,8 +10,6 @@ mod system_calls;
 
 use std::io;
 use std::os::fd::OwnedFd;
-use std::process;
-use std::thread;
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_units::ByteSize;
@@ -21,19 +19,20 @@ use rustix::process::{Pid, getppid};
 
 use super::{MEMORY, NOT_CONFINED, Task};
 pub(crate) use system_calls::ResultMemory;
+use system_calls::exit_after;
 
 /// Returns a file that becomes readable when a child process ends.
 pub(super) fn end_of(child: Pid) -> io::Result<OwnedFd> {
     match watch(child) {
-        Ok((queue, _)) => Ok(queue.into()),
+        Ok(queue) => Ok(queue.into()),
         // The process has ended already. A pipe without a writer is always readable.
         Err(Errno::ESRCH) => Ok(io::pipe()?.0.into()),
         Err(error) => Err(error.into()),
     }
 }
 
-/// Returns a queue with an event for the end of a process, and this event.
-fn watch(process: Pid) -> Result<(Kqueue, KEvent), Errno> {
+/// Returns a queue with an event for the end of a process.
+fn watch(process: Pid) -> Result<Kqueue, Errno> {
     let queue = Kqueue::new()?;
     let end = KEvent::new(
         usize::try_from(process.as_raw_pid()).map_err(|_| Errno::ESRCH)?,
@@ -44,7 +43,7 @@ fn watch(process: Pid) -> Result<(Kqueue, KEvent), Errno> {
         0,
     );
     queue.kevent(&[end], &mut [], None)?;
-    Ok((queue, end))
+    Ok(queue)
 }
 
 /// Returns whether a child process uses more memory than it may.
@@ -66,16 +65,12 @@ pub(super) fn confine(task: Task, parent: Pid) -> io::Result<()> {
 /// Starts a thread that ends this process when its parent ends.
 fn end_with(parent: Pid) -> io::Result<()> {
     let ended = || io::Error::other("the parent process has ended");
-    let (queue, end) = watch(parent).map_err(|_| ended())?;
+    let queue = watch(parent).map_err(|_| ended())?;
     // Another process could have the number of the parent by now.
     if getppid() != Some(parent) {
         return Err(ended());
     }
-    thread::Builder::new().spawn(move || {
-        while queue.kevent(&[], &mut [end], None) == Err(Errno::EINTR) {}
-        process::exit(NOT_CONFINED.into());
-    })?;
-    Ok(())
+    exit_after(queue, NOT_CONFINED)
 }
 
 #[cfg(test)]

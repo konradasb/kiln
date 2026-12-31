@@ -5,7 +5,9 @@ use std::mem::{self, MaybeUninit};
 use std::os::fd::RawFd;
 use std::ptr::{self, NonNull};
 
-use libc::rusage_info_v0;
+use libc::{c_void, rusage_info_v0};
+use nix::errno::Errno;
+use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 use rustix::process::Pid;
 
 /// The size of the header of a [`ResultMemory`], which contains the size of the result. The kernel
@@ -99,6 +101,50 @@ impl Drop for ResultMemory {
         // SAFETY: the mapping has this size, and nothing refers to it any more.
         let _ = unsafe { libc::munmap(self.start.as_ptr().cast(), self.size) };
     }
+}
+
+/// Starts a thread that ends this process with an exit code when the queue has an event.
+///
+/// The standard library takes a lock at the start of a thread. In a fork of a program with several
+/// threads, such as the tests, another thread can have held it, and nobody would release it.
+pub(super) fn exit_after(queue: Kqueue, exit_code: u8) -> io::Result<()> {
+    let event = Box::into_raw(Box::new((queue, exit_code)));
+    let mut thread = MaybeUninit::<libc::pthread_t>::uninit();
+    // SAFETY: the kernel writes the thread to valid memory. The thread becomes the only owner of
+    // the box, which has the type that the function expects.
+    let result = unsafe {
+        libc::pthread_create(
+            thread.as_mut_ptr(),
+            ptr::null(),
+            wait_and_exit,
+            event.cast(),
+        )
+    };
+    if result == 0 {
+        return Ok(());
+    }
+    // SAFETY: no thread exists, so this function still owns the box.
+    drop(unsafe { Box::from_raw(event) });
+    Err(io::Error::from_raw_os_error(result))
+}
+
+/// Waits for an event of the queue in a box from [`exit_after`], and ends the process.
+extern "C" fn wait_and_exit(event: *mut c_void) -> *mut c_void {
+    // SAFETY: the pointer is from `exit_after`, which has passed the ownership to this thread.
+    let (queue, exit_code) = *unsafe { Box::from_raw(event.cast::<(Kqueue, u8)>()) };
+    let filter = EventFilter::EVFILT_PROC;
+    let mut events = [KEvent::new(
+        0,
+        filter,
+        EvFlags::empty(),
+        FilterFlag::empty(),
+        0,
+        0,
+    )];
+    while queue.kevent(&[], &mut events, None) == Err(Errno::EINTR) {}
+    // SAFETY: this ends the process at once. Exit handlers must not run, because the other thread
+    // still uses the memory.
+    unsafe { libc::_exit(exit_code.into()) }
 }
 
 /// Returns the memory that a process uses, in bytes, as the Activity Monitor shows it.
