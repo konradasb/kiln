@@ -917,3 +917,5 @@ the release page on GitHub shows this text.
   with an error after 5 s.
 - `kiln ps` and `kiln inspect` no longer show the exit code of an earlier boot for a guest that powers
   off before it starts its vsock driver.
+- If `kiln update` fails after a part of the changes, the VM keeps this part also after a restart.
+  Previously, `kiln start` undid it, so a guest could regain a network that it had lost.

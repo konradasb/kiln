@@ -38,8 +38,18 @@ fn the_egress_policy_can_change() {
         user.kiln(&["start", vm]);
         assert_eq!(reach(vm), expected);
     }
-    let wrong = ["update", "web", "--net=id=net1,reach=internet"];
+    // The changes before a wrong one remain, also after a restart.
+    let wrong = [
+        "update",
+        "web",
+        "--net=reach=[]",
+        "--net=id=net1,reach=internet",
+    ];
     user.expect_failure(&wrong, 2, "KILN-E0205");
+    assert_eq!(reach("web"), json!([]));
+    user.kiln(&["stop", "--force", "web"]);
+    user.kiln(&["start", "web"]);
+    assert_eq!(reach("web"), json!([]));
 }
 
 #[test]

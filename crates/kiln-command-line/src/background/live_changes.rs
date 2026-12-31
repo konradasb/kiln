@@ -7,19 +7,81 @@
 use kiln_api::{DiskUpdate, LifecycleUpdate, NetworkUpdate, PmemUpdate, SerialUpdate, UpdateVm};
 use kiln_spec::{BalloonOverrides, DeadlineSpec, RateLimitSpec, VmSpec};
 
-use super::BackgroundVm;
+use super::{BackgroundVm, PATIENCE};
 use crate::failure::Failure;
 
 impl BackgroundVm {
-    /// Changes the settings of the VM.
+    /// Changes the settings of the VM. If a part of the changes fails, the VM keeps the others.
     pub(crate) fn update(&self, update: UpdateVm) -> Result<(), Failure> {
         let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         // Without a record of the change, the next start would undo it.
         self.directory.check_writable(&recorded)?;
-        self.client.update(&update)?;
-        apply(update, &mut recorded.spec);
+        let result = self.client.update(&update);
+        let mut requested = recorded.spec.clone();
+        apply(update, &mut requested);
+        if let Err(failure) = result {
+            match self.client.vm(PATIENCE) {
+                Ok(now) => keep_applied(&mut recorded.spec, requested, &now.spec),
+                Err(error) => {
+                    log::warn!("the next start of the VM may undo a part of the changes: {error}");
+                    return Err(failure);
+                }
+            }
+            if let Err(error) = self.directory.write_vm(&recorded) {
+                log::warn!("the next start of the VM undoes a part of the changes: {error}");
+            }
+            return Err(failure);
+        }
+        recorded.spec = requested;
         self.directory.write_vm(&recorded)
+    }
+}
+
+/// Records those changes of a failed request that the VM reports as its current settings.
+/// `requested` is the recorded spec with all changes.
+fn keep_applied(recorded: &mut VmSpec, requested: VmSpec, now: &VmSpec) {
+    keep_if_current(&mut recorded.cpu.count, requested.cpu.count, &now.cpu.count);
+    keep_if_current(&mut recorded.balloon, requested.balloon, &now.balloon);
+    for (disk, new) in recorded.disks.iter_mut().zip(requested.disks) {
+        if let Some(now) = now.disks.iter().find(|now| now.id == new.id) {
+            keep_if_current(&mut disk.rate_limit, new.rate_limit, &now.rate_limit);
+        }
+    }
+    for (device, new) in recorded.pmem.iter_mut().zip(requested.pmem) {
+        if let Some(now) = now.pmem.iter().find(|now| now.id == new.id) {
+            keep_if_current(&mut device.rate_limit, new.rate_limit, &now.rate_limit);
+        }
+    }
+    for (card, new) in recorded.networks.iter_mut().zip(requested.networks) {
+        if let Some(now) = now.networks.iter().find(|now| now.id == new.id) {
+            keep_if_current(&mut card.reach, new.reach, &now.reach);
+            let (receive, send) = (&now.receive_rate_limit, &now.send_rate_limit);
+            keep_if_current(
+                &mut card.receive_rate_limit,
+                new.receive_rate_limit,
+                receive,
+            );
+            keep_if_current(&mut card.send_rate_limit, new.send_rate_limit, send);
+        }
+    }
+    let serial = &mut recorded.serial.rate_limit;
+    keep_if_current(serial, requested.serial.rate_limit, &now.serial.rate_limit);
+    let deadline = &mut recorded.lifecycle.deadline;
+    let new = requested.lifecycle.deadline;
+    keep_if_current(deadline, new, &now.lifecycle.deadline);
+    for (name, limit) in requested.rate_limits {
+        if now.rate_limits.get(&name) == Some(&limit) {
+            recorded.rate_limits.insert(name, limit);
+        }
+    }
+    keep_if_current(&mut recorded.metadata, requested.metadata, &now.metadata);
+}
+
+/// Replaces a recorded value with the requested one, if the VM uses the requested one.
+fn keep_if_current<T: PartialEq>(recorded: &mut T, requested: T, now: &T) {
+    if requested == *now {
+        *recorded = requested;
     }
 }
 
@@ -116,32 +178,57 @@ mod tests {
         spec
     }
 
+    /// Returns a spec with all settings that can change.
+    fn spec(count: u32, size: &str, reach: &str, name: &str) -> Value {
+        let limit = json!({ "bandwidth": size });
+        json!({
+            "boot": { "kernel": "/vmlinux" },
+            "cpu": { "count": count, "max": 4 },
+            "memory": { "size": "1GiB", "max": "4GiB" },
+            "balloon": { "size": size },
+            "disks": [
+                { "id": "disk0", "path": "/a", "rate_limit": limit },
+                { "id": "disk1", "path": "/b", "rate_limit": { "bandwidth": "7MiB" } },
+            ],
+            "pmem": [{ "id": "pmem0", "path": "/c", "rate_limit": { "operations": count } }],
+            "networks": [{
+                "id": "net0",
+                "reach": [reach],
+                "receive_rate_limit": limit,
+                "send_rate_limit": limit,
+            }],
+            "serial": { "rate_limit": limit },
+            "lifecycle": { "deadline": { "after_ms": count, "action": "stop" } },
+            "rate_limits": { "all": limit },
+            "metadata": { "name": name },
+        })
+    }
+
+    #[test]
+    fn a_failed_request_records_the_changes_that_the_vm_has_made() {
+        let read = |spec: Value| -> VmSpec { serde_json::from_value(spec).unwrap() };
+        let before = read(spec(1, "1MiB", "internet", "old"));
+        let requested = read(spec(3, "2MiB", "dns", "new"));
+        let recorded = |now: &VmSpec| {
+            let mut recorded = before.clone();
+            keep_applied(&mut recorded, requested.clone(), now);
+            recorded
+        };
+        assert_eq!(recorded(&before), before);
+        assert_eq!(recorded(&requested), requested);
+        // Only the network policy has changed.
+        let mut now = before.clone();
+        now.networks[0]
+            .reach
+            .clone_from(&requested.networks[0].reach);
+        assert_eq!(recorded(&now), now);
+        // The process of the VM cannot insert other values.
+        assert_eq!(recorded(&read(spec(4, "9MiB", "everything", "x"))), before);
+    }
+
     #[test]
     fn the_recorded_spec_has_the_new_values() {
         let limit = |size: &str| json!({ "bandwidth": size });
-        let spec = |count: u32, size: &str, reach: &str, name: &str| {
-            json!({
-                "boot": { "kernel": "/vmlinux" },
-                "cpu": { "count": count, "max": 4 },
-                "memory": { "size": "1GiB", "max": "4GiB" },
-                "balloon": { "size": size },
-                "disks": [
-                    { "id": "disk0", "path": "/a", "rate_limit": limit(size) },
-                    { "id": "disk1", "path": "/b", "rate_limit": limit("7MiB") },
-                ],
-                "pmem": [{ "id": "pmem0", "path": "/c", "rate_limit": { "operations": count } }],
-                "networks": [{
-                    "id": "net0",
-                    "reach": [reach],
-                    "receive_rate_limit": limit(size),
-                    "send_rate_limit": limit(size),
-                }],
-                "serial": { "rate_limit": limit(size) },
-                "lifecycle": { "deadline": { "after_ms": count, "action": "stop" } },
-                "rate_limits": { "all": limit(size) },
-                "metadata": { "name": name },
-            })
-        };
         let before = spec(1, "1MiB", "internet", "old");
         let update = json!({
             "cpu": { "count": 3 },
