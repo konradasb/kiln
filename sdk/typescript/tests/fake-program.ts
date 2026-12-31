@@ -58,6 +58,7 @@ function relay(): void {
         }
       }
     }
+    process.once("SIGTERM", () => connection.end());
     process.stdin.pipe(connection, { end: false });
     connection.pipe(process.stdout);
     // This leaves the new sockets behind, as the real command does.

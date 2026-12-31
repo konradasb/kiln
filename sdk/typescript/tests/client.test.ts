@@ -379,6 +379,42 @@ describe("Client", () => {
     assert.deepEqual(arrived, ["file 0"]);
   });
 
+  test("a migration that is cancelled too late has an outcome", async (t) => {
+    const migrate = async (status: number, document: object) => {
+      const destination = await serve(t, (connection) => {
+        connection.once("data", () => {
+          connection.write(
+            "HTTP/1.1 101 X\r\nConnection: Upgrade\r\nUpgrade: kiln-migration\r\n\r\n",
+          );
+        });
+      });
+      const cancellation = new AbortController();
+      const socket = await serve(t, (connection) => {
+        const respond = (code: number, content: object) => {
+          const body = JSON.stringify(content);
+          connection.end(`HTTP/1.1 ${code} X\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+        };
+        connection.once("data", (request) => {
+          if (request.includes("/migrations ")) {
+            // The response is only sent once the client has ended its direction.
+            connection.allowHalfOpen = true;
+            connection.once("end", () => respond(status, document));
+            cancellation.abort();
+          } else {
+            respond(200, vmDocument());
+          }
+        });
+      });
+      const source = new Client(socket, { command: FAKE_PROGRAM });
+      return source.migrate("web", new Client(destination), { signal: cancellation.signal });
+    };
+    assert.equal((await migrate(200, vmDocument())).name, "web");
+    const code = ErrorCode.MigrationOutcomeUnknown;
+    await assert.rejects(migrate(409, { ...NOT_FOUND, status: 409, code }), { code });
+    const interrupted = { ...NOT_FOUND, status: 409, code: ErrorCode.MigrationInterrupted };
+    await assert.rejects(migrate(409, interrupted), { name: "AbortError" });
+  });
+
   test("restore sends the overrides", async (t) => {
     const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
     await client.restore("/s");

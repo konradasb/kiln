@@ -927,7 +927,9 @@ in `copyOverlays`, which are copied. For a destination on another host, all data
 this process, which must exist until the end.
 
 After an error, the guest continues to run at the source, except if the code is
-`ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration.
+`ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration. After the source has
+released the VM, a cancellation is too late: the result is then that of the migration, and
+arrives within 15 seconds.
 
 ###### Parameters
 

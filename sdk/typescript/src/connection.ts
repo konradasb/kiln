@@ -24,6 +24,12 @@ export const MAX_RESPONSE_SIZE = 16 << 20;
 
 const BUSY_INTERVAL_MS = 1;
 
+/**
+ * The time limit for the outcome of a cancelled operation. Kiln itself waits for the destination of a
+ * migration for no more than ten seconds.
+ */
+const OUTCOME_TIMEOUT_MS = 15_000;
+
 /** The errors of a write to a connection that the peer has closed. macOS has all three. */
 const ENDED_BY_PEER = ["EPIPE", "ECONNRESET", "ENOTCONN"];
 
@@ -46,6 +52,11 @@ export interface HttpRequest {
   document?: unknown;
   /** The open files that go with the request. */
   files?: readonly PassedFile[];
+  /**
+   * Whether the operation can be too late to cancel. The signal then ends only the request, and the
+   * response is that of the operation. This needs `files`.
+   */
+  hasLateOutcome?: boolean;
 }
 
 /** Connects to a Unix socket. */
@@ -200,7 +211,7 @@ interface Exchange {
 /** Sends a request over a connection of its own, and returns the response, whatever it is. */
 async function exchange(
   target: Target,
-  { method, path, headers, document, files = [] }: HttpRequest,
+  { method, path, headers, document, files = [], hasLateOutcome = false }: HttpRequest,
   signal?: AbortSignal,
 ): Promise<Exchange> {
   const relay =
@@ -209,7 +220,19 @@ async function exchange(
   // The stream of a relay ignores such failures itself.
   const stopReading = socket === undefined ? () => {} : readAfterFailedWrites(socket);
   const connection = relay?.stream ?? (socket as Socket);
-  const stopWatching = onAbort(signal, (reason) => connection.destroy(reason));
+  let timer: NodeJS.Timeout | undefined;
+  const stopListening = onAbort(signal, (reason) => {
+    if (hasLateOutcome && relay !== undefined) {
+      relay.cancel();
+      timer = setTimeout(() => connection.destroy(reason), OUTCOME_TIMEOUT_MS);
+    } else {
+      connection.destroy(reason);
+    }
+  });
+  const stopWatching = () => {
+    stopListening();
+    clearTimeout(timer);
+  };
   const { server } = target;
   const isLocal = typeof server === "string";
   try {

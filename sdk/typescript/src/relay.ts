@@ -77,6 +77,11 @@ export function descriptorCount(files: readonly PassedFile[]): number {
 export interface Relay {
   /** The connection. */
   stream: Duplex;
+  /**
+   * Ends only the direction to Kiln, which cancels the request if possible. The response still
+   * arrives, unless the program is Kiln 1.0: its relay ends.
+   */
+  cancel(): void;
   /** Ends the relay. Returns why it failed, if it did so by itself. */
   end(): Promise<KilnError | undefined>;
 }
@@ -145,15 +150,15 @@ export async function openRelay(
   child.stderr?.setEncoding("utf8").on("data", (text: string) => {
     message = (message + text).slice(0, MAX_MESSAGE_SIZE);
   });
-  const kill = () => {
+  const kill = (signal: NodeJS.Signals) => {
     // If the relay could not start, Node.js would kill the process group of this program.
     if (child.pid !== undefined) {
-      child.kill("SIGKILL");
+      child.kill(signal);
     }
   };
   const end = async () => {
     // This changes nothing if the relay has ended by itself.
-    kill();
+    kill("SIGKILL");
     await ended;
     if (startError !== undefined) {
       return new KilnError(`cannot start ${program}: ${startError.message}`, {
@@ -169,7 +174,7 @@ export async function openRelay(
   }
   const cards = files.flatMap((file) => ("network" in file ? file : []));
   if (cards.length > 0) {
-    const stopWatching = onAbort(signal, kill);
+    const stopWatching = onAbort(signal, () => kill("SIGKILL"));
     const line = await readLine(output);
     stopWatching();
     if (line === undefined) {
@@ -196,8 +201,8 @@ export async function openRelay(
   // Whoever uses the stream has a listener too. This one is for the time after that.
   stream.on("error", () => {});
   // The relay would otherwise run until the VM closes the connection.
-  stream.once("close", kill);
-  return { stream, end };
+  stream.once("close", () => kill("SIGKILL"));
+  return { stream, cancel: () => kill("SIGTERM"), end };
 }
 
 /** Parses the description of this number of networks. */

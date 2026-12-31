@@ -31,30 +31,31 @@ import {
   withoutRequest,
 } from "./connection.js";
 import { filesOfSnapshot, filesOfSpec } from "./descriptors.js";
-import type {
-  BalloonStatus,
-  CreateVm,
-  DiskSpec,
-  Dump,
-  Event,
-  Forks as ForksAnswer,
-  HostDeviceSpec,
-  LayerCounts,
-  MigrateVm,
-  NetworkSpec,
-  PmemSpec,
-  ReclaimedMemory,
-  SavedVm,
-  ShareSpec,
-  Snapshot,
-  Stop,
-  UpdateVm,
-  Version,
-  VhostUserSpec,
-  Vm,
-  VmList,
-  VmSpec,
-  WorkingSet,
+import {
+  type BalloonStatus,
+  type CreateVm,
+  type DiskSpec,
+  type Dump,
+  ErrorCode,
+  type Event,
+  type Forks as ForksAnswer,
+  type HostDeviceSpec,
+  type LayerCounts,
+  type MigrateVm,
+  type NetworkSpec,
+  type PmemSpec,
+  type ReclaimedMemory,
+  type SavedVm,
+  type ShareSpec,
+  type Snapshot,
+  type Stop,
+  type UpdateVm,
+  type Version,
+  type VhostUserSpec,
+  type Vm,
+  type VmList,
+  type VmSpec,
+  type WorkingSet,
 } from "./documents.js";
 import { storeDump, withNewFile } from "./dumps.js";
 import {
@@ -689,7 +690,9 @@ export class Client {
    * this process, which must exist until the end.
    *
    * After an error, the guest continues to run at the source, except if the code is
-   * `ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration.
+   * `ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration. After the source has
+   * released the VM, a cancellation is too late: the result is then that of the migration, and
+   * arrives within 15 seconds.
    */
   async migrate(name: string, destination: Client, options: MigrationOptions = {}): Promise<Vm> {
     socketOf(this.#target());
@@ -708,10 +711,28 @@ export class Client {
         ...(copyOverlays.length === 0 ? {} : { copy_overlays: [...copyOverlays] }),
       };
       const path = pathOf(name, "migrations");
-      const request: HttpRequest = { method: "POST", path, document, files: [{ socket }] };
-      return await this.#fetch<Vm>("Vm", request, options);
+      return await this.#sendMigration(
+        { method: "POST", path, document, files: [{ socket }] },
+        options,
+      );
     } finally {
       socket.destroy();
+    }
+  }
+
+  /** Requests a migration. After a cancellation, the result is still that of the migration. */
+  async #sendMigration(request: HttpRequest, options: RequestOptions): Promise<Vm> {
+    const signal = this.#signal(options);
+    try {
+      const response = await this.#send({ ...request, hasLateOutcome: true }, signal);
+      return await readDocument<Vm>("Vm", response, signal);
+    } catch (error) {
+      const hasOutcome =
+        error instanceof ProblemError && error.code !== ErrorCode.MigrationInterrupted;
+      if (!hasOutcome) {
+        signal?.throwIfAborted();
+      }
+      throw error;
     }
   }
 

@@ -955,3 +955,6 @@ the release page on GitHub shows this text.
   sockets of the host.
 - `kiln run` with `lifecycle.on_stop=stay` connects the terminal to the guest again when another
   command starts the VM again. Previously, Ctrl-C then ended Kiln instead of going to the guest.
+- TypeScript SDK: a cancellation of `migrate` that is too late returns the outcome of the migration.
+  Previously, the SDK reported a cancellation although the VM had moved. SIGTERM now cancels the
+  request of a `kiln relay` command, which still prints the response.
