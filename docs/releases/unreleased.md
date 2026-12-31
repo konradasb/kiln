@@ -925,3 +925,5 @@ the release page on GitHub shows this text.
   API. Previously, they ended at the earlier stop.
 - `kiln exec` and `kiln run IMAGE` fail with exit code 125 if their standard input cannot be read, for
   example after an I/O error. Previously, the program in the guest took the data so far for complete.
+- An ELF kernel for x86-64 with zero-initialised thread-local variables (`.tbss`) is loaded completely.
+  Previously, the data after these variables was missing in the memory of the guest.

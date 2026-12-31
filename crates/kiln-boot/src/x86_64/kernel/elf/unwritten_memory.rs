@@ -21,6 +21,9 @@ const SECTION_NO_BITS: u32 = 8;
 /// The flag of a section that occupies memory at run time, `SHF_ALLOC`.
 const FLAG_ALLOCATED: u64 = 1 << 1;
 
+/// The flag of a section with thread-local variables, `SHF_TLS`.
+const FLAG_THREAD_LOCAL: u64 = 1 << 10;
+
 /// The maximum number of processed sections. Linux has about 50.
 const MAXIMUM_SECTIONS: u16 = 1024;
 
@@ -59,7 +62,10 @@ pub(super) fn unwritten_memory(file: &File, header: &Header) -> Result<Vec<Range
         return Ok(ranges);
     }
     for section in sections(file, header)? {
-        let is_unwritten = section.kind == SECTION_NO_BITS && section.flags & FLAG_ALLOCATED != 0;
+        // Zero-initialised thread-local variables (`.tbss`) occupy no memory. The next section has
+        // the same address, and its data must be loaded.
+        let flags = section.flags & (FLAG_ALLOCATED | FLAG_THREAD_LOCAL);
+        let is_unwritten = section.kind == SECTION_NO_BITS && flags == FLAG_ALLOCATED;
         if let Some(end) = section.virtual_address.checked_add(section.size)
             && is_unwritten
         {

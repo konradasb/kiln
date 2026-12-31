@@ -58,12 +58,17 @@ fn elf_with_segments(count: u16) -> Vec<u8> {
 }
 
 /// Adds a section header table to an ELF file, with one section without data in the file.
-fn with_unwritten_section(mut elf: Vec<u8>, virtual_address: u64, size: u64) -> Vec<u8> {
+fn with_unwritten_section(elf: Vec<u8>, virtual_address: u64, size: u64) -> Vec<u8> {
+    with_section(elf, 3, virtual_address, size)
+}
+
+/// Adds the same table with other flags of the section.
+fn with_section(mut elf: Vec<u8>, flags: u64, virtual_address: u64, size: u64) -> Vec<u8> {
     let position = u64::try_from(elf.len()).unwrap();
     elf[40..48].copy_from_slice(&position.to_le_bytes());
     elf[58..62].copy_from_slice(&[64, 0, 1, 0]);
     elf.extend([0, 0, 0, 0, 8, 0, 0, 0]);
-    for number in [3, virtual_address, 0, size, 0, 0, 0] {
+    for number in [flags, virtual_address, 0, size, 0, 0, 0] {
         elf.extend(u64::to_le_bytes(number));
     }
     elf
@@ -204,17 +209,23 @@ fn padding_in_an_elf_file_is_not_loaded() {
 fn a_missing_section_table_is_ignored() {
     let mut elf = with_unwritten_section(elf(0x10_0000, &[7; 0x4000], 0x4000), 0x1000, 0x2000);
     elf.pop();
-    let file = unlinked_file(&elf);
+    assert_eq!(image_sizes(&elf), [ByteSize::from_kib(16)]);
+}
+
+#[test]
+fn the_data_after_thread_local_variables_is_loaded() {
+    let elf = with_section(elf(0x10_0000, &[7; 0x4000], 0x4000), 0x403, 0x1000, 0x2000);
+    assert_eq!(image_sizes(&elf), [ByteSize::from_kib(16)]);
+}
+
+/// Returns the sizes of the loaded parts of an ELF file.
+fn image_sizes(elf: &[u8]) -> Vec<ByteSize> {
+    let file = unlinked_file(elf);
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
     let kernel = place(&memory, &file).unwrap();
-    let sizes: Vec<_> = kernel
-        .placed
-        .images
-        .iter()
-        .map(|image| image.size)
-        .collect();
-    assert_eq!(sizes, [ByteSize::from_kib(16)]);
+    let images = kernel.placed.images.iter();
+    images.map(|image| image.size).collect()
 }
 
 #[test]
