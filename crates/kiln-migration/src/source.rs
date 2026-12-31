@@ -94,6 +94,8 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     pub fn send_zeros(&mut self, parts: &[Range<u64>]) -> Result<(), MigrationError> {
         let parts = parts.iter().map(Part::of).collect();
         let sent = self.messages.write_record(&Message::Zeros { parts });
+        // Nothing may follow for a long time.
+        let sent = sent.and_then(|()| self.messages.flush());
         self.explained(sent)
     }
 
