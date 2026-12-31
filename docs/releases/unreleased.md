@@ -980,3 +980,7 @@ the release page on GitHub shows this text.
 - A program starts in a working directory that its user cannot enter, as with Docker. Many images
   combine `/root` with another user. Previously, the program did not start.
 - Files in image layers have their complete paths if the tar header has an unusual version.
+- Images whose upper layers replace everything in the first 128 MiB of the disk work, such as after
+  `RUN chown -R` in an image built from scratch. Previously, the guest could not create directories
+  on such a disk, and marked its filesystem as damaged. After the update, run `kiln image pull` or
+  `kiln image import` again for such an image, and create its VMs again.

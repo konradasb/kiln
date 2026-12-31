@@ -22,7 +22,7 @@ use crate::tar::TarError;
 
 /// The version of the disks. It changes whenever [`write_disk`] writes another disk for the same
 /// image and the same settings.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Writes an ext4 filesystem with the files of an image to an empty file. `layers` are the layers
 /// from [`Image::open_layers`].

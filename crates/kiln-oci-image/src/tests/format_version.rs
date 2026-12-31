@@ -31,7 +31,7 @@ fn the_same_version_always_gives_the_same_disk() {
     let disk = image.convert(ByteSize::from_gib(1)).unwrap();
     let actual = (FORMAT_VERSION, digest_of_disk(&disk));
     let expected = "sha256:6c25b7526710e52f1062bb342cc18f2e8e5bd2edfb19018894da7f1b67b7e26d";
-    assert_eq!(actual, (2, expected.to_owned()));
+    assert_eq!(actual, (3, expected.to_owned()));
 }
 
 /// An archive of `docker save` identifies its layers by their content without compression. Their

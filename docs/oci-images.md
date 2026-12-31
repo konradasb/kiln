@@ -153,7 +153,7 @@ $ kiln image remove hello-world
   also if the VM is stopped, or belongs to another host or runtime directory that uses the store.
   Kiln does not know all snapshots: a snapshot can be restored only while the disk of its image
   exists. A new import of the same image creates the same disk again, byte for byte, if it has the
-  same version of the format, such as `-v2` in the name of the file.
+  same version of the format, such as `-v3` in the name of the file.
 - **An update of Kiln leaves the existing disks as they are.** `kiln run` continues to use them.
   After an update with a new version of the format, `kiln image pull` or `kiln image import` converts
   the image again. The new disk is then used for new VMs.

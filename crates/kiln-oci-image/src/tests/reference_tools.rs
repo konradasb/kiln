@@ -6,6 +6,7 @@ use std::{env, process};
 
 use super::directories::{directories_layer, write_equal_hashes};
 use super::*;
+use crate::verification::check_disk;
 use crate::{Architecture, DiskSettings, Image, write_disk};
 
 /// The names of the program. Homebrew does not put it into the search path.
@@ -124,6 +125,21 @@ fn e2fsck_finds_no_error() {
         let free_space = ByteSize::from_mib(free_space);
         check_layers_with_e2fsck("varied", &varied_layers(), free_space);
     }
+}
+
+/// The upper layer replaces the file that fills the first block group. The disk has free blocks
+/// there, and all metadata is in later groups.
+#[test]
+fn the_first_block_group_can_become_empty() {
+    let mut writer = ArchiveWriter::default();
+    let segments: Vec<_> = (0..33_000)
+        .map(|number| (number * 8192, &b"part"[..]))
+        .collect();
+    writer.add_sparse(&header(b"large", b'0'), 1 << 30, &segments);
+    let layers = [writer.finish(), layer(&[file("large", "small")])];
+    let disk = MemoryImage::new(&layers).convert(ByteSize::from_gib(1));
+    let _ = check_disk(&disk.unwrap());
+    check_layers_with_e2fsck("empty-group", &layers, ByteSize::from_mib(100));
 }
 
 #[test]

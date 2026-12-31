@@ -95,7 +95,7 @@ one, so the memory does not depend on the number or the size of the layers.
 | Size | the content, 8 GiB of free space by default, and the structures |
 | Storage on the host | the content; blocks with zeros are holes in the file |
 | Inodes | one for each 16 KiB, or twice the number of files if that is more |
-| Unused groups | marked as uninitialized, so neither Kiln nor the guest writes their bitmaps |
+| Unused groups, except the first and the last | marked as uninitialized, so neither Kiln nor the guest writes their bitmaps |
 | UUID | derived from the digest of the image |
 
 The same image and settings always give the same bytes. `FORMAT_VERSION` changes when a new version

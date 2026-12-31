@@ -398,9 +398,10 @@ impl<D: DiskFile> MetadataWriter<'_, D> {
                 block_bitmap_checksum: 0,
                 inode_bitmap_checksum: 0,
             };
-            // The kernel requires the bitmap of the last group.
-            let is_last = group.saturating_add(1) == self.geometry.groups;
-            if is_last || free_blocks != self.free_blocks_of_unused_group(group) {
+            // The kernel requires the bitmaps of the first and the last group. The first group is
+            // empty if upper layers have replaced all of its files.
+            let is_required = group == 0 || group.saturating_add(1) == self.geometry.groups;
+            if is_required || free_blocks != self.free_blocks_of_unused_group(group) {
                 self.write_at_block(layout.block_bitmap, &block_bitmap)?;
                 properties.block_bitmap_checksum = continue_crc32c(self.seed, &block_bitmap);
             } else {

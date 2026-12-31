@@ -210,7 +210,8 @@ impl Group<'_> {
             let descriptor_blocks = (group_count * 64).div_ceil(BLOCK as u64);
             let copy = has_backup(number).then_some(descriptor_blocks + 1);
             assert_eq!(u64::from(free), GROUP - copy.unwrap_or(0));
-            assert!(number + 1 < group_count);
+            // The kernel refuses to compute the bitmap of the first group.
+            assert!(number > 0 && number + 1 < group_count, "group {number}");
         }
         let block = u64_at(self.descriptor, 0, 0x20) * BLOCK as u64;
         let sum = self.field(0x18, 0x38);
