@@ -8,14 +8,17 @@ use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_spec::OnReboot;
+use kiln_spec::{MemoryLoad, OnReboot};
 use kiln_units::ByteSize;
-use kiln_vmm::{MigrationTarget, SnapshotError, Vm};
+use kiln_vmm::{Action, MigrationTarget, SavedVm, SnapshotError, Vm};
 
-use crate::growing_memory::{fill, request, resize, spec_that_grows, sum, wait_for_size};
-use crate::migration::{LONG_PAUSE, connection, migrate_during, moved, receive, slow_connection};
+use crate::growing_memory::{fill, request, resize, shrink, spec_that_grows, sum, wait_for_size};
+use crate::incremental::{id, restore_tracked, save};
+use crate::migration::{
+    LONG_PAUSE, connection, migrate, migrate_during, moved, receive, slow_connection,
+};
 use crate::overlays::start;
-use crate::snapshots::{Directory, outcome};
+use crate::snapshots::{Directory, outcome, save_paused};
 use crate::vsock::ask;
 
 /// The time in which a guest must repeat a refused request. Without a notification, Linux repeats
@@ -55,6 +58,38 @@ fn a_guest_moves_before_its_memory_changes() {
     let mut destination = arrived.unwrap();
     wait_for_repetition(&mut destination, 768);
     assert_eq!(sum(&second), written);
+}
+
+/// The first snapshot has content for the blocks that the guest unplugs before the second one.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_restored_guest_without_its_earlier_memory_moves() {
+    let files = Directory::new("shrunk-migration");
+    let (mut spec, first) = spec_that_grows(&files);
+    spec.memory.track_changes = true;
+    let mut vm = start(spec);
+    resize(&mut vm, 1024);
+    fill(&first, 600);
+    vm.act(Action::Pause).unwrap();
+    let full = save_paused(&mut vm, "shrunk-full");
+    vm.act(Action::Resume).unwrap();
+    ask(&first, "rm /tmp/file; echo 3 >/proc/sys/vm/drop_caches");
+    shrink(&mut vm);
+    let written = fill(&first, 50);
+    vm.act(Action::Pause).unwrap();
+    let (changes, _) = save(&mut vm, "shrunk-changes", id(&full));
+    drop(vm);
+    for (load, name) in [(MemoryLoad::Lazy, "lazy"), (MemoryLoad::Eager, "eager")] {
+        let saved = SavedVm::open(&changes.0).unwrap();
+        let saved = saved.with_parents(vec![full.0.clone()]);
+        let mut source = restore_tracked(saved, &load.into());
+        source.act(Action::Resume).unwrap();
+        let second = files.0.join(name);
+        let (sent, arrived) = migrate(&mut source, moved(&second));
+        assert_eq!(sent, Ok(()), "{name}");
+        let _destination = arrived.unwrap();
+        assert_eq!(sum(&second), written);
+    }
 }
 
 #[test]

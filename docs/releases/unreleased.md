@@ -1037,3 +1037,5 @@ the release page on GitHub shows this text.
   an overlay. It looked like an empty overlay.
 - A `kiln run` or `kiln create` of an image that fails no longer deletes the files of a VM that another
   command creates with the same name at that moment.
+- A VM restored with `--load eager` from an incremental snapshot can move to another host if its guest
+  gave back hotplug memory between the snapshots. Before, every migration of this VM failed.

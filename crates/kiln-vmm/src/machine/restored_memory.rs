@@ -209,9 +209,11 @@ fn track_uses(snapshot: SnapshotId, memory: &GuestMemory) -> EarlyUse {
     }
 }
 
-/// Reads the whole memory from the files.
+/// Reads the whole memory from the files. The files can also have the old content of blocks that
+/// are not plugged, which would occupy host memory.
 fn read_all(memory: &GuestMemory, files: &MemoryChain) -> Result<(), MemoryError> {
-    memory.read_data_of_whole_files(files.parts(0..memory.whole_file_size()))?;
+    let usable = memory.usable_parts().into_iter();
+    memory.read_data_of_whole_files(usable.flat_map(|part| files.parts(part)))?;
     files
         .files()
         .try_for_each(|file| memory.check_whole_file(file))
@@ -237,11 +239,32 @@ impl From<GuestMemory> for RestoredMemory {
 #[cfg(test)]
 mod tests {
     use kiln_error_codes::ErrorCode;
-    use kiln_memory::{Backing, RamRange};
+    use kiln_memory::{Backing, RamRange, pluggable_range};
     use kiln_test_files::unlinked_file;
     use kiln_units::{ByteSize, GuestAddress};
 
     use super::*;
+
+    #[test]
+    fn only_plugged_blocks_are_read() {
+        let size = ByteSize::from_mib(2);
+        let boot = [RamRange {
+            start: GuestAddress::new(0),
+            size,
+        }];
+        let more = pluggable_range(&boot, size, size).unwrap();
+        let memory = GuestMemory::with_pluggable(&boot, Some(more), Backing::Private).unwrap();
+        let block = RamRange { size, ..more.range };
+        let file = unlinked_file(&vec![7; 4 << 20]);
+        file.set_len(memory.whole_file_size()).unwrap();
+        let files = MemoryChain::new([], file);
+        read_all(&memory, &files).unwrap();
+        assert_eq!(memory.read::<u8>(boot[0].start).unwrap(), 7);
+        memory.plug(block).unwrap();
+        assert_eq!(memory.read::<u8>(block.start).unwrap(), 0);
+        read_all(&memory, &files).unwrap();
+        assert_eq!(memory.read::<u8>(block.start).unwrap(), 7);
+    }
 
     #[test]
     fn a_file_that_is_truncated_during_the_load_is_an_error() {

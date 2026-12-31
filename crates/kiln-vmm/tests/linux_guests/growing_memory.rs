@@ -63,7 +63,7 @@ pub(crate) fn resize(vm: &mut Vm, mebibytes: u32) {
 /// Requests only the boot memory from the guest, which Linux cannot achieve, and waits until at
 /// most 128 MiB of hotplug memory remain.
 #[track_caller]
-fn shrink(vm: &mut Vm) {
+pub(crate) fn shrink(vm: &mut Vm) {
     request(vm, ByteSize::from_mib(256)).unwrap();
     let started = Instant::now();
     while vm.memory_size() > ByteSize::from_mib(384) {

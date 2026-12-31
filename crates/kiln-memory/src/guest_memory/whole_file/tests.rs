@@ -1,5 +1,6 @@
 //! Tests of the memory as a file.
 
+use std::iter;
 use std::ops::ControlFlow;
 use std::os::unix::fs::{FileExt, MetadataExt};
 
@@ -402,4 +403,14 @@ fn a_streamed_copy_is_identical() {
         |_, _| Err(MemoryError::FileLost),
     );
     assert_eq!(outcome.unwrap(), ControlFlow::Break(()));
+}
+
+#[test]
+fn common_parts_are_in_both_lists() {
+    let used = [0..3, 5..9, 9..12, 20..30];
+    let usable = [1..2, 2..6, 8..10, 12..25, 40..50];
+    let common = [1..2, 2..3, 5..6, 8..9, 9..10, 20..25];
+    assert_eq!(common_parts(&used, &usable), common);
+    assert_eq!(common_parts(&usable, &used), common);
+    assert_eq!(common_parts(&used, &[]), []);
 }

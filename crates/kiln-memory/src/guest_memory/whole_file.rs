@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::fs::File;
 use std::io;
-use std::iter;
 use std::ops::Range;
 use std::os::fd::AsRawFd;
 
@@ -49,11 +48,32 @@ pub enum HostPages {
 
 impl GuestMemory {
     /// Returns the parts of the file that may contain data, in ascending order. All other parts are
-    /// zeros.
+    /// zeros, or belong to unplugged blocks. An unplugged block can still have its old content, or
+    /// that of the file from which it is mapped.
     #[must_use]
     pub fn parts_with_content(&self) -> Vec<Range<u64>> {
-        self.used_positions()
-            .unwrap_or_else(|| iter::once(0..self.whole_file_size()).collect())
+        let usable = self.usable_parts();
+        match self.used_positions() {
+            Some(used) => common_parts(&used, &usable),
+            None => usable,
+        }
+    }
+
+    /// Returns the parts of the file that belong to present memory, in ascending order. Only
+    /// unplugged blocks are missing.
+    #[must_use]
+    pub fn usable_parts(&self) -> Vec<Range<u64>> {
+        let mut parts: Vec<Range<u64>> = Vec::new();
+        for range in self.usable_ranges() {
+            // Every present range has a position.
+            let start = self.position_in_whole_file(range.start).unwrap_or(0);
+            let end = start.saturating_add(range.size.as_u64());
+            match parts.last_mut() {
+                Some(last) if last.end == start => last.end = end,
+                _ => parts.push(start..end),
+            }
+        }
+        parts
     }
 
     /// Returns the positions of all used pages in the file, in ascending order, or `None` if they
@@ -336,6 +356,24 @@ impl GuestMemory {
             (region.range, start)
         })
     }
+}
+
+/// Returns the parts that two lists have in common. Both lists are in ascending order.
+fn common_parts(first: &[Range<u64>], second: &[Range<u64>]) -> Vec<Range<u64>> {
+    let mut common = Vec::new();
+    let (mut first, mut second) = (first.iter().peekable(), second.iter().peekable());
+    while let (Some(one), Some(other)) = (first.peek(), second.peek()) {
+        let part = one.start.max(other.start)..one.end.min(other.end);
+        if one.end < other.end {
+            first.next();
+        } else {
+            second.next();
+        }
+        if !part.is_empty() {
+            common.push(part);
+        }
+    }
+    common
 }
 
 /// A part of a region in the file.

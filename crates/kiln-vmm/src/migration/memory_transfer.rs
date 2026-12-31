@@ -155,22 +155,20 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::thread;
 
-    use kiln_memory::{Backing, RamRange};
+    use kiln_memory::{Backing, RamRange, pluggable_range};
     use kiln_migration::{ArrivingVm, Offer};
+    use kiln_test_files::unlinked_file;
     use kiln_units::GuestAddress;
 
     use super::*;
 
-    /// Returns the messages that have arrived after the first pass over 8 MiB of zeros, while the
-    /// connection is still open.
-    fn messages(max_silence: Duration) -> String {
-        let size = ByteSize::from_mib(8);
-        let ram = RamRange {
-            start: GuestAddress::new(0),
-            size,
-        };
-        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
-        let (source, mut destination) = UnixStream::pair().unwrap();
+    /// Returns the source of a migration whose destination has accepted the VM, and the connection
+    /// of the destination.
+    fn accepted_migration() -> (
+        DepartingVm<MigrationConnection, MigrationConnection>,
+        UnixStream,
+    ) {
+        let (source, destination) = UnixStream::pair().unwrap();
         let connection = destination.try_clone().unwrap();
         let accepted = thread::spawn(move || {
             let (mut vm, _) = ArrivingVm::receive(&connection, &connection).unwrap();
@@ -182,8 +180,21 @@ mod tests {
             outline: Vec::new(),
             counter_hz: None,
         };
-        let mut vm = DepartingVm::offer(source.clone(), source, &offer).unwrap();
+        let vm = DepartingVm::offer(source.clone(), source, &offer).unwrap();
         accepted.join().unwrap();
+        (vm, destination)
+    }
+
+    /// Returns the messages that have arrived after the first pass over 8 MiB of zeros, while the
+    /// connection is still open.
+    fn messages(max_silence: Duration) -> String {
+        let size = ByteSize::from_mib(8);
+        let ram = RamRange {
+            start: GuestAddress::new(0),
+            size,
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        let (mut vm, mut destination) = accepted_migration();
         let sender = MemorySender::new(&mut vm, &memory, max_silence);
         let parts = iter::once(0..size.as_u64()).collect();
         let sent = sender.send_parts(&memory, parts, ZeroPages::Omitted, |_| true);
@@ -202,5 +213,36 @@ mod tests {
         // There is a run of zeros in each MiB.
         let messages = messages(Duration::ZERO);
         assert_eq!(messages.matches("zeros").count(), 8, "{messages}");
+    }
+
+    /// The private mapping of an unplugged block shows the content of the snapshot again.
+    #[test]
+    fn an_unplugged_block_of_a_restored_guest_is_not_sent() {
+        let size = ByteSize::from_mib(2);
+        let boot = [RamRange {
+            start: GuestAddress::new(0),
+            size,
+        }];
+        let more = pluggable_range(&boot, size, size).unwrap();
+        let memory = GuestMemory::with_pluggable(&boot, Some(more), Backing::Private).unwrap();
+        memory.open_page_table();
+        let block = RamRange { size, ..more.range };
+        memory.plug(block).unwrap();
+        let file = unlinked_file(&vec![7; 4 << 20]);
+        memory.map_whole_files([(&file, 0..4 << 20)]).unwrap();
+        memory.unplug(block).unwrap();
+
+        let (mut vm, mut destination) = accepted_migration();
+        let received = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            destination.read_to_end(&mut bytes).unwrap();
+            bytes.len()
+        });
+        let parts = memory.parts_with_content();
+        let sent = MemorySender::send(&mut vm, &memory, parts, ZeroPages::Omitted, |_| true);
+        assert!(sent.unwrap().is_continue());
+        drop(vm);
+        // The messages about the content are small.
+        assert!((2 << 20..3 << 20).contains(&received.join().unwrap()));
     }
 }
