@@ -1054,3 +1054,5 @@ the release page on GitHub shows this text.
 - A stop of a VM reports an error if the host could not write the last data of the guest to an overlay,
   for example because the storage was full. Before, only the log contained a warning. The error is in
   `kiln inspect` and in the event `stopped`. Data that the guest had flushed was not affected.
+- TypeScript SDK: Of two concurrent forks with the same socket for a child, the one that fails no longer
+  deletes the child of the other.

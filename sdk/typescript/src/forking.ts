@@ -10,6 +10,7 @@ import { type FileHandle, lstat, open, rm, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type { Client } from "./client.js";
+import { connectOnce } from "./connection.js";
 import type {
   Forks as Answer,
   CreateForks,
@@ -51,7 +52,10 @@ export class Forking {
   readonly files: PassedFile[] = [];
   readonly #plan: ForkPlan;
   readonly #handles: FileHandle[] = [];
+  /** The paths of the new overlays. */
   readonly #created: string[] = [];
+  /** The paths at which the relay creates sockets. */
+  readonly #sockets: string[] = [];
   #request: CreateForks = { children: [] };
 
   private constructor(plan: ForkPlan) {
@@ -120,12 +124,23 @@ export class Forking {
     return { vm: answer.vm, children: forked };
   }
 
-  /** Removes everything after a fork that failed. */
+  /** Removes everything after a fork whose request may have arrived. */
   async undo(error: unknown): Promise<void> {
     if (!(error instanceof ProblemError)) {
       await this.#deleteChildren();
     }
     await this.#removeUnused();
+  }
+
+  /** Removes the files after a fork whose request was certainly not sent. */
+  async undoUnsent(): Promise<void> {
+    await removeAll(this.#created);
+    for (const path of this.#sockets) {
+      // The relay may have failed because another fork created this socket at the same time.
+      if (await isAbandoned(path)) {
+        await rm(path, { force: true });
+      }
+    }
   }
 
   /**
@@ -150,7 +165,7 @@ export class Forking {
     // A VM that does not answer in time is still busy, possibly with the fork.
     const own = signal.aborted ? overlayPaths(this.#request.disks) : [];
     const used = now === undefined ? new Set(own) : overlaysOf(now);
-    for (const path of this.#created) {
+    for (const path of [...this.#created, ...this.#sockets]) {
       // If the VM has ended, an overlay with content may have been in use.
       if (!used.has(path) && (now !== undefined || !(await hasContent(path)))) {
         await rm(path, { force: true });
@@ -193,7 +208,7 @@ export class Forking {
     if (await exists(path)) {
       throw new KilnError(`${path} already exists`);
     }
-    this.#created.push(path);
+    this.#sockets.push(path);
     return this.#pass({ listen: path });
   }
 
@@ -371,6 +386,20 @@ async function exists(path: string): Promise<boolean> {
 async function hasContent(path: string): Promise<boolean> {
   const status = await ignoreFailure(lstat(path));
   return status?.isFile() === true && status.size > 0;
+}
+
+/** Returns whether a path is a socket on which no process listens. */
+async function isAbandoned(path: string): Promise<boolean> {
+  const status = await ignoreFailure(lstat(path));
+  if (!status?.isSocket()) {
+    return false;
+  }
+  try {
+    (await connectOnce(path)).destroy();
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ECONNREFUSED";
+  }
 }
 
 async function removeAll(paths: readonly string[]): Promise<void> {

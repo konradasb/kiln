@@ -645,16 +645,20 @@ export class Client {
       overlays: options.overlays ?? {},
       paused: options.paused ?? false,
     });
+    let isSent = true;
     try {
       const request: HttpRequest = {
         method: "POST",
         path: pathOf(name, "forks"),
         document: forking.request,
         files: forking.files,
+        onNotSent: () => {
+          isSent = false;
+        },
       };
       return await forking.finish(await this.#fetch<ForksAnswer>("Forks", request, options));
     } catch (error) {
-      await forking.undo(error);
+      await (isSent ? forking.undo(error) : forking.undoUnsent());
       throw error;
     } finally {
       await forking.close();

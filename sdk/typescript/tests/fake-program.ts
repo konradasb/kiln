@@ -37,7 +37,11 @@ function relay(): void {
     for (const [position, file] of files.entries()) {
       if (file.startsWith("listen=")) {
         const path = file.slice("listen=".length);
-        await new Promise<void>((resolve) => createServer().listen(path, resolve));
+        const server = createServer().on("error", () => {
+          console.error(`error: cannot listen on ${path}\n  more: kiln explain KILN-E0106`);
+          process.exit(1);
+        });
+        await new Promise<void>((resolve) => server.listen(path, resolve));
       } else if (file.startsWith("served=")) {
         const { path } = JSON.parse(file.slice("served=".length));
         if (!existsSync(path)) {

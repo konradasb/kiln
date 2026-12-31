@@ -34,6 +34,9 @@ const FIRST_DESCRIPTOR = 3;
 
 const MAX_MESSAGE_SIZE = 4 << 10;
 
+/** The errors that a relay can also report after it has sent the request. */
+const LATE_ERRORS: string[] = [ErrorCode.ProcessNotAnswering, ErrorCode.HostExhausted];
+
 /** An open file that goes with a request. */
 export type PassedFile =
   /** An open file of this process. */
@@ -84,6 +87,8 @@ export interface Relay {
   cancel(): void;
   /** Ends the relay. Returns why it failed, if it did so by itself. */
   end(): Promise<KilnError | undefined>;
+  /** Returns whether the relay has certainly not sent the request, after {@link end}. */
+  hasSentNothing(): boolean;
 }
 
 /** Returns the numbers of the descriptors of a file that has several, one for each queue. */
@@ -202,7 +207,8 @@ export async function openRelay(
   stream.on("error", () => {});
   // The relay would otherwise run until the VM closes the connection.
   stream.once("close", () => kill("SIGKILL"));
-  return { stream, cancel: () => kill("SIGTERM"), end };
+  const hasSentNothing = () => child.pid === undefined || failedEarly(message);
+  return { stream, cancel: () => kill("SIGTERM"), end, hasSentNothing };
 }
 
 /** Parses the description of this number of networks. */
@@ -261,6 +267,12 @@ function ignoringFailures(input: Writable): Writable {
       done(error);
     },
   });
+}
+
+/** Returns whether a relay printed an error that is only possible before it sends the request. */
+function failedEarly(message: string): boolean {
+  const code = /^ {2}more: kiln explain (KILN-E[0-9]+)$/m.exec(message)?.[1];
+  return code !== undefined && !LATE_ERRORS.includes(code);
 }
 
 /** Returns the error for what the relay printed. */

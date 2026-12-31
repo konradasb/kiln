@@ -721,6 +721,51 @@ describe("forks", () => {
     }
   });
 
+  test("a fork keeps the child of a concurrent one", async (t) => {
+    const directory = await newDirectory(t);
+    let start = () => {};
+    const bothHaveBegun = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    let finish = () => {};
+    const oneHasFailed = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { client, requests } = await fakeKiln(t, async ({ line }) => {
+      if (line.startsWith("GET")) {
+        if (requests.length === 2) {
+          start();
+        }
+        await bothHaveBegun;
+        return [200, vmDocument()];
+      }
+      // Until its response, the relay of the first fork listens in place of the child.
+      await oneHasFailed;
+      return [201, { vm: vmDocument(), children: [{ name: "a", process: { id: 8 } }] }];
+    });
+    const fork = () => client.fork("web", [{ name: "a", socket: join(directory, "a.s") }]);
+    const forks = [fork(), fork()];
+    await assert.rejects(Promise.race(forks), /cannot listen on/);
+    assert.deepEqual(await names(directory), ["a.s"]);
+    finish();
+    const results = await Promise.allSettled(forks);
+    assert.deepEqual(results.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  });
+
+  test("a fork whose request was not sent leaves no files", async (t) => {
+    const { client, requests, directory, path } = await forkable(t, () => "");
+    const children = [
+      { name: "a", socket: path("a.s") },
+      { name: "b", socket: path("missing/b.s") },
+    ];
+    await assert.rejects(client.fork("web", children), /cannot listen on/);
+    assert.deepEqual(await names(directory), ["web.o.1"]);
+    assert.deepEqual(
+      requests.map(({ line }) => line),
+      ["GET /v1/vms/web"],
+    );
+  });
+
   test("an existing socket is not replaced", async (t) => {
     const { client, directory, path } = await forkable(t, () => "");
     const fork = (client: Client, ...sockets: string[]) =>

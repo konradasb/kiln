@@ -15,7 +15,7 @@ import {
   NotPossibleRemotelyError,
   ProblemError,
 } from "./errors.js";
-import { openRelay, type PassedFile } from "./relay.js";
+import { openRelay, type PassedFile, type Relay } from "./relay.js";
 import { connectToHost, type RemoteHost } from "./remote.js";
 import { pause } from "./time-limit.js";
 
@@ -57,6 +57,8 @@ export interface HttpRequest {
    * response is that of the operation. This needs `files`.
    */
   hasLateOutcome?: boolean;
+  /** Called before the promise is rejected if the process has certainly not received the request. */
+  onNotSent?: () => void;
 }
 
 /** Connects to a Unix socket. */
@@ -211,12 +213,13 @@ interface Exchange {
 /** Sends a request over a connection of its own, and returns the response, whatever it is. */
 async function exchange(
   target: Target,
-  { method, path, headers, document, files = [], hasLateOutcome = false }: HttpRequest,
+  { method, path, headers, document, files = [], hasLateOutcome, onNotSent }: HttpRequest,
   signal?: AbortSignal,
 ): Promise<Exchange> {
-  const relay =
-    files.length > 0 ? await openRelay(socketOf(target), target.command, files, signal) : undefined;
-  const socket = relay === undefined ? await connectTo(target, signal) : undefined;
+  const { relay, socket } = await open(target, files, signal).catch((error) => {
+    onNotSent?.();
+    throw error;
+  });
   // The stream of a relay ignores such failures itself.
   const stopReading = socket === undefined ? () => {} : readAfterFailedWrites(socket);
   const connection = relay?.stream ?? (socket as Socket);
@@ -272,9 +275,24 @@ async function exchange(
     connection.destroy();
     // A relay that has not ended could still pass the files on.
     const failure = await relay?.end();
+    if (relay?.hasSentNothing()) {
+      onNotSent?.();
+    }
     signal?.throwIfAborted();
     throw failure ?? connectionError(error);
   }
+}
+
+/** Opens the connection for a request: a relay if there are files, and otherwise a socket. */
+async function open(
+  target: Target,
+  files: readonly PassedFile[],
+  signal?: AbortSignal,
+): Promise<{ relay?: Relay; socket?: Socket }> {
+  signal?.throwIfAborted();
+  return files.length > 0
+    ? { relay: await openRelay(socketOf(target), target.command, files, signal) }
+    : { socket: await connectTo(target, signal) };
 }
 
 /** Returns the socket of a process on this host. Open files cannot be sent to another host. */
