@@ -1,6 +1,8 @@
 //! Tests of migrations between two servers with simulated VMs. The simulated source writes nothing
 //! but the maximum pause, and the destination has its VM at once.
 
+use std::os::fd::AsFd;
+
 use kiln_spec::SpecOverrides;
 
 use super::*;
@@ -54,6 +56,29 @@ fn cancel_in(state: SavingState) -> Result<Vm, Error> {
     });
     source.wait_for_snapshot(false);
     result
+}
+
+#[test]
+fn a_cancelled_migration_without_a_response_has_an_unknown_outcome() {
+    let socket = socket();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (cancellation, trigger) = io::pipe().unwrap();
+    let source = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        assert_ne!(stream.read(&mut request).unwrap(), 0);
+        drop(trigger);
+        // The connection ends in place of a response.
+        assert_eq!(stream.read(&mut request).unwrap(), 0);
+    });
+    let client = Client::new(&socket).with_cancellation(cancellation);
+    let path = "/v1/vms/web/migrations";
+    let error = client.send_migration(path, b"{}", io::stdin().as_fd());
+    let error = error.unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::MigrationOutcomeUnknown));
+    assert!(error.to_string().contains("was cancelled"), "{error}");
+    fs::remove_file(socket).unwrap();
+    source.join().unwrap();
 }
 
 #[test]

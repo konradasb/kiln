@@ -97,7 +97,8 @@ func TestADestinationWaitsForNoMissingVM(t *testing.T) {
 var errEnough = errors.New("enough")
 
 // cancelledMigration cancels a migration after the source has received the
-// request. The source answers only the end of the request with this response.
+// request. The source answers only the end of the request with this response, or
+// closes the connection if the status is 0.
 func cancelledMigration(t *testing.T, status int, body string) (*VM, error) {
 	t.Helper()
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -112,7 +113,9 @@ func cancelledMigration(t *testing.T, status int, body string) (*VM, error) {
 		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
 			t.Errorf("got %v", err)
 		}
-		writeAnswer(conn, status, body)
+		if status != 0 {
+			writeAnswer(conn, status, body)
+		}
 	}))
 	destination := NewClient(serveConnections(t, func(conn *net.UnixConn) {
 		readFakeRequest(t, conn)
@@ -133,5 +136,25 @@ func TestACancelledMigrationHasAnOutcome(t *testing.T) {
 	interrupted := fmt.Sprintf(problem, ErrMigrationInterrupted)
 	if _, err := cancelledMigration(t, 409, interrupted); err != errEnough {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestACancelledMigrationWithoutAResponseHasAnUnknownOutcome(t *testing.T) {
+	_, err := cancelledMigration(t, 0, "")
+	if !errors.Is(err, ErrMigrationOutcomeUnknown) || !errors.Is(err, errEnough) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestAMigrationIsCancelledBeforeItsRequest(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	source, requests := fakeKiln(t, func(fakeRequest) (int, string) { return 200, vmDocument("[]") })
+	destination := NewClient(serveConnections(t, func(conn *net.UnixConn) {
+		readFakeRequest(t, conn)
+		cancel(errEnough)
+	}))
+	if _, err := source.Migrate(ctx, "web", destination); err != errEnough || len(requests()) != 1 {
+		t.Errorf("got %v, %v", err, requests())
 	}
 }

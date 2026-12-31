@@ -97,12 +97,14 @@ pub(crate) fn exchange(
 ///
 /// If the limits end the wait for the response, this function ends its sending direction. The
 /// server then cancels the operation if possible, and otherwise completes it. It responds in both
-/// cases. `was_cancelled` returns whether a response is that to a successful cancellation.
+/// cases. `was_cancelled` returns whether a response is that to a successful cancellation. Without
+/// a response, `unknown_outcome` returns the error for the end of the wait.
 pub(crate) fn exchange_to_outcome(
     endpoint: &Endpoint,
     limits: Limits,
     request: &Request<'_>,
     was_cancelled: impl Fn(&Response) -> bool,
+    unknown_outcome: impl Fn(&Error) -> Error,
 ) -> Result<Response, Error> {
     let connection = send(endpoint, limits, request)?;
     let Err(end) = connection.wait_for_response() else {
@@ -110,10 +112,11 @@ pub(crate) fn exchange_to_outcome(
     };
     // An earlier version of Kiln ignores the end of the sending direction. The end of the
     // connection then cancels the operation.
-    outcome_of_cancelled(connection, request)
-        .ok()
-        .filter(|response| !was_cancelled(response))
-        .ok_or(end)
+    match outcome_of_cancelled(connection, request) {
+        Ok(response) if was_cancelled(&response) => Err(end),
+        Ok(response) => Ok(response),
+        Err(_) => Err(unknown_outcome(&end)),
+    }
 }
 
 /// Ends the sending direction of a connection, and returns the response.

@@ -381,7 +381,7 @@ describe("Client", () => {
   });
 
   test("a migration that is cancelled too late has an outcome", async (t) => {
-    const migrate = async (status: number, document: object) => {
+    const migrate = async (status: number, document?: object) => {
       const destination = await serve(t, (connection) => {
         connection.once("data", () => {
           connection.write(
@@ -399,7 +399,9 @@ describe("Client", () => {
           if (request.includes("/migrations ")) {
             // The response is only sent once the client has ended its direction.
             connection.allowHalfOpen = true;
-            connection.once("end", () => respond(status, document));
+            connection.once("end", () =>
+              document === undefined ? connection.destroy() : respond(status, document),
+            );
             cancellation.abort();
           } else {
             respond(200, vmDocument());
@@ -414,6 +416,12 @@ describe("Client", () => {
     await assert.rejects(migrate(409, { ...NOT_FOUND, status: 409, code }), { code });
     const interrupted = { ...NOT_FOUND, status: 409, code: ErrorCode.MigrationInterrupted };
     await assert.rejects(migrate(409, interrupted), { name: "AbortError" });
+    await assert.rejects(migrate(0), (error: Error) => {
+      assert.ok(error instanceof ProblemError);
+      assert.equal(error.code, ErrorCode.MigrationOutcomeUnknown);
+      assert.equal((error.cause as Error).name, "AbortError");
+      return true;
+    });
   });
 
   test("restore sends the overrides", async (t) => {

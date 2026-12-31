@@ -50,14 +50,16 @@ impl Client {
     ///
     /// A [cancellation](Self::with_cancellation) or a time limit ends the migration only before the
     /// source has released the VM. Afterwards, this method waits for the outcome, normally for some
-    /// milliseconds and at most for 15 s, and can still succeed.
+    /// milliseconds and at most for 15 s, and can still succeed. Without a response, the error has
+    /// the code [`MigrationOutcomeUnknown`](kiln_error_codes::ErrorCode::MigrationOutcomeUnknown).
     ///
     /// # Errors
     ///
     /// Fails if the VM does not exist or cannot be migrated, if the destination has a VM or cannot
     /// run this one, or if the connection is interrupted. The guest then continues to run at the
     /// source, except after an error with the code
-    /// [`MigrationOutcomeUnknown`](kiln_error_codes::ErrorCode::MigrationOutcomeUnknown).
+    /// [`MigrationOutcomeUnknown`](kiln_error_codes::ErrorCode::MigrationOutcomeUnknown) or after
+    /// [`Error::Interrupted`]. The guest may then run at the destination.
     pub fn migrate(
         &self,
         name: &str,

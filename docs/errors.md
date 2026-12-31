@@ -1303,6 +1303,10 @@ that the guest runs. The guest may run there. The VM on this host is therefore p
 guest never runs twice. Its devices are at rest, so requests in their queues do not reach the disks.
 Until it resumes, the VM cannot be saved, forked or migrated.
 
+`kiln migrate` and the SDKs also report this code if the process of the VM does not respond to the
+cancellation of a migration. The VM can then be in any state on this host: check it with
+`kiln inspect` here as well.
+
 Check the VM on the destination, for example with `kiln inspect` and the URL of the destination:
 
 - **It runs there:** remove the VM on this host with `kiln rm`. This writes nothing to its disks.

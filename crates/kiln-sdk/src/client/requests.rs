@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::os::fd::BorrowedFd;
 
-use kiln_api::Vm;
+use kiln_api::{Problem, Vm};
 use kiln_error_codes::ErrorCode;
 use kiln_spec::UnknownFields;
 use kiln_unix_socket::MAX_PASSED_FILES;
@@ -141,9 +141,23 @@ impl Client {
                 && error_in(response).code() == Some(ErrorCode::MigrationInterrupted)
         };
         let limits = self.limits();
-        let response = exchange_to_outcome(&self.endpoint, limits, &request, was_cancelled)?;
-        success(response)
+        success(exchange_to_outcome(
+            &self.endpoint,
+            limits,
+            &request,
+            was_cancelled,
+            unknown_outcome,
+        )?)
     }
+}
+
+/// Returns the error for a source that has not responded to the cancellation of a migration, which
+/// had this cause.
+fn unknown_outcome(cause: &Error) -> Error {
+    let detail =
+        format!("{cause}, and the source did not respond to the cancellation of the migration");
+    let problem = Problem::new(ErrorCode::MigrationOutcomeUnknown, detail);
+    Error::Problem(Box::new(problem))
 }
 
 /// Returns a response unless it is a problem.

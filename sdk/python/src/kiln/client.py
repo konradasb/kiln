@@ -46,6 +46,7 @@ from ._models import (
     NetworkSpec,
     PassedFile,
     PmemSpec,
+    Problem,
     ReceiveVm,
     ReclaimedMemory,
     RecordWorkingSet,
@@ -692,9 +693,13 @@ class Client:
         overlays in ``copy_overlays``, which are copied. For a destination on another host, all data
         passes through this program, which must exist until the end.
 
-        After an error, the guest continues to run at the source, except if the code is
-        :attr:`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`. A timeout cancels the migration. If it is too
-        late for that, this method waits for the outcome for up to 15 seconds, and returns it.
+        A timeout cancels the migration. If it is too late for that, this method waits for the
+        outcome for up to 15 seconds, and returns it. Without a response, it raises a
+        :class:`ProblemError` with the code :attr:`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`, whose cause
+        is the :class:`TimeoutError`.
+
+        After an error, the guest continues to run at the source, except after this code or a
+        :class:`ConnectionLostError`. The guest may then run at the destination.
 
         Args:
             name: The name of the VM.
@@ -728,14 +733,15 @@ class Client:
             try:
                 response = connection.request("POST", path, {}, to_json(request), [file])
                 return read_document(response, Vm)
-            except KilnError as error:
-                has_outcome = (
-                    isinstance(error, ProblemError)
-                    and error.code != ErrorCode.MIGRATION_INTERRUPTED
-                )
-                if not connection.is_cancelled or has_outcome:
+            except (KilnError, TimeoutError) as error:
+                if not connection.is_cancelled:
                     raise
-                raise TimeoutError("the time limit was exceeded") from error
+                timeout = TimeoutError("the time limit was exceeded")
+                if not isinstance(error, ProblemError):
+                    raise _unknown_outcome() from timeout
+                if error.code != ErrorCode.MIGRATION_INTERRUPTED:
+                    raise
+                raise timeout from error
 
     def _receive(self, overrides: SpecOverrides) -> socket.socket:
         """Prepares the process for the arrival of a VM, and returns the connection for it."""
@@ -1008,6 +1014,20 @@ class Client:
             self._require_local()
         with self._connect(limit) as connection:
             return read_document(connection.request(method, path, {}, body, files), kind)
+
+
+def _unknown_outcome() -> ProblemError:
+    """Returns the error for a source that has not responded to the end of the time limit."""
+    code = ErrorCode.MIGRATION_OUTCOME_UNKNOWN
+    return ProblemError(
+        Problem(
+            code=code,
+            title="The connection ended during the handover of a VM",
+            detail="the source did not respond to the cancellation of the migration",
+            type=f"https://github.com/konradasb/kiln/blob/main/docs/errors.md#{code.lower()}",
+            status=422,
+        )
+    )
 
 
 def _socket_of(upgraded: Connection) -> socket.socket:

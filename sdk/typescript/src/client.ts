@@ -68,7 +68,7 @@ import {
 import { Forking } from "./forking.js";
 import type { Child, ChildNetwork, Forks } from "./forks.js";
 import { connectToPort, type GuestVsock, INTERVAL_MS, REMOTE_INTERVAL_MS } from "./guest.js";
-import { connectToDestination } from "./migration.js";
+import { connectToDestination, unknownOutcome } from "./migration.js";
 import { directFlag, freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
 import { addNetworks } from "./passed-networks.js";
 import { checkFileCount, type PassedFile } from "./relay.js";
@@ -718,10 +718,13 @@ export class Client {
    * in `copyOverlays`, which are copied. For a destination on another host, all data passes through
    * this process, which must exist until the end.
    *
-   * After an error, the guest continues to run at the source, except if the code is
-   * `ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration. After the source has
-   * released the VM, a cancellation is too late: the result is then that of the migration, and
-   * arrives within 15 seconds.
+   * The `signal` cancels the migration. After the source has released the VM, a cancellation is too
+   * late: the result is then that of the migration, and arrives within 15 seconds. Without a
+   * response, the code of the error is `ErrorCode.MigrationOutcomeUnknown`, and its `cause` is the
+   * reason of the signal.
+   *
+   * After an error, the guest continues to run at the source, except after this code or a
+   * {@link ConnectionLostError}. The guest may then run at the destination.
    */
   async migrate(name: string, destination: Client, options: MigrationOptions = {}): Promise<Vm> {
     socketOf(this.#target());
@@ -752,13 +755,19 @@ export class Client {
   /** Requests a migration. After a cancellation, the result is still that of the migration. */
   async #sendMigration(request: HttpRequest, options: RequestOptions): Promise<Vm> {
     const signal = this.#signal(options);
+    let isSent = true;
+    const onNotSent = () => {
+      isSent = false;
+    };
     try {
-      const response = await this.#send({ ...request, hasLateOutcome: true }, signal);
+      const response = await this.#send({ ...request, hasLateOutcome: true, onNotSent }, signal);
       return await readDocument<Vm>("Vm", response, signal);
     } catch (error) {
-      const hasOutcome =
-        error instanceof ProblemError && error.code !== ErrorCode.MigrationInterrupted;
-      if (!hasOutcome) {
+      const code = error instanceof ProblemError ? error.code : undefined;
+      if (signal?.aborted && isSent && code === undefined) {
+        throw unknownOutcome(signal.reason);
+      }
+      if (code === undefined || code === ErrorCode.MigrationInterrupted) {
         signal?.throwIfAborted();
       }
       throw error;

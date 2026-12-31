@@ -1128,7 +1128,9 @@ Migrate migrates a VM to the process of another client, which must have no VM ye
 
 The destination can be on another host, but the VM must be on this one. All disks must be on storage that both hosts share, except the contents of temporary overlays and of the overlays in [WithCopiedOverlays](#kiln.WithCopiedOverlays), which are copied. [WithOverrides](#kiln.WithOverrides) specifies the settings that differ at the destination, such as the paths of sockets. For a destination on another host, all data passes through this program, which must exist until the end.
 
-The end of the context cancels the migration. If it is too late for that, Migrate waits for the outcome for up to 15 s, and returns it. After an error, the guest continues to run at the source, except if the error is [ErrMigrationOutcomeUnknown](#kiln.ErrMigrationOutcomeUnknown).
+The end of the context cancels the migration. If it is too late for that, Migrate waits for the outcome for up to 15 s, and returns it. Without a response, the error is [ErrMigrationOutcomeUnknown](#kiln.ErrMigrationOutcomeUnknown), and also matches the cause of the context.
+
+After an error, the guest continues to run at the source, except if the error is [ErrMigrationOutcomeUnknown](#kiln.ErrMigrationOutcomeUnknown) or [ErrInterrupted](#kiln.ErrInterrupted). The guest may then run at the destination.
 
 <a name="kiln.Client.Pause"></a>
 #### func (\*Client) Pause

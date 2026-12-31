@@ -1,4 +1,4 @@
-/** The connection to the destination of a migration. */
+/** The connection to the destination of a migration, and the error for an unknown outcome. */
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { connectToSocket, type Target, upgradeWith } from "./connection.js";
-import type { ReceiveVm, SpecOverrides } from "./documents.js";
+import { ErrorCode, type ReceiveVm, type SpecOverrides } from "./documents.js";
+import { ProblemError } from "./errors.js";
 
 /**
  * Prepares a process for the arrival of a VM. Returns the connection for it, which is always a Unix
@@ -64,4 +65,17 @@ async function socketPair(): Promise<[Socket, Socket]> {
     server.close();
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+/** Returns the error for a source that has not responded to a cancellation with this reason. */
+export function unknownOutcome(reason: unknown): ProblemError {
+  const code = ErrorCode.MigrationOutcomeUnknown;
+  const problem = {
+    code,
+    title: "The connection ended during the handover of a VM",
+    detail: "the source did not respond to the cancellation of the migration",
+    type: `https://github.com/konradasb/kiln/blob/main/docs/errors.md#${code.toLowerCase()}`,
+    status: 422,
+  };
+  return new ProblemError(problem, { cause: reason });
 }

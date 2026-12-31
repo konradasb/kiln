@@ -1191,9 +1191,13 @@ storage that both hosts share, except the contents of each `temporary_overlay` a
 overlays in `copy_overlays`, which are copied. For a destination on another host, all data
 passes through this program, which must exist until the end.
 
-After an error, the guest continues to run at the source, except if the code is
-[`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`](#ErrorCode.MIGRATION_OUTCOME_UNKNOWN). A timeout cancels the migration. If it is too
-late for that, this method waits for the outcome for up to 15 seconds, and returns it.
+A timeout cancels the migration. If it is too late for that, this method waits for the
+outcome for up to 15 seconds, and returns it. Without a response, it raises a
+[`ProblemError`](#ProblemError) with the code [`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`](#ErrorCode.MIGRATION_OUTCOME_UNKNOWN), whose cause
+is the `TimeoutError`.
+
+After an error, the guest continues to run at the source, except after this code or a
+[`ConnectionLostError`](#ConnectionLostError). The guest may then run at the destination.
 
 Parameters:
 

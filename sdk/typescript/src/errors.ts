@@ -27,9 +27,9 @@ export class ProblemError extends KilnError {
   readonly problem: Problem;
 
   /** Makes the error for a problem. */
-  constructor(problem: Problem) {
+  constructor(problem: Problem, options?: ErrorOptions) {
     const fix = problem.fix ? ` (${problem.fix})` : "";
-    super(`${problem.detail}${fix} [${problem.code}]`);
+    super(`${problem.detail}${fix} [${problem.code}]`, options);
     this.problem = problem;
   }
 

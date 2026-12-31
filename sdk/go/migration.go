@@ -3,10 +3,12 @@ package kiln
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 )
 
@@ -88,9 +90,13 @@ func WithCopiedOverlays(disks ...string) MigrationOption {
 // passes through this program, which must exist until the end.
 //
 // The end of the context cancels the migration. If it is too late for that,
-// Migrate waits for the outcome for up to 15 s, and returns it. After an error,
-// the guest continues to run at the source, except if the error is
-// [ErrMigrationOutcomeUnknown].
+// Migrate waits for the outcome for up to 15 s, and returns it. Without a
+// response, the error is [ErrMigrationOutcomeUnknown], and also matches the
+// cause of the context.
+//
+// After an error, the guest continues to run at the source, except if the error
+// is [ErrMigrationOutcomeUnknown] or [ErrInterrupted]. The guest may then run at
+// the destination.
 func (c *Client) Migrate(
 	ctx context.Context, name string, destination *Client, options ...MigrationOption,
 ) (*VM, error) {
@@ -127,7 +133,11 @@ func (c *Client) sendMigration(ctx context.Context, r request) (*VM, error) {
 	open, abandon := context.WithCancel(context.WithoutCancel(ctx))
 	defer abandon()
 	connected := make(chan net.Conn, 1)
-	r.connected = func(conn net.Conn) { connected <- conn }
+	var mayBeSent atomic.Bool
+	r.connected = func(conn net.Conn) {
+		mayBeSent.Store(true)
+		connected <- conn
+	}
 	stop := context.AfterFunc(ctx, func() {
 		select {
 		case conn := <-connected:
@@ -144,10 +154,14 @@ func (c *Client) sendMigration(ctx context.Context, r request) (*VM, error) {
 		return vm, err
 	}
 	var problem *Error
-	if errors.As(err, &problem) && problem.Code != ErrMigrationInterrupted {
+	switch hasResponse := errors.As(err, &problem); {
+	case hasResponse && problem.Code != ErrMigrationInterrupted:
 		return nil, err
+	case hasResponse || !mayBeSent.Load():
+		return nil, context.Cause(ctx)
 	}
-	return nil, context.Cause(ctx)
+	return nil, fmt.Errorf("kiln: the source did not respond to the cancellation of the migration (%w): %w",
+		context.Cause(ctx), ErrMigrationOutcomeUnknown)
 }
 
 // receive prepares the process for the arrival of a VM. It returns the

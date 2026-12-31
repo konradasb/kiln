@@ -926,10 +926,13 @@ storage that both hosts share, except the contents of each `temporary_overlay` a
 in `copyOverlays`, which are copied. For a destination on another host, all data passes through
 this process, which must exist until the end.
 
-After an error, the guest continues to run at the source, except if the code is
-`ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration. After the source has
-released the VM, a cancellation is too late: the result is then that of the migration, and
-arrives within 15 seconds.
+The `signal` cancels the migration. After the source has released the VM, a cancellation is too
+late: the result is then that of the migration, and arrives within 15 seconds. Without a
+response, the code of the error is `ErrorCode.MigrationOutcomeUnknown`, and its `cause` is the
+reason of the signal.
+
+After an error, the guest continues to run at the source, except after this code or a
+[ConnectionLostError](#connectionlosterror). The guest may then run at the destination.
 
 ###### Parameters
 
@@ -1824,7 +1827,7 @@ try {
 
 ##### Constructor
 
-> **new ProblemError**(`problem`): [`ProblemError`](#problemerror)
+> **new ProblemError**(`problem`, `options?`): [`ProblemError`](#problemerror)
 
 Makes the error for a problem.
 
@@ -1833,6 +1836,7 @@ Makes the error for a problem.
 | Parameter | Type |
 | ------ | ------ |
 | `problem` | [`Problem`](#problem) |
+| `options?` | `ErrorOptions` |
 
 ###### Returns
 

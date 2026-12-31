@@ -1058,3 +1058,6 @@ the release page on GitHub shows this text.
   deletes the child of the other.
 - Python SDK: `Command.close()` and the end of its `with` block no longer hang while a write to `stdout`
   or `stderr` is blocked, or if such a write calls `close()`.
+- All SDKs and `kiln migrate`: If the source does not respond to the cancellation of a migration, the
+  code of the error is `KILN-E0522`, because the guest may run at the destination. Before, the error
+  only reported the cancellation.
