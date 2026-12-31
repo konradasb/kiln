@@ -1,6 +1,8 @@
 //! Snapshots of a VM. Most of the memory is copied while the VM is running. The VM is paused only
 //! for the rest, and resumes while the disks are copied and the files are made durable.
 
+mod postponed_stop;
+
 use std::sync::Arc;
 
 use kiln_snapshot::SnapshotId;
@@ -9,9 +11,9 @@ use kiln_trace::{Span, enter};
 use super::panic_reaction::PanicReaction;
 use super::rest::{Released, Restless};
 use super::{Action, ActionError, Phase, Vm};
-use crate::MachineEvent;
 use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, LiveCopyStep, SavingMachine};
 use crate::snapshot::{Saved, SnapshotError, SnapshotProgress, SnapshotTarget};
+use postponed_stop::Postponed;
 
 /// A VM that is paused for a snapshot.
 #[derive(Debug)]
@@ -65,16 +67,6 @@ pub(super) enum UnfinishedSnapshot {
     /// The layers of a disk are being merged into a file of the client. A snapshot or a fork would
     /// have to wait for the same thread.
     Layers(LayerMerge),
-}
-
-/// A stop of the machine that is delayed until the end of the snapshot. Without this delay, a
-/// power-off of the guest would make the snapshot fail.
-#[derive(Debug)]
-pub(super) struct Postponed {
-    /// The event.
-    event: MachineEvent,
-    /// The state of the VM after the event, if the guest has only rebooted.
-    afterwards: Afterwards,
 }
 
 /// The state of a VM after the pause for a snapshot.
@@ -393,51 +385,6 @@ impl Vm {
         }
     }
 
-    /// Delays the stop of a machine until the end of the snapshot, and pauses the VM in the
-    /// meantime.
-    pub(super) fn postpone(&mut self, event: MachineEvent) {
-        let afterwards = if matches!(self.phase, Phase::Running(_)) {
-            if self.act(Action::Pause).is_err() {
-                // The VM has stopped, and the snapshot has failed.
-                return;
-            }
-            Afterwards::Run
-        } else {
-            // The guest caused the event immediately before a pause.
-            Afterwards::StayPaused
-        };
-        if let Some(postponed) = self.postponed() {
-            // A guest may cause several events. Only the first one counts, but the reaction to a
-            // panic also needs the event with which the kernel stops the machine afterwards.
-            match postponed {
-                None => *postponed = Some(Box::new(Postponed { event, afterwards })),
-                Some(first) if matches!(first.event, MachineEvent::GuestPanicked) => {
-                    first.event = event;
-                }
-                Some(_) => {}
-            }
-        }
-    }
-
-    /// Processes a delayed event.
-    fn catch_up(&mut self, postponed: Option<Box<Postponed>>) {
-        if let Some(postponed) = postponed {
-            let Postponed { event, afterwards } = *postponed;
-            match event {
-                MachineEvent::GuestPanicked => self.save_after_panic(None),
-                event => self.take_event(event),
-            }
-            if let Phase::Saving(saving) = &mut self.phase {
-                // The guest has panicked, and continues after the crash dump or the snapshot.
-                saving.afterwards = afterwards;
-            }
-            // The guest has rebooted, unless the VM has stopped.
-            if matches!(self.phase, Phase::Paused(_)) {
-                self.go_on(afterwards);
-            }
-        }
-    }
-
     /// Returns whether a snapshot of the VM is in progress.
     pub(super) fn is_being_saved(&self) -> bool {
         matches!(self.phase, Phase::Saving(_)) || self.unfinished_snapshot.is_some()
@@ -461,14 +408,6 @@ impl Vm {
             self.unfinished_snapshot,
             Some(UnfinishedSnapshot::Disks { .. })
         )
-    }
-
-    /// Returns the place for a delayed event, while the disks are being copied.
-    fn postponed(&mut self) -> Option<&mut Option<Box<Postponed>>> {
-        match &mut self.unfinished_snapshot {
-            Some(UnfinishedSnapshot::Disks { postponed, .. }) => Some(postponed),
-            Some(UnfinishedSnapshot::Memory(_) | UnfinishedSnapshot::Layers(_)) | None => None,
-        }
     }
 
     /// Returns whether the VM is paused for this snapshot.
