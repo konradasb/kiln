@@ -291,7 +291,8 @@ fn a_guest_with_a_fork_bomb_powers_off() {
     let started = Instant::now();
     assert_eq!(end_of(&mut kiln).unwrap().code(), Some(3));
     // The agent waits for the processes for five seconds at most.
-    assert!(started.elapsed() < Duration::from_secs(4));
+    let time = started.elapsed();
+    assert!(time < Duration::from_secs(4), "{time:?}");
     user.expect_no_vms();
 }
 
