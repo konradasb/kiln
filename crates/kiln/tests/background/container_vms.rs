@@ -283,6 +283,10 @@ fn a_migrated_vm_keeps_its_files_in_a_shared_store() {
 
     // The guest reads the file again from the disk after each start.
     at_destination(&["stop", "--force", "moved"]);
+    // Only the record of the stopped VM shows that it needs the files.
+    source.expect_failure(&["rm", "web"], 1, "KILN-E0403");
+    let again = ["run", "--detach", "--name=web", IMAGE];
+    source.expect_failure(&again, 5, "KILN-E0305");
     at_destination(&["start", "moved"]);
     wait_until("the file", || {
         at_destination(&["logs", "moved"]).contains("FOUND kept\n")

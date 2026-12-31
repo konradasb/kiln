@@ -412,12 +412,19 @@ impl ImageStore {
 
 /// Locks a disk as its only user. Returns nothing if a VM has opened it.
 fn claim(path: &Path) -> io::Result<Option<File>> {
-    let file = File::open(path)?;
+    let file = open_for_lock(path)?;
     match file.try_lock() {
         Err(TryLockError::WouldBlock) => Ok(None),
         // Not every network file system supports the lock.
         Ok(()) | Err(TryLockError::Error(_)) => Ok(Some(file)),
     }
+}
+
+/// Opens a file for a check of its lock. NFS refuses an exclusive lock through a file that is open
+/// only for reading. Disks are read-only, so only root can open them for writing.
+fn open_for_lock(path: &Path) -> io::Result<File> {
+    let file = File::options().read(true).write(true).open(path);
+    file.or_else(|_| File::open(path))
 }
 
 /// Removes a file, unless the user has already done so.

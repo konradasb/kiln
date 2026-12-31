@@ -20,7 +20,7 @@ use nix::libc;
 
 use super::locks::Lock;
 use super::partial_file::PartialFile;
-use super::{ImageStore, remove_file};
+use super::{ImageStore, open_for_lock, remove_file};
 use crate::error::StoreError;
 
 /// The start of the names.
@@ -142,7 +142,7 @@ impl ImageStore {
 
 /// Returns whether a command uses the file of a layer. An unreadable file counts as unused.
 fn is_in_use(path: &Path) -> bool {
-    let lock = File::open(path).and_then(|file| file.try_lock().map_err(io::Error::from));
+    let lock = open_for_lock(path).and_then(|file| file.try_lock().map_err(io::Error::from));
     lock.is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
 }
 

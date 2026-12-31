@@ -207,6 +207,7 @@ fn a_vm_belongs_to_one_runtime_directory() {
 fn a_vm_of_another_host_is_not_restored() {
     let host = Host::new();
     host.add(&ended("web"));
+    assert_eq!(host.runtime.0.specs_elsewhere().unwrap(), []);
     host.restart();
     let path = host.record("web");
     let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -216,6 +217,9 @@ fn a_vm_of_another_host_is_not_restored() {
     let directory = host.runtime.0.vm("web");
     let elsewhere = directory.check_that_it_is_not_elsewhere();
     assert_eq!(code(elsewhere), Some(ErrorCode::NameTaken));
+    // Its spec still protects the files that it needs.
+    let specs = host.runtime.0.specs_elsewhere().unwrap();
+    assert_eq!(specs, [ended("web").spec]);
     directory.remove_record().unwrap();
     assert!(path.exists());
 }

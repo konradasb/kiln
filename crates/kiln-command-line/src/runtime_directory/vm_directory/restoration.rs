@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
+use kiln_spec::VmSpec;
 
 use super::vm_record::{RecordPlace, VmRecord};
 use super::{INTERVAL, Lock, PATIENCE, STORE, VmDirectory, not_usable};
@@ -181,6 +182,13 @@ impl VmDirectory {
             return Ok(None);
         };
         Ok(place.read()?.filter(|record| self.owns(record)))
+    }
+
+    /// Returns the spec in the record with this name, if it is that of a VM on another host or in
+    /// another runtime directory. A damaged record has no known spec.
+    pub(crate) fn spec_elsewhere(&self) -> Option<VmSpec> {
+        let record = self.record_place().ok()??.read().ok()??;
+        (!self.owns(&record)).then(|| record.into_vm(&self.name).spec)
     }
 
     /// Returns whether a record with this name is that of this VM.

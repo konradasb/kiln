@@ -9,6 +9,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process;
 
+use super::open_for_lock;
 use crate::error::StoreError;
 
 /// The start of the names.
@@ -63,7 +64,7 @@ impl PartialFile {
     /// Returns whether a file is a partial one whose command no longer exists.
     pub(super) fn is_abandoned(path: &Path, name: &str) -> bool {
         name.starts_with(PREFIX)
-            && File::open(path)
+            && open_for_lock(path)
                 .is_ok_and(|file| !matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
     }
 }

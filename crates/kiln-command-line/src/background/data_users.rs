@@ -29,8 +29,8 @@ enum DataUser {
     Vm(String),
     /// The spec of this VM is unknown.
     Lost(LostVm),
-    /// A running VM has locked the files, and is not in this runtime directory. After a migration
-    /// on shared storage, it is the same VM on another host.
+    /// A VM that is not in this runtime directory has locked the files, or its record names them.
+    /// After a migration on shared storage, it is the same VM on another host.
     Elsewhere,
 }
 
@@ -64,9 +64,27 @@ impl DataUser {
         if let Some(user) = user {
             return Ok(Some(Self::Vm(user.name().to_owned())));
         }
+        // Such a VM has no lock while it is stopped.
+        let elsewhere = runtime_directory.specs_elsewhere()?;
+        if elsewhere.iter().any(|spec| files.are_named_in(spec)) {
+            return Ok(Some(Self::Elsewhere));
+        }
         let mut lost = runtime_directory.restore_all()?.into_iter();
         Ok(lost.find(|lost| lost.name != files.name()).map(Self::Lost))
     }
+}
+
+/// Checks that no VM needs the files of an earlier VM, whose name a new VM is to have.
+pub(crate) fn check_unneeded(files: &VmFiles) -> Result<(), Failure> {
+    let Some(user) = DataUser::of(files)? else {
+        return Ok(());
+    };
+    let name = files.name();
+    Err(Failure {
+        code: ErrorCode::NameTaken,
+        detail: format!("{user} the data of an earlier VM `{name}`"),
+        fix: Some("choose another `--name`".to_owned()),
+    })
 }
 
 /// Removes the files of a removed VM. The last VM that needs them removes them.
@@ -79,7 +97,7 @@ pub(super) fn remove_unless_needed(files: &VmFiles) -> Result<(), Failure> {
              `kiln rm {name}` later"
         ));
     }
-    // The records do not contain the VMs of other hosts and other runtime directories.
+    // After a migration, the VM at the destination can lack a record in this store.
     if user.is_none() && !remains_locked(files) {
         files.remove()?;
     }

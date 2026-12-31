@@ -805,6 +805,12 @@ the release page on GitHub shows this text.
 - The overlay of a VM contains all writes of the guest even if the VM ends because a resume, a reboot
   or a pause for a snapshot has failed on the host. Previously, it lacked the writes since the last
   flush of the guest.
+- `kiln migrate`, `kiln rm` and `kiln run` never delete the disk or the initramfs of another VM in the
+  image store. Previously, this was possible in these cases:
+  - The VM had migrated to a host that shares the store over NFS.
+  - The VM was stopped, and belonged to another host or another runtime directory.
+  - The VM was a child of a fork, its parent was removed, and a new VM received the name of the
+    parent.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.

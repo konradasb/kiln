@@ -13,6 +13,7 @@ use std::{env, fs, io};
 
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
+use kiln_spec::VmSpec;
 
 use crate::failure::Failure;
 
@@ -123,6 +124,16 @@ impl RuntimeDirectory {
             Some(LostVm { name, failure })
         });
         Ok(lost.collect())
+    }
+
+    /// Returns the specs of the recorded VMs on other hosts or in other runtime directories.
+    pub(crate) fn specs_elsewhere(&self) -> Result<Vec<VmSpec>, Failure> {
+        let Some(store) = &self.store else {
+            return Ok(Vec::new());
+        };
+        let names = names_in(&store.vm_directory())?.into_iter();
+        let specs = names.filter_map(|name| self.vm(&name).spec_elsewhere());
+        Ok(specs.collect())
     }
 
     /// Returns the directory of the existing or expected VM with this name, or with this unique

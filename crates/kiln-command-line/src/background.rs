@@ -36,6 +36,7 @@ use crate::snapshot::{Contents, SnapshotSource};
 use crate::state_metrics::document_without_process;
 use crate::vm_client::{VmClient, is_gone};
 use change::Change;
+pub(crate) use data_users::check_unneeded;
 pub(crate) use forking::{ChildNames, ChildNetworks, ForkOptions};
 pub(crate) use open_networks::{create_network, user_network};
 use own_resources::{complete_overrides, complete_spec};

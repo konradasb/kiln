@@ -405,8 +405,15 @@ impl VmDirectory {
     fn remove_empty(&self) -> Result<(), Failure> {
         match fs::remove_dir(&self.path) {
             // Another process is creating a VM with the same name, or the directory contains a
-            // foreign file.
-            Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => Ok(()),
+            // foreign file. Another command can also have removed the directory.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::DirectoryNotEmpty | ErrorKind::NotFound
+                ) =>
+            {
+                Ok(())
+            }
             result => result.map_err(|error| not_usable(&self.path, &error)),
         }
     }

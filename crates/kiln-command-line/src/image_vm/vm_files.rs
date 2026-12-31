@@ -4,7 +4,7 @@
 //! therefore be stopped and started again without a loss of data. `kiln rm` removes them. The
 //! directory of a VM also contains its record, from which it is listed after a restart of the host.
 
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{self, DirBuilder, DirEntry, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -14,6 +14,7 @@ use kiln_image_store::ImageStore;
 use kiln_spec::{DiskSpec, VmSpec};
 
 use super::ROOT_DISK;
+use crate::background::check_unneeded;
 use crate::failure::Failure;
 use crate::image;
 use crate::runtime_directory::RECORD;
@@ -61,6 +62,20 @@ impl VmFiles {
             }
         }
         all
+    }
+
+    /// Returns whether a VM with this spec, on any host, needs these files. Another host can have
+    /// the store at another path, so only the end of each path is compared.
+    pub(crate) fn are_named_in(&self, spec: &VmSpec) -> bool {
+        let parent = self.parent();
+        let Some(end) = parent.file_name() else {
+            return false;
+        };
+        let end = Path::new(end).join(&self.name);
+        let disks = spec.disks.iter();
+        let overlays = disks.flat_map(|disk| disk.overlay.iter().chain(&disk.layers));
+        let mut paths = spec.boot.initramfs.iter().chain(overlays);
+        paths.any(|path| path.parent().is_some_and(|parent| parent.ends_with(&end)))
     }
 
     /// Returns the IDs of the disks in a spec whose overlay Kiln has created in a store. After a
@@ -154,14 +169,35 @@ impl VmFiles {
         self.directory().join(OVERLAY)
     }
 
+    /// Returns the paths of all overlays in the directory. A fork creates further ones, with a
+    /// number as an additional suffix.
+    fn overlays(&self) -> io::Result<Vec<PathBuf>> {
+        let entries = match fs::read_dir(self.directory()) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let is_overlay = |entry: &DirEntry| {
+            let name = entry.file_name();
+            name.to_str().is_some_and(|name| name.starts_with(OVERLAY))
+        };
+        let overlays = entries.filter(|entry| entry.as_ref().map_or(true, is_overlay));
+        overlays.map(|entry| Ok(entry?.path())).collect()
+    }
+
     /// Creates the directory, with the initramfs if there is one. The caller has reserved the
     /// name of the VM.
     ///
     /// The directory of an earlier VM can remain, for example if a command was killed. It is
-    /// replaced, unless it contains data or the record of a VM in another runtime directory.
+    /// replaced, unless it contains data, the record of a VM in another runtime directory, or the
+    /// initramfs of a child of a fork.
     pub(super) fn write(&self, initramfs: Option<&[u8]>) -> Result<(), Failure> {
         let directory = self.directory();
-        if self.overlay().exists() || directory.join(RECORD).exists() {
+        if directory.exists() {
+            check_unneeded(self)?;
+        }
+        let overlays = self.overlays();
+        let overlays = overlays.map_err(|error| not_usable(&directory, &error))?;
+        if !overlays.is_empty() || directory.join(RECORD).exists() {
             let name = &self.name;
             return Err(Failure {
                 code: ErrorCode::NameTaken,
@@ -193,10 +229,11 @@ impl VmFiles {
         }
     }
 
-    /// Returns whether a running VM uses the overlay. It can have another runtime directory.
+    /// Returns whether a running VM uses one of the overlays. It can have another runtime
+    /// directory, or be on another host.
     pub(crate) fn is_locked(&self) -> bool {
-        let overlay = File::open(self.overlay());
-        overlay.is_ok_and(|overlay| matches!(overlay.try_lock(), Err(TryLockError::WouldBlock)))
+        self.overlays()
+            .is_ok_and(|overlays| overlays.iter().any(|overlay| is_locked(overlay)))
     }
 
     /// Removes the files, but not a record. If a child of a fork has used the files after the
@@ -210,6 +247,17 @@ impl VmFiles {
         };
         removed.map_err(|error| not_usable(&directory, &error))
     }
+}
+
+/// Returns whether a VM uses an overlay. An overlay whose lock cannot be checked counts as used.
+fn is_locked(overlay: &Path) -> bool {
+    // NFS refuses an exclusive lock through a file that is open only for reading.
+    let file = match File::options().read(true).write(true).open(overlay) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(file) => file,
+    };
+    file.try_lock().is_err()
 }
 
 /// Creates a directory to which only the current user has access, and its parents.
@@ -302,6 +350,50 @@ mod tests {
         files.remove().unwrap();
         files.remove().unwrap();
         assert!(!files.directory().exists());
+
+        // After a fork and a merge of the layers, only the new overlay remains.
+        files.write(None).unwrap();
+        fs::write(files.directory().join("root.overlay.2"), "rows").unwrap();
+        assert_eq!(files.write(None).unwrap_err().code, ErrorCode::NameTaken);
+    }
+
+    #[test]
+    fn a_lock_on_any_overlay_counts() {
+        let store = TestDirectory::new("locked-vm-files");
+        let files = VmFiles::of(ImageStore::new(store.to_path_buf()), "db");
+        assert!(!files.is_locked());
+        files.write(None).unwrap();
+        fs::write(files.overlay(), "").unwrap();
+        let second = files.directory().join("root.overlay.1");
+        let locked = File::create(&second).unwrap();
+        assert!(!files.is_locked());
+        locked.lock().unwrap();
+        assert!(files.is_locked());
+        drop(locked);
+        assert!(!files.is_locked());
+        // The lock of a directory cannot be checked.
+        fs::remove_file(&second).unwrap();
+        fs::create_dir(&second).unwrap();
+        assert!(files.is_locked());
+    }
+
+    #[test]
+    fn a_vm_on_another_host_can_need_the_files() {
+        let files = VmFiles::of(ImageStore::new("/store".into()), "web");
+        let mut spec = VmSpec::default();
+        assert!(!files.are_named_in(&spec));
+        for (path, is_needed) in [
+            ("/mnt/store/vms/web/root.overlay.1", true),
+            ("/mnt/store/vms/web-1/root.overlay", false),
+            ("/web/root.overlay", false),
+        ] {
+            let mut disk = DiskSpec::new("/image");
+            disk.overlay = Some(path.into());
+            spec.disks = vec![disk];
+            assert_eq!(files.are_named_in(&spec), is_needed, "{path}");
+        }
+        spec.boot.initramfs = Some(files.initramfs());
+        assert!(files.are_named_in(&spec));
     }
 
     #[test]
