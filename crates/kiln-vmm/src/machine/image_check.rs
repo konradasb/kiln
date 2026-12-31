@@ -75,8 +75,8 @@ fn use_of(is_read_only: bool) -> Use {
 
 /// Checks one file. It is not opened, because the open of a FIFO can block.
 fn check(path: &Path, purpose: Use, passed: &PassedFiles) -> Result<(), ImageError> {
-    let is_passed = passed.duplicate(path).map_err(ImageError::Open)?.is_some();
-    if is_passed {
+    let passed = passed.find_for(path, purpose);
+    if passed.map_err(ImageError::Open)?.is_some() {
         return Ok(());
     }
     let mode = match purpose {
@@ -138,6 +138,19 @@ mod tests {
         assert!(!served("/dev/null"));
         assert!(served(missing));
         assert!(fails(json!({ "pmem": [{ "path": missing }] })));
+    }
+
+    /// The transfer of the memory would otherwise precede the error.
+    #[test]
+    fn a_passed_image_must_allow_the_writes_of_the_guest() {
+        let image = std::fs::File::open(this_program()).unwrap();
+        let passed = PassedFiles::from_iter([(7, image.into())]);
+        for (is_read_only, is_valid) in [(true, true), (false, false)] {
+            let disk = json!({ "path": "/dev/fd/7", "read_only": is_read_only });
+            let spec = serde_json::from_value(json!({ "disks": [disk] })).unwrap();
+            let checked = check_images(&spec, &passed, |_| false);
+            assert_eq!(checked.is_ok(), is_valid, "{checked:?}");
+        }
     }
 
     #[test]
