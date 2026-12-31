@@ -30,6 +30,10 @@ const (
 
 	// maxLastWords is the maximum size of the process output in an error.
 	maxLastWords = 4 << 10
+
+	// maxSocketPath is the maximum length of the path of a Unix socket. A zero
+	// follows the path.
+	maxSocketPath = len(syscall.RawSockaddrUnix{}.Path) - 1
 )
 
 // ErrSocketInUse means that another process already listens on the socket.
@@ -69,6 +73,12 @@ func launch(
 ) (*Process, error) {
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("kiln: cannot start Kiln: %w", context.Cause(ctx))
+	}
+	// A jail makes the path longer than it is for Kiln, which would then serve
+	// without clients.
+	if len(socket) > maxSocketPath {
+		return nil, fmt.Errorf("kiln: the socket path of %d bytes exceeds the limit of %d: %s",
+			len(socket), maxSocketPath, socket)
 	}
 	// Otherwise the existing process would be mistaken for the new one.
 	if err := waitUntilFree(ctx, socket); err != nil {

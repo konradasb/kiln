@@ -1,7 +1,10 @@
 package kiln
 
 import (
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +41,14 @@ func TestAPathInAJailIsBelowItsRoot(t *testing.T) {
 		if got := jail.Path(path); got != want {
 			t.Errorf("%s is %s", path, got)
 		}
+	}
+}
+
+func TestAJailNeedsASocketThatClientsCanReach(t *testing.T) {
+	// In the jail, the path is short enough for Kiln.
+	jail := Jail{Root: filepath.Join(t.TempDir(), strings.Repeat("x", 110)), User: 1000}
+	_, err := LaunchInJail(t.Context(), exec.Command("/nothing"), jail)
+	if err == nil || !strings.Contains(err.Error(), "bytes exceeds the limit") {
+		t.Errorf("unexpected error %v", err)
 	}
 }

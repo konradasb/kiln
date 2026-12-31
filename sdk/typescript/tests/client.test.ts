@@ -18,6 +18,7 @@ import {
   type Jail,
   LaunchError,
   launch,
+  launchInJail,
   NotConnectedError,
   ProblemError,
   parseSize,
@@ -513,6 +514,9 @@ describe("launch", () => {
       /no response within 100 ms$/,
     );
     await assert.rejects(attempt(["/no/kiln"]), LaunchError);
+    // In the jail, the path is short enough for Kiln.
+    const jail = { root: join(directory, "x".repeat(110)), user: 1000 };
+    await assert.rejects(launchInJail(jail, { command: ["/no/kiln"] }), /bytes exceeds the limit/);
     await mkdir(join(directory, "api.sock"));
   });
 

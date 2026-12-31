@@ -4,6 +4,7 @@ import errno
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,9 @@ from .errors import LaunchError
 
 _INTERVAL = 0.0005
 _MAX_LAST_WORDS = 4 << 10
+
+_MAX_SOCKET_PATH = 103 if sys.platform == "darwin" else 107
+"""The maximum length of the path of a Unix socket in bytes."""
 
 _RELEASE_PATIENCE = 0.5
 """The time limit in seconds for a killed process to release its socket. The kernel closes the files
@@ -190,6 +194,12 @@ def _launch(
     timeout: float | None,
     options: dict[str, Any],
 ) -> Process:
+    # A jail makes the path longer than it is for Kiln, which would then serve without clients.
+    size = len(os.fsencode(path))
+    if size > _MAX_SOCKET_PATH:
+        raise LaunchError(
+            f"the socket path of {size} bytes exceeds the limit of {_MAX_SOCKET_PATH}: {path}"
+        )
     # Otherwise the existing process would be mistaken for the new one.
     _wait_until_it_is_free(path)
     # A pipe would break when this program ends before Kiln does.

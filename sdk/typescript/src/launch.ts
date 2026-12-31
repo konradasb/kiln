@@ -17,6 +17,9 @@ const INTERVAL_MS = 1;
 const DEFAULT_PATIENCE_MS = 10_000;
 const MAX_LAST_WORDS = 4 << 10;
 
+/** The maximum length of the path of a Unix socket, in bytes. */
+const MAX_SOCKET_PATH = process.platform === "darwin" ? 103 : 107;
+
 /**
  * How long a killed process may take to release its socket. The kernel closes the files of such a
  * process one after another, so Kiln waits for the same time.
@@ -112,6 +115,13 @@ async function start(
   socket: string,
   options: LaunchOptions,
 ): Promise<Process> {
+  // A jail makes the path longer than it is for Kiln, which would then serve without clients.
+  const size = Buffer.byteLength(socket);
+  if (size > MAX_SOCKET_PATH) {
+    throw new LaunchError(
+      `the socket path of ${size} bytes exceeds the limit of ${MAX_SOCKET_PATH}: ${socket}`,
+    );
+  }
   // The existing process would be mistaken for the new process.
   await untilItIsFree(socket);
   const [program = "kiln", ...leading] = options.command ?? ["kiln"];

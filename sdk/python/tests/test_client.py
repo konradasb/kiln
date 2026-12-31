@@ -436,6 +436,13 @@ class LaunchTest(FakeTest):
             kiln.launch(self.directory / "api.sock", command=["/missing"])
         self.assertIsInstance(raised.exception.__cause__, FileNotFoundError)
 
+    def test_launch_refuses_a_socket_that_no_client_can_reach(self) -> None:
+        # In the jail, the path is short enough for Kiln.
+        jail = kiln.Jail(root=self.directory / ("x" * 110), user=1000)
+        command = [sys.executable, "-c", FAKE_KILN, "sleep"]
+        with self.assertRaisesRegex(kiln.LaunchError, "bytes exceeds the limit"):
+            kiln.launch_in_jail(jail, command=command, patience=0.5, stdout=subprocess.DEVNULL)
+
     def test_a_socket_can_begin_with_a_hyphen(self) -> None:
         command = [sys.executable, "-c", "import sys; sys.exit(' '.join(sys.argv[1:]))"]
         with self.assertRaisesRegex(kiln.LaunchError, "serve --socket=-web.sock$"):

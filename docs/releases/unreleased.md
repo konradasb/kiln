@@ -971,3 +971,6 @@ the release page on GitHub shows this text.
 - Python SDK: `launch` raises a `LaunchError` if the program does not exist, instead of a
   `FileNotFoundError`. A connection to a port of the guest and a copy from it report the reason of
   the agent if it refuses them early, instead of a `BrokenPipeError`.
+- Go, Python and TypeScript SDK: the start of a process in a jail fails at once if the path of its
+  socket on the host exceeds the limit of the system. Previously, the SDKs killed the process after
+  10 s.
