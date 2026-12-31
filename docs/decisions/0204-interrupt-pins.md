@@ -35,8 +35,10 @@ KVM refuses such an irqfd with a split irqchip, which Kiln uses
 **Consequences.**
 
 - Each interrupt causes one VM exit to Kiln, for the end of the interrupt.
-- The register `Remote IRR` of the I/O APIC always reads as zero. Linux reads it only before it moves
-  an interrupt to another vCPU.
+- The register `Remote IRR` of the I/O APIC always reads as zero. Linux reads it
+  before it moves an interrupt to another vCPU and before it clears a line. If a write ends the
+  level-triggered vector of a line, Kiln unmasks its devices, because no later end of an interrupt
+  belongs to the line.
 
 **Verified** on an Intel Pentium J5040 server with Linux 6.12 and a Realtek RTL8125 network card. A
 driver of Linux 7.3 (`uio_pci_generic`) received 200 of 200 timer interrupts of the card in each of

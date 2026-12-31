@@ -1092,3 +1092,5 @@ the release page on GitHub shows this text.
   about 170 commands.
 - A VM can have several PCI devices of one IOMMU group also on hosts without `/dev/iommu`, for example
   a graphics card and its audio function. Before, the second device was refused.
+- A PCI device of the host with a pin interrupt continues to work in a crash kernel of the guest. Before,
+  its interrupt could stay masked if the guest crashed while it handled the interrupt.

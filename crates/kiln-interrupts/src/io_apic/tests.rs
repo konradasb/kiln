@@ -183,10 +183,17 @@ fn the_end_of_an_interrupt_unmasks_all_devices_of_its_line() {
     };
     io_apic.io_apic.end_interrupt(0x61);
     assert_eq!(unmasked(), [1, 1, 0]);
+    // A masked line with another destination still has the interrupt.
+    io_apic.write(0x10 + 2 * 18, 0x1_a061);
+    io_apic.write(0x11 + 2 * 18, 0x0100_0000);
+    assert_eq!(unmasked(), [1, 1, 0]);
+    // A crash kernel clears the line, and then ends the interrupt. Nothing else ends it.
+    io_apic.write(0x10 + 2 * 18, 0x1_0000);
+    assert_eq!(unmasked(), [2, 2, 0]);
     // An edge-triggered line has no end of an interrupt.
     io_apic.write(0x10 + 2 * 18, 0x61);
     io_apic.io_apic.end_interrupt(0x61);
-    assert_eq!(unmasked(), [1, 1, 0]);
+    assert_eq!(unmasked(), [2, 2, 0]);
     io_apic.write(0x10 + 2 * 18, 0x1_a061);
     assert_eq!(messages(), [None, None, Some(0x8062)]);
     io_apic.io_apic.reset().unwrap();

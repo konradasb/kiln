@@ -71,10 +71,10 @@ impl Redirection {
         self.upper = value & WRITABLE_UPPER;
     }
 
-    /// Returns whether the line is in level-triggered mode and has this vector.
-    pub(super) fn is_level_triggered_with(self, vector: u8) -> bool {
-        let [own, ..] = self.lower.to_le_bytes();
-        self.lower & LEVEL_TRIGGERED != 0 && own == vector
+    /// Returns the vector of a line in level-triggered mode.
+    pub(super) fn level_vector(self) -> Option<u8> {
+        let [vector, ..] = self.lower.to_le_bytes();
+        (self.lower & LEVEL_TRIGGERED != 0).then_some(vector)
     }
 
     /// Returns the message that the line sends, or `None` if the line is masked.

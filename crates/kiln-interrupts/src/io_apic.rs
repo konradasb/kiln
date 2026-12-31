@@ -296,7 +296,7 @@ impl LevelInterruptController for IoApic {
     fn end_interrupt(&self, vector: u8) {
         let registers = self.registers();
         let lines = registers.lines.iter();
-        let ended = lines.filter(|line| line.redirection.is_level_triggered_with(vector));
+        let ended = lines.filter(|line| line.redirection.level_vector() == Some(vector));
         let sources: Vec<_> = ended.flat_map(Line::sources).collect();
         drop(registers);
         for source in sources {
@@ -331,17 +331,20 @@ impl Registers {
         }
     }
 
-    /// Writes the selected register.
-    fn write(&mut self, router: &InterruptRouter, value: u32) {
+    /// Writes the selected register. Returns the devices whose level-triggered interrupt the line
+    /// can no longer end.
+    #[must_use = "the devices must be unmasked"]
+    fn write(&mut self, router: &InterruptRouter, value: u32) -> Vec<Arc<dyn LevelSource>> {
         let register = self.selected;
         if register == ID {
             let [.., id] = value.to_le_bytes();
             self.id = id & 0x0f;
-            return;
+            return Vec::new();
         }
         let Some((line, is_upper)) = self.line(register) else {
-            return;
+            return Vec::new();
         };
+        let level_vector = line.redirection.level_vector();
         if is_upper {
             line.redirection.set_upper(value);
         } else {
@@ -353,6 +356,10 @@ impl Registers {
         if let Err(error) = updated.and_then(|()| line.update_sources(router, pin)) {
             log::error!("the I/O APIC cannot change a line: {error}");
         }
+        if level_vector.is_none() || level_vector == line.redirection.level_vector() {
+            return Vec::new();
+        }
+        line.sources().collect()
     }
 }
 
@@ -375,10 +382,20 @@ impl BusDevice for IoApic {
             return;
         };
         let mut registers = self.registers();
-        match offset {
-            SELECT => registers.selected = value[0],
+        let sources = match offset {
             WINDOW => registers.write(&self.router, u32::from_le_bytes(value)),
-            _ => {}
+            SELECT => {
+                registers.selected = value[0];
+                return;
+            }
+            _ => return,
+        };
+        drop(registers);
+        // The guest can end the interrupt of the previous vector later, or never. A crash kernel
+        // does so with an interrupt of the crashed one. A device whose cause persists signals its
+        // interrupt again.
+        for source in sources {
+            source.unmask();
         }
     }
 }
