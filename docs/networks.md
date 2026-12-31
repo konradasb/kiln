@@ -166,9 +166,10 @@ entries, so the order of entries has no effect.
 Kiln reads the DNS messages between the guest and its DNS server at 198.18.0.1. An address becomes
 reachable when the DNS server returns it for a name in the list.
 
-- **The guest can look up only the names in the list.** Kiln answers all other queries itself, with
-  the error `NXDOMAIN`. A guest can therefore not send data to other hosts in DNS queries. The
-  entries `dns` and `internet` allow queries for any name.
+- **The guest can look up only the names in the list.** Kiln answers queries for other names itself,
+  with the error `NXDOMAIN`, and drops messages that are not a query for a single name. A guest can
+  therefore not send data to other hosts in DNS queries. The entries `dns` and `internet` allow
+  queries for any name.
 - **The guest must use this DNS server, over UDP.** Kiln cannot read DNS over HTTPS or DNS over TCP.
   Images that contain their own `/etc/resolv.conf` with another server need a change.
 - **Aliases need no entry.** If `github.com` is a CNAME record for another name, the addresses of
