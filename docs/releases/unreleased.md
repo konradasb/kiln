@@ -808,6 +808,8 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- `kiln pause` fails with `KILN-E0502` while a migration hands the VM over to the destination.
+  Previously, it succeeded, but the guest continued at the destination.
 - The file of merged layers exists after a crash of the host as soon as `kiln disk merge` has ended.
   Previously, the directory could lack the new file, although the original layers were removed.
 - `kiln fork` fails before it changes the VM if the disk with the image store is full. Previously,

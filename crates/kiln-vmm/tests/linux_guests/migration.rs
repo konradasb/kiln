@@ -467,6 +467,38 @@ fn connection_without_last_reply(destination: UnixStream, end: Receiver<()>) -> 
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_vm_cannot_be_paused_during_the_handover() {
+    let disk = empty_disk("late-pause");
+    let directory = Directory::new("late-pause-vm");
+    let at = |name: &str| directory.0.join(name);
+    let mut source = start(with_disk(disk.path(), &at("first")));
+    let (end, connection) = UnixStream::pair().unwrap();
+    let (cut, is_cut) = mpsc::channel();
+    let relayed = OwnedFd::from(connection_without_last_reply(end, is_cut)).into();
+    let target = MigrationTarget::new(relayed, LONG_PAUSE).unwrap();
+    let overrides = moved(&at("second"));
+    let destination = thread::spawn(|| receive(connection, overrides));
+    source.save(target).unwrap();
+    let deadline = Instant::now() + LONG_PAUSE;
+    while !source.is_released() {
+        assert!(Instant::now() < deadline, "the VM is not released");
+        thread::sleep(Duration::from_millis(1));
+        source.take_events();
+    }
+    let error = source.act(Action::Pause).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotInProgress, "{error}");
+    let destination = destination.join().unwrap().unwrap();
+    assert_eq!(destination.state(), VmState::Running);
+
+    // The guest may have to continue here if the outcome is unknown.
+    cut.send(()).unwrap();
+    let error = outcome(&mut source).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
+    source.act(Action::Pause).unwrap();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_source_without_a_reply_leaves_its_disks_alone() {
     let disk = empty_disk("unanswered-migration");
     let directory = Directory::new("unanswered-migration-vm");

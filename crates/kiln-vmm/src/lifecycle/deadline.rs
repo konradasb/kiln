@@ -162,6 +162,11 @@ impl Vm {
         if matches!(self.state(), VmState::Created | VmState::Stopped) {
             return true;
         }
+        if self.is_released() {
+            // The vCPUs are at rest. If the destination refuses the VM, the passed deadline
+            // prevents a resumption here.
+            return true;
+        }
         let mut result = self.act(Action::Pause);
         // A debugger can continue the guest at a breakpoint of its own.
         if result.is_ok() && self.state() == VmState::Running {

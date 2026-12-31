@@ -459,6 +459,10 @@ impl Vm {
             });
         }
         if let Phase::Saving(saving) = &mut self.phase {
+            if saving.owner == Owner::Destination {
+                // The destination already knows whether the guest is to run.
+                return Err(ActionError::SnapshotInProgress);
+            }
             saving.afterwards = Afterwards::StayPaused;
         }
         if let Some(Some(postponed)) = self.postponed() {
