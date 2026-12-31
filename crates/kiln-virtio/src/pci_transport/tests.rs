@@ -227,6 +227,10 @@ fn a_hypervisor_without_doorbells_passes_the_writes_to_the_device() {
     guest.host.doorbells = None;
     let guest = guest.neighbour();
     let _driver = guest.start();
+    // The doorbell of the disabled queue, and one without a queue.
+    guest.write_u16(0x3004, 1);
+    guest.write_u16(0x3008, 2);
+    assert!(!guest.device.was_notified(0));
     guest.write_u16(0x3000, 0);
     assert!(guest.device.was_notified(0));
 }
@@ -249,6 +253,86 @@ fn a_running_driver_cannot_change_its_queues() {
     assert_eq!(guest.read(24), [8, 0]);
     add_chain(&mut driver);
     assert_eq!(guest.device.serve(0), 1);
+}
+
+#[test]
+fn a_driver_sets_up_queues_after_its_features() {
+    let guest = Guest::new();
+    let set_up = || {
+        guest.write_u16(24, 4);
+        guest.write_u16(26, 1);
+        // Both halves of the addresses, and complete ones.
+        guest.write_u32(32, 0x1000);
+        guest.write_u32(36, 1);
+        guest.write_u32(44, 2);
+        guest
+            .transport
+            .write_bar(0, 48, &0x3_0000_3000_u64.to_le_bytes());
+        guest.write_u16(QUEUE_ENABLE, 1);
+    };
+    let is_untouched = || guest.read(24) == [8, 0, 0xff, 0xff, 0, 0] && guest.read(32) == [0; 24];
+    assert!(is_untouched());
+    set_up();
+    guest.set_status(DRIVER);
+    set_up();
+    assert!(is_untouched());
+    guest.accept_features(features::VERSION_1);
+    set_up();
+    assert_eq!(guest.read(24), [4, 0, 1, 0, 1, 0]);
+    let addresses = [0x1_0000_1000, 0x2_0000_0000, 0x3_0000_3000_u64];
+    let addresses = addresses.map(u64::to_le_bytes);
+    assert_eq!(guest.read::<24>(32), addresses.as_flattened());
+    // The other queue keeps its registers.
+    guest.write_u16(QUEUE_SELECT, 1);
+    assert_eq!(guest.read(24), [16, 0, 0xff, 0xff, 0, 0]);
+}
+
+#[test]
+fn a_driver_can_use_only_existing_vectors() {
+    let guest = Guest::new();
+    guest.accept_features(features::VERSION_1);
+    // The vector of configuration changes, and that of a queue.
+    for offset in [16, 26] {
+        for (vector, expected) in [(2, 2), (3, 0xffff), (0, 0), (u16::MAX, 0xffff)] {
+            guest.write_u16(offset, vector);
+            assert_eq!(u16::from_le_bytes(guest.read(offset)), expected);
+        }
+    }
+}
+
+#[test]
+fn a_running_driver_can_select_registers() {
+    let guest = Guest::new();
+    let _driver = guest.start();
+    guest.write_u16(QUEUE_SELECT, 1);
+    assert_eq!(guest.read(24), [16, 0]);
+    guest.write_u32(0, 1);
+    assert_eq!(guest.read(4), 1_u32.to_le_bytes());
+    guest.write_u32(8, 0);
+    let lower = (features::EVENT_INDEX | SPECIAL).to_le_bytes();
+    assert_eq!(guest.read::<4>(12), lower[..4]);
+}
+
+#[test]
+fn a_queue_uses_event_indexes_only_if_the_driver_accepts_them() {
+    for uses_event_index in [false, true] {
+        let guest = Guest::new();
+        let chosen = if uses_event_index {
+            features::EVENT_INDEX
+        } else {
+            0
+        };
+        guest.accept_features(features::VERSION_1 | chosen);
+        guest.write_u16(24, 8);
+        for (offset, address) in [(32, 0x1000), (40, 0x2000), (48, 0x3000)] {
+            guest.write_u32(offset, address);
+        }
+        guest.write_u16(QUEUE_ENABLE, 1);
+        assert_eq!(guest.set_status(READY), READY);
+        let session = guest.device.session.lock().unwrap();
+        let state = session.as_ref().unwrap().queues[0].queue.state().unwrap();
+        assert_eq!(state.uses_event_index, uses_event_index);
+    }
 }
 
 #[test]
@@ -348,6 +432,19 @@ fn the_configuration_window_accesses_the_registers() {
     // An access whose length differs from the selected length has no effect.
     guest.transport.write_configuration(window + 16, &[0, 0]);
     assert_eq!(guest.status(), DRIVER);
+    // Neither has one beside the data register, with another length, or at an unaligned offset.
+    guest.transport.write_configuration(window + 17, &[0]);
+    assert_eq!(guest.status(), DRIVER);
+    choose(20, 3);
+    guest.transport.write_configuration(window + 16, &[0; 3]);
+    choose(0, 4);
+    guest
+        .transport
+        .write_configuration(window + 16, &[1, 0, 0, 0]);
+    assert_eq!(guest.read(0), [1, 0, 0, 0]);
+    // The number of queues and the status, instead of the last written data.
+    choose(18, 4);
+    assert_eq!(guest.configuration_u32(window + 16), 1);
 }
 
 #[test]

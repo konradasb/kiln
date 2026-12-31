@@ -231,6 +231,14 @@ fn a_chain_can_use_an_indirect_table() {
     assert_eq!((chain.head, chain.readable), (3, 1));
     queue.complete(chain, 4).unwrap();
 
+    // The longest table has as many descriptors as the queue.
+    descriptor.length = 128;
+    driver.write_descriptor(3, &descriptor).unwrap();
+    driver.make_available(3).unwrap();
+    let chain = queue.pop().unwrap().unwrap();
+    assert_eq!(chain.buffers.len(), 2);
+    queue.complete(chain, 0).unwrap();
+
     // Tables that are empty, of a partial descriptor, too long, or not in the last descriptor.
     for (length, flags) in [(0, 0), (40, 0), (144, 0), (48, Descriptor::HAS_NEXT)] {
         descriptor.length = length;
