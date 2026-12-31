@@ -170,10 +170,11 @@ where
             piece_bytes: pieces.piece_size(),
         };
         let file = image.open_for_vm().map_err(ServerError::Reopen)?;
+        // From the welcome on, the fetches must not end with another VM.
+        let client = image.attach(connection.signal())?;
         connection.send(&welcome, Some(file.as_fd()))?;
         // Kiln has its own descriptor now.
         drop(file);
-        let client = image.attach(connection.signal())?;
         loop {
             while let Some(report) = client.next_report() {
                 connection.send(&report, None)?;
