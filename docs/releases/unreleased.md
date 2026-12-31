@@ -1131,3 +1131,5 @@ the release page on GitHub shows this text.
   files. Before, the command ended successfully although the VM was running.
 - A trace file has no damaged line after a batch for which the file system had too little space.
   Before, the next batch continued the incomplete line.
+- A running VM stays reachable over TLS if the host lacks resources, such as open files, at the moment
+  when Kiln checks whether the process of the VM still runs. Before, this ended the remote access.

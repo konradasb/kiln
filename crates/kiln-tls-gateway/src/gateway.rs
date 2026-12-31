@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use kiln_tls::{CredentialsError, HostCredentials, set_tcp_options};
 use rustix::event::{PollFd, PollFlags};
+use rustix::io::Errno;
 use rustls::{ServerConfig, ServerConnection};
 use thiserror::Error;
 
@@ -24,9 +25,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The time that clients have to receive the last data after the VM process has exited.
 const FAREWELL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The delay before another attempt to accept clients, if the host lacks resources for a
-/// connection. The listening socket remains ready in the meantime.
-const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+/// The delay before another attempt to accept clients or to connect to the VM, if the host lacks
+/// resources for a connection. The listening socket remains ready in the meantime.
+const RETRY_PAUSE: Duration = Duration::from_millis(100);
 
 /// Forwards the connections of clients with a valid certificate to the socket of a VM.
 #[derive(Debug)]
@@ -54,6 +55,8 @@ pub struct Gateway {
 enum VmProcess {
     /// The process runs. This idle connection closes when the process exits.
     Present(UnixStream),
+    /// The host lacked resources for the idle connection. The next attempt follows at this time.
+    Unknown(Instant),
     /// The process has exited. Clients can receive its last data until this time.
     Gone(Instant),
 }
@@ -137,7 +140,7 @@ impl Gateway {
     pub fn files(&self) -> impl Iterator<Item = PollFd<'_>> {
         let watch = match &self.vm {
             VmProcess::Present(watch) => Some(watch),
-            VmProcess::Gone(_) => None,
+            VmProcess::Unknown(_) | VmProcess::Gone(_) => None,
         };
         let can_accept = self.has_room() && self.time_to_next_attempt().is_none();
         let listener = watch.filter(|_| can_accept).map(|_| &self.listener);
@@ -153,7 +156,7 @@ impl Gateway {
         let deadlines = self.connections.iter().filter_map(Connection::deadline);
         let next = match self.vm {
             VmProcess::Present(_) => self.next_attempt,
-            VmProcess::Gone(deadline) => Some(deadline),
+            VmProcess::Unknown(time) | VmProcess::Gone(time) => Some(time),
         };
         let next = deadlines.chain(next).min()?;
         Some(next.saturating_duration_since(Instant::now()))
@@ -179,7 +182,7 @@ impl Gateway {
                 .is_some_and(|deadline| deadline <= now);
             !is_late && connection.advance(&self.socket) == Liveness::Open
         });
-        self.look_for_vm();
+        self.look_for_vm(connect);
         match self.vm {
             VmProcess::Gone(deadline) if self.connections.is_empty() || deadline <= now => {
                 VmPresence::Gone
@@ -188,24 +191,30 @@ impl Gateway {
         }
     }
 
-    /// Updates the state of the VM process.
-    fn look_for_vm(&mut self) {
-        let VmProcess::Present(watch) = &mut self.vm else {
-            return;
-        };
-        match io::Read::read(watch, &mut [0]) {
-            Err(error) if is_temporary(&error) => return,
-            // The VM process also closes all connections when it has too many open files.
-            _ => {}
+    /// Updates the state of the VM process. `connect` connects to its socket.
+    fn look_for_vm(&mut self, connect: impl Fn(&Path) -> io::Result<UnixStream>) {
+        let now = Instant::now();
+        match &mut self.vm {
+            VmProcess::Present(watch) => match io::Read::read(watch, &mut [0]) {
+                Err(error) if is_temporary(&error) => return,
+                // The VM process also closes all connections when it has too many open files.
+                _ => {}
+            },
+            VmProcess::Unknown(next_attempt) if *next_attempt <= now => {}
+            VmProcess::Unknown(_) | VmProcess::Gone(_) => return,
         }
-        self.vm = if let Ok(watch) = connect(&self.socket) {
-            VmProcess::Present(watch)
-        } else {
-            // There is no last data for clients with an incomplete handshake.
-            self.connections
-                .retain(|connection| !connection.is_unverified());
-            let now = Instant::now();
-            VmProcess::Gone(now.checked_add(self.farewell_timeout).unwrap_or(now))
+        self.vm = match connect(&self.socket) {
+            Ok(watch) => VmProcess::Present(watch),
+            Err(error) if is_shortage(&error) => {
+                log::warn!("cannot check whether the VM still runs: {error}");
+                VmProcess::Unknown(now.checked_add(RETRY_PAUSE).unwrap_or(now))
+            }
+            Err(_) => {
+                // There is no last data for clients with an incomplete handshake.
+                self.connections
+                    .retain(|connection| !connection.is_unverified());
+                VmProcess::Gone(now.checked_add(self.farewell_timeout).unwrap_or(now))
+            }
         };
     }
 
@@ -243,7 +252,7 @@ impl Gateway {
                         log::warn!("cannot accept a client: {error}");
                     }
                     self.connections.clear();
-                    self.next_attempt = Instant::now().checked_add(ACCEPT_PAUSE);
+                    self.next_attempt = Instant::now().checked_add(RETRY_PAUSE);
                     return;
                 }
             }
@@ -294,6 +303,12 @@ fn listen(address: SocketAddr) -> io::Result<TcpListener> {
 /// Returns whether the operation can be repeated later.
 pub(crate) fn is_temporary(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
+}
+
+/// Returns whether the host lacked resources for a connection.
+fn is_shortage(error: &io::Error) -> bool {
+    let shortages = [Errno::MFILE, Errno::NFILE, Errno::NOBUFS, Errno::NOMEM];
+    Errno::from_io_error(error).is_some_and(|error| shortages.contains(&error))
 }
 
 /// Returns whether an error of `accept` concerns only the client that was next in the queue.

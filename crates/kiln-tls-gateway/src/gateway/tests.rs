@@ -409,6 +409,24 @@ fn a_vm_that_only_closes_a_connection_is_still_there() {
 }
 
 #[test]
+fn a_shortage_of_the_host_is_not_the_end_of_the_vm() {
+    let mut fixture = Fixture::with(|gateway| {
+        let VmProcess::Present(watch) = &gateway.vm else {
+            unreachable!("the gateway has just connected");
+        };
+        watch.shutdown(Shutdown::Both).unwrap();
+        gateway.look_for_vm(|_| Err(Errno::NFILE.into()));
+        assert_eq!(gateway.serve(), VmPresence::Present);
+        assert!(gateway.timeout().unwrap() <= RETRY_PAUSE);
+    });
+    fixture.watch = fixture.accept();
+    let mut client = fixture.client();
+    client.write_all(b"1").unwrap();
+    assert_eq!(read_exactly(&mut fixture.accept(), 1), b"1");
+    fixture.finish();
+}
+
+#[test]
 fn what_is_wrong_is_said() {
     let directory = TestDirectory::new("gateway");
     let authority = TestAuthority::default();
