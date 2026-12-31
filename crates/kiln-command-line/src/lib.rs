@@ -25,6 +25,7 @@ mod debug;
 mod deferred_options;
 mod deferred_signals;
 mod device;
+mod device_flags;
 mod diagnostics;
 mod disk;
 mod disk_flag;

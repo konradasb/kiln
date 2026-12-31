@@ -10,10 +10,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::cpu;
-use crate::disk_flag::disk_table;
+use crate::device_flags::DeviceFlags;
 use crate::failure::Failure;
 use crate::field_flags::{Field, Fields, child, put};
-use crate::network_flag::network_table;
 
 /// The flags that describe a VM.
 #[derive(Debug, Default, Args)]
@@ -123,22 +122,15 @@ impl SpecFlags {
             let profile = cpu::named(profile)?;
             put(&mut document, &["cpu", "profile"], to_value(profile)?);
         }
-        let disks = self.disks.iter().map(disk_table);
-        let networks = self.networks.iter().map(network_table);
-        let shares = self.shares.iter().map(|share| share.to_table("path"));
-        let vhost_user = self.vhost_user.iter();
-        let vhost_user = vhost_user.map(|device| device.to_table("socket"));
-        let pmem = self.pmem.iter().map(|device| device.to_table("path"));
-        let host_devices = self.host_devices.iter();
-        let host_devices = host_devices.map(|device| device.to_table("address"));
-        for (list, entries) in [
-            ("disks", disks.collect::<Vec<_>>()),
-            ("networks", networks.collect()),
-            ("shares", shares.collect()),
-            ("vhost_user", vhost_user.collect()),
-            ("pmem", pmem.collect()),
-            ("host_devices", host_devices.collect()),
-        ] {
+        let devices = DeviceFlags {
+            disks: &self.disks,
+            networks: &self.networks,
+            shares: &self.shares,
+            vhost_user: &self.vhost_user,
+            pmem: &self.pmem,
+            host_devices: &self.host_devices,
+        };
+        for (list, entries) in devices.lists() {
             match child(&mut document, list) {
                 Value::Array(list) => list.extend(entries),
                 none => *none = entries.into(),

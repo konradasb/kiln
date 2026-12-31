@@ -5,14 +5,12 @@ use std::io::Write;
 
 use clap::Args;
 use kiln_spec::VmSpec;
-use serde_json::{Value, json};
 
 use crate::Error;
 use crate::background::BackgroundVm;
-use crate::disk_flag::disk_table;
+use crate::device_flags::DeviceFlags;
 use crate::failure::{Failure, host_failure};
 use crate::field_flags::Fields;
-use crate::network_flag::network_table;
 use crate::printed_names::PrintedNames;
 
 /// The arguments of `kiln device add`.
@@ -112,26 +110,15 @@ impl Add {
 
     /// Returns a spec with only the devices of the flags. All paths are absolute.
     fn devices(&self) -> Result<VmSpec, Failure> {
-        let disks: Vec<Value> = self.disks.iter().map(disk_table).collect();
-        let networks: Vec<Value> = self.networks.iter().map(network_table).collect();
-        let shares = self.shares.iter().map(|share| share.to_table("path"));
-        let shares: Vec<Value> = shares.collect();
-        let vhost_user = self.vhost_user.iter();
-        let vhost_user: Vec<Value> = vhost_user.map(|device| device.to_table("socket")).collect();
-        let pmem = self.pmem.iter().map(|device| device.to_table("path"));
-        let pmem: Vec<Value> = pmem.collect();
-        let host_devices = self.host_devices.iter();
-        let host_devices: Vec<Value> = host_devices
-            .map(|device| device.to_table("address"))
-            .collect();
-        let mut spec = VmSpec::from_value(json!({
-            "disks": disks,
-            "networks": networks,
-            "shares": shares,
-            "vhost_user": vhost_user,
-            "pmem": pmem,
-            "host_devices": host_devices,
-        }))?;
+        let flags = DeviceFlags {
+            disks: &self.disks,
+            networks: &self.networks,
+            shares: &self.shares,
+            vhost_user: &self.vhost_user,
+            pmem: &self.pmem,
+            host_devices: &self.host_devices,
+        };
+        let mut spec = VmSpec::from_value(flags.lists().into_iter().collect())?;
         let directory = env::current_dir();
         let directory = directory
             .map_err(|error| host_failure("to determine the current directory", &error))?;
@@ -187,6 +174,7 @@ fn name_new_devices(new: &mut VmSpec, existing: &VmSpec) {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+    use serde_json::json;
 
     use super::*;
 
