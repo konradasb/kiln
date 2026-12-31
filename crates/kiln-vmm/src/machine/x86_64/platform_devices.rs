@@ -173,44 +173,22 @@ impl PlatformDevices {
         for (ports, device) in at_ports {
             devices.ports.insert(ports, device)?;
         }
-        let slot_controller = state.slots.clone().map(|state| {
-            let line = Box::new(input_of(&io_apic, SLOT_INTERRUPT)?);
-            let controller = SlotController::new(state, line, Box::new(events.clone()));
-            Ok::<_, MachineError>(Arc::new(controller))
-        });
-        let slot_controller = slot_controller.transpose()?;
-        if let Some(controller) = &slot_controller {
-            let ports = SlotController::PORTS;
-            devices.ports.insert(ports, controller.clone())?;
-        }
-        let mut processor_controller = None;
-        if let Some(state) = state.processors.clone() {
-            let ports = state.registers_at(ProcessorController::FIRST_PORT);
-            let line = Box::new(input_of(&io_apic, PROCESSOR_INTERRUPT)?);
-            let controller = ProcessorController::new(state, line, Box::new(events.clone()));
-            let controller = processor_controller.insert(Arc::new(controller));
-            devices.ports.insert(ports, controller.clone())?;
-        }
-        let mut configuration_ports = None;
-        if let Some(state) = state.firmware_hardware {
-            pci.identify_to_firmware();
-            let ports = ConfigurationPorts::new(Arc::clone(pci), state.configuration_address);
-            let ports = configuration_ports.insert(Arc::new(ports));
-            devices
-                .ports
-                .insert(ConfigurationPorts::PORTS, ports.clone())?;
-            let timer = Arc::new(AcpiTimer::start());
-            devices.ports.insert(AcpiTimer::PORTS, timer)?;
-        }
+        let slots = state.slots.clone();
+        let slots = slots.map(|state| add_slot_controller(state, &io_apic, devices, events));
+        let processors = state.processors.clone();
+        let processors =
+            processors.map(|state| add_processor_controller(state, &io_apic, devices, events));
+        let hardware = state.firmware_hardware;
+        let hardware = hardware.map(|state| add_firmware_hardware(state, pci, devices));
         Ok(Self {
             power_button_line: input_of(&io_apic, POWER_BUTTON_INTERRUPT)?,
             identity_line: input_of(&io_apic, IDENTITY_INTERRUPT)?,
             large_bar_window: state.large_bar_window,
             io_apic,
             panic_device,
-            slot_controller,
-            processor_controller,
-            configuration_ports,
+            slot_controller: slots.transpose()?,
+            processor_controller: processors.transpose()?,
+            configuration_ports: hardware.transpose()?,
             serial: None,
         })
     }
@@ -350,6 +328,54 @@ impl PlatformDevices {
         }
         Ok(())
     }
+}
+
+/// Adds the hotplug registers of the PCI slots.
+fn add_slot_controller(
+    state: SlotControllerState,
+    io_apic: &IoApic,
+    devices: &Devices,
+    events: &EventSender,
+) -> Result<Arc<SlotController>, MachineError> {
+    let line = Box::new(input_of(io_apic, SLOT_INTERRUPT)?);
+    let controller = SlotController::new(state, line, Box::new(events.clone()));
+    let controller = Arc::new(controller);
+    let ports = SlotController::PORTS;
+    devices.ports.insert(ports, controller.clone())?;
+    Ok(controller)
+}
+
+/// Adds the hotplug registers of the vCPUs.
+fn add_processor_controller(
+    state: ProcessorControllerState,
+    io_apic: &IoApic,
+    devices: &Devices,
+    events: &EventSender,
+) -> Result<Arc<ProcessorController>, MachineError> {
+    let ports = state.registers_at(ProcessorController::FIRST_PORT);
+    let line = Box::new(input_of(io_apic, PROCESSOR_INTERRUPT)?);
+    let controller = ProcessorController::new(state, line, Box::new(events.clone()));
+    let controller = Arc::new(controller);
+    devices.ports.insert(ports, controller.clone())?;
+    Ok(controller)
+}
+
+/// Adds the hardware that only firmware uses. Returns the PCI configuration ports, the only part
+/// with a state.
+fn add_firmware_hardware(
+    state: FirmwareHardwareState,
+    pci: &Arc<PciBus>,
+    devices: &Devices,
+) -> Result<Arc<ConfigurationPorts>, MachineError> {
+    pci.identify_to_firmware();
+    let ports = ConfigurationPorts::new(Arc::clone(pci), state.configuration_address);
+    let ports = Arc::new(ports);
+    devices
+        .ports
+        .insert(ConfigurationPorts::PORTS, ports.clone())?;
+    let timer = Arc::new(AcpiTimer::start());
+    devices.ports.insert(AcpiTimer::PORTS, timer)?;
+    Ok(ports)
 }
 
 /// Returns the input line for an interrupt.
