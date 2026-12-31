@@ -1,5 +1,7 @@
 //! The block device.
 
+mod model;
+
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +14,7 @@ use kiln_rate_limit::RateLimits;
 use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 
+use self::model::Model;
 use crate::device_session::{self, Request, any_request};
 
 /// The number of complete sectors of the disk image.
@@ -22,6 +25,9 @@ const SECTORS_SIZE: usize = 64 * 512;
 
 /// The size of the incomplete last sector of an image in the page cache.
 const EXCESS: usize = 100;
+
+/// The number of sectors by which an overlay is larger than the image.
+const ADDED_SECTORS: u64 = 16;
 
 /// The value of every byte in the image.
 const CONTENT: u8 = 0xd5;
@@ -142,7 +148,8 @@ enum Writable {
 
 /// Runs arbitrary driver actions on a disk. A read-only image or an image under an overlay never
 /// changes. The size of an image and the bytes after its last complete sector never change either.
-/// The overlay remains valid.
+/// The overlay remains valid. If the driver sends only valid requests, the disk has the content
+/// that the driver has written, also after a restart.
 pub fn block(data: &[u8]) {
     run(data, &TestDirectory::new("fuzz"), PageCache::Used);
 }
@@ -154,6 +161,23 @@ pub fn direct_block(data: &[u8]) {
     run(data, &directory, PageCache::Bypassed);
 }
 
+impl Model {
+    /// Returns the initial content of the disk.
+    fn of(writable: Writable) -> Self {
+        let mut sectors = vec![Some(vec![CONTENT; 512]); SECTORS_SIZE / 512];
+        if writable == Writable::Overlay {
+            // The image can have a part of the first added sector.
+            sectors.push(None);
+            let all = usize::try_from(SECTOR_COUNT + ADDED_SECTORS).unwrap();
+            sectors.resize(all, Some(vec![0; 512]));
+        }
+        Self {
+            sectors,
+            is_writable: writable != Writable::Nothing,
+        }
+    }
+}
+
 /// Runs arbitrary driver actions on a disk with files in this directory.
 fn run(data: &[u8], directory: &TestDirectory, page_cache: PageCache) {
     let input = &mut Unstructured::new(data);
@@ -163,6 +187,8 @@ fn run(data: &[u8], directory: &TestDirectory, page_cache: PageCache) {
     let Ok((has_several_queues, method)) = <(bool, u8)>::arbitrary(input) else {
         return;
     };
+    // One byte selects the I/O method and the driver.
+    let is_valid_driver = method >= 128;
     let method = match method % 3 {
         0 => IoMethod::IoUring,
         1 => IoMethod::SynchronousWrites,
@@ -182,7 +208,7 @@ fn run(data: &[u8], directory: &TestDirectory, page_cache: PageCache) {
     };
     let overlay = directory.join("overlay");
     // The disk is larger than its image.
-    let overlaid_size = ByteSize::from_bytes((SECTOR_COUNT + 16) * 512);
+    let overlaid_size = ByteSize::from_bytes((SECTOR_COUNT + ADDED_SECTORS) * 512);
     let open = |when_new| {
         let image = Image::open_with(&image, access, page_cache).unwrap();
         let disk = Disk::from_image(image, "fuzz").unwrap();
@@ -199,8 +225,18 @@ fn run(data: &[u8], directory: &TestDirectory, page_cache: PageCache) {
     // One worker serves all queues, so that the order of their operations is reproducible.
     let queues = vec![Arc::clone(&worker); if has_several_queues { 3 } else { 1 }];
     let rings = Arc::new(RingSupply::until_confinement());
-    let device = Block::new(queues, disk, method, rings, RateLimits::default()).unwrap();
-    device_session::run(device, &worker, &mut (), disk_request, input);
+    let start = |disk| {
+        let rings = Arc::clone(&rings);
+        Block::new(queues.clone(), disk, method, rings, RateLimits::default()).unwrap()
+    };
+    if is_valid_driver {
+        let mut model = Model::of(writable);
+        model::run(start(disk), &worker, &mut model, input);
+        // The next process must find the same content.
+        model::check(start(open(WhenNew::Refuse)), &worker, &mut model);
+    } else {
+        device_session::run(start(disk), &worker, &mut (), disk_request, input);
+    }
 
     let content = fs::read(&image).unwrap();
     assert_eq!(content.len(), size);

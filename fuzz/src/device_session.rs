@@ -294,7 +294,7 @@ impl<D: Device, H: HostSide<D>> Session<'_, D, H> {
 }
 
 /// Returns the addresses and lengths of the buffers for this many bytes. No buffer is empty.
-fn buffers(start: u64, size: u64, cuts: [u64; 2]) -> Vec<(u64, u64)> {
+pub(crate) fn buffers(start: u64, size: u64, cuts: [u64; 2]) -> Vec<(u64, u64)> {
     let mut buffers = Vec::new();
     let mut position = start;
     let mut rest = size;
