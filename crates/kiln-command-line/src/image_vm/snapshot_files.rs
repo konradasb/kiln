@@ -98,8 +98,9 @@ impl RestoredFiles {
                 ));
             });
             initramfs = content.ok();
-            is_needed |= initramfs.is_some();
             overrides.boot.initramfs = Some(files.initramfs());
+            // Even without content: the file of an earlier VM with this name must not remain.
+            is_needed = true;
         }
         Ok(is_needed.then_some(Self { files, initramfs }))
     }
@@ -344,7 +345,7 @@ mod tests {
     #[test]
     fn a_disk_outside_the_snapshot_keeps_its_overlay() {
         let mut overrides = SpecOverrides::default();
-        assert!(plan(&[], None, &mut overrides).is_none());
+        plan(&[], None, &mut overrides);
         assert!(overrides.disks.is_empty());
     }
 
@@ -364,6 +365,9 @@ mod tests {
         // A later start must not find it either.
         let own = VmFiles::of(image::store_of_user().unwrap(), "web2");
         assert_eq!(overrides.boot.initramfs, Some(own.initramfs()));
+        // This also applies to a VM that needs no other file.
+        let mut overrides = SpecOverrides::default();
+        assert!(plan_from(&spec, &[], Some(&snapshot), &mut overrides).is_some());
     }
 
     #[test]
