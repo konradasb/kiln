@@ -93,16 +93,18 @@ A host that forbids io_uring entirely does not cause this error. Disks then use
   socket left behind by a killed process is not a problem: Kiln replaces it.
 - If something else exists at the path, such as a regular file, Kiln leaves it alone.
 - The directory must exist, and the user that runs Kiln must have write access to it.
-- The path can be at most 107 bytes long. This is a limit of Unix sockets.
+- The path can be at most 100 bytes long on Linux, and 98 bytes on macOS. Unix sockets have a limit
+  of 108 and 104 bytes, and Kiln first creates the socket under a longer temporary name.
 
 ## KILN-E0107
 
 **The VM directory cannot be used**
 
-Kiln keeps a directory for each VM in `$XDG_RUNTIME_DIR/kiln`, or in `/run/kiln` if that variable
-is not set. The host refused access to a file there, and the error says which file and why.
+Kiln keeps a directory for each VM in `$XDG_RUNTIME_DIR/kiln`. If that variable is not set, it uses
+`/run/kiln` on Linux, and `~/.local/state/kiln` on macOS. The host refused access to a file there,
+and the error says which file and why.
 
-Only root can use `/run/kiln`. As another user, either log in so that the variable is set, as `ssh`
+On Linux, only root can use `/run/kiln`. As another user, either log in so that the variable is set, as `ssh`
 and most desktops do, or set it to a directory that only you can read. `sudo` and `su` preserve
 neither your environment variables nor your VMs.
 
@@ -293,8 +295,8 @@ logs --follow` uses one of them, and further commands wait. If there are that ma
 them.
 
 Try again. If the problem persists, find the PID, recorded as `process.id` in the file `vm.json` in
-the VM's directory under `$XDG_RUNTIME_DIR/kiln` or `/run/kiln`. Kill the process with `kill -9`,
-then remove the VM with `kiln rm`.
+the VM's directory under the [runtime directory](INTERFACE.md#files). Kill the process with
+`kill -9`, then remove the VM with `kiln rm`.
 
 ## KILN-E0308
 
@@ -503,9 +505,11 @@ Kiln creates a socket at the path given in the spec, through which programs on t
 guest. The host refused. The usual causes are that a file already exists at the path, or that the
 directory does not exist.
 
-A killed VM leaves its socket behind. If no VM is using the socket, delete it.
+A socket left behind by a killed VM is not a problem: Kiln replaces it. If another VM is using the
+socket, choose another path.
 
-The path can be at most 107 bytes long. This is a Linux limit.
+The path can be at most 100 bytes long on Linux, and 98 bytes on macOS, as for the
+[API socket](#kiln-e0106).
 
 ## KILN-E0408
 

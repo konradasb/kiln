@@ -41,6 +41,16 @@ fn a_socket_for_packets_is_replaced_only_after_its_process() {
     assert!(!path.exists());
 }
 
+/// The explanations of `KILN-E0106` and `KILN-E0407` contain this length.
+#[test]
+fn a_path_can_have_the_documented_length() {
+    let max_length = if cfg!(target_os = "macos") { 98 } else { 100 };
+    let mut path = path("long-").into_os_string();
+    let missing = max_length - path.len();
+    path.push("x".repeat(missing));
+    drop(listen(Path::new(&path)).unwrap());
+}
+
 #[test]
 fn only_an_abandoned_socket_is_replaced() {
     let path = path("abandoned");

@@ -223,7 +223,8 @@ kiln stop --force web
 ```
 
 Kiln presses the ACPI power button of all VMs, and then waits for them in parallel. It presses the
-button again each second, because a guest that is still booting ignores it.
+button again each second, because a guest that is still booting ignores it. A paused VM must be
+resumed first, or stopped with --force.
 
 ## kiln pause
 

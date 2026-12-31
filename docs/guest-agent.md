@@ -203,7 +203,8 @@ until the host closes the connection. The refusal reasons are `not-found`, `not-
 other reason as `failed`. If the host closes the connection before that message, the agent
 terminates the command.
 
-A connection's request is one of the following. All fields except `program` are optional:
+A connection's request is one of the following. The optional fields are those of `run`
+except `program`, and `terminal`. A `terminal` needs both of its fields:
 
 ```json
 { "run": { "program": "ls", "arguments": ["-l"], "environment": { "LANG": "C" },

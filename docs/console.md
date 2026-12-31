@@ -16,7 +16,7 @@ $ kiln console web
 | `terminal` | Standard output of the VM process. Standard input goes to the guest | `kiln run`, `kiln serve` |
 | `file` | The file in `path` | Background VMs, with `console.log` in the [runtime directory](INTERFACE.md#files) |
 | `fifo` | The named pipe in `path` | |
-| `none` | Nowhere. Clients can still attach | |
+| `none` | Nowhere. Clients cannot attach | |
 
 The reference lists the [fields of the serial port](vm.schema.json#serial).
 

@@ -32,8 +32,8 @@ extra_arguments = "quiet"          # is added to them
 [cpu]
 count = 2                          # 1 by default
 max = 8                            # limit for changes while the VM runs: hotplug.md. None by default
-performance_counters = false       # hidden by default: they slow booting
-nested_virtualization = false      # lets the guest run VMs: nested-virtualization.md
+performance_counters = false       # hidden by default: they slow booting. Only x86-64
+nested_virtualization = false      # lets the guest run VMs: nested-virtualization.md. Only x86-64
 hyper_v = false                    # the Hyper-V interface of KVM, for Windows. Only x86-64
 profile = { level = "x86-64-v3" }  # CPU features of the guest: cpu-profiles.md. The host's by default
 
@@ -308,6 +308,8 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 - **`stop` is graceful first.** It presses the power button, and kills the VM after `--timeout`. The
   default is `lifecycle.shutdown_timeout_ms` in the spec of the VM, or 10 s. `--force` skips the
   graceful shutdown.
+- **`stop` refuses a paused VM** with `KILN-E0301`, because its guest cannot shut down. Resume the VM
+  first, or use `--force`.
 - **`SIGTERM` is graceful too**, as are `SIGINT` and `SIGHUP`. A process with a running VM presses
   the power button, and exits once the guest has shut down. It kills the VM on a second signal, on
   `SIGQUIT`, or after `lifecycle.shutdown_timeout_ms`. A paused VM is killed at once, because its
@@ -644,8 +646,8 @@ A code never changes its meaning and is never reused. The first two digits ident
 
 ## Files
 
-The runtime directory is `$XDG_RUNTIME_DIR/kiln`, or `/run/kiln` for root and when that variable is
-not set. It contains a directory for each VM:
+The runtime directory is `$XDG_RUNTIME_DIR/kiln`. If that variable is not set, it is `/run/kiln` on
+Linux, and `~/.local/state/kiln` on macOS. It contains a directory for each VM:
 
 | File | What it is |
 |---|---|
@@ -666,7 +668,7 @@ Several commands can use the same VM at the same time. `start`, `fork`, `rm`, `d
 `disk merge` wait for each other, for up to 60 s. Ctrl-C ends a command only once `vm.json` and the
 VM process agree.
 
-The runtime directory is in memory. Each background VM therefore also has a record on the disk,
+On Linux, the runtime directory is in memory. Each background VM therefore also has a record on the disk,
 `vms/NAME/vm.json` in the directory of the images (`KILN_IMAGES`). It contains the spec, the runtime
 directory, the identity of the process and that of the host. After a restart of the host, the first
 command that looks for VMs creates their directories again from the records. Commands with another value of

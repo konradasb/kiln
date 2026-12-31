@@ -190,7 +190,9 @@ A command or a spec that needs one of these features fails with an error that na
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
 - [some options of snapshots](#snapshots);
 - vhost-user devices, disk servers and PCI devices of the host;
-- disks with direct I/O, reserved huge pages, and jails.
+- disks with direct I/O, reserved huge pages, and jails;
+- [CPU profiles](cpu-profiles.md), [nested virtualization](nested-virtualization.md) and the
+  [debugger](debugging.md) for the kernel of the guest, `kiln debug`.
 
 Decision [0261](decisions/0261-hypervisor-independent-core.md) explains the reasons.
 
@@ -205,6 +207,8 @@ with a jail: see [VMs on macOS](threat-model.md#vms-on-macos).
 
 ## Differences
 
+- **The runtime directory is `~/.local/state/kiln`,** unless `XDG_RUNTIME_DIR` is set. It contains the
+  [files of each VM](INTERFACE.md#files), and remains after a restart of the Mac.
 - **The clock of a guest is late after the Mac has slept,** because the counter of the guest stops
   meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because
   it only corrects the clock after a jump of the counter. To set the clock from the real-time clock
