@@ -10,6 +10,7 @@ use kiln_trace::{enter, try_in_span};
 
 use super::panic_reaction::PanicReaction;
 use super::{Action, ActionError, Phase, Stop, StopReason, Vm, VmState};
+use crate::machine::PowerOff;
 use crate::vcpus::PAUSE_TIMEOUT;
 use crate::{MachineError, PausedMachine};
 
@@ -206,12 +207,12 @@ impl Vm {
                     Ok(())
                 };
                 // The machine is powered off after an error too, because this writes the disks.
-                let (stopped, written) = machine.turn_off()?;
+                let PowerOff { machine, written } = machine.turn_off();
                 if let Err(error) = written {
                     log::error!("{error}");
                     stop.error.get_or_insert(error);
                 }
-                detached.map(|()| stopped)
+                detached.and(machine)
             });
             stopped
                 .inspect_err(|error| log::warn!("the VM cannot be started again: {error}"))

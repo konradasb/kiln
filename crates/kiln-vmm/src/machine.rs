@@ -127,6 +127,16 @@ pub struct RunningMachine {
     parts: Parts,
 }
 
+/// The result of [`PausedMachine::turn_off`].
+#[must_use = "the last writes of the guest may be lost"]
+pub(crate) struct PowerOff {
+    /// The machine, or the reason why it was dropped: a device did not come to rest, or another
+    /// process did not release the guest memory.
+    pub(crate) machine: Result<StoppedMachine, MachineError>,
+    /// The result of the last writes to the overlays of all disks without outstanding requests.
+    pub(crate) written: Result<(), MachineError>,
+}
+
 /// A machine that is powered off. It keeps its files and devices, so that a confined thread, which
 /// cannot open files, can start it again. It uses no guest memory.
 #[derive(Debug)]
@@ -217,34 +227,35 @@ impl PausedMachine {
     /// Fails if a device does not come to rest, or if the boot files can no longer be read. The
     /// machine is dropped in these cases, like in [`Self::turn_off`].
     pub(crate) fn restart(mut self) -> Result<Self, MachineError> {
-        self.parts.reset_or_rescue()?;
+        let reset = self.parts.reset();
+        reset.inspect_err(|_| self.parts.rescue_disks(RESCUE_DEADLINE))?;
         let released = self.parts.io_devices.release_memory(&self.parts.spec);
         released.inspect_err(|_| self.parts.rescue_disks(RESCUE_DEADLINE))?;
         self.parts.boot(self.vcpus)
     }
 
     /// Powers the machine off. When this method returns, all output of the guest has been written,
-    /// and all its disk writes have reached the host, unless the second value is an error.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a device does not come to rest. The machine is dropped in this case, after the
-    /// writes of the guest have reached the overlays of the other disks.
-    pub(crate) fn turn_off(
-        mut self,
-    ) -> Result<(StoppedMachine, Result<(), MachineError>), MachineError> {
+    /// and all its disk writes have reached the host, unless the result contains an error.
+    pub(crate) fn turn_off(mut self) -> PowerOff {
         if let Some(console) = &mut self.parts.console {
             console.stop();
         }
-        self.parts.reset_or_rescue()?;
+        if let Err(error) = self.parts.reset() {
+            return PowerOff {
+                written: self.parts.try_rescue_disks(RESCUE_DEADLINE),
+                machine: Err(error),
+            };
+        }
         let written = self.parts.write_disks();
-        self.parts.io_devices.release_memory(&self.parts.spec)?;
-        self.parts.loader.clear_memory();
-        let machine = StoppedMachine {
-            vcpus: self.vcpus,
-            parts: self.parts,
-        };
-        Ok((machine, written))
+        let released = self.parts.io_devices.release_memory(&self.parts.spec);
+        let machine = released.map(|()| {
+            self.parts.loader.clear_memory();
+            StoppedMachine {
+                vcpus: self.vcpus,
+                parts: self.parts,
+            }
+        });
+        PowerOff { machine, written }
     }
 
     /// Starts the remaining work of a boot in other threads, without waiting for them. These

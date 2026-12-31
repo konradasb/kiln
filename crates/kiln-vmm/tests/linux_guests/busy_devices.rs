@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -17,16 +18,18 @@ use kiln_error_codes::ErrorCode;
 use kiln_snapshot::MEMORY_FILE;
 use kiln_spec::{DiskSpec, NetworkSpec, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
-use kiln_vmm::{Action, PausedMachine, Vm, VmState};
+use kiln_vmm::{Action, MachineError, PausedMachine, Vm, VmState};
 
 #[cfg(target_arch = "x86_64")]
 use crate::confined_vm::wait_for;
 #[cfg(target_arch = "x86_64")]
 use crate::hotplug::{self, LIST_DISKS, NO_DISKS, disk_with, hotplug_spec, only_image};
 use crate::machine::spec_with_root;
-use crate::network_block_device::NetworkBlockDevice;
+use crate::network_block_device::{NetworkBlockDevice, Served};
 use crate::network_namespace::enter_with_tap;
-use crate::overlays::{READ, empty_disk, serving, start, write};
+use crate::overlays::{
+    READ, empty_disk, prepare_full_storage, serving, start, with_full_storage, write,
+};
 use crate::own_process::has_run_alone;
 use crate::restore::moved;
 use crate::scratch_file::ScratchFile;
@@ -237,6 +240,25 @@ fn a_vm_continues_if_its_storage_does_not_respond_in_time() {
     assert_eq!(ask(&socket, read), "KILN\nexit 0\n");
 }
 
+/// Kills a VM whose third disk has a flush without a response.
+fn kill_with_stuck_disk(vm: &mut Vm, served: &Mutex<Served>, socket: &Path) {
+    thread::scope(|scope| {
+        let (sender, is_stuck) = channel();
+        // The kernel ends the threads of the disk only after the last response.
+        scope.spawn(move || {
+            let _stuck = served.lock().unwrap();
+            sender.send(()).unwrap();
+            thread::sleep(Duration::from_secs(9));
+        });
+        is_stuck.recv().unwrap();
+        let flush = "(echo KILN | dd of=/dev/vdc bs=512 conv=fsync,sync) \
+            </dev/null >/dev/null 2>&1 &";
+        ask(socket, flush);
+        ask(socket, "sleep 0.3");
+        vm.kill();
+    });
+}
+
 /// The guest does not flush its write, so only Kiln knows where the overlay contains it.
 #[test]
 #[ignore = "needs a lab host"]
@@ -257,27 +279,39 @@ fn a_stuck_disk_does_not_affect_the_overlay_of_another_disk() {
     let written = ask(socket.path(), &write("written"));
     assert!(written.ends_with("exit 0\n"), "{written}");
 
-    thread::scope(|scope| {
-        let (sender, is_stuck) = channel();
-        // The kernel ends the threads of the disk only after the last response.
-        scope.spawn(move || {
-            let _stuck = served.lock().unwrap();
-            sender.send(()).unwrap();
-            thread::sleep(Duration::from_secs(9));
-        });
-        is_stuck.recv().unwrap();
-        let flush = "(echo KILN | dd of=/dev/vdc bs=512 conv=fsync,sync) \
-            </dev/null >/dev/null 2>&1 &";
-        ask(socket.path(), flush);
-        ask(socket.path(), "sleep 0.3");
-        vm.kill();
-    });
+    kill_with_stuck_disk(&mut vm, &served, socket.path());
     // The machine was dropped because of the stuck disk.
     vm.act(Action::Start).unwrap_err();
     drop(vm);
 
     let _vm = start(spec);
     assert_eq!(ask(socket.path(), READ), "written\nexit 0\n");
+    mem::forget(storage);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_stop_reports_lost_writes_beside_a_stuck_disk() {
+    // A dropped machine leaves its stuck disk open until the end of the process.
+    if has_run_alone() {
+        return;
+    }
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(1 << 20, 1 << 20);
+    let base = empty_disk("lost-stuck-base");
+    let [overlay, socket] = ["lost-stuck-overlay", "lost-stuck-socket"].map(ScratchFile::new);
+    let mut spec = serving(base.path(), overlay.path(), socket.path());
+    spec.disks.push(DiskSpec::new(NetworkBlockDevice::path()));
+    prepare_full_storage();
+    let mut vm = start(spec);
+    let written = ask(socket.path(), &write("written"));
+    assert!(written.ends_with("exit 0\n"), "{written}");
+    with_full_storage(|| kill_with_stuck_disk(&mut vm, &served, socket.path()));
+    let error = vm.stop_cause().unwrap().error.as_ref().unwrap();
+    assert!(
+        matches!(error, MachineError::LastWritesLost { .. }),
+        "{error}"
+    );
     mem::forget(storage);
 }
 

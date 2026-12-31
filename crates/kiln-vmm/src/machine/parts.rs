@@ -245,13 +245,6 @@ impl Parts {
         Ok(())
     }
 
-    /// Like [`Self::reset`], but writes the data of the guest to the overlays after an error. The
-    /// machine is then dropped.
-    pub(super) fn reset_or_rescue(&mut self) -> Result<(), MachineError> {
-        let reset = self.reset();
-        reset.inspect_err(|_| self.rescue_disks(RESCUE_DEADLINE))
-    }
-
     /// Writes all data of the guest to the overlays, including data that the guest has not flushed.
     /// The devices must be at rest. This method waits for the completion.
     ///
@@ -294,8 +287,16 @@ impl Parts {
     /// The devices have the time `limit` to complete their requests. A disk that needs longer keeps
     /// only the data that the guest has flushed. The other disks do not depend on this disk.
     pub(super) fn rescue_disks(&mut self, limit: Duration) {
+        if let Err(error) = self.try_rescue_disks(limit) {
+            log::warn!("cannot write the last data of the guest to its overlays: {error}");
+        }
+    }
+
+    /// Like [`Self::rescue_disks`], but returns the error of the host for a disk without
+    /// outstanding requests.
+    pub(super) fn try_rescue_disks(&mut self, limit: Duration) -> Result<(), MachineError> {
         if self.spec.disks.iter().all(|disk| disk.overlay.is_none()) {
-            return;
+            return Ok(());
         }
         self.board.abandon_requests();
         // The end of a stuck device can take long, so the disks are written before the devices end.
@@ -306,9 +307,7 @@ impl Parts {
             .filter(|(_, (_, result))| result.is_err())
             .map(|(position, _)| position)
             .collect();
-        if let Err(error) = self.write_disks_except(&stuck) {
-            log::warn!("cannot write the last data of the guest to its overlays: {error}");
-        }
+        self.write_disks_except(&stuck)
     }
 
     /// Loads the boot files again, and sets the vCPUs to the entry point.

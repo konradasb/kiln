@@ -106,28 +106,38 @@ fn a_stopped_vm_has_a_complete_overlay() {
     assert_eq!(fs::read(base.path()).unwrap(), vec![0; 1 << 20]);
 }
 
-#[test]
-#[ignore = "needs a lab host"]
-fn a_stop_reports_lost_writes() {
-    if has_run_alone() {
-        return;
-    }
-    // The threads of the VM inherit this. The signal would end the process.
+/// Prepares this process for [`with_full_storage`]. This must precede the start of the VM, whose
+/// threads inherit the blocked signal. The signal would end the process.
+pub(crate) fn prepare_full_storage() {
     block_signal(Signal::XFSZ.as_raw()).unwrap();
-    let base = empty_disk("lost-base");
-    let [overlay, socket] = ["lost-overlay", "lost-socket"].map(ScratchFile::new);
-    let mut vm = start(serving(base.path(), overlay.path(), socket.path()));
-    let written = ask(socket.path(), &write("written"));
-    assert!(written.ends_with("exit 0\n"), "{written}");
-    // No file can grow, as on a full disk.
+}
+
+/// Performs an operation while no file of this process can grow, as on a full disk. The calling
+/// test must have started with [`has_run_alone`].
+pub(crate) fn with_full_storage(operation: impl FnOnce()) {
     let limit = getrlimit(Resource::Fsize);
     let full = Rlimit {
         current: Some(0),
         ..limit
     };
     setrlimit(Resource::Fsize, full).unwrap();
-    vm.kill();
+    operation();
     setrlimit(Resource::Fsize, limit).unwrap();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_stop_reports_lost_writes() {
+    if has_run_alone() {
+        return;
+    }
+    prepare_full_storage();
+    let base = empty_disk("lost-base");
+    let [overlay, socket] = ["lost-overlay", "lost-socket"].map(ScratchFile::new);
+    let mut vm = start(serving(base.path(), overlay.path(), socket.path()));
+    let written = ask(socket.path(), &write("written"));
+    assert!(written.ends_with("exit 0\n"), "{written}");
+    with_full_storage(|| vm.kill());
     let stop = vm.stop_cause().unwrap();
     assert_eq!(stop.reason, StopReason::Killed);
     let error = stop.error.as_ref().unwrap();
