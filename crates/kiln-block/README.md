@@ -309,7 +309,8 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 
 | File | Contents |
 |---|---|
-| `lib.rs` | The device: fork, snapshot and resize |
+| `lib.rs` | The device: its queues, registers, rate limits and size |
+| `device_overlay.rs` | The overlay of the device in forks, snapshots and migrations |
 | `configuration.rs` | The features and the configuration registers |
 | `task.rs`, `task/served_queue.rs` | The task that serves a queue, and the queue with its requests in flight |
 | `fetching.rs` | Reads that wait for a disk server |

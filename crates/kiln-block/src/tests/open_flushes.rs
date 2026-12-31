@@ -12,6 +12,7 @@ use super::*;
 use crate::overlaid::Next;
 use crate::overlay_file::OverlayFile;
 use crate::request::{Demand, Request, Status};
+use crate::settling::settling;
 
 /// The time for a stop that does not wait for the storage.
 const SHORT: Duration = Duration::from_secs(1);
