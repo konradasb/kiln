@@ -171,7 +171,7 @@ type Change = fn(TestResponse) -> TestResponse;
 fn a_failed_pull_leaves_no_files() {
     let image = Arc::new(image("one"));
     let responses: [(Change, i32, &str); 4] = [
-        (|_| TestResponse::new(404, ""), 4, "KILN-E1101"),
+        (|_| TestResponse::new(404, ""), 1, "KILN-E1111"),
         (|_| TestResponse::new(429, ""), 1, "KILN-E1109"),
         (|_| TestResponse::new(418, ""), 1, "KILN-E1111"),
         (
@@ -197,6 +197,8 @@ fn a_failed_pull_leaves_no_files() {
         let name = format!("{}/app:1", registry.host());
         user.expect_failure(&["pull", &name], exit_code, code);
         assert_eq!(user.files(), [""; 0]);
+        let missing = format!("{}/app:2", registry.host());
+        user.expect_failure(&["pull", &missing], 4, "KILN-E1101");
     }
     let user = User::new();
     user.expect_failure(&["pull", "127.0.0.1:1/app"], 1, "KILN-E1110");
