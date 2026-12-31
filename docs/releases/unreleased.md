@@ -1048,3 +1048,4 @@ the release page on GitHub shows this text.
   `kiln metrics` by 30 s.
 - `kiln run -e NAME` fails if the value of this variable on the host is not UTF-8. Before, the guest
   received no variable, without a message.
+- Layers of images in the original tar format can contain directories with paths of more than 100 bytes.

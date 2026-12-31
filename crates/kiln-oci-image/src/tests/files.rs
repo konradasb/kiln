@@ -317,6 +317,28 @@ fn a_long_path_has_its_start_in_another_field() {
     }
 }
 
+/// The original format marks a directory only by the end of its path, which can be in an extended
+/// header. The header itself then contains the first 100 bytes.
+#[test]
+fn an_old_entry_with_a_long_path_has_the_right_type() {
+    let directory = format!("{}/", "d".repeat(120));
+    let inside = format!("{directory}file");
+    let file = format!("{}/file", "e".repeat(99));
+    let old = |path| Header {
+        path,
+        kind: 0,
+        ..Header::default()
+    };
+    let archive = layer(&[
+        (old(directory.as_bytes()), b""),
+        (old(inside.as_bytes()), b"inside"),
+        (old(file.as_bytes()), b"content"),
+    ]);
+    let files = convert(&[archive]).unwrap();
+    assert_eq!(content(&files[&inside]), b"inside");
+    assert_eq!(content(&files[&file]), b"content");
+}
+
 /// Otherwise, the memory for one file would have no limit.
 #[test]
 fn a_pax_header_replaces_an_earlier_one() {

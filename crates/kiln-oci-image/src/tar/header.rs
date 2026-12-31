@@ -5,7 +5,7 @@ use zerocopy::{FromBytes, Immutable, KnownLayout, Unaligned};
 use super::{BLOCK_SIZE, Block, TarError};
 
 /// Type: a file, in the original format of Unix 7.
-const OLD_FILE: u8 = 0;
+pub(super) const OLD_FILE: u8 = 0;
 
 /// Type: a file.
 pub(super) const FILE: u8 = b'0';
@@ -146,9 +146,7 @@ impl Header {
             b'L' => HeaderKind::LongPath,
             b'K' => HeaderKind::LongTarget,
             b'V' => HeaderKind::VolumeLabel,
-            // The original format has no type for directories.
-            OLD_FILE if text(&self.fields.name).ends_with(b"/") => HeaderKind::Entry(DIRECTORY),
-            OLD_FILE | CONTIGUOUS_FILE => HeaderKind::Entry(FILE),
+            CONTIGUOUS_FILE => HeaderKind::Entry(FILE),
             kind => HeaderKind::Entry(kind),
         }
     }
@@ -214,6 +212,15 @@ impl Header {
     pub(super) fn device(&self) -> Result<(u32, u32), TarError> {
         let major = id(&self.fields.major, "devmajor")?;
         Ok((major, id(&self.fields.minor, "devminor")?))
+    }
+}
+
+/// Returns the type of an entry in the original format, which marks a directory only by its path.
+pub(super) fn type_of_old_file(path: &[u8]) -> u8 {
+    if path.ends_with(b"/") {
+        DIRECTORY
+    } else {
+        FILE
     }
 }
 

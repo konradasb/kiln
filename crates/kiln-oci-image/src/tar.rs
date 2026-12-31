@@ -195,6 +195,12 @@ impl<R: Skip> TarReader<R> {
         records: PaxRecords,
         (long_path, long_target): (Option<Vec<u8>>, Option<Vec<u8>>),
     ) -> Result<Entry, TarError> {
+        let kind = if kind == header::OLD_FILE {
+            let path = long_path.as_ref().or(records.path.as_ref()).cloned();
+            header::type_of_old_file(&path.unwrap_or_else(|| header.path()))
+        } else {
+            kind
+        };
         let stored_size = match records.size {
             Some(size) => size,
             None => header.size()?,
