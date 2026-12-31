@@ -163,6 +163,66 @@ fn the_name_selects_an_image() {
     assert_eq!(*found.digest(), first);
 }
 
+/// `skopeo copy` with the tag of an earlier image keeps the earlier one, without its name.
+#[test]
+fn a_replaced_image_in_a_layout_is_another_image() {
+    let mut store = image("old");
+    let manifest = store.manifest.clone();
+    let old = store.add(&manifest);
+    let other = image("new");
+    store.blobs.extend(other.blobs);
+    let new = store.add(&other.manifest);
+    let find = |manifests: &[String], selection| {
+        let found = Image::from_index(&index(manifests), &store, &selection)?;
+        let names = found.names().iter().map(ToString::to_string);
+        Ok((*found.digest(), names.collect::<Vec<_>>()))
+    };
+    let both = [
+        descriptor(MANIFEST, old, ""),
+        descriptor(MANIFEST, new, &name("app:1")),
+    ];
+    let error: ImageError = find(&both, Selection::default()).unwrap_err();
+    let ImageError::SeveralImages(available) = error else {
+        panic!("{error}");
+    };
+    assert_eq!(available, ["app:1".to_owned(), old.to_string()]);
+    let app = vec!["docker.io/library/app:1".to_owned()];
+    assert_eq!(find(&both, named("app:1")).unwrap(), (new, app.clone()));
+    // An image without a name can be selected too.
+    assert_eq!(find(&both, named(&available[1])).unwrap(), (old, vec![]));
+
+    // These are the platforms of one image.
+    let platforms = [
+        descriptor(MANIFEST, old, &platform(OTHER, "")),
+        descriptor(MANIFEST, new, &platform(Architecture::HOST, "")),
+    ];
+    assert_eq!(find(&platforms, Selection::default()).unwrap().0, new);
+}
+
+#[test]
+fn a_tag_of_several_images_selects_none() {
+    let mut store = image("old");
+    let manifest = store.manifest.clone();
+    let old = store.add(&manifest);
+    let other = image("new");
+    store.blobs.extend(other.blobs);
+    let new = store.add(&other.manifest);
+    let tagged = |name: &str| {
+        format!(
+            r#","annotations":{{"io.containerd.image.name":"{name}","org.opencontainers.image.ref.name":"1"}}"#
+        )
+    };
+    let start = index(&[
+        descriptor(MANIFEST, old, &tagged("old:1")),
+        descriptor(MANIFEST, new, &tagged("new:1")),
+    ]);
+    let error = Image::from_index(&start, &store, &named("1")).unwrap_err();
+    assert!(
+        matches!(&error, ImageError::SeveralImages(names) if *names == ["new:1", "old:1"]),
+        "{error}"
+    );
+}
+
 #[test]
 fn an_index_that_contains_itself_is_refused() {
     let mut store = MemoryImage::default();

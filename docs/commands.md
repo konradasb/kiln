@@ -1329,7 +1329,7 @@ kiln image import [OPTIONS] <SOURCE>
 | Option | Description |
 |---|---|
 | `--name <NAME>` | Name for the image, in place of the names in the source. |
-| `--select <NAME>` | Name of the image to import, if the source contains several. |
+| `--select <NAME>` | Name or digest of the image to import, if the source contains several. |
 
 ```sh
 kiln image import image.tar

@@ -1,5 +1,7 @@
 //! An image: its configuration, and the digests of its layers.
 
+mod selection;
+
 use std::collections::BTreeMap;
 
 use kiln_units::ByteSize;
@@ -10,36 +12,20 @@ use crate::architecture::Architecture;
 use crate::blob_source::{self, BlobSource, read_document};
 use crate::digest::Digest;
 use crate::documents::{
-    ConfigurationDocument, Descriptor, Index, Manifest, MediaType, Platform, ProcessDocument,
+    ConfigurationDocument, Index, Manifest, MediaType, Platform, ProcessDocument,
 };
 use crate::error::ImageError;
 use crate::limits::MAX_LAYERS;
 use crate::reference::ImageReference;
+pub use selection::Selection;
+use selection::{check_only_image, display, references, select_name};
+pub(crate) use selection::{is_same_name, select_platform};
 
 /// The maximum number of indexes between a layout and a manifest. Docker writes two.
 const MAX_INDEX_DEPTH: usize = 4;
 
 /// The operating system of all guests.
 const OPERATING_SYSTEM: &str = "linux";
-
-/// The image that a user wants from a set of images.
-#[derive(Clone, Debug)]
-pub struct Selection {
-    /// The name, such as `docker.io/library/alpine:latest`. Without it, there must be only one
-    /// image.
-    pub name: Option<String>,
-    /// The processor architecture.
-    pub architecture: Architecture,
-}
-
-impl Default for Selection {
-    fn default() -> Self {
-        Self {
-            name: None,
-            architecture: Architecture::HOST,
-        }
-    }
-}
 
 /// The settings with which the author of an image wants its program to run.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -141,11 +127,9 @@ impl Image {
         let mut candidates = index.manifests;
         candidates.retain(|manifest| !manifest.is_attestation());
         let selected = select_name(candidates, selection)?;
-        let references = selected.iter().filter_map(Descriptor::reference);
-        let mut names: Vec<_> = references.collect();
-        names.sort();
-        names.dedup();
-        let mut descriptor = select_platform(selected, selection.architecture)?;
+        let mut descriptor = select_platform(selected.clone(), selection.architecture)?;
+        check_only_image(&selected, &descriptor, selection.architecture)?;
+        let names = references(&selected, &descriptor);
         let mut origins = Vec::new();
         for _ in 0..MAX_INDEX_DEPTH {
             match descriptor.kind() {
@@ -332,105 +316,4 @@ pub(crate) fn parse<T: DeserializeOwned>(
     document: &'static str,
 ) -> Result<T, ImageError> {
     serde_json::from_slice(content).map_err(|source| ImageError::Document { document, source })
-}
-
-/// Returns whether two texts are the same name of an image, possibly in a short and a complete
-/// form.
-pub(crate) fn is_same_name(one: &str, other: &str) -> bool {
-    let parse = |text: &str| text.parse::<ImageReference>().ok();
-    one == other || parse(one).is_some_and(|one| Some(one) == parse(other))
-}
-
-/// Returns the manifests with the selected name, or all if there is only one image.
-fn select_name(
-    mut manifests: Vec<Descriptor>,
-    selection: &Selection,
-) -> Result<Vec<Descriptor>, ImageError> {
-    let mut available: Vec<_> = manifests
-        .iter()
-        .filter_map(|manifest| manifest.names().next())
-        .map(|name| name.escape_debug().to_string())
-        .collect();
-    available.sort();
-    available.dedup();
-    if let Some(name) = &selection.name {
-        manifests.retain(|manifest| manifest.names().any(|other| is_same_name(other, name)));
-        if manifests.is_empty() {
-            return Err(ImageError::NoSuchImage {
-                name: name.clone(),
-                available,
-            });
-        }
-        return Ok(manifests);
-    }
-    // The manifests can be the platforms of one image, or an image with several names.
-    let is_one_image = available.len() <= 1
-        || manifests
-            .iter()
-            .all(|manifest| Some(manifest.digest) == manifests.first().map(|first| first.digest));
-    if !is_one_image {
-        return Err(ImageError::SeveralImages(available));
-    }
-    if manifests.is_empty() {
-        return Err(ImageError::NoImage);
-    }
-    Ok(manifests)
-}
-
-/// Returns the manifest for an architecture.
-pub(crate) fn select_platform(
-    manifests: Vec<Descriptor>,
-    architecture: Architecture,
-) -> Result<Descriptor, ImageError> {
-    let platforms = manifests
-        .iter()
-        .filter(|manifest| !manifest.is_attestation());
-    let available = platforms.filter_map(|manifest| manifest.platform.as_ref().map(display));
-    let available = available.collect();
-    // The best manifest is the first one with the lowest rank.
-    let ranked = manifests.into_iter().filter_map(|manifest| {
-        let rank = rank(&manifest, architecture)?;
-        Some((rank, manifest))
-    });
-    ranked
-        .min_by_key(|(rank, _)| *rank)
-        .map(|(_, manifest)| manifest)
-        .ok_or(ImageError::Platform {
-            architecture,
-            available,
-        })
-}
-
-/// Returns how well a manifest fits, from 0 for the best, or nothing if it does not.
-fn rank(manifest: &Descriptor, architecture: Architecture) -> Option<u8> {
-    if manifest.is_attestation() {
-        return None;
-    }
-    let Some(platform) = &manifest.platform else {
-        // The configuration contains the platform too, and is checked later.
-        return Some(2);
-    };
-    if platform.architecture != architecture.name() || platform.os != OPERATING_SYSTEM {
-        return None;
-    }
-    // A variant can require features that the host lacks, such as AVX-512 for `v4`.
-    let basic = match architecture {
-        Architecture::Amd64 => "v1",
-        Architecture::Arm64 => "v8",
-    };
-    match platform.variant.as_deref() {
-        None | Some("") => Some(0),
-        Some(variant) if variant == basic => Some(0),
-        Some(_) => Some(1),
-    }
-}
-
-/// Returns a platform as text, such as `linux/arm64/v8`.
-fn display(platform: &Platform) -> String {
-    let mut text = format!("{}/{}", platform.os, platform.architecture);
-    if let Some(variant) = &platform.variant {
-        text.push('/');
-        text.push_str(variant);
-    }
-    text.escape_debug().to_string()
 }

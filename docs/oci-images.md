@@ -132,7 +132,9 @@ skopeo copy docker://alpine oci:layout:alpine
 kiln run ./layout
 ```
 
-If a file contains several images, `kiln image import --select NAME` chooses one of them.
+If a file contains several images, `kiln image import --select NAME` chooses one of them. A second
+`skopeo copy` to the same tag keeps the replaced image in the layout without a name. Remove the
+layout first, or import the new image with `--select`.
 
 ## Stored images
 

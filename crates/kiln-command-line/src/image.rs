@@ -82,7 +82,7 @@ struct Import {
     /// Name for the image, in place of the names in the source.
     #[arg(long)]
     name: Option<ImageReference>,
-    /// Name of the image to import, if the source contains several.
+    /// Name or digest of the image to import, if the source contains several.
     #[arg(long, value_name = "NAME")]
     select: Option<String>,
 }

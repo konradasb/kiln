@@ -974,3 +974,9 @@ the release page on GitHub shows this text.
 - Go, Python and TypeScript SDK: the start of a process in a jail fails at once if the path of its
   socket on the host exceeds the limit of the system. Previously, the SDKs killed the process after
   10 s.
+- `kiln run` and `kiln image import` refuse an OCI layout with several images that fit the host, unless
+  `--select` names one. After a second `skopeo copy` to the same tag, they used the replaced image
+  without a notice. `--select` also accepts a digest.
+- A program starts in a working directory that its user cannot enter, as with Docker. Many images
+  combine `/root` with another user. Previously, the program did not start.
+- Files in image layers have their complete paths if the tar header has an unusual version.
