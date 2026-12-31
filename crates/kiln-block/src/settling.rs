@@ -55,7 +55,7 @@ impl Settling {
     /// # Errors
     ///
     /// Fails if the layer will never be durable.
-    pub(crate) fn wait(&self, is_wanted: impl Fn() -> bool) -> io::Result<bool> {
+    pub(crate) fn wait(&self, mut is_wanted: impl FnMut() -> bool) -> io::Result<bool> {
         while is_wanted() {
             match self.look(INTERVAL) {
                 Settlement::Pending => {}

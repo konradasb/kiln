@@ -196,12 +196,17 @@ impl LiveCopy {
     fn begin_pass(&mut self, parts: &Parts, pages: PassPages) {
         self.pass_count = self.pass_count.saturating_add(1);
         let overlays = self.overlays.begin_pass();
+        let other_disks = match &*self.target {
+            SnapshotTarget::Migration(_) => parts.other_disks(&self.target),
+            _ => Vec::new(),
+        };
         parts.loader.copy_memory(MemoryPass {
             id: self.id,
             target: Arc::clone(&self.target),
             memory: parts.board.memory().clone(),
             pages,
             overlays,
+            other_disks,
             is_wanted: Arc::clone(&self.is_wanted),
         });
     }

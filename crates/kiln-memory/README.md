@@ -236,7 +236,7 @@ memory copy.
 | `write_back.rs` | the early write of a small file to the disk |
 | `data_search.rs` | the search for data in the sparse files of a chain of snapshots |
 | `joined_parts.rs` | fewer disk requests for a file with many small parts |
-| `joint_sync.rs` | the sync of two files with one flush |
+| `joint_sync.rs` | syncs in the background, and of two files with one flush |
 
 ## Tests
 

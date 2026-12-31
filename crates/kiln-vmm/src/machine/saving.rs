@@ -169,7 +169,7 @@ impl RestingMachine {
         let disks = if target.is_dump() {
             Vec::new()
         } else {
-            contents.other_disks = self.pmem_writers();
+            contents.other_disks = self.parts.other_disks(&target);
             self.add_disks(&target, &mut contents)?
         };
         let job = SnapshotJob::new(id, target, contents, is_wanted);
@@ -193,7 +193,7 @@ impl RestingMachine {
         Ok((memory.clone(), MemoryView::Shared))
     }
 
-    /// Adds the disks of the target to the contents, and the writers of the other disks.
+    /// Adds the disks of the target to the contents.
     fn add_disks(
         &self,
         target: &SnapshotTarget,
@@ -218,10 +218,6 @@ impl RestingMachine {
                 return Ok(None);
             }
             if !target.has_disk(spec) {
-                contents.other_disks.push(OtherDisk {
-                    name: format!("disk `{id}`"),
-                    writer: disk.disk_writer(),
-                });
                 return Ok(None);
             }
             let copy = disk.disk_copy(basis);
@@ -234,19 +230,6 @@ impl RestingMachine {
             Ok(Some(disk))
         });
         disks.collect()
-    }
-
-    /// Returns the writers of the pmem devices, whose content is never in a snapshot.
-    fn pmem_writers(&self) -> Vec<OtherDisk> {
-        let devices = self.parts.io_devices.pmem.iter();
-        let writers = devices.zip(&self.parts.spec.pmem).map(|(device, spec)| {
-            let id = spec.id.as_deref().unwrap_or_default();
-            OtherDisk {
-                name: format!("pmem device `{id}`"),
-                writer: DiskWriter::of_image(device.image()),
-            }
-        });
-        writers.collect()
     }
 
     /// Returns the known changes since the last snapshot, and the remaining pages of a live copy.
@@ -374,6 +357,24 @@ impl BackgroundSnapshot {
 }
 
 impl Parts {
+    /// Returns the disks whose content the target does not contain, and the pmem devices, whose
+    /// content is never in a snapshot.
+    pub(super) fn other_disks(&self, target: &SnapshotTarget) -> Vec<OtherDisk> {
+        let pmem = self.io_devices.pmem.iter().zip(&self.spec.pmem);
+        let pmem = pmem.map(|(device, spec)| OtherDisk {
+            name: format!("pmem device `{}`", spec.id.as_deref().unwrap_or_default()),
+            writer: DiskWriter::of_image(device.image()),
+        });
+        let disks = self.io_devices.disks.iter().zip(&self.spec.disks);
+        let disks =
+            disks.filter(|(_, spec)| !target.copies_overlay_of(spec) && !target.has_disk(spec));
+        let disks = disks.map(|(disk, spec)| OtherDisk {
+            name: format!("disk `{}`", spec.id.as_deref().unwrap_or_default()),
+            writer: disk.disk_writer(),
+        });
+        pmem.chain(disks).collect()
+    }
+
     /// Checks that the changes since a snapshot are known.
     pub(super) fn check_parent(&self, parent: SnapshotId) -> Result<(), SnapshotError> {
         if !self.spec.memory.track_changes {

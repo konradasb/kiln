@@ -143,6 +143,16 @@ impl JointSync {
     pub fn sync(&mut self, first: &File, second: &File) -> [io::Result<()>; 2] {
         [first.sync_all(), second.sync_all()]
     }
+
+    /// Syncs a file, and calls `work` once before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot write the file.
+    pub fn sync_during(&mut self, file: &File, work: &mut dyn FnMut()) -> io::Result<()> {
+        work();
+        file.sync_all()
+    }
 }
 
 /// Does nothing. The function is only a hint, and this system writes files back by itself.

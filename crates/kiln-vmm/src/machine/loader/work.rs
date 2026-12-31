@@ -146,6 +146,7 @@ impl Work {
         mut start: Option<Start>,
     ) {
         let mut repair: Option<HugePageRepair> = None;
+        let mut joint_sync = JointSync::default();
         loop {
             let now = Instant::now();
             let end = start.as_ref().map(|start| start.end);
@@ -171,15 +172,21 @@ impl Work {
                 }
             }
             match request {
-                Ok(request) => self.perform(request, &mut repair),
+                Ok(request) => self.perform(request, &mut repair, &mut joint_sync),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
     }
 
-    /// Performs a request. `repair` is the repair of huge pages after a fork, if there is one.
-    fn perform(&self, request: Request, repair: &mut Option<HugePageRepair>) {
+    /// Performs a request. `repair` is the repair of huge pages after a fork, if there is one. All
+    /// passes of a live copy and the snapshot after them use the same `joint_sync`.
+    fn perform(
+        &self,
+        request: Request,
+        repair: &mut Option<HugePageRepair>,
+        joint_sync: &mut JointSync,
+    ) {
         match request {
             Request::Clear => {
                 if let Err(error) = self.memory.clear() {
@@ -198,10 +205,16 @@ impl Work {
             }
             Request::CopyMemory(pass) => {
                 let id = pass.id;
-                let result = try_in_span("snapshot.copy_memory", || pass.write(&self.events));
+                let result = try_in_span("snapshot.copy_memory", || {
+                    pass.write(&self.events, joint_sync)
+                });
                 self.events.send(MachineEvent::MemoryCopied { id, result });
             }
-            Request::Save(job) => self.save(*job),
+            Request::Save(job) => {
+                self.save(*job, joint_sync);
+                // The release takes time. Nothing waits for this thread after the event.
+                *joint_sync = JointSync::default();
+            }
             Request::MergeLayers(job) => {
                 let result = try_in_span("disk.merge_layers", || job.write());
                 self.events.send(MachineEvent::SnapshotEnded {
@@ -235,11 +248,9 @@ impl Work {
     }
 
     /// Writes a snapshot, and reports the result.
-    fn save(&self, job: SnapshotJob) {
+    fn save(&self, job: SnapshotJob, joint_sync: &mut JointSync) {
         let id = job.id();
-        // Its release takes time, and follows the event. Nothing waits for this thread by then.
-        let mut joint_sync = JointSync::default();
-        let written = try_in_span(job.span_name(), || job.write(&self.events, &mut joint_sync));
+        let written = try_in_span(job.span_name(), || job.write(&self.events, joint_sync));
         self.events.send(match written {
             Ok(Written::Sent(description, vm)) => {
                 MachineEvent::VmSent(UnreleasedVm { description, vm })

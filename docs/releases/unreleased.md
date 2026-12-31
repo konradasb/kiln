@@ -818,6 +818,9 @@ the release page on GitHub shows this text.
 - The destination of a migration allocates the memory of a VM with `memory.prefault` during the copy.
   Previously, it allocated the memory that the guest had not used while the guest was paused,
   regardless of `--max-pause`.
+- A migration syncs the disks that both hosts share while the guest runs, and not only during the
+  pause. Previously, the pause could last seconds longer than `--max-pause` if the host had not
+  written much of the guest's data yet, and the migration failed after 10 s.
 - `kiln pause` fails with `KILN-E0502` while a migration hands the VM over to the destination.
   Previously, it succeeded, but the guest continued at the destination.
 - The file of merged layers exists after a crash of the host as soon as `kiln disk merge` has ended.

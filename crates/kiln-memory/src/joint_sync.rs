@@ -1,4 +1,4 @@
-//! Sync of two files at the same time.
+//! Sync of two files at the same time, or of one file while the thread does other work.
 //!
 //! Each sync ends with a flush of the disk's write cache, which takes milliseconds. Linux combines
 //! the flushes of concurrent syncs, but `fsync` blocks its thread. A confined thread can neither
@@ -12,9 +12,13 @@ use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::ptr::{self, from_mut};
+use std::time::Duration;
 
 /// The operation code of a sync of the data and metadata of a file, `IOCB_CMD_FSYNC`.
 const SYNC: u16 = 2;
+
+/// The interval of the other work during a sync.
+const INTERVAL: Duration = Duration::from_millis(50);
 
 /// A request in the format of the kernel, `struct iocb`.
 #[repr(C)]
@@ -93,14 +97,25 @@ impl Queue {
         }
     }
 
-    /// Waits for the end of the sync, and returns its result.
-    fn finish(&self) -> io::Result<()> {
+    /// Waits for the end of the sync, and returns its result. Calls `work` at intervals until then,
+    /// if there is any.
+    fn finish(&self, mut work: Option<&mut dyn FnMut()>) -> io::Result<()> {
         let mut completion = Completion::default();
         loop {
+            let mut interval = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: libc::c_long::from(INTERVAL.subsec_nanos().cast_signed()),
+            };
+            let limit = match &mut work {
+                Some(work) => {
+                    work();
+                    from_mut(&mut interval)
+                }
+                None => ptr::null_mut(),
+            };
             let place = from_mut(&mut completion);
-            let no_limit = ptr::null_mut::<libc::timespec>();
             // SAFETY: the kernel writes at most one completion to `completion`, which is valid for
-            // the write. A null pointer means no time limit.
+            // the write. `limit` is null, which means no time limit, or refers to `interval`.
             let received = unsafe {
                 libc::syscall(
                     libc::SYS_io_getevents,
@@ -108,13 +123,19 @@ impl Queue {
                     1_i64,
                     1_i64,
                     place,
-                    no_limit,
+                    limit,
                 )
             };
-            match successful(received) {
-                Ok(()) => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
+            match received {
+                // The interval has passed.
+                0 => {}
+                1.. => break,
+                _ => {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
+                }
             }
         }
         let Ok(number) = i32::try_from(completion.result.saturating_neg()) else {
@@ -136,7 +157,7 @@ impl Drop for Queue {
     }
 }
 
-/// Syncs two files at the same time.
+/// Syncs files in the background.
 ///
 /// The value is created without a system call. After the first sync, its drop takes about 40 ms,
 /// because the kernel then waits until no CPU uses the queue. Drop it when nothing waits for the
@@ -152,10 +173,27 @@ impl JointSync {
     /// background, this method syncs one file after the other.
     pub fn sync(&mut self, first: &File, second: &File) -> [io::Result<()>; 2] {
         match self.begin(second) {
-            Ok(queue) => [first.sync_all(), queue.finish()],
+            Ok(queue) => [first.sync_all(), queue.finish(None)],
             Err(error) => {
                 log::debug!("cannot sync a file in the background: {error}");
                 [first.sync_all(), second.sync_all()]
+            }
+        }
+    }
+
+    /// Syncs a file, and calls `work` about every 50 ms until the end. If the host cannot sync a
+    /// file in the background, the first call is the only one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot write the file.
+    pub fn sync_during(&mut self, file: &File, work: &mut dyn FnMut()) -> io::Result<()> {
+        match self.begin(file) {
+            Ok(queue) => queue.finish(Some(work)),
+            Err(error) => {
+                log::debug!("cannot sync a file in the background: {error}");
+                work();
+                file.sync_all()
             }
         }
     }
@@ -205,7 +243,7 @@ mod tests {
         let queue = Queue::new().unwrap();
         for _ in 0..3 {
             queue.begin(&file()).unwrap();
-            queue.finish().unwrap();
+            queue.finish(None).unwrap();
         }
         // An unfinished sync is not an error.
         queue.begin(&file()).unwrap();
@@ -226,5 +264,11 @@ mod tests {
         assert_eq!(fails(&pipe, &file), [true, false]);
         assert_eq!(fails(&file, &pipe), [false, true]);
         assert_eq!(fails(&file, &file), [false, false]);
+
+        let mut count = 0;
+        let mut work = || count += 1;
+        joint_sync.sync_during(&file, &mut work).unwrap();
+        joint_sync.sync_during(&pipe, &mut work).unwrap_err();
+        assert!(count >= 2, "{count}");
     }
 }

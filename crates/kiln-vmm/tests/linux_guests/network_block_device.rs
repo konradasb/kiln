@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::mem;
 use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -53,6 +54,8 @@ pub(crate) struct Served {
     pub(crate) content: Vec<u8>,
     /// The number of flush requests.
     pub(crate) flush_count: usize,
+    /// The duration of the next flush. All others take no time.
+    pub(crate) next_flush_time: Duration,
 }
 
 /// The lock file for the module, which is shared with other test programs, such as those of the Go
@@ -95,6 +98,7 @@ impl NetworkBlockDevice {
         let served = Arc::new(Mutex::new(Served {
             content: vec![0; size],
             flush_count: 0,
+            next_flush_time: Duration::ZERO,
         }));
         let kernels = connection.try_clone().unwrap();
         self.connection = Some(connection);
@@ -215,7 +219,10 @@ fn serve_requests(mut stream: UnixStream, served: &Mutex<Served>, end: usize) ->
         match kind {
             READ => response.extend_from_slice(&served.content[range]),
             WRITE => stream.read_exact(&mut served.content[range])?,
-            FLUSH => served.flush_count += 1,
+            FLUSH => {
+                served.flush_count += 1;
+                thread::sleep(mem::take(&mut served.next_flush_time));
+            }
             // The kernel disconnects.
             _ => return Ok(()),
         }

@@ -1,9 +1,10 @@
 //! Live migration between two VMs of this process.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 use crate::confined_vm::wait_for;
 use crate::hotplug::{LIST_DISKS, disk_with, first_line, hotplug_spec};
 use crate::lazy_restore::SUM;
+use crate::network_block_device::NetworkBlockDevice;
 use crate::network_namespace::{enter, ip};
 use crate::overlays::{empty_disk, serving, start};
 use crate::saved_disks::{change, content, temporary};
@@ -441,6 +443,35 @@ fn a_migration_with_a_long_pause_fails() {
     destination.join().unwrap().unwrap_err();
     assert_eq!(vm.state(), VmState::Running);
     change(&at("first"), "goes_on");
+}
+
+/// The destination gives up after 10 s without a message, and the pause would exceed its limit.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_slow_sync_of_a_shared_disk_precedes_the_pause() {
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(1 << 20, 1 << 20);
+    let directory = Directory::new("slow-sync-vm");
+    let at = |name: &str| directory.0.join(name);
+    // The source claims the device exclusively on this host, so the destination, which would be on
+    // another host, finds a file with the same content under the same path.
+    let (disk, device) = (at("disk"), NetworkBlockDevice::path());
+    symlink(device, &disk).unwrap();
+    let mut source = start(with_disk(&disk, &at("first")));
+    change(&at("first"), "earlier");
+    fs::remove_file(&disk).unwrap();
+    let mut copy = File::create_new(&disk).unwrap();
+    io::copy(&mut File::open(device).unwrap(), &mut copy).unwrap();
+    served.lock().unwrap().next_flush_time = Duration::from_secs(12);
+
+    let (target, connection) = connection(Duration::from_secs(5));
+    let overrides = moved(&at("second"));
+    let destination = thread::spawn(|| receive(connection, overrides));
+    source.save(target).unwrap();
+    outcome(&mut source).unwrap();
+    let _destination = destination.join().unwrap().unwrap();
+    assert_eq!(served.lock().unwrap().next_flush_time, Duration::ZERO);
+    assert_eq!(content(&at("second")), "earlier");
 }
 
 /// Returns the other end of a connection to `destination` that ends without the last reply, as soon

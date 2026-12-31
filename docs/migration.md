@@ -71,7 +71,9 @@ list that VM, and commands use its URL.
 - **`--max-pause MILLISECONDS`** limits the pause for the last pages, and for the last sectors of
   [copied overlays](#copied-overlays). The default is 300 ms. Kiln estimates the pause from the
   measured speed of the transfer. If the guest writes too fast for the limit, the migration fails
-  with `KILN-E0521`, and the guest continues on the source. The estimate does not include the
+  with `KILN-E0521`, and the guest continues on the source. Kiln syncs the disks that both sides
+  share while the guest runs, and again during the pause. The estimate therefore includes the
+  duration of the last sync. The estimate does not include the
   contents of a `temporary_overlay`, which are copied entirely during the pause.
 - **Host resources can differ.** By default, the VM uses the same paths and tap devices as before.
   `--net`, `--vsock` and the other flags of [`kiln snapshot restore`](snapshots.md#restore) replace
@@ -246,6 +248,8 @@ Decision records:
 - [0178](decisions/0178-direct-transfer-of-migrated-memory.md): Direct transfer of migrated memory
 - [0179](decisions/0179-vm-creation-before-the-migration-pause.md): VM creation before the migration
   pause
+- [0268](decisions/0268-sync-of-shared-disks-before-the-migration-pause.md): sync of shared disks
+  before the migration pause
 - [0244](decisions/0244-counter-frequency-in-the-first-migration-message.md): Counter frequency in
   the first migration message
 - [0254](decisions/0254-migration-of-persistent-overlays.md): Migration of persistent overlays

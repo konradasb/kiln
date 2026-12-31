@@ -1,5 +1,6 @@
 //! Tests of disks that a VM shares with its children.
 
+use kiln_memory::JointSync;
 use kiln_overlay::{MAX_LAYERS, OverlayError, WhenNew};
 
 use super::overlays::{COUNT, read_all, write};
@@ -151,6 +152,33 @@ fn only_a_flush_waits_for_the_layers_below() {
     second.join().unwrap().unwrap();
     assert_eq!(parent.answers(0, 1)[0].1, 1);
     assert_eq!(flushed(&parent), DONE);
+}
+
+#[test]
+fn an_early_sync_waits_for_the_layer_below_until_it_is_cancelled() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    let settler = freeze(&mut guest, image.create_overlay("parent"));
+    write(&mut guest, 2, 0xbb);
+    let writer = guest.device.disk_writer();
+    let mut joint_sync = JointSync::default();
+    let mut count = 0;
+    let goes_on = || {
+        count += 1;
+        count < 3
+    };
+    writer.write_ahead(&mut joint_sync, goes_on).unwrap();
+    assert_eq!(count, 3);
+
+    settler.run().unwrap();
+    writer.write_ahead(&mut joint_sync, || true).unwrap();
+    // The guest continues, and its device still has to write the map.
+    write(&mut guest, 3, 0xcc);
+    let _queues = guest.stop();
+    assert!(writer.has_changes());
+    writer.write(|| true).unwrap();
+    assert!(!writer.has_changes());
 }
 
 #[test]

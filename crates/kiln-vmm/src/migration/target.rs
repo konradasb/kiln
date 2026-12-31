@@ -6,7 +6,7 @@ use std::io;
 use std::os::unix::fs::FileTypeExt;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use kiln_migration::{DepartingVm, MigrationError, Offer};
 use kiln_spec::DiskSpec;
@@ -45,6 +45,8 @@ pub(crate) struct Transfer {
     time_per_overlay_mebibyte: Option<Duration>,
     /// The duration of the last sync of the overlays.
     sync_time: Duration,
+    /// The time that the disks which are not copied needed to become durable in the last pass.
+    disk_time: Duration,
 }
 
 impl MigrationTarget {
@@ -147,8 +149,8 @@ impl MigrationTarget {
 
 impl Transfer {
     /// Records the speed of a transfer of the memory.
-    pub(crate) fn note_speed(&mut self, bytes: u64, started: Instant) {
-        if let Some(time) = time_per_mebibyte(bytes, started.elapsed()) {
+    pub(crate) fn note_speed(&mut self, bytes: u64, time: Duration) {
+        if let Some(time) = time_per_mebibyte(bytes, time) {
             self.time_per_mebibyte = Some(time);
         }
     }
@@ -159,6 +161,11 @@ impl Transfer {
             self.time_per_overlay_mebibyte = Some(time);
         }
         self.sync_time = sync_time;
+    }
+
+    /// Records the time that the disks which are not copied needed to become durable.
+    pub(crate) fn note_disk_time(&mut self, time: Duration) {
+        self.disk_time = time;
     }
 
     /// Returns the probable duration of a pause for the transfer of this much memory and of this
@@ -173,6 +180,7 @@ impl Transfer {
         time(of_memory, memory_bytes)
             .saturating_add(time(of_overlays, overlay_bytes))
             .saturating_add(syncs)
+            .saturating_add(self.disk_time)
     }
 }
 
@@ -206,5 +214,10 @@ mod tests {
         transfer.note_overlay_speed(32 << 20, milliseconds(320), milliseconds(2));
         let expected = transfer.expected_time(5 << 20, 2 << 20);
         assert_eq!(expected, milliseconds(5 + 20 + 3));
+        // Each pass replaces the time of the last one.
+        transfer.note_disk_time(milliseconds(900));
+        transfer.note_disk_time(milliseconds(4));
+        let expected = transfer.expected_time(5 << 20, 2 << 20);
+        assert_eq!(expected, milliseconds(5 + 20 + 3 + 4));
     }
 }

@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use kiln_image::{Alignment, ImageAccess, ImageError, PageCache, lock};
+use kiln_memory::JointSync;
 use kiln_overlay::{
     ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, StepOutcome,
     SyncFailed, WhenNew,
@@ -384,10 +385,25 @@ impl OverlayFile {
         Ok(())
     }
 
+    /// Makes the data in the file durable while a driver may use the disk, and calls `work`
+    /// meanwhile. The file can still lack changes of the map.
+    pub(crate) fn write_ahead(
+        &self,
+        joint_sync: &mut JointSync,
+        work: &mut dyn FnMut(),
+    ) -> io::Result<()> {
+        let synced = joint_sync.sync_during(&self.file.readable, work);
+        self.note_result(synced)
+    }
+
     /// Makes all content of the file durable. This does not use the writable descriptor: see
     /// `disk_writer`.
     fn sync_readable(&self) -> io::Result<()> {
-        let synced = self.file.readable.sync_all();
+        self.note_result(self.file.readable.sync_all())
+    }
+
+    /// Records whether a sync through the read-only descriptor has failed.
+    fn note_result(&self, synced: io::Result<()>) -> io::Result<()> {
         synced.inspect_err(|_| self.has_failed_sync.store(true, Ordering::Relaxed))
     }
 }

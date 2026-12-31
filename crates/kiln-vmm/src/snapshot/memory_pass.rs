@@ -4,23 +4,30 @@
 //! pages after a pass. The host logs the pages that are written after the start of the pass. The
 //! next pass copies these pages again. The last ones are copied while the machine is at rest.
 //!
-//! For a migration, a pass can also contain sectors of overlays.
+//! For a migration, a pass can also contain sectors of overlays. It then makes the other disks
+//! durable, because the destination opens the same files. The pause needs to wait only for the last
+//! writes of the guest.
 
+use std::iter;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use kiln_memory::{FilePlace, GuestMemory, fill_small_gaps};
+use kiln_memory::{FilePlace, GuestMemory, JointSync, fill_small_gaps};
 use kiln_migration::DepartingVm;
-use kiln_snapshot::{PageSet, SnapshotId};
+use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
 
-use super::job::{not_written, positions_of, size_of};
+use super::job::{OtherDisk, not_written, positions_of, size_of};
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
 use crate::events::EventSender;
 use crate::migration::{MemorySender, MigrationConnection, OverlayPass, OverlaySender, ZeroPages};
 use crate::{MachineEvent, MigrationTarget};
+
+/// The interval of the messages to the destination during a sync. The destination gives up after
+/// 10 s without a message.
+const MESSAGE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A pass over the memory, for a snapshot in files or a migration.
 #[derive(Debug)]
@@ -35,6 +42,8 @@ pub(crate) struct MemoryPass {
     pub(crate) pages: PassPages,
     /// The sectors of the overlays to copy, in the order of the outline. Only a migration has them.
     pub(crate) overlays: Vec<OverlayPass>,
+    /// The disks to make durable after the copy. Only a migration has them.
+    pub(crate) other_disks: Vec<OtherDisk>,
     /// Cleared when the snapshot is cancelled.
     pub(crate) is_wanted: Arc<AtomicBool>,
 }
@@ -64,13 +73,21 @@ struct OverlayTimes {
 
 impl MemoryPass {
     /// Copies the pages and the sectors. Returns their size in bytes. An error ends the snapshot.
-    pub(crate) fn write(&self, events: &EventSender) -> Result<u64, SnapshotError> {
-        let written = self.write_to_target(events);
+    pub(crate) fn write(
+        &self,
+        events: &EventSender,
+        joint_sync: &mut JointSync,
+    ) -> Result<u64, SnapshotError> {
+        let written = self.write_to_target(events, joint_sync);
         written.inspect_err(|_| self.target.clear_after_error())
     }
 
     /// Copies the pages. After an error, the target can have a part of them.
-    fn write_to_target(&self, events: &EventSender) -> Result<u64, SnapshotError> {
+    fn write_to_target(
+        &self,
+        events: &EventSender,
+        joint_sync: &mut JointSync,
+    ) -> Result<u64, SnapshotError> {
         let parts: Vec<Range<u64>> = match &self.pages {
             PassPages::All => self.memory.parts_with_content(),
             PassPages::Changed(pages) | PassPages::Again(pages) => {
@@ -81,7 +98,9 @@ impl MemoryPass {
         let size = overlays.fold(size_of(&parts), u64::saturating_add);
         let written = match (&*self.target, self.target.memory_file()) {
             (_, Some(place)) => self.write_to_file(place, parts, size, events)?,
-            (SnapshotTarget::Migration(target), None) => self.send(target, parts, size, events)?,
+            (SnapshotTarget::Migration(target), None) => {
+                self.send(target, parts, size, events, joint_sync)?
+            }
             // Streams have no passes, because the order of their parts is fixed.
             (_, None) => ControlFlow::Break(()),
         };
@@ -122,6 +141,7 @@ impl MemoryPass {
         parts: Vec<Range<u64>>,
         size: u64,
         events: &EventSender,
+        joint_sync: &mut JointSync,
     ) -> Result<ControlFlow<()>, SnapshotError> {
         let mut transfer = target.transfer()?;
         let Some(vm) = &mut transfer.vm else {
@@ -138,7 +158,13 @@ impl MemoryPass {
         };
         let (memory_size, started) = (size_of(&parts), Instant::now());
         let sent = MemorySender::send(vm, &self.memory, parts, zeros, may_continue)?;
-        transfer.note_speed(memory_size, started);
+        let memory_time = started.elapsed();
+        let started = Instant::now();
+        if sent.is_continue() {
+            self.write_other_disks(vm, joint_sync)?;
+        }
+        transfer.note_disk_time(started.elapsed());
+        transfer.note_speed(memory_size, memory_time);
         if let Some(OverlayTimes { size, total, sync }) = overlays {
             transfer.note_overlay_speed(size, total, sync);
         }
@@ -169,6 +195,39 @@ impl MemoryPass {
             total: started.elapsed(),
             sync: sync_started.elapsed(),
         })))
+    }
+
+    /// Makes the other disks durable while the guest is running.
+    fn write_other_disks(
+        &self,
+        vm: &mut DepartingVm<MigrationConnection, MigrationConnection>,
+        joint_sync: &mut JointSync,
+    ) -> Result<(), SnapshotError> {
+        let mut last_message = Instant::now();
+        let mut sent = Ok(());
+        for disk in &self.other_disks {
+            let written = disk.writer.write_ahead(joint_sync, || {
+                if sent.is_ok() && last_message.elapsed() >= MESSAGE_INTERVAL {
+                    sent = self.repeat_first_page(vm);
+                    last_message = Instant::now();
+                }
+                sent.is_ok() && self.is_wanted()
+            });
+            written.map_err(|source| disk.not_written(source))?;
+            if sent.is_err() || !self.is_wanted() {
+                break;
+            }
+        }
+        sent
+    }
+
+    /// Sends the first page again, only to show the destination that this host still exists.
+    fn repeat_first_page(
+        &self,
+        vm: &mut DepartingVm<MigrationConnection, MigrationConnection>,
+    ) -> Result<(), SnapshotError> {
+        let first = iter::once(0..PAGE_SIZE).collect();
+        MemorySender::send(vm, &self.memory, first, ZeroPages::Named, |_| true).map(drop)
     }
 
     /// Returns a function to call before each piece of a pass, with the size of the piece. The

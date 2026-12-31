@@ -13,6 +13,7 @@ use std::os::fd::AsFd;
 use std::sync::Arc;
 
 use kiln_image::Image;
+use kiln_memory::JointSync;
 use rustix::io::retry_on_intr;
 
 use crate::overlay_file::OverlayFile;
@@ -54,6 +55,35 @@ impl DiskWriter {
             .below()
             .is_none_or(|below| below.settlement() == Settlement::Durable);
         !is_below_durable || overlay.is_behind()
+    }
+
+    /// Makes the data that the guest has written so far durable, so that a later [`Self::write`] is
+    /// short. The device may run. Calls `goes_on` at intervals. After it has returned false, this
+    /// method stops early, but not during a sync: the host reports a write error only once, so the
+    /// result of each sync is needed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot write. A later write can then succeed although data was lost, so
+    /// the caller must not use the files.
+    pub fn write_ahead(
+        &self,
+        joint_sync: &mut JointSync,
+        mut goes_on: impl FnMut() -> bool,
+    ) -> io::Result<()> {
+        let overlay = match &self.0 {
+            WrittenTo::Nothing => return Ok(()),
+            WrittenTo::Disk(file) => {
+                return joint_sync.sync_during(file, &mut || _ = goes_on());
+            }
+            WrittenTo::Overlay(overlay) => overlay,
+        };
+        if let Some(below) = overlay.below()
+            && !below.wait(&mut goes_on)?
+        {
+            return Ok(());
+        }
+        overlay.write_ahead(joint_sync, &mut || _ = goes_on())
     }
 
     /// Writes the state and waits until all content is durable. The device must be at rest while

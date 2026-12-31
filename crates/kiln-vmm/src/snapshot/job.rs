@@ -89,6 +89,16 @@ pub(crate) struct OtherDisk {
     pub(crate) writer: DiskWriter,
 }
 
+impl OtherDisk {
+    /// Returns the error for a failed write.
+    pub(super) fn not_written(&self, source: io::Error) -> SnapshotError {
+        SnapshotError::DiskNotWritten {
+            device: self.name.clone(),
+            source,
+        }
+    }
+}
+
 /// The relation between the memory of a snapshot and that of the guest.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MemoryView {
@@ -214,10 +224,7 @@ impl SnapshotJob {
         }
         for disk in &self.contents.other_disks {
             let written = disk.writer.write(|| self.is_wanted());
-            written.map_err(|source| SnapshotError::DiskNotWritten {
-                device: disk.name.clone(),
-                source,
-            })?;
+            written.map_err(|source| disk.not_written(source))?;
         }
         let changes = &self.contents.changes;
         let changed_pages = self.description.parent.map(|_| changes.to_bytes());

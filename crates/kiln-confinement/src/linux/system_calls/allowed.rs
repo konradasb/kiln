@@ -75,8 +75,8 @@ pub(super) const DEVICE_CLIENT: &[c_long] =
 /// Additional system calls of the loader:
 ///
 /// - It reads boot images from open files, and reads them again if the VM restarts.
-/// - It writes snapshots, including copies of disk overlays, to open files and pipes. It syncs two
-///   files at the same time with asynchronous I/O, which can only access open files.
+/// - It writes snapshots, including copies of disk overlays, to open files and pipes. It syncs
+///   files in the background with asynchronous I/O, which can only access open files.
 /// - It generates random IDs for trace spans and, on aarch64, the random seed in the device tree of
 ///   a rebooted guest.
 /// - It compares the process ID, because the host's page table file belongs to one process. In a
