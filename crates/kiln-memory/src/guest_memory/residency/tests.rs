@@ -12,7 +12,12 @@ const START: GuestAddress = GuestAddress::new(1 << 32);
 /// Returns memory of this size, and its range.
 fn memory(size: ByteSize) -> (GuestMemory, RamRange) {
     let ram = RamRange { start: START, size };
-    (GuestMemory::new(&[ram], Backing::Private).unwrap(), ram)
+    let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+    // Another test forks this process. macOS cannot free memory that the new process shares.
+    #[cfg(target_os = "macos")]
+    // SAFETY: the new process uses only the memory of its own test, and does not drop this one.
+    unsafe { memory.keep_from_forks() }.unwrap();
+    (memory, ram)
 }
 
 /// Writes the same number to each page of a range.
