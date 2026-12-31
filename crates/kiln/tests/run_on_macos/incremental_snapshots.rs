@@ -144,7 +144,9 @@ fn free_memory_is_reclaimed() {
         });
         ByteSize::from_bytes(sizes.sum())
     };
-    let expected = ByteSize::from_mib(60)..ByteSize::from_mib(100);
+    // Linux keeps some of the free memory for itself, usually 16 MiB of the 80 MiB. The next file
+    // reuses this part, of which the host then regains less: 48 MiB to 76 MiB in 71 runs.
+    let expected = ByteSize::from_mib(40)..ByteSize::from_mib(100);
     let (command, output) = use_and_free(1);
     host.ask("web", &command, &output);
     let first = reclaim_all();
