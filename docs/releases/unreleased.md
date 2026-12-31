@@ -802,6 +802,8 @@ the release page on GitHub shows this text.
   second copy of the guest, and now refuses a VM that has migrated.
 - A VM whose migration failed after its client had left can be saved and migrated again.
   Previously, `KILN-E0502` was the result until the next start of the VM.
+- `kiln fork` fails before it changes the VM if the disk with the image store is full. Previously,
+  the record of the VM on this disk could keep its old overlays.
 - A snapshot or a fork directly after `kiln reclaim` no longer keeps the free memory of the guest
   occupied until the next reclaim.
 - A snapshot or a fork of a guest that runs nested guests contains the correct address of a pending

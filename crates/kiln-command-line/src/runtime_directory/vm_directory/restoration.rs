@@ -62,10 +62,24 @@ impl VmDirectory {
 
     /// Updates the record on the disk, if this VM has one.
     pub(super) fn update_record(&self, vm: &Vm) -> Result<(), Failure> {
-        match (self.record_place()?, self.own_record()) {
-            (Some(place), Err(_) | Ok(Some(_))) => place.write(vm, self.runtime_directory()),
-            _ => Ok(()),
+        match self.place_of_own_record()? {
+            Some(place) => place.write(vm, self.runtime_directory()),
+            None => Ok(()),
         }
+    }
+
+    /// Checks that [`Self::update_record`] will succeed.
+    pub(super) fn check_record_writable(&self, vm: &Vm) -> Result<(), Failure> {
+        match self.place_of_own_record()? {
+            Some(place) => place.check_writable(vm, self.runtime_directory()),
+            None => Ok(()),
+        }
+    }
+
+    /// Returns the place of the record on the disk, if this VM has one. It can be damaged.
+    fn place_of_own_record(&self) -> Result<Option<RecordPlace>, Failure> {
+        let place = self.record_place()?;
+        Ok(place.filter(|_| !matches!(self.own_record(), Ok(None))))
     }
 
     /// Removes the record of this VM on the disk, even if it is damaged. The caller holds the lock.

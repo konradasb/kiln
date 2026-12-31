@@ -203,7 +203,8 @@ impl VmDirectory {
     }
 
     /// Checks that [`Self::write_vm`] will succeed, for a change of the VM that cannot be undone.
-    /// The runtime directory is often on a small file system in memory, which can be full.
+    /// The runtime directory is often on a small file system in memory, which can be full. So can
+    /// the disk with the record.
     pub(crate) fn check_writable(&self, vm: &Vm) -> Result<(), Failure> {
         let unfinished = self.path.join(UNFINISHED_VM);
         let write = || {
@@ -214,7 +215,8 @@ impl VmDirectory {
             let removed = fs::remove_file(&unfinished);
             written.and(removed)
         };
-        write().map_err(|error| not_usable(&unfinished, &error))
+        write().map_err(|error| not_usable(&unfinished, &error))?;
+        self.check_record_writable(vm)
     }
 
     /// Writes `vm.json`.

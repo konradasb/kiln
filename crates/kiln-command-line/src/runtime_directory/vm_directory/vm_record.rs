@@ -7,7 +7,7 @@
 //! a service. A VM in one of them is not visible in the others, so the record names its own. It
 //! also identifies the host, because several hosts can share the disk.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -129,15 +129,8 @@ impl RecordPlace {
                 .recursive(true)
                 .mode(0o700)
                 .create(&self.directory)?;
-            // The file of a killed command stays until the removal of the VM.
-            let suffix = process::id();
-            let unfinished = self.directory.join(format!("{RECORD}.{suffix}"));
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&unfinished)?;
+            let unfinished = self.unfinished();
+            let mut file = create_private(&unfinished)?;
             let record = VmRecord::of(vm, runtime_directory);
             file.write_all(&serde_json::to_vec_pretty(&record)?)?;
             // After a power failure, the file could otherwise be empty. That of a new VM is not
@@ -148,6 +141,27 @@ impl RecordPlace {
             fs::rename(&unfinished, &path)
         };
         write().map_err(|error| not_usable(&path, &error))
+    }
+
+    /// Checks that [`Self::write`] can replace the record, also after an addition to the VM.
+    pub(super) fn check_writable(&self, vm: &Vm, runtime_directory: &Path) -> Result<(), Failure> {
+        let unfinished = self.unfinished();
+        let write = || {
+            let record = serde_json::to_vec_pretty(&VmRecord::of(vm, runtime_directory))?;
+            let mut file = create_private(&unfinished)?;
+            let written = file.write_all(&[&record[..], &record].concat());
+            // A failed write leaves the file too.
+            let removed = fs::remove_file(&unfinished);
+            written.and(removed)
+        };
+        write().map_err(|error| not_usable(&unfinished, &error))
+    }
+
+    /// Returns the path of the record while this process writes it. The file of a killed command
+    /// stays until the removal of the VM.
+    fn unfinished(&self) -> PathBuf {
+        let suffix = process::id();
+        self.directory.join(format!("{RECORD}.{suffix}"))
     }
 
     /// Removes the record, and the directory unless it contains other files of the VM.
@@ -174,4 +188,14 @@ impl RecordPlace {
             result => result,
         }
     }
+}
+
+/// Creates an empty file that only the current user can access, or empties an existing one.
+fn create_private(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
 }

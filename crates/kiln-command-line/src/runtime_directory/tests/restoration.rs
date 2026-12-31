@@ -323,3 +323,21 @@ fn an_invalid_store_is_reported() {
     assert_eq!(code(directory.store()), not_usable);
     assert!(host.record("web").exists());
 }
+
+#[test]
+fn a_change_requires_space_for_the_record() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let directory = host.runtime.0.vm("web");
+    let record = host.record("web");
+    let before = fs::read(&record).unwrap();
+    directory.check_writable(&ended("web")).unwrap();
+    assert_eq!(fs::read(&record).unwrap(), before);
+    let parent = record.parent().unwrap();
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 1);
+    // A directory in place of the file simulates a full file system.
+    let unfinished = format!("vm.json.{}", std::process::id());
+    fs::create_dir(parent.join(unfinished)).unwrap();
+    let failure = directory.check_writable(&ended("web")).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
+}
