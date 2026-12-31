@@ -159,9 +159,9 @@ impl VmClient {
         self.request(|client, _| client.metrics())
     }
 
-    /// Returns all past events of the VM, followed by new ones.
-    pub(crate) fn events(&self) -> Result<Events, Failure> {
-        self.request(|client, name| client.events(name, None))
+    /// Returns all past events of the VM after the one with this number, followed by new ones.
+    pub(crate) fn events(&self, after: Option<u64>) -> Result<Events, Failure> {
+        self.request(|client, name| client.events(name, after))
     }
 
     /// Connects to the console of the VM.

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use clap::Args;
 use kiln_api::{Change, Event, Stop, VmState};
+use kiln_error_codes::ErrorCode;
 use kiln_units::ByteSize;
 
 use crate::Error;
@@ -14,11 +15,12 @@ use crate::named_vm::NamedVm;
 use crate::output_format::Format;
 use crate::terminal_text::{escape, escape_line};
 
-/// The number of requests for the state of a VM after the event of its stop.
-const STATE_REQUESTS: usize = 5;
+/// The number of attempts to request the state of a VM after the event of its stop, or to connect
+/// again.
+const MAX_ATTEMPTS: usize = 5;
 
-/// The interval between these requests.
-const REQUEST_INTERVAL: Duration = Duration::from_millis(100);
+/// The interval between these attempts.
+const INTERVAL: Duration = Duration::from_millis(100);
 
 /// The arguments of `kiln events`.
 #[derive(Debug, Args)]
@@ -41,21 +43,66 @@ impl Events {
     /// Prints the events.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let vm = NamedVm::find(&self.name)?;
-        for event in vm.client().events()? {
-            let event = event.map_err(Failure::from)?;
+        let connect = |after| vm.client().events(after);
+        let print = |event: &Event| -> Result<Flow, Error> {
             match self.output {
-                Format::Table => write_line(output, &event)?,
+                Format::Table => write_line(output, event)?,
                 Format::Json => {
-                    let document = serde_json::to_string(&event).map_err(io::Error::from)?;
+                    let document = serde_json::to_string(event).map_err(io::Error::from)?;
                     writeln!(output, "{}", escape(&document))?;
                 }
             }
             output.flush()?;
-            if is_last(&event.change, || vm.current_state()) {
-                break;
+            let is_last = is_last(&event.change, || vm.current_state());
+            Ok(if is_last { Flow::End } else { Flow::Continue })
+        };
+        follow(connect, print)
+    }
+}
+
+/// Whether to wait for further events.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Flow {
+    /// The VM can send further events.
+    Continue,
+    /// This was the last event.
+    End,
+}
+
+/// Passes all events of a VM to `print`. `connect` requests the events after the one with this
+/// number.
+///
+/// The process of a VM closes the connections of its clients when it has too many open files, so
+/// the end of a connection is not the end of the VM. Without the process, `connect` fails with
+/// [`ErrorCode::ProcessGone`]. Other errors can be temporary.
+fn follow<Events: Iterator<Item = Result<Event, kiln_sdk::Error>>>(
+    connect: impl Fn(Option<u64>) -> Result<Events, Failure>,
+    mut print: impl FnMut(&Event) -> Result<Flow, Error>,
+) -> Result<(), Error> {
+    let mut events = connect(None)?;
+    let mut last = None;
+    loop {
+        for event in events {
+            let event = event.map_err(Failure::from)?;
+            if print(&event)? == Flow::End {
+                return Ok(());
             }
+            last = Some(event.id);
         }
-        Ok(())
+        let mut attempts = 1..MAX_ATTEMPTS;
+        events = loop {
+            thread::sleep(INTERVAL);
+            match connect(last) {
+                Ok(events) => break events,
+                // The VM was removed.
+                Err(Failure {
+                    code: ErrorCode::ProcessGone | ErrorCode::VmNotFound,
+                    ..
+                }) => return Ok(()),
+                Err(failure) if attempts.next().is_none() => return Err(failure.into()),
+                Err(_) => {}
+            }
+        };
     }
 }
 
@@ -69,11 +116,11 @@ pub(crate) fn is_last(change: &Change, state: impl Fn() -> Option<VmState>) -> b
     if !matches!(change, Change::Stopped { .. }) {
         return false;
     }
-    for _ in 0..STATE_REQUESTS {
+    for _ in 0..MAX_ATTEMPTS {
         if let Some(state) = state() {
             return state == VmState::Stopped;
         }
-        thread::sleep(REQUEST_INTERVAL);
+        thread::sleep(INTERVAL);
     }
     true
 }
@@ -157,6 +204,54 @@ mod tests {
     use kiln_api::StopReason;
 
     use super::*;
+
+    #[test]
+    fn a_closed_connection_is_not_the_end_of_the_vm() {
+        let event = |id| Event {
+            id,
+            time: String::new(),
+            change: Change::Paused,
+        };
+        let failure = |code| Failure {
+            code,
+            detail: String::new(),
+            fix: None,
+        };
+        let busy = || Err(failure(ErrorCode::ProcessNotAnswering));
+        // Returns the result, the events and the requests for these answers.
+        let outcome = |answers: Vec<Result<Vec<u64>, Failure>>| {
+            let answers = RefCell::new(answers.into_iter());
+            let requests = RefCell::new(Vec::new());
+            let connect = |after| {
+                requests.borrow_mut().push(after);
+                let ids = answers.borrow_mut().next().unwrap()?;
+                Ok(ids.into_iter().map(|id| Ok(event(id))))
+            };
+            let mut seen = Vec::new();
+            let print = |event: &Event| {
+                seen.push(event.id);
+                Ok(Flow::Continue)
+            };
+            let result = follow(connect, print);
+            (result.is_ok(), seen, requests.into_inner())
+        };
+        let gone = || Err(failure(ErrorCode::ProcessGone));
+        let requests = [None, Some(2), Some(2), Some(2), Some(3)];
+        assert_eq!(
+            outcome(vec![
+                Ok(vec![1, 2]),
+                Ok(vec![]),
+                busy(),
+                Ok(vec![3]),
+                gone()
+            ]),
+            (true, vec![1, 2, 3], requests.to_vec())
+        );
+        // A VM that runs but never responds is an error.
+        let mut answers = vec![Ok(vec![1])];
+        answers.extend((0..MAX_ATTEMPTS).map(|_| busy()));
+        assert!(!outcome(answers).0);
+    }
 
     #[test]
     fn events_end_with_the_stop_of_a_vm_that_does_not_run_again() {

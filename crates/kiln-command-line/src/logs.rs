@@ -132,7 +132,7 @@ fn notice_stop(vm: BackgroundVm) -> Result<Receiver<()>, Failure> {
 /// `stopped`. If the VM still runs, only the connection was lost.
 fn wait_for_stop(vm: &BackgroundVm) {
     while !vm.has_stopped() {
-        if let Ok(events) = vm.client().events() {
+        if let Ok(events) = vm.client().events(None) {
             let mut changes = events.map_while(Result::ok).map(|event| event.change);
             if changes.any(|change| is_last(&change, || vm.current_state())) {
                 // The VM may still run if it has not responded.

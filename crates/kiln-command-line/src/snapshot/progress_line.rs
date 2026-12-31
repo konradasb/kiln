@@ -41,7 +41,7 @@ impl ProgressLine {
         let (cancellation, end) = pipe().ok()?;
         let client = client.cancelled_by(cancellation.into());
         let show = move || {
-            if let Ok(events) = client.events() {
+            if let Ok(events) = client.events(None) {
                 show_until_end(events, Instant::now(), &mut output);
             }
         };
