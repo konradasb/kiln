@@ -55,7 +55,7 @@ impl Nodes {
     /// Records that the guest has given an unused name to a file. A restored node with this name
     /// has therefore lost its file, and must not refer to the new one.
     pub(in crate::server) fn named(&mut self, parent: u64, name: &CStr) {
-        for id in self.restored.nodes(parent, name) {
+        for id in self.restored_nodes(parent, name) {
             self.lose_file(id);
         }
     }

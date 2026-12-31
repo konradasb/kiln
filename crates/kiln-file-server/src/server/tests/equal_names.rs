@@ -42,6 +42,29 @@ fn an_open_file_remains_after_the_removal_of_the_equal_name() {
     }
 }
 
+/// The restored server does not know yet to which file the open handle belongs.
+#[test]
+fn a_restored_file_is_found_by_the_equal_name() {
+    type Change = fn(&mut Share, &str);
+    let changes: [Change; 3] = [
+        |share, equal| share.unlink(equal).unwrap(),
+        |share, equal| share.rename(equal, fuse::ROOT, "other").unwrap(),
+        |share, equal| share.rename("new", fuse::ROOT, equal).unwrap(),
+    ];
+    for [name, equal] in PAIRS {
+        for change in changes {
+            let mut share = Share::new(Access::ReadWrite);
+            let (node, handle) = share.create(name, OFlags::RDWR, 0o644).unwrap();
+            share.write(handle, 0, OFlags::empty(), b"old").unwrap();
+            share.create("new", OFlags::RDWR, 0o644).unwrap();
+            share.restore();
+            assert_eq!(share.look_up(fuse::ROOT, equal).unwrap().node, node);
+            change(&mut share, equal);
+            assert_eq!(share.read(handle).unwrap(), b"old");
+        }
+    }
+}
+
 #[test]
 fn a_rename_to_the_equal_name_keeps_the_file() {
     for [name, equal] in PAIRS {

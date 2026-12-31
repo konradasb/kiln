@@ -38,6 +38,26 @@ impl RestoredNames {
         let entries = self.entries.range(first..=last);
         entries.map(|(_, _, id)| *id).collect()
     }
+
+    /// Returns all nodes in a directory whose names can be another form of this name. The file
+    /// system decides whether they are.
+    pub(super) fn similar_nodes(&self, parent: u64, name: &CStr) -> Vec<u64> {
+        if self.entries.is_empty() {
+            return Vec::new();
+        }
+        let first = (parent, CString::default(), u64::MIN);
+        let entries = self.entries.range(first..);
+        let entries = entries.take_while(|(directory, _, _)| *directory == parent);
+        let similar = entries.filter(|(_, other, _)| are_similar(other, name));
+        similar.map(|(_, _, id)| *id).collect()
+    }
+}
+
+/// Returns whether two names can be one on a file system that ignores case and normalization. Only
+/// the file system knows this for characters outside of ASCII.
+fn are_similar(one: &CStr, other: &CStr) -> bool {
+    let (one, other) = (one.to_bytes(), other.to_bytes());
+    !one.is_ascii() || !other.is_ascii() || one.eq_ignore_ascii_case(other)
 }
 
 #[cfg(test)]
@@ -54,6 +74,9 @@ mod tests {
         assert_eq!(names.nodes(1, c"a"), [2, 5]);
         assert_eq!(names.nodes(2, c"a"), [4]);
         assert_eq!(names.nodes(2, c"b"), [0; 0]);
+        assert_eq!(names.similar_nodes(1, c"A"), [2, 5]);
+        assert_eq!(names.similar_nodes(1, c"\u{e9}"), [2, 5, 3]);
+        assert_eq!(names.similar_nodes(1, c"c"), [0; 0]);
         names.remove(1, c"a", 2);
         assert_eq!(names.nodes(1, c"a"), [5]);
     }

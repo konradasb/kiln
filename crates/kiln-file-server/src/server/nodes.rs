@@ -13,6 +13,7 @@
 //! change of this name.
 
 mod changed_names;
+mod identification;
 mod restored_names;
 mod state;
 
@@ -401,45 +402,6 @@ impl Nodes {
             self.learn_inode(id, inode);
         }
         Ok(())
-    }
-
-    /// Finds out whether the file with this name and these attributes is that of the restored nodes
-    /// with this name. If it has another type or identity, the host has replaced the file of the
-    /// nodes.
-    fn identify(
-        &mut self,
-        parent: u64,
-        name: &CStr,
-        found: &Stat,
-        identity: impl Fn() -> Option<SavedIdentity>,
-    ) {
-        let kind = FileType::from_raw_mode(found.st_mode);
-        for id in self.restored.nodes(parent, name) {
-            let is_same = |node: &Node| node.kind == kind && !node.excludes(&identity);
-            if self.node(id).is_ok_and(is_same) {
-                self.learn_inode(id, Inode::of(found));
-            } else {
-                self.lose_file(id);
-            }
-        }
-    }
-
-    /// Records the inode of a restored node.
-    fn learn_inode(&mut self, id: u64, inode: Inode) {
-        if let Some(node) = self.by_number.get_mut(&id) {
-            node.inode = Some(inode);
-            node.saved = None;
-            self.restored.remove(node.parent, &node.name, id);
-            self.by_inode.insert((inode, id));
-        }
-    }
-
-    /// Records that the file of a restored node no longer exists.
-    fn lose_file(&mut self, id: u64) {
-        if let Some(node) = self.by_number.get_mut(&id) {
-            node.is_unlinked = true;
-            self.restored.remove(node.parent, &node.name, id);
-        }
     }
 
     /// Stores the reference to the file of a node, and drops the oldest one above the limit.

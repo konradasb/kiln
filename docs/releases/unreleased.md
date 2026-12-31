@@ -958,3 +958,7 @@ the release page on GitHub shows this text.
 - TypeScript SDK: a cancellation of `migrate` that is too late returns the outcome of the migration.
   Previously, the SDK reported a cancellation although the VM had moved. SIGTERM now cancels the
   request of a `kiln relay` command, which still prints the response.
+- Shared directories: a file that the guest has open remains usable after a restore if the guest
+  renames it, or uses another spelling of its name on a file system that ignores case.
+- Shared directories: the VM process no longer receives the descriptor of a directory that a hostile
+  guest opens as a file.
