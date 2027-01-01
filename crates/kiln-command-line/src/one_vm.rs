@@ -29,7 +29,7 @@ use crate::diagnostics;
 use crate::failure::Failure;
 use crate::parent_process::Dependence;
 use crate::runtime_directory::Claim;
-use documents::{change_between, reason_document};
+use documents::{change_between, failure_to_log, reason_document};
 pub(crate) use forking::prepare_children;
 
 /// The single VM of a process.
@@ -187,6 +187,12 @@ impl OneVm {
             events.record(Change::DeadlinePassed);
         }
         if let Some(change) = change_between(before, had_debugger, vm) {
+            if let Change::Stopped { .. } = change
+                && let Some(stop) = vm.stop_cause()
+                && let Some(failure) = failure_to_log(stop, vm.spec().lifecycle.on_stop)
+            {
+                diagnostics::report(&failure);
+            }
             events.record(change);
         }
         Some(result)

@@ -54,6 +54,9 @@ fn a_background_vm_can_stop_at_a_panic() {
     assert_eq!(events(&user), ["created", "started", "panicked", "stopped"]);
     let logs = user.kiln(&["logs", "web"]);
     assert!(logs.contains("Kernel panic - not syncing"), "{logs}");
+    // No client has asked for the cause.
+    let logs = user.kiln(&["logs", "--kiln", "web"]);
+    assert!(logs.contains("KILN-E0907"), "{logs}");
     user.kiln(&["rm", "web"]);
 }
 

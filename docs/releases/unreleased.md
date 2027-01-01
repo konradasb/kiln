@@ -1130,6 +1130,8 @@ the release page on GitHub shows this text.
   the server for more than 5 s.
 - A command with another runtime directory, such as `sudo kiln rm web` outside a login session, no
   longer removes or replaces the initramfs of a running VM in the foreground with the same name.
+- The process of a background VM logs why the VM has crashed or failed, so `kiln logs --kiln` shows
+  the error. Before, only `kiln inspect` and the events contained it.
 - The console log of a VM continues after its file system was full. Before, one failed write ended
   the log until the end of the VM. The same applies to a pipe that another process has set to
   non-blocking mode.

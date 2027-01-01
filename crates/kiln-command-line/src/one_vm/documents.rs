@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use kiln_api::{Change, HostProcess, Problem, VmCpu, VmDeadline, VmDisk, VmMemory, WorkingSet};
 use kiln_snapshot::PAGE_SIZE;
+use kiln_spec::OnStop;
 use kiln_units::ByteSize;
-use kiln_vmm::{MachineError, MemoryState, StopReason, Vm, VmState};
+use kiln_vmm::{MachineError, MemoryState, Stop, StopReason, Vm, VmState};
 
 use crate::failure::Failure;
 
@@ -40,6 +41,18 @@ fn stop_document(vm: &Vm) -> Option<kiln_api::Stop> {
         problem: stop.error.as_ref().map(problem_document),
         exit_code: stop.exit_code,
     })
+}
+
+/// Returns the failure of a stopped VM that its process writes to the log at once. A process that
+/// ends with the VM reports the failure at its end.
+///
+/// Lost writes to an overlay do not stop a VM, and are already in the log.
+pub(super) fn failure_to_log(stop: &Stop, on_stop: Option<OnStop>) -> Option<Failure> {
+    let has_failed = matches!(stop.reason, StopReason::Failed | StopReason::Crashed);
+    if !has_failed || on_stop == Some(OnStop::Exit) {
+        return None;
+    }
+    stop.error.as_ref().map(Failure::from)
 }
 
 /// Returns the API document for an error of the machine.
@@ -132,5 +145,30 @@ pub(super) fn working_set_document(working_set: &kiln_snapshot::WorkingSet) -> W
         snapshot: working_set.snapshot.to_string(),
         read_size,
         written_size,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_error_codes::ErrorCode;
+
+    use super::*;
+
+    #[test]
+    fn only_a_process_that_stays_logs_the_failure_of_its_vm_at_once() {
+        let stop = |reason| Stop {
+            reason,
+            error: Some(MachineError::GuestPanicked),
+            exit_code: None,
+        };
+        for reason in [StopReason::Crashed, StopReason::Failed] {
+            for on_stop in [None, Some(OnStop::Stay)] {
+                let failure = failure_to_log(&stop(reason), on_stop).unwrap();
+                assert_eq!(failure.code, ErrorCode::GuestPanicked);
+            }
+            assert!(failure_to_log(&stop(reason), Some(OnStop::Exit)).is_none());
+        }
+        let powered_off = stop(StopReason::PoweredOff);
+        assert!(failure_to_log(&powered_off, Some(OnStop::Stay)).is_none());
     }
 }
