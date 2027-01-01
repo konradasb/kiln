@@ -50,6 +50,10 @@ for missing memory. The pause then takes until the memory server responds, up to
 - the pause after an event: a reboot, a crash dump after a panic, the removal of a device that the
   guest has released, and the end of an incremental snapshot whose memory was copied from the
   running guest. They wait up to the time limit of the server;
+- the cancellation of a snapshot or a fork, if the devices do not come to rest within 5 s
+  ([0072](0072-devices-that-do-not-come-to-rest.md)). A device with several queues can have returned
+  some of them already, while the worker of another queue waits for missing memory on behalf of
+  another device. This needs at least two workers, and waits up to the time limit of the server;
 - the pause at a deadline and at the end of the VM. They wait for at most 5 s. The missing memory
   then counts as lost, and the pager releases it, as after a failure of the server. The vCPUs and
   the devices continue, find the loss, and come to rest. The overlays thus receive all writes of

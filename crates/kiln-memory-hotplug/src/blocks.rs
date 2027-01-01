@@ -42,7 +42,7 @@ pub(crate) struct Blocks {
     /// The range that can contain blocks.
     pluggable: PluggableRange,
     /// The size of all plugged blocks, in bytes. Only the task changes it. It always matches
-    /// `memory`.
+    /// `memory`. Its accesses are relaxed, because the lock of `goal` orders those that matter.
     plugged: AtomicU64,
     /// The last request of the host.
     ///

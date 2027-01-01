@@ -62,7 +62,8 @@ pub(crate) struct OverlayFile {
     /// succeed although data was lost.
     has_earlier_sync: AtomicBool,
     /// Whether the read-only descriptor has reported lost data, in a sync or after a copy. It does
-    /// not report the error again.
+    /// not report the error again. All accesses are relaxed: a thread notes the error of its own
+    /// sync, and receives the results of others through a lock or a channel before it needs them.
     has_lost_data: Arc<AtomicBool>,
     /// Whether the overlay is frozen, and therefore a layer.
     is_frozen: AtomicBool,

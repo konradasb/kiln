@@ -38,7 +38,9 @@ pub(super) struct Content {
     /// Whether content may be missing or lost. The common case is that it is not, and this check
     /// requires no lock.
     is_withheld: AtomicBool,
-    /// The size of the content that has not arrived yet, in bytes.
+    /// The size of the content that has not arrived yet, in bytes. All accesses are relaxed: only
+    /// one thread at a time changes the size, and a reader that finds an earlier size waits in
+    /// vain, but never uses missing content.
     missing: AtomicU64,
     /// The cause of a loss.
     loss: Mutex<Option<Arc<MemoryError>>>,

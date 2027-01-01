@@ -21,7 +21,8 @@ pub(crate) struct DiskSource {
     pub(crate) overlay: Arc<File>,
     /// The files of the layers, the lowest first.
     pub(crate) layers: Vec<Arc<File>>,
-    /// Whether the storage has lost data of the disk. The host reports this only once.
+    /// Whether the storage has lost data of the disk. The host reports this only once. See
+    /// [`OverlayFile`](crate::overlay_file::OverlayFile) for the order of accesses.
     pub(crate) has_lost_data: Arc<AtomicBool>,
 }
 

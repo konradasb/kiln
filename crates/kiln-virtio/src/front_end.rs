@@ -414,6 +414,10 @@ impl FrontEnd {
         // The device may have completed its requests in the meantime. It then returns its queues as
         // soon as its workers run. After a time limit, nothing would serve the queues. A pending
         // reset continues.
+        //
+        // Slow storage does not delay this: a worker that it can block serves only one disk, whose
+        // requests are complete here. A worker of several devices can wait for guest memory that is
+        // missing after a restore, up to the time limit of the memory server.
         if matches!(self.phase, Phase::Pausing(_)) {
             self.finish_pause(Duration::MAX);
         }
