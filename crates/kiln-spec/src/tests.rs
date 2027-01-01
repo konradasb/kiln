@@ -1,6 +1,7 @@
 //! Tests of the parsing and the validation of specs.
 
 mod boot;
+mod changed_values;
 mod documentation;
 mod errors;
 mod formats;
