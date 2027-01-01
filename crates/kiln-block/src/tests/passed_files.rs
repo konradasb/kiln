@@ -127,6 +127,21 @@ fn a_passed_overlay_keeps_its_content_and_has_one_user() {
     assert!(fs::read(&image.0).unwrap() == content());
 }
 
+/// The children of a fork receive the second descriptor, and must not be able to write to it.
+#[test]
+fn the_access_modes_of_a_passed_overlay_are_checked() {
+    let image = Image::new();
+    let path = image.overlay();
+    fs::write(&path, "").unwrap();
+    let both = || File::options().read(true).write(true).open(&path).unwrap();
+    let read = || File::open(&path).unwrap();
+    for (writable, readable) in [(both(), both()), (read(), read()), (read(), both())] {
+        let location = OverlayLocation::File(path.clone());
+        let error = NewOverlay::from_files(location, writable, readable).unwrap_err();
+        assert!(matches!(error, DiskError::NotAPassedOverlay), "{error}");
+    }
+}
+
 #[test]
 fn an_overlay_with_content_is_not_a_new_one() {
     let image = Image::new();
