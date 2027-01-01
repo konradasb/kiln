@@ -227,7 +227,8 @@ fn a_task_can_go_on_until_it_has_stopped() {
     }
     // The cancellation is too late.
     let output = stopping.go_on(output).stop();
-    assert_eq!(output.try_recv(), Ok("finished"));
+    // The task closes the channel for its reports shortly before the worker sends the output.
+    assert_eq!(output.recv_timeout(DEADLINE), Ok("finished"));
 
     let (task, _reports) = run(&worker, &events, 0, 1);
     let (stopping, output) = task.begin_stop();
