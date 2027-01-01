@@ -13,16 +13,11 @@ use kiln_file_server::Connection;
 use kiln_shared_directory::SharedDirectory;
 use kiln_unix_socket::{GuestDescriptors, send_with_files};
 use rustix::fs::{MemfdFlags, memfd_create};
-use vmm_sys_util::signal::block_signal;
 
 use crate::device_session::{self, HostSide, any_request};
 
 /// The size of a frame header: the type, the size and the size of the reply buffer.
 const HEADER_SIZE: usize = 12;
-
-/// `SIGPIPE`, which terminates the process when the device writes to a server that has exited. The
-/// Rust runtime ignores the signal in Kiln, but not in a libFuzzer program.
-const BROKEN_PIPE: i32 = 13;
 
 /// The type of a frame for a request that transfers content of an open file.
 const REQUEST_WITH_FILE: usize = 4;
@@ -103,8 +98,6 @@ impl Server {
 
 /// Sends arbitrary requests of a driver to a server that sends arbitrary replies.
 pub fn shared_directory(data: &[u8]) {
-    // This fails if an earlier input has blocked the signal.
-    let _ = block_signal(BROKEN_PIPE);
     let (near, socket) = UnixStream::pair().unwrap();
     socket.set_nonblocking(true).unwrap();
     let worker = Arc::new(Worker::stepped().unwrap());

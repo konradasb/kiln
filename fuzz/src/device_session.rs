@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use arbitrary::{Arbitrary, Unstructured};
 use kiln_event_loop::{Step, Worker};
 use kiln_virtio::{ActiveQueue, Descriptor, Device, DeviceUnderTest, SessionOrigin};
+use vmm_sys_util::signal::block_signal;
 
 /// The maximum time until a device completes the requests in flight.
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -20,6 +21,10 @@ const MAX_TURNS: usize = 10_000;
 
 /// The address of the queues. The driver can overwrite them.
 const QUEUE_AREA: u64 = 0x1000;
+
+/// `SIGPIPE`, which terminates the process when a device writes to a host program that has closed
+/// its socket. The Rust runtime ignores the signal in Kiln, but not in a libFuzzer program.
+const BROKEN_PIPE: i32 = 13;
 
 /// The content of a chain.
 #[derive(Debug)]
@@ -134,6 +139,8 @@ pub(crate) fn run<D: Device>(
     make_request: MakeRequest,
     input: &mut Unstructured<'_>,
 ) {
+    // This fails if an earlier input has blocked the signal.
+    let _ = block_signal(BROKEN_PIPE);
     let Ok(beginning) = Beginning::arbitrary(input) else {
         return;
     };
