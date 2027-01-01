@@ -39,9 +39,9 @@ import {
   withEndlessRelay,
 } from "./fakes.js";
 
-/** Returns a client whose requests end after half a second. */
+/** Returns a client whose requests end after 3 seconds: enough to send one on a slow computer. */
 function impatient(socket = ""): Client {
-  return new Client(socket, { timeoutMs: 500, command: FAKE_PROGRAM });
+  return new Client(socket, { timeoutMs: 3000, command: FAKE_PROGRAM });
 }
 
 const SNAPSHOT = {
@@ -814,6 +814,7 @@ describe("forks", () => {
       const path = (name: string) => join(directory, name);
       await writeFile(path("o"), overlayHeader());
       const vm = vmDocument([{ id: "disk0", path: "/root", overlay: path("o") }]);
+      const timeout = new AbortController();
       // The parent responds neither to the fork nor to the question for its overlays.
       const { client, requests } = await fakeKiln(t, () => {
         if (requests.length === 1) {
@@ -822,6 +823,7 @@ describe("forks", () => {
         // The fake relay has written to the overlays.
         truncateSync(path("o.1"));
         truncateSync(path("a.o"));
+        timeout.abort(new DOMException("the limit of the test", "TimeoutError"));
         return new Promise<never>(() => {});
       });
       const child: Child = {
@@ -831,7 +833,7 @@ describe("forks", () => {
       };
       const forked =
         limit === "signal"
-          ? client.fork("web", [child], { signal: AbortSignal.timeout(500) })
+          ? client.fork("web", [child], { signal: timeout.signal })
           : impatient(client.socket).fork("web", [child]);
       await assert.rejects(forked, { name: "TimeoutError" });
       // The parent may continue with this overlay.
