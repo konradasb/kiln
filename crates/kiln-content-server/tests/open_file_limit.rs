@@ -3,6 +3,7 @@
 #![cfg(target_os = "linux")]
 
 use std::fs::File;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
@@ -55,28 +56,33 @@ fn a_server_survives_a_lack_of_open_files() {
     let image = Image::new(cache, ImageSettings::new(4096, 4096), Arc::new(Empty)).unwrap();
     let server = Server::new(|_: &str, _: &Cancellation| Ok(image.clone()));
     // The kernel accepts a connection before the server does.
-    let vm = socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
+    let [first, vm] =
+        [(); 2].map(|()| socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap());
+    let address = SocketAddrUnix::new(&path).unwrap();
+    let hello = br#"{"hello":{"versions":[1],"image":"debian"}}"#;
+    let receive = |vm: &OwnedFd| {
+        let mut packet = [0; 1000];
+        let size = receive_with_files(vm, &mut packet, &mut Vec::new());
+        size.map(|size| packet[..size].to_vec())
+    };
     let limit = getrlimit(Resource::Nofile);
     let (sender, answer) = channel();
     // The results are checked after the end of the server, because a panic would wait for it.
     let (early, late, result) = thread::scope(|scope| {
         let serving = scope.spawn(|| server.serve(listener, &stop));
-        // The server has created its own files after this time.
-        thread::sleep(Duration::from_millis(100));
+        // The server has created its own files once it answers another VM.
+        connect(&first, &address).unwrap();
+        send_with_files(&first, hello, &[]).unwrap();
+        receive(&first).unwrap();
         // The standard streams are open, so no further descriptor is available.
         let exhausted = Rlimit {
             current: Some(3),
             ..limit
         };
         setrlimit(Resource::Nofile, exhausted).unwrap();
-        connect(&vm, &SocketAddrUnix::new(&path).unwrap()).unwrap();
-        let hello = br#"{"hello":{"versions":[1],"image":"debian"}}"#;
+        connect(&vm, &address).unwrap();
         send_with_files(&vm, hello, &[]).unwrap();
-        scope.spawn(|| {
-            let mut packet = [0; 1000];
-            let size = receive_with_files(&vm, &mut packet, &mut Vec::new());
-            sender.send(size.map(|size| packet[..size].to_vec()))
-        });
+        scope.spawn(|| sender.send(receive(&vm)));
         // The server tries to accept the connection every 100 ms.
         let early = answer.recv_timeout(Duration::from_millis(500));
         setrlimit(Resource::Nofile, limit).unwrap();
