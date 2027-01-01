@@ -189,7 +189,11 @@ impl RecordPlace {
             }
             Ok(())
         };
-        write().map_err(|error| not_usable(&path, &error))
+        write().map_err(|error| {
+            // Each process would otherwise leave a file of its own on a full disk.
+            let _ = fs::remove_file(self.unfinished());
+            not_usable(&path, &error)
+        })
     }
 
     /// Checks that [`Self::write`] can replace the record, also after an addition to the VM.

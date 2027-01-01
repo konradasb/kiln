@@ -469,3 +469,23 @@ fn a_change_requires_space_for_the_record() {
     let failure = directory.check_writable(&ended("web")).unwrap_err();
     assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
 }
+
+#[test]
+fn a_failed_write_leaves_no_temporary_file() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let directory = host.runtime.0.vm("web");
+    let fork = UnfinishedFork::Parent {
+        new_overlays: Overlays::new(),
+    };
+    // Directories in place of the files let the last step of each write fail.
+    let record = host.record("web");
+    fs::remove_file(&record).unwrap();
+    for path in [record.clone(), record.with_extension("json.fork")] {
+        fs::create_dir(&path).unwrap();
+    }
+    assert!(directory.write_vm(&ended("web")).is_err());
+    assert!(directory.write_unfinished_fork(&fork).is_err());
+    let entries = fs::read_dir(record.parent().unwrap()).unwrap();
+    assert_eq!(entries.count(), 2);
+}

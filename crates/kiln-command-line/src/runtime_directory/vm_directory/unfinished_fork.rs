@@ -92,16 +92,20 @@ impl VmDirectory {
     /// Records that a fork of this VM begins. This precedes the request.
     pub(crate) fn write_unfinished_fork(&self, fork: &UnfinishedFork) -> Result<(), Failure> {
         let [path, _] = self.paths_beside_record(UNFINISHED_FORK);
+        // The rename is atomic, so that a kill leaves no incomplete file.
+        let unfinished = path.with_extension("fork.new");
         let write = || {
-            // The rename is atomic, so that a kill leaves no incomplete file.
-            let unfinished = path.with_extension("fork.new");
             fs::write(
                 &unfinished,
                 serde_json::to_vec_pretty(&Document::from(fork))?,
             )?;
             fs::rename(&unfinished, &path)
         };
-        write().map_err(|error| not_usable(&path, &error))
+        write().map_err(|error| {
+            // No other command removes this file from the runtime directory.
+            let _ = fs::remove_file(&unfinished);
+            not_usable(&path, &error)
+        })
     }
 
     /// Returns the fork of this VM whose result is not recorded, if there is one.
