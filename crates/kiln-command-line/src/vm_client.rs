@@ -21,7 +21,7 @@ use kiln_units::ByteSize;
 use kiln_vmm::DeviceKind;
 
 use crate::failure::Failure;
-use crate::vm_at_socket;
+use crate::{remote_vm, vm_at_socket};
 
 /// The time limit for a request without disk I/O.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -233,7 +233,7 @@ impl VmClient {
     /// Returns the failure of a request that requires the VM process.
     pub(crate) fn failure(&self, error: ClientError) -> Failure {
         if !is_gone(&error) {
-            return error.into();
+            return self.with_start(error.into());
         }
         let label = &self.label;
         let fix = if vm_at_socket::is_path(label) {
@@ -245,6 +245,31 @@ impl VmClient {
             code: ErrorCode::ProcessGone,
             detail: format!("the process of `{label}` has ended"),
             fix: Some(fix),
+        }
+    }
+
+    /// Adds the name of the VM and the fix to the failure of a request that requires a guest, if
+    /// the VM has stopped. The process of a VM does not know that a command can start it again.
+    fn with_start(&self, failure: Failure) -> Failure {
+        let label = &self.label;
+        // `kiln start` does not accept every URL or socket of a stopped VM.
+        let can_start = !remote_vm::is_url(label) && !vm_at_socket::is_path(label);
+        let problem = failure.detail.strip_prefix("the VM ");
+        let problem = problem
+            .filter(|text| text.starts_with("has stopped") || text.starts_with("is stopped"));
+        match problem {
+            Some(problem)
+                if can_start
+                    && failure.code == ErrorCode::StateNotAllowed
+                    && failure.fix.is_none() =>
+            {
+                Failure {
+                    detail: format!("`{label}` {problem}"),
+                    fix: Some(format!("start the VM again with `kiln start {label}`")),
+                    ..failure
+                }
+            }
+            _ => failure,
         }
     }
 }

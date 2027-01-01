@@ -42,7 +42,8 @@ impl NamedVm {
         } else if vm_at_socket::is_path(vm) {
             vm_at_socket::connect(vm).map(Self::AtSocket)
         } else {
-            BackgroundVm::named(vm).map(Self::Background)
+            let found = BackgroundVm::named(vm).map(Self::Background);
+            found.map_err(|failure| with_url(failure, vm))
         }
     }
 
@@ -182,6 +183,18 @@ impl NamedVm {
     }
 }
 
+/// Replaces the fix for an unknown name that looks like the address of another host.
+fn with_url(failure: Failure, vm: &str) -> Failure {
+    // No name contains a colon.
+    if failure.code != ErrorCode::VmNotFound || !vm.contains(':') {
+        return failure;
+    }
+    Failure {
+        fix: Some("specify a VM on another host as `https://ADDRESS:PORT`".to_owned()),
+        ..failure
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
@@ -193,6 +206,20 @@ mod tests {
     use super::*;
     use crate::background::tests::running_vm;
     use crate::runtime_directory::RuntimeDirectory;
+
+    #[test]
+    fn an_address_without_a_scheme_leads_to_the_url() {
+        let unknown = Failure {
+            code: ErrorCode::VmNotFound,
+            detail: "unknown".to_owned(),
+            fix: Some("use `kiln ps`".to_owned()),
+        };
+        let fix = |vm| with_url(unknown.clone(), vm).fix.unwrap();
+        for address in ["10.0.0.2:7443", "http://10.0.0.2:7443"] {
+            assert!(fix(address).contains("https://ADDRESS:PORT"));
+        }
+        assert_eq!(fix("web"), "use `kiln ps`");
+    }
 
     #[test]
     fn the_agent_is_at_the_recorded_socket() {

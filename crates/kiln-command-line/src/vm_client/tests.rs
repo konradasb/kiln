@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::{fs, thread};
 
+use kiln_api::Problem;
 use kiln_test_files::TestDirectory;
 use serde_json::json;
 
@@ -106,4 +107,32 @@ fn a_failure_before_a_repeated_request_does_not_hide_the_first_one() {
         interrupted(),
         unsent()
     ])));
+}
+
+#[test]
+fn a_stopped_vm_has_the_command_for_its_start() {
+    let client = |label: &str| VmClient::new(Client::new("none"), "web".into(), label.into());
+    let problem = |detail: &str| {
+        let problem = Problem::new(ErrorCode::StateNotAllowed, detail);
+        ClientError::Problem(Box::new(problem))
+    };
+    for (detail, expected) in [
+        (
+            "the VM is stopped and cannot pause",
+            "`web` is stopped and cannot pause",
+        ),
+        ("the VM has stopped", "`web` has stopped"),
+    ] {
+        let failure = client("web").failure(problem(detail));
+        assert_eq!(failure.detail, expected);
+        assert!(failure.fix.unwrap().contains("`kiln start web`"));
+    }
+    for (label, detail) in [
+        ("web", "the VM is created and cannot pause"),
+        ("/run/web.sock", "the VM has stopped"),
+        ("https://10.0.0.2:7443", "the VM has stopped"),
+    ] {
+        let failure = client(label).failure(problem(detail));
+        assert_eq!((failure.detail.as_str(), failure.fix), (detail, None));
+    }
 }

@@ -245,7 +245,11 @@ if its response was lost. The error gives the current state of the VM.
 The name may be mistyped, the VM may have been deleted, or it may belong to another process. Each
 process has one VM and its own socket.
 
-`GET /v1/vms` lists the VM of the process. If your VM is not listed, send the request to the socket
+`kiln ps` lists the background VMs of the current user. It does not list those of other users, so a
+VM that was created with `sudo kiln` also needs `sudo` in later commands. The name of a VM on
+another host is its URL, such as `https://10.0.0.2:7443`. See [Remote access](remote-access.md).
+
+In the API, `GET /v1/vms` lists the VM of the process. If your VM is not listed, send the request to the socket
 of the process that has it.
 
 ## KILN-E0303
@@ -667,7 +671,7 @@ multiple of the block size of the storage. Extend the image, which does not chan
 it:
 
 ```
-truncate --size %4096 disk.img
+truncate -s %4096 disk.img
 ```
 
 ## KILN-E0415
@@ -839,7 +843,7 @@ the end of the image would be lost.
 Extend the image. The file system in it does not change:
 
 ```
-truncate --size %2M disk.img
+truncate -s %2M disk.img
 ```
 
 A device with `read_only` accepts any size: the guest then reads zeros beyond the end of the image.

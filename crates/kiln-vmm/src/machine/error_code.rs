@@ -213,7 +213,7 @@ impl MachineError {
                 source: PmemError::PartialUnit { .. },
                 ..
             } => Some(format!(
-                "extend the image with `truncate --size %2M {}`, or set `read_only`",
+                "extend the image with `truncate -s %2M {}`, or set `read_only`",
                 path.display()
             )),
             Self::Memory(MemoryError::Lost { cause }) if is_of_image(cause) => {
@@ -283,7 +283,7 @@ fn fix_of_direct_io(path: &Path, error: &DiskError) -> Option<String> {
             path.display()
         )),
         ImageError::PartialBlock { block, .. } => Some(format!(
-            "extend the image with `truncate --size %{block} {}`, or set `direct_io` of the disk \
+            "extend the image with `truncate -s %{block} {}`, or set `direct_io` of the disk \
              to `false`",
             path.display()
         )),
@@ -445,7 +445,7 @@ mod tests {
         let partial = disk(partial.into());
         assert_eq!(partial.code(), ErrorCode::DiskSizeNotPossible);
         let fix = partial.fix().unwrap();
-        assert!(fix.contains("`truncate --size %4096 /image`"), "{fix}");
+        assert!(fix.contains("`truncate -s %4096 /image`"), "{fix}");
         let overlay = |source| MachineError::Overlay {
             id: "disk0".to_owned(),
             path: "/overlay".into(),

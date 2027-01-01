@@ -1276,3 +1276,7 @@ the release page on GitHub shows this text.
   unknown log level lists the levels, and `kiln expose --listen localhost:7443` asks for an IP
   address. `kiln update` and `kiln device add` without a change list all options, and not only
   `--net` or `--disk`.
+- Errors of commands for a stopped VM name the VM and the command that starts it again. `kiln exec`,
+  `kiln cp` and `kiln forward` say how to proceed if the guest has no agent, and an address without
+  `https://` in place of a name leads to the URL of a remote VM.
+- The advice for the size of an image uses `truncate -s`, which also works on a Mac.

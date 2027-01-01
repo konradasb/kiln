@@ -7,7 +7,7 @@ use std::io;
 use std::process::ExitCode;
 
 use kiln_error_codes::ErrorCode;
-use kiln_sdk::{AgentError, Error as ClientError, VsockError};
+use kiln_sdk::{AgentError, Error as ClientError, Refusal as VsockRefusal, VsockError};
 use kiln_snapshot::{ReceiveError, StreamError};
 use kiln_spec::SpecError;
 
@@ -22,6 +22,9 @@ const AGENT_CODES: [ErrorCode; 6] = [
     ErrorCode::GuestDataTooLarge,
     ErrorCode::ProgramNotStarted,
 ];
+
+/// The fix for a guest in which no program listens on the port of the agent.
+const START_AGENT: &str = "start `kiln-agent` in the guest, or try again if it is still booting";
 
 /// The failure of a command: the problem, its fix and its error code.
 #[derive(Clone, Debug)]
@@ -76,8 +79,12 @@ impl Failure {
 }
 
 impl Failure {
-    /// Adds the name of the VM to the failure.
+    /// Adds the name of the VM to the failure, unless the problem already begins with it.
     pub(crate) fn about(self, name: &str) -> Self {
+        let problem = self.detail.strip_prefix("VM ").unwrap_or(&self.detail);
+        if problem.starts_with(&format!("`{name}` ")) {
+            return self;
+        }
         Self {
             detail: format!("{name}: {}", self.detail),
             ..self
@@ -149,6 +156,11 @@ impl From<ClientError> for Failure {
 
 impl From<AgentError> for Failure {
     fn from(error: AgentError) -> Self {
+        let has_no_agent = matches!(
+            &error,
+            AgentError::NotReached(VsockError::Refused { reason, .. })
+                if *reason == VsockRefusal::PortClosed
+        );
         let code = match error {
             AgentError::NotReached(VsockError::NotRequested(error)) => return (*error).into(),
             AgentError::Refused(_) | AgentError::PortClosed { .. } => ErrorCode::AgentRefused,
@@ -161,7 +173,7 @@ impl From<AgentError> for Failure {
             code,
             // All of these fields can contain text from a guest.
             detail: escape_line(&error.to_string()),
-            fix: None,
+            fix: has_no_agent.then(|| START_AGENT.to_owned()),
         }
     }
 }
@@ -171,6 +183,31 @@ mod tests {
     use kiln_sdk::{AgentRefusal, Reason};
 
     use super::*;
+
+    #[test]
+    fn the_name_of_a_vm_is_not_repeated() {
+        for (detail, expected) in [
+            ("VM `web` does not exist", "VM `web` does not exist"),
+            ("`web` has stopped", "`web` has stopped"),
+            ("`web1` has stopped", "web: `web1` has stopped"),
+            ("the guest is busy", "web: the guest is busy"),
+        ] {
+            let failure = Failure::of(ErrorCode::VmNotFound, &detail, None);
+            assert_eq!(failure.about("web").detail, expected);
+        }
+    }
+
+    #[test]
+    fn a_guest_without_an_agent_has_a_fix() {
+        let error = |reason| {
+            let refused = VsockError::Refused { port: 1023, reason };
+            Failure::from(AgentError::NotReached(refused))
+        };
+        let closed = error(VsockRefusal::PortClosed);
+        assert_eq!(closed.code, ErrorCode::AgentNotReached);
+        assert_eq!(closed.fix.as_deref(), Some(START_AGENT));
+        assert_eq!(error(VsockRefusal::TooManyConnections).fix, None);
+    }
 
     #[test]
     fn an_error_from_a_guest_is_one_line() {
