@@ -46,8 +46,8 @@ impl BackgroundVm {
         removed
     }
 
-    /// Returns the state of the VM, also if Kiln cannot read its document. Without a process, such a
-    /// VM has stopped, and can only be removed.
+    /// Returns the state of the VM, also if Kiln cannot read its document. Without a process, such
+    /// a VM has stopped, and can only be removed.
     fn state_before_removal(&self) -> Result<VmState, Failure> {
         match self.vm() {
             Err(_) if self.directory.has_damaged_document() && self.process()?.is_none() => {

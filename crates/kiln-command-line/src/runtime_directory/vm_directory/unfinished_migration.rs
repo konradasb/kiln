@@ -153,9 +153,9 @@ impl VmDirectory {
     }
 
     /// Checks that the guest of a stopped or paused VM does not run at the destination of a
-    /// migration, as far as this host knows. A second copy of the guest would change the same disks,
-    /// or continue with outdated ones. The command of an unfinished migration can still wait for the
-    /// outcome after the end of the process.
+    /// migration, as far as this host knows. A second copy of the guest would change the same
+    /// disks, or continue with outdated ones. The command of an unfinished migration can still wait
+    /// for the outcome after the end of the process.
     pub(crate) fn check_migration_finished(&self, vm: &Vm) -> Result<(), Failure> {
         self.check_not_migrated(vm)?;
         let unfinished = self.migration_without_outcome()?;
