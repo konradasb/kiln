@@ -183,8 +183,8 @@ fn a_disk_with_an_overlay_works_after_a_start_that_failed() {
     let taken = other.stop();
     queues[0].notifications = Arc::clone(&taken[0].notifications);
     other.resume(taken);
-    guest.resume(queues);
-    guest.wait_until_broken();
+    let refused = guest.try_to_resume(queues).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
     assert!(guest.stop().is_empty());
 
     let mut guest = Guest::start(guest.device, FEATURE_FLUSH);

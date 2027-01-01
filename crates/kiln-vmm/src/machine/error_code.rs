@@ -25,14 +25,16 @@ use crate::VcpuThreadError;
 mod shortage;
 
 pub(crate) use shortage::is_host_exhausted;
+use shortage::lacks_files;
 
 impl MachineError {
     /// Returns the error code. Whatever failed, a lack of files or memory on the host is the cause
-    /// to fix. The code for `io_uring` is an exception, because its documentation covers this lack.
+    /// to fix. A lack of memory for an `io_uring` is an exception, because the documentation of its
+    /// code covers this lack.
     #[must_use]
     pub fn code(&self) -> ErrorCode {
         match self.code_of_operation() {
-            ErrorCode::NoIoUring => ErrorCode::NoIoUring,
+            ErrorCode::NoIoUring if !lacks_files(self) => ErrorCode::NoIoUring,
             _ if is_host_exhausted(self) => ErrorCode::HostExhausted,
             code => code,
         }

@@ -51,8 +51,10 @@ fn a_guest_keeps_its_disks_after_a_snapshot_without_free_files() {
     let directory = Directory::new("exhausted");
     let files = directory.files();
     let limit = getrlimit(Resource::Nofile);
+    // All descriptors below this limit are in use. Linux rejects a request for a descriptor of at
+    // least 3, as of `File::try_clone`, as invalid if the limit is not larger.
     let exhausted = Rlimit {
-        current: Some(3),
+        current: Some(4),
         ..limit
     };
     setrlimit(Resource::Nofile, exhausted).unwrap();

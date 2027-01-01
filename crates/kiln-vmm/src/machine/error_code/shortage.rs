@@ -11,13 +11,18 @@ use std::iter;
 /// Returns whether the cause of an error is a lack of file descriptors or memory on the host. A
 /// full file system is not included, because the other error codes name the affected file.
 pub(crate) fn is_host_exhausted(error: &(dyn Error + 'static)) -> bool {
-    let mut causes = iter::successors(Some(error), |&cause| cause.source());
-    causes.any(|cause| {
-        let number = cause
-            .downcast_ref::<io::Error>()
-            .and_then(io::Error::raw_os_error);
-        matches!(number, Some(libc::EMFILE | libc::ENFILE | libc::ENOMEM))
-    })
+    lacks_files(error) || causes(error).any(|number| number == libc::ENOMEM)
+}
+
+/// Returns whether the cause of an error is a lack of file descriptors on the host.
+pub(super) fn lacks_files(error: &(dyn Error + 'static)) -> bool {
+    causes(error).any(|number| matches!(number, libc::EMFILE | libc::ENFILE))
+}
+
+/// Returns the error numbers of the kernel among the causes of an error.
+fn causes<'error>(error: &'error (dyn Error + 'static)) -> impl Iterator<Item = i32> + 'error {
+    let causes = iter::successors(Some(error), |&cause| cause.source());
+    causes.filter_map(|cause| cause.downcast_ref::<io::Error>()?.raw_os_error())
 }
 
 #[cfg(test)]
@@ -114,11 +119,12 @@ mod tests {
             ErrorCode::ShareNotServed,
         ];
         assert_eq!(codes, expected);
-        let io_uring = MachineError::Disk {
+        let io_uring = |cause| MachineError::Disk {
             id: "disk0".to_owned(),
             path: "/image".into(),
-            source: DiskError::IoUring(io::Error::from_raw_os_error(libc::ENOMEM)),
+            source: DiskError::IoUring(io::Error::from_raw_os_error(cause)),
         };
-        assert_eq!(io_uring.code(), ErrorCode::NoIoUring);
+        assert_eq!(io_uring(libc::ENOMEM).code(), ErrorCode::NoIoUring);
+        assert_eq!(io_uring(libc::EMFILE).code(), ErrorCode::HostExhausted);
     }
 }

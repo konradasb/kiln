@@ -31,7 +31,7 @@ const ATTEMPTS: Duration = Duration::from_millis(2500);
 
 /// Writes to the file until the file system with this size is full.
 fn fill(filler: &Path, size: usize) {
-    let error = fs::write(filler, vec![1; size]).unwrap_err();
+    let error = fs::write(filler, vec![1; size + 1]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::StorageFull);
 }
 
