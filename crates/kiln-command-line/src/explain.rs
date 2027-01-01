@@ -28,7 +28,8 @@ impl Explain {
     pub(crate) fn run(&self, output: &mut dyn Write) -> io::Result<()> {
         if let Some(code) = self.code {
             writeln!(output, "{code}: {}\n", code.title())?;
-            writeln!(output, "{}\n", code.explanation())?;
+            let text = with_complete_links(code.explanation(), &code.url());
+            writeln!(output, "{text}\n")?;
             return writeln!(output, "{}", code.url());
         }
         for code in ErrorCode::ALL {
@@ -36,6 +37,34 @@ impl Explain {
         }
         Ok(())
     }
+}
+
+/// Replaces the links in the text of a page, which are relative, by the linked text and the complete
+/// URL, so that they can be opened from a terminal.
+fn with_complete_links(text: &str, page: &str) -> String {
+    let page = page.split('#').next().unwrap_or(page);
+    let directory = page
+        .rsplit_once('/')
+        .map_or(page, |(directory, _)| directory);
+    let mut complete = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, (target, after))) = rest
+        .split_once("](")
+        .and_then(|(before, link)| Some((before, link.split_once(')')?)))
+        && let Some((before, linked)) = before.rsplit_once('[')
+    {
+        let url = if target.contains("://") {
+            target.to_owned()
+        } else if target.starts_with('#') {
+            format!("{page}{target}")
+        } else {
+            format!("{directory}/{target}")
+        };
+        complete.extend([before, linked, " (", &url, ")"]);
+        rest = after;
+    }
+    complete.push_str(rest);
+    complete
 }
 
 #[cfg(test)]
@@ -57,6 +86,21 @@ mod tests {
         assert!(output.starts_with("KILN-E0101: Permission to use KVM denied\n\n"));
         assert!(output.contains("sudo usermod -aG kvm $USER"));
         assert!(output.ends_with("errors.md#kiln-e0101\n"));
+    }
+
+    #[test]
+    fn links_are_complete() {
+        let page = "https://host/docs/errors.md#kiln-e0101";
+        let text = "See [the\nguide](disks.md#io), [here](#a), [it](https://b/c) and [x] (y).";
+        assert_eq!(
+            with_complete_links(text, page),
+            "See the\nguide (https://host/docs/disks.md#io), here (https://host/docs/errors.md#a), \
+             it (https://b/c) and [x] (y)."
+        );
+        for code in ErrorCode::ALL {
+            let output = output(Some(*code));
+            assert!(!output.contains("]("), "{output}");
+        }
     }
 
     #[test]
