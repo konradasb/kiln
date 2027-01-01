@@ -96,22 +96,48 @@ func (c *Client) AddDisk(ctx context.Context, name string, disk Disk) (*VM, erro
 		}
 		disk.ID = id
 	}
+	if err := makeAbsolute(&disk.Path, &disk.Overlay, &disk.TemporaryOverlay); err != nil {
+		return nil, fmt.Errorf("kiln: disk %s: %w", disk.ID, err)
+	}
+	if disk.Overlay == "" {
+		vm, _, err := c.addDisk(ctx, name, disk)
+		return vm, err
+	}
+	use := beginOverlayUse(disk.Overlay)
+	vm, state, err := c.addDisk(ctx, name, disk)
+	if failure := use.end(state); failure != nil {
+		err = errors.Join(err, failure)
+	}
+	return vm, err
+}
+
+// addDisk adds a disk with an ID and absolute paths. It also returns what it did
+// with the overlay.
+func (c *Client) addDisk(ctx context.Context, name string, disk Disk) (*VM, overlayState, error) {
 	var making resources
 	defer making.closeFiles()
 	body, err := making.disk(ctx, disk)
+	state := overlayState{isNew: len(making.paths) > 0}
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("kiln: disk %s: %w", disk.ID, err), making.remove())
+		err = fmt.Errorf("kiln: disk %s: %w", disk.ID, err)
+		if disk.TemporaryOverlay != "" {
+			err = errors.Join(err, making.remove())
+		}
+		return nil, state, err
 	}
 	vm, err := do[VM](ctx, c, request{
 		method: http.MethodPut, path: vmPath(name, "disks", disk.ID), body: body, files: making.passed,
 	})
 	if err != nil {
-		if len(making.paths) > 0 {
-			err = errors.Join(err, making.removeUnused(ctx, c, name, making.paths))
+		if disk.Overlay != "" {
+			// An unknown VM uses the overlay only if the file has content.
+			used, _ := overlaysInUse(ctx, c, name, []string{disk.Overlay})
+			state.isUsed = used[disk.Overlay]
 		}
-		return nil, err
+		return nil, state, err
 	}
-	return vm, nil
+	state.isUsed = true
+	return vm, state, nil
 }
 
 // UseMergedLayer replaces the lowest count layers of the disk with this ID with
@@ -535,9 +561,6 @@ func (r *resources) disk(ctx context.Context, disk Disk) (*addDisk, error) {
 	if len(disk.ReferencedFiles) > 0 {
 		return nil, fmt.Errorf("a disk with referenced files cannot be added to a running VM; "+
 			"convert its image with \"kiln disk convert\": %w", errors.ErrUnsupported)
-	}
-	if err := makeAbsolute(&disk.Path, &disk.Overlay, &disk.TemporaryOverlay); err != nil {
-		return nil, err
 	}
 	body := &addDisk{Disk: disk}
 	if disk.Server == nil {

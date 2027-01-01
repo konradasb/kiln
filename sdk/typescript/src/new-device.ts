@@ -6,7 +6,7 @@
 
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, open, rm, stat, unlink } from "node:fs/promises";
+import { type FileHandle, open, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type {
@@ -26,6 +26,7 @@ import type {
   Vm,
 } from "./documents.js";
 import type { ChildNetwork } from "./forks.js";
+import { OverlayUse } from "./overlay-use.js";
 import { descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { findVfioFiles } from "./vfio.js";
@@ -58,20 +59,16 @@ export class NewDevice {
   /** The files that go with the request. */
   readonly files: PassedFile[] = [];
   readonly #handles: FileHandle[] = [];
-  #newOverlay: string | undefined;
+  /** The use of the persistent overlay, if the disk has one. */
+  overlay: OverlayUse | undefined;
 
   /** Closes the files. The process of the VM has its own descriptors. */
   async close(): Promise<void> {
     for (const handle of this.#handles.splice(0)) {
       await handle.close();
     }
-  }
-
-  /** Removes the overlay if this object has created it. */
-  async removeOverlay(): Promise<void> {
-    if (this.#newOverlay !== undefined) {
-      await rm(this.#newOverlay, { force: true });
-    }
+    this.overlay?.end();
+    this.overlay = undefined;
   }
 
   /**
@@ -92,6 +89,9 @@ export class NewDevice {
       ...(overlay ? { overlay: resolve(overlay) } : {}),
       ...(temporary_overlay ? { temporary_overlay: resolve(temporary_overlay) } : {}),
     };
+    if (disk.overlay) {
+      this.overlay = new OverlayUse(disk.overlay);
+    }
     const sources = disk.server ? this.#passServed(disk) : { image: await this.#openImage(disk) };
     const files = await this.#overlay(disk, directFlag(disk));
     return { disk, ...sources, ...(files ? { overlay: files } : {}) };
@@ -191,7 +191,9 @@ export class NewDevice {
     }
     try {
       await this.#create(overlay);
-      this.#newOverlay = overlay;
+      if (this.overlay) {
+        this.overlay.isNew = true;
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw error;

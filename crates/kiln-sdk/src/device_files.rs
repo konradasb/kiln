@@ -43,6 +43,7 @@ pub use crate::disk_server::{DiskServerFiles, connect_to_disk_server};
 use crate::fork_files::{
     create_overlay_for, create_twice_opened, open_readable, open_tap, open_vhost,
 };
+pub use crate::overlay_use::remove_empty_overlay;
 use crate::{Error, OverlayLocation};
 
 /// The open files of a new disk.
@@ -50,8 +51,8 @@ use crate::{Error, OverlayLocation};
 pub struct OpenDisk {
     /// The request with the files.
     pub request: AddDisk<OwnedFd>,
-    /// The path of the overlay, if it did not exist before. The caller has to remove the file if no
-    /// VM uses it after all.
+    /// The path of the overlay, if it did not exist before. If no VM uses it after all, the caller
+    /// has to remove the file with [`remove_empty_overlay`].
     pub new_overlay: Option<PathBuf>,
 }
 

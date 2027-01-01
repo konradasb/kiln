@@ -1,7 +1,7 @@
 //! Requests to add devices to a running VM.
 
-use std::fs;
 use std::os::fd::{AsFd, OwnedFd};
+use std::path::absolute;
 
 use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, PassedFile, Vm,
@@ -17,6 +17,7 @@ use crate::Error;
 use crate::device_files::{
     OpenDisk, open_disk, open_host_device, open_network, open_pmem, open_share, open_vhost_user,
 };
+use crate::overlay_use::OverlayUse;
 
 impl Client {
     /// Adds a disk to a running VM, and returns the VM. The guest detects the disk without a
@@ -50,20 +51,24 @@ impl Client {
         if disk.id.is_none() {
             disk.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Disk));
         }
+        // Another thread can add a disk with the same new overlay. An invalid path fails below.
+        let overlay = disk.overlay.as_ref().and_then(|path| absolute(path).ok());
+        let overlay = overlay.map(OverlayUse::begin);
         let OpenDisk {
             request,
             new_overlay,
         } = open_disk(disk)?;
+        if let (Some(overlay), Some(_)) = (&overlay, new_overlay) {
+            overlay.mark_as_new();
+        }
         let added = self.add_disk_with_files(name, request);
         // After any other error, the VM may use the overlay.
         let is_unused = matches!(
             added,
             Err(Error::Problem(_) | Error::NotConnected { .. } | Error::InvalidRequest(_))
         );
-        if let Some(path) = new_overlay.filter(|_| is_unused)
-            && let Err(error) = fs::remove_file(&path)
-        {
-            log::warn!("cannot remove {}: {error}", path.display());
+        if let (Some(overlay), false) = (&overlay, is_unused) {
+            overlay.mark_as_used();
         }
         added
     }

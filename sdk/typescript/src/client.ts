@@ -704,11 +704,12 @@ export class Client {
     } catch (error) {
       // After any other error, the VM may use the overlay.
       const isRefused = error instanceof ProblemError || error instanceof NotConnectedError;
-      if (!isSent || isRefused) {
-        await device.removeOverlay();
-      }
+      isSent &&= !isRefused;
       throw error;
     } finally {
+      if (device.overlay) {
+        device.overlay.isUsed = isSent;
+      }
       await device.close();
     }
   }

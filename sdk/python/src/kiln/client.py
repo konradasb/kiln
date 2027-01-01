@@ -781,10 +781,11 @@ class Client:
                     return read_document(response, Vm)
             except BaseException as error:
                 # After any other error, the VM may use the overlay.
-                is_unused = not may_be_sent or isinstance(error, ProblemError)
-                if device.new_overlay and is_unused:
-                    device.new_overlay.unlink(missing_ok=True)
+                may_be_sent = may_be_sent and not isinstance(error, ProblemError)
                 raise
+            finally:
+                if device.overlay:
+                    device.overlay.is_used = may_be_sent
 
     def use_merged_layer(self, name: str, disk: str, count: int, merged: StrPath) -> Vm:
         """Replaces the lowest layers of a disk with one merged layer, and returns the VM.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { constants, truncateSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -328,13 +329,57 @@ describe("devices", () => {
     const directory = await newDirectory(t);
     const image = join(directory, "image");
     await writeFile(image, "");
-    const { client } = await fakeKiln(t, () => [404, NOT_FOUND]);
     const disk = { id: "data", path: image, overlay: join(directory, "overlay") };
+    const { client } = await fakeKiln(t, () => {
+      // Unlike the stand-in, a real process writes nothing to the files of a refused disk.
+      truncateSync(disk.overlay);
+      return [404, NOT_FOUND];
+    });
     await assert.rejects(client.addDisk("web", disk), ProblemError);
     await assert.rejects(client.addDisk("web", { id: "data", path: directory }), TypeError);
     const divided = { id: "data", path: image, referenced_files: ["base.img"] };
     await assert.rejects(client.addDisk("web", divided), /a disk with referenced files/);
     assert.deepEqual(await names(directory), ["image"]);
+  });
+
+  test("a refused disk keeps the new overlay of another call", async (t) => {
+    const directory = await newDirectory(t);
+    const image = join(directory, "image");
+    const overlay = join(directory, "overlay");
+    await writeFile(image, "");
+    const disk = { id: "data", path: image, overlay };
+    const cases: [Answer, string[]][] = [
+      [
+        [201, vmDocument()],
+        ["image", "overlay"],
+      ],
+      [[404, NOT_FOUND], ["image"]],
+    ];
+    for (const [answer, remaining] of cases) {
+      const events = new EventEmitter();
+      const arrival = once(events, "arrival");
+      const release = once(events, "release");
+      const { client: second } = await fakeKiln(t, async () => {
+        events.emit("arrival");
+        await release;
+        return answer;
+      });
+      let adding: Promise<unknown> = Promise.resolve();
+      const { client: first } = await fakeKiln(t, async () => {
+        // The first call has created the overlay, and the second one opens it.
+        adding = second.addDisk("web", disk).catch((error: unknown) => error);
+        await arrival;
+        // Unlike the stand-in, a real process writes nothing before it accepts a disk.
+        truncateSync(overlay);
+        return [404, NOT_FOUND];
+      });
+      await assert.rejects(first.addDisk("web", disk), ProblemError);
+      assert.deepEqual(await names(directory), ["image", "overlay"]);
+      events.emit("release");
+      assert.equal((await adding) instanceof ProblemError, remaining.length === 1);
+      assert.deepEqual(await names(directory), remaining);
+      await rm(overlay, { force: true });
+    }
   });
 
   test("a disk without a request leaves no overlay", async (t) => {

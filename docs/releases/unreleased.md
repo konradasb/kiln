@@ -1260,3 +1260,5 @@ the release page on GitHub shows this text.
 - SDKs: `kill` of a launched process also ends the VM if the command has a wrapper such as `sudo`. In
   the Rust SDK, this is the new method `Client::kill`. See
   [decision 0280](https://github.com/konradasb/kiln/blob/main/docs/decisions/0280-kills-and-overlays-of-concurrent-sdk-calls.md).
+- SDKs: if a VM refuses a disk with a new overlay, a concurrent call that adds a disk with the same
+  overlay keeps the file. Previously, its data was lost with the end of the VM.

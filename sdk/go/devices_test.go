@@ -133,6 +133,55 @@ func TestNothingIsLeftOfADiskThatWasRefused(t *testing.T) {
 	}
 }
 
+func TestARefusedDiskKeepsTheNewOverlayOfAnotherCall(t *testing.T) {
+	const refused = `{"code":"KILN-E0312","detail":"No.","status":409}`
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	os.WriteFile(in("image"), nil, 0o600)
+	disk := Disk{ID: "data", Path: in("image"), Overlay: in("overlay")}
+	for answer, want := range map[int]string{201: "image overlay", 409: "image"} {
+		arrived, release := make(chan struct{}), make(chan struct{})
+		second, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+			if strings.HasPrefix(request.line, "GET") {
+				return 200, vmDocument("[]")
+			}
+			close(arrived)
+			<-release
+			if answer == 409 {
+				return answer, refused
+			}
+			return answer, vmDocument("[]")
+		})
+		ended := make(chan error, 1)
+		first, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+			if strings.HasPrefix(request.line, "GET") {
+				return 200, vmDocument("[]")
+			}
+			// The first call has created the overlay, and the second one opens it.
+			go func() {
+				_, err := second.AddDisk(t.Context(), "web", disk)
+				ended <- err
+			}()
+			<-arrived
+			return 409, refused
+		})
+		if _, err := first.AddDisk(t.Context(), "web", disk); !errors.Is(err, ErrNotHotpluggable) {
+			t.Error(err)
+		}
+		if names := directoryNames(t, directory); names != "image overlay" {
+			t.Error(names)
+		}
+		close(release)
+		if err := <-ended; (err == nil) != (answer == 201) {
+			t.Error(err)
+		}
+		if names := directoryNames(t, directory); names != want {
+			t.Errorf("%d: %s", answer, names)
+		}
+		os.Remove(in("overlay"))
+	}
+}
+
 func TestAnOpenNetworkIsAdded(t *testing.T) {
 	device, err := os.Create(filepath.Join(scratch(t), "tap"))
 	if err != nil {

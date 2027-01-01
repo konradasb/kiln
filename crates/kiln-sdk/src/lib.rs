@@ -57,6 +57,7 @@ pub mod fork_files;
 mod guest_agent;
 mod launch;
 mod new_networks;
+mod overlay_use;
 mod snapshot_options;
 mod timed_stream;
 mod vsock;

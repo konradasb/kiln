@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import _models as models
 from ._disk_server import connect, connect_to_back_end
+from ._overlay_use import OverlayUse
 from ._tap import open_tap
 from ._vfio import find_vfio_files
 from ._vhost import open_vhost
@@ -49,8 +50,8 @@ class NewDevice:
     def __init__(self) -> None:
         self.files: list[int] = []
         """The files that are sent with the request."""
-        self.new_overlay: Path | None = None
-        """The overlay, if this object has created it."""
+        self.overlay: OverlayUse | None = None
+        """The use of the persistent overlay, if the disk has one."""
         self._opened: list[int] = []
 
     def __enter__(self) -> "NewDevice":
@@ -60,6 +61,8 @@ class NewDevice:
         for file in self._opened:
             os.close(file)
         self._opened.clear()
+        if self.overlay:
+            self.overlay.end()
 
     def disk(self, disk: models.DiskSpec) -> models.AddDisk:
         """Opens the files of a disk, and creates its overlay if it does not exist.
@@ -77,6 +80,8 @@ class NewDevice:
             if (path := getattr(disk, name)) is not None
         }
         disk = dataclasses.replace(disk, **places)
+        if disk.overlay is not None:
+            self.overlay = OverlayUse(disk.overlay)
         if disk.server is not None:
             connection, directory = connect(disk.path, disk.server)
             self._opened += (connection, directory)
@@ -173,7 +178,8 @@ class NewDevice:
         # is created without it.
         with contextlib.suppress(FileExistsError):
             self._opened.append(os.open(disk.overlay, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
-            self.new_overlay = Path(disk.overlay)
+            if self.overlay:
+                self.overlay.is_new = True
         new = self._open(disk.overlay, os.O_RDWR | flag)
         readable = self._open(disk.overlay, os.O_RDONLY | flag)
         return models.OverlayFiles(writable=new, readable=readable)

@@ -334,6 +334,53 @@ class DeviceTest(FakeTest):
             self.kiln(lambda _: b"").add_disk("web", disk)
         self.assertEqual(self.names(), ["image", "overlay"])
 
+    def test_a_refused_disk_keeps_the_new_overlay_of_another_call(self) -> None:
+        image, overlay = self.directory / "image", self.directory / "overlay"
+        image.touch()
+        disk = kiln.DiskSpec(id="data", path=str(image), overlay=str(overlay))
+        answers: list[tuple[Answer, list[str]]] = [
+            ((201, vm_document()), ["image", "overlay"]),
+            ((404, NOT_FOUND), ["image"]),
+        ]
+        for answer, names in answers:
+            arrived, release = threading.Event(), threading.Event()
+
+            def respond_late(
+                _: Request,
+                answer: Answer = answer,
+                arrived: threading.Event = arrived,
+                release: threading.Event = release,
+            ) -> Answer:
+                arrived.set()
+                release.wait(10)
+                return answer
+
+            second = self.kiln(respond_late)
+
+            def add(second: kiln.Client = second) -> None:
+                with contextlib.suppress(kiln.ProblemError):
+                    second.add_disk("web", disk)
+
+            adding = threading.Thread(target=add)
+
+            def refuse(
+                _: Request,
+                adding: threading.Thread = adding,
+                arrived: threading.Event = arrived,
+            ) -> Answer:
+                # The first call has created the overlay, and the second one opens it.
+                adding.start()
+                arrived.wait(10)
+                return 404, NOT_FOUND
+
+            with self.assertRaises(kiln.ProblemError):
+                self.kiln(refuse).add_disk("web", disk)
+            self.assertEqual(self.names(), ["image", "overlay"])
+            release.set()
+            adding.join()
+            self.assertEqual(self.names(), names)
+            overlay.unlink(missing_ok=True)
+
     def test_a_disk_without_a_request_leaves_no_overlay(self) -> None:
         image, overlay = self.directory / "image", self.directory / "overlay"
         image.touch()

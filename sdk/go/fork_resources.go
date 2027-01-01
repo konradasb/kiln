@@ -86,9 +86,10 @@ func afterwards(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), cleanupPatience)
 }
 
-// removeUnused removes the files of a failed request. The VM itself may
-// nevertheless write to its new overlays, which are in ofVM.
-func (r *resources) removeUnused(ctx context.Context, c *Client, name string, ofVM []string) error {
+// overlaysInUse asks a VM which overlays and layers it uses after a failed
+// request. The VM may use all of ofVM if it does not answer in time. The error
+// says that the VM is unknown.
+func overlaysInUse(ctx context.Context, c *Client, name string, ofVM []string) (map[string]bool, error) {
 	ctx, cancel := afterwards(ctx)
 	defer cancel()
 	vm, err := c.VM(ctx, name)
@@ -108,6 +109,13 @@ func (r *resources) removeUnused(ctx context.Context, c *Client, name string, of
 			used[path] = true
 		}
 	}
+	return used, err
+}
+
+// removeUnused removes the files of a failed request. The VM itself may
+// nevertheless write to its new overlays, which are in ofVM.
+func (r *resources) removeUnused(ctx context.Context, c *Client, name string, ofVM []string) error {
+	used, err := overlaysInUse(ctx, c, name, ofVM)
 	var unused []string
 	for _, path := range r.paths {
 		// If the overlay in use is unknown, the file may contain data and is kept.

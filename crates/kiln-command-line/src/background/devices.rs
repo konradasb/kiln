@@ -8,12 +8,12 @@
 mod new_ids;
 
 use std::collections::BTreeSet;
-use std::fs;
 
 use kiln_api::Vm;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{
-    OpenDisk, open_disk, open_host_device, open_pmem, open_share, open_vhost_user, with_files,
+    OpenDisk, open_disk, open_host_device, open_pmem, open_share, open_vhost_user,
+    remove_empty_overlay, with_files,
 };
 use kiln_sdk::fork_files::open_vhost;
 use kiln_spec::{
@@ -86,7 +86,7 @@ impl BackgroundVm {
         );
         if let (Err(error), Some(path)) = (&added, new_overlay)
             && error.leaves_files_unused
-            && let Err(error) = fs::remove_file(&path)
+            && let Err(error) = remove_empty_overlay(&path)
         {
             log::warn!("cannot remove {}: {error}", path.display());
         }

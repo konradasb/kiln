@@ -138,6 +138,60 @@ fn a_disk_for_a_vm_that_does_not_exist_leaves_no_overlay() {
     fs::remove_file(image).unwrap();
 }
 
+/// Accepts the next connection, and reads a part of its request.
+fn accept_request(listener: &UnixListener) -> UnixStream {
+    let (mut stream, _) = listener.accept().unwrap();
+    assert_ne!(stream.read(&mut [0; 4096]).unwrap(), 0);
+    stream
+}
+
+#[test]
+fn a_refused_disk_keeps_the_new_overlay_of_another_request() {
+    let refusal = json!({
+        "type": "about:blank", "title": "No", "status": 404, "code": "KILN-E0302", "detail": "No",
+    });
+    let refusal = refusal.to_string();
+    let head = format!("HTTP/1.1 404 X\r\nContent-Length: {}", refusal.len());
+    let refusal = format!("{head}\r\n\r\n{refusal}");
+    let (image, overlay) = (socket(), socket());
+    fs::write(&image, "image").unwrap();
+    let disk = DiskSpec {
+        id: Some("data".to_owned()),
+        overlay: Some(overlay.clone()),
+        ..DiskSpec::new(&image)
+    };
+    for is_refused in [false, true] {
+        let sockets = [socket(), socket()];
+        let [first, second] = sockets.each_ref().map(|path| {
+            let listener = UnixListener::bind(path).unwrap();
+            let client = Client::new(path).with_timeout(Duration::from_secs(10));
+            let disk = disk.clone();
+            (listener, move || client.add_disk("web", disk))
+        });
+        let adding = thread::spawn(first.1);
+        let mut connection = accept_request(&first.0);
+        // The first request has created the overlay, and the second one has opened it.
+        let adding_again = thread::spawn(second.1);
+        let mut other_connection = accept_request(&second.0);
+        connection.write_all(refusal.as_bytes()).unwrap();
+        let error = adding.join().unwrap().unwrap_err();
+        assert_eq!(error.code(), Some(ErrorCode::VmNotFound), "{error}");
+        assert!(overlay.exists());
+        if is_refused {
+            other_connection.write_all(refusal.as_bytes()).unwrap();
+        }
+        // Without a response, the second VM may use the overlay.
+        drop(other_connection);
+        adding_again.join().unwrap().unwrap_err();
+        assert_eq!(overlay.exists(), !is_refused);
+        let _ = fs::remove_file(&overlay);
+        for path in sockets {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    fs::remove_file(image).unwrap();
+}
+
 /// The file systems of macOS refuse such a path.
 #[cfg(target_os = "linux")]
 #[test]

@@ -155,6 +155,7 @@ generated.
 | `client/guests.rs` | connections to the guest over the API |
 | `children.rs`, `snapshot_options.rs` | the parameters and results of these requests |
 | `fork_files.rs`, `device_files.rs` | functions that open the files of a child and of a new device |
+| `overlay_use.rs` | new overlays that several requests use at the same time |
 | `disk_server.rs`, `back_end.rs` | the first connection of a new disk to its disk server, and of a new vhost-user device to its back end |
 | `new_networks.rs` | networks from the `kiln` program |
 | `launch.rs` | the start of a `kiln` process |
