@@ -561,8 +561,10 @@ test("an aborted fork leaves no child behind", async (t) => {
   const atStart = processesOf(lab.directory).length;
   const sockets = ["a.sock", "a.vsock", "b.sock", "b.vsock"].map((name) => lab.path(name));
   const client = new Client(vmm.socket, { command: COMMAND });
-  let aborted = 0;
-  for (let patienceMs = 1; patienceMs <= 60; patienceMs += 1) {
+  let [aborted, completed] = [0, 0];
+  // The duration of a fork depends on the load of the host.
+  for (let patienceMs = 1; completed < 10; patienceMs += Math.ceil(patienceMs / 50)) {
+    assert(patienceMs < PATIENCE_MS, `${aborted} were aborted, and ${completed} were not`);
     const signal = AbortSignal.timeout(patienceMs);
     try {
       const { children } = await client.fork("web", [lab.child("a"), lab.child("b")], { signal });
@@ -570,13 +572,14 @@ test("an aborted fork leaves no child behind", async (t) => {
         await child.client.delete(child.name);
       }
       await Promise.all(sockets.map((socket) => unlink(socket)));
+      completed += 1;
     } catch (error) {
       assert.equal((error as Error).name, "TimeoutError", String(error));
       aborted += 1;
       assert.deepEqual(sockets.filter(existsSync), []);
     }
   }
-  assert(aborted > 0 && aborted < 60, `${aborted} of 60 were aborted`);
+  assert(aborted > 0);
   const deadline = performance.now() + PATIENCE_MS;
   while (processesOf(lab.directory).length > atStart) {
     assert(performance.now() < deadline, String(processesOf(lab.directory)));
