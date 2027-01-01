@@ -55,6 +55,20 @@ mod tests {
     /// The file with the changes since the latest release.
     const UNRELEASED: &str = "unreleased.md";
 
+    /// GitHub refuses a release with a longer text, which would become known only after the build of
+    /// all files.
+    const MAX_CHARACTERS: usize = 125_000;
+
+    #[test]
+    fn github_accepts_the_text_of_each_release() {
+        let directory = process::workspace_root().join("docs/releases");
+        for file in fs::read_dir(directory).unwrap() {
+            let path = file.unwrap().path();
+            let count = fs::read_to_string(&path).unwrap().chars().count();
+            assert!(count < MAX_CHARACTERS, "{}: {count}", path.display());
+        }
+    }
+
     #[test]
     fn each_release_has_a_section() {
         let read = |path: &str| Ok::<_, Infallible>(format!("Notes of {path}.\n\n## Fixes\n"));
