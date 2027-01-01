@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::confined_vm::{ConfinedVm, PATIENCE, wait_for};
 use crate::hotplug::{LIST_DISKS, NO_DISKS, hotplug_spec, start};
+use crate::own_process::has_run_alone;
 use crate::pmem::{self, DONE, ext4};
 use crate::pmem_hotplug::{LIST_IMAGES, NO_IMAGES};
 use crate::snapshots::{Directory, restore_with};
@@ -99,6 +100,9 @@ fn a_guest_uses_a_vhost_user_device_while_it_has_it() {
 #[test]
 #[ignore = "needs a lab host"]
 fn vhost_user_and_pmem_devices_are_removed_in_any_order() {
+    if has_run_alone() {
+        return;
+    }
     let files = Directory::new("vhost-user-order");
     let path = files.0.join("disk");
     let back_end = TestBackEnd::start(&path, disk(), FEATURES);
@@ -113,7 +117,8 @@ fn vhost_user_and_pmem_devices_are_removed_in_any_order() {
     vm.remove_pmem("pmem0", &[]);
     wait_for(&socket, LIST_IMAGES, NO_IMAGES);
     assert_eq!(ask(&socket, WRITE), SAME);
-    vm.add_pmem("later", image.path(), false).unwrap();
+    // The back end can have the image until it has received the new memory.
+    vm.add_pmem_again("later", image.path());
     wait_for(&socket, LIST_IMAGES, "pmem");
     remove(&vm);
     wait_for(&socket, LIST_DISKS, NO_DISKS);
