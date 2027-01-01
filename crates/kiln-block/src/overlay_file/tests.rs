@@ -8,7 +8,7 @@ use std::process;
 
 use super::*;
 use crate::WhenFull;
-use crate::settling::settling;
+use crate::settling::{Settler, settling};
 
 /// The number of sectors of the disk.
 const COUNT: u64 = 256;
@@ -22,9 +22,15 @@ fn create(name: &str) -> (OverlayFile, PathBuf) {
     (file.unwrap(), path)
 }
 
-/// Freezes an overlay after a session with a sync in flight. Returns whether the layer becomes
-/// durable.
-fn becomes_durable(name: &str, has_failed_sync: bool) -> bool {
+/// Returns a file that the kernel cannot sync: a pipe.
+fn unsyncable() -> Arc<File> {
+    let (pipe, _) = io::pipe().unwrap();
+    Arc::new(File::from(OwnedFd::from(pipe)))
+}
+
+/// Freezes an overlay after a session with a sync in flight, and runs the settler after `change`.
+/// Returns whether the layer becomes durable.
+fn becomes_durable(name: &str, has_failed_sync: bool, change: impl FnOnce(&mut Settler)) -> bool {
     let (file, path) = create(name);
     let mut overlay = file.take().unwrap();
     overlay.insert(0..8);
@@ -32,9 +38,10 @@ fn becomes_durable(name: &str, has_failed_sync: bool) -> bool {
     file.has_failed_sync
         .store(has_failed_sync, Ordering::Relaxed);
     let (sender, below) = settling().unwrap();
-    let settler = file.freeze(sender).unwrap();
+    let mut settler = file.freeze(sender).unwrap();
     // The process of the settler keeps the second descriptor.
     assert_eq!(settler.files().count(), 3);
+    change(&mut settler);
     let is_durable = settler.run(WhenFull::Fail).is_ok();
     assert_eq!(below.wait(|| true).is_ok(), is_durable);
     fs::remove_file(&path).unwrap();
@@ -43,12 +50,15 @@ fn becomes_durable(name: &str, has_failed_sync: bool) -> bool {
 
 #[test]
 fn a_settler_checks_a_sync_in_flight_with_a_second_descriptor() {
-    assert!(becomes_durable("checked", false));
+    assert!(becomes_durable("checked", false, |_| ()));
+    // The sync in flight has consumed the error of the first descriptor.
+    let fail = |settler: &mut Settler| settler.checked = Some(unsyncable());
+    assert!(!becomes_durable("unchecked", false, fail));
 }
 
 #[test]
 fn a_layer_fails_if_both_descriptors_may_have_reported_an_error() {
-    assert!(!becomes_durable("unknown", true));
+    assert!(!becomes_durable("unknown", true, |_| ()));
 }
 
 /// The kernel reports an error of the storage only once for each descriptor.
@@ -68,10 +78,7 @@ fn a_disk_stays_unusable_for_copies_after_a_failed_sync() {
         };
         assert!(is_usable(&file));
 
-        // The kernel cannot sync a pipe.
-        let (pipe, _) = io::pipe().unwrap();
-        let pipe = Arc::new(File::from(OwnedFd::from(pipe)));
-        let storage = mem::replace(&mut file.file.readable, pipe);
+        let storage = mem::replace(&mut file.file.readable, unsyncable());
         let synced = if is_ahead {
             file.write_ahead(&mut JointSync::default(), &mut || ())
         } else {
