@@ -49,6 +49,10 @@ impl LogFile {
 
     /// Prints all new output. Returns the number of discarded bytes before it.
     pub(crate) fn print_more(&mut self, output: &mut dyn Write) -> io::Result<u64> {
+        // `logrotate` with `copytruncate` empties the file, and the process continues at its start.
+        if self.file.metadata()?.len() < self.position {
+            self.position = 0;
+        }
         let mut bytes = vec![0; READ_SIZE];
         let mut gone = 0_u64;
         while let Some(start) = self.next_data() {
@@ -98,6 +102,25 @@ mod tests {
         let end = "end".repeat(1000);
         log.write_all_at(end.as_bytes(), 1 << 42).unwrap();
         assert_eq!(last_words(&path), end[end.len() - 2048..]);
+    }
+
+    #[test]
+    fn a_truncated_log_is_read_from_its_start() {
+        let files = TestDirectory::new("truncated-log");
+        let path = files.join("log");
+        let mut writer = File::options()
+            .append(true)
+            .create(true)
+            .open(&path)
+            .unwrap();
+        writer.write_all(b"before the rotation").unwrap();
+        let mut log = LogFile::open(&path).unwrap();
+        let mut seen = Vec::new();
+        assert_eq!(log.print_more(&mut seen).unwrap(), 0);
+        writer.set_len(0).unwrap();
+        writer.write_all(b"after").unwrap();
+        assert_eq!(log.print_more(&mut seen).unwrap(), 0);
+        assert_eq!(seen, b"before the rotationafter");
     }
 
     /// On macOS, this device refuses the search for data, as HFS+ does.
