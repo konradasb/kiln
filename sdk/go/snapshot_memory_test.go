@@ -44,11 +44,18 @@ func TestTheMemoryOfAnIncrementalSnapshotIsWhatChanged(t *testing.T) {
 }
 
 func TestAMapOfChangedPagesThatIsWrongIsRefused(t *testing.T) {
-	directory := writeIncremental(t, 10, []byte{1})
-	if _, err := SnapshotMemory(directory); err == nil || !strings.Contains(err.Error(), "does not match") {
-		t.Error(err)
+	directory := writeIncremental(t, 10, []byte{1, 0})
+	path := filepath.Join(directory, changedPagesFile)
+	// No host has the memory for a file of the last size.
+	for _, size := range []int64{1, 3, 1 << 42} {
+		if err := os.Truncate(path, size); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SnapshotMemory(directory); err == nil || !strings.Contains(err.Error(), "does not match") {
+			t.Error(size, err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(directory, changedPagesFile), []byte{2}, 0o600); err != nil {
+	if err := os.WriteFile(path, []byte{2, 0}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := SnapshotMemory(directory); err == nil || !strings.Contains(err.Error(), "damaged") {

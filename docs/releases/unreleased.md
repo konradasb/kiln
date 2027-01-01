@@ -503,6 +503,7 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   TLS handshake lacked the name of the host (SNI).
 - Go: if the host lost writes to the cache file of a disk server, guests read zeros or old data. The
   library now [ends the connections](https://github.com/konradasb/kiln/blob/main/docs/disk-server-protocol.md#restarts-and-errors)
-  with the image, and refuses new ones.
+  with the image, and refuses new ones. `SnapshotMemory` checks the size of the map of changed pages
+  before it reads the map.
 - Rust: an input of more than 64 KiB failed. On macOS, the SDK and the commands could wait forever
   for the end of a connection, and failed with a time limit of more than 24 days.

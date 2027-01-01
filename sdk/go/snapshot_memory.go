@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -45,16 +46,13 @@ func (h *snapshotHeader) readChangedPages(path string) ([]MemoryRange, error) {
 	if h.PageSize <= 0 || h.MemorySize <= 0 || h.MemorySize%h.PageSize != 0 {
 		return nil, errors.New("the memory size is missing")
 	}
-	bits, err := os.ReadFile(path)
+	pages := h.MemorySize / h.PageSize
+	bits, err := readFileOfSize(path, (pages+7)/8)
 	if err != nil {
 		return nil, err
 	}
 	if checksum := fmt.Sprintf("%08x", crc32.ChecksumIEEE(bits)); checksum != h.ChangedPagesCRC32 {
 		return nil, fmt.Errorf("%s is damaged", path)
-	}
-	pages := h.MemorySize / h.PageSize
-	if int64(len(bits)) != (pages+7)/8 {
-		return nil, fmt.Errorf("the size of %s does not match the memory size", path)
 	}
 	var ranges []MemoryRange
 	for page := range pages {
@@ -69,4 +67,22 @@ func (h *snapshotHeader) readChangedPages(path string) ([]MemoryRange, error) {
 		}
 	}
 	return ranges, nil
+}
+
+// readFileOfSize reads a file that must have this size. It fails before it
+// reads any other file, which could be larger than the memory of this program.
+func readFileOfSize(path string, size int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	information, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if information.Size() != size {
+		return nil, fmt.Errorf("the size of %s does not match the memory size", path)
+	}
+	return io.ReadAll(io.LimitReader(file, size))
 }
