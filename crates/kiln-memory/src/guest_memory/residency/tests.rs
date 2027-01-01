@@ -36,6 +36,24 @@ fn is_empty(memory: &GuestMemory, range: RamRange) -> bool {
     })
 }
 
+/// Checks that the host provides no page of a range. Otherwise, the message shows whether the pages
+/// were left behind, added by the kernel, or written by other code of this process.
+#[cfg(target_os = "linux")]
+fn expect_no_pages(memory: &GuestMemory, range: RamRange) {
+    let resident = memory.resident_size(range).unwrap();
+    if resident == ByteSize::ZERO {
+        return;
+    }
+    let maps = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default();
+    let is_empty = is_empty(memory, range);
+    let again = memory.reclaim(range);
+    let left = memory.resident_size(range);
+    panic!(
+        "{resident:?} are resident; the memory is empty: {is_empty}; after another reclaim of \
+         {again:?}, {left:?} are resident; the mappings were:\n{maps}"
+    );
+}
+
 #[test]
 fn memory_is_reclaimed_only_once() {
     let (memory, ram) = memory(ByteSize::from_mib(3));
@@ -43,6 +61,9 @@ fn memory_is_reclaimed_only_once() {
     for number in 1..3 {
         fill(&memory, ram, number);
         assert_eq!(memory.reclaim(ram).unwrap(), ram.size);
+        // macOS counts freed pages until it reuses them.
+        #[cfg(target_os = "linux")]
+        expect_no_pages(&memory, ram);
         assert_eq!(memory.reclaim(ram).unwrap(), ByteSize::ZERO);
         assert!(is_empty(&memory, ram));
     }
