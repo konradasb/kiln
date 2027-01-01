@@ -216,7 +216,7 @@ fn invalid_vhdx_properties_are_refused() {
         check_invalid(&file);
     }
     let file = image(disk(1), &[]);
-    file.write_all_at(&(63_u64 << 40).to_le_bytes(), (2 << 20) + (64 << 10) + 8)
+    file.write_all_at(&(64_u64 << 40).to_le_bytes(), (2 << 20) + (64 << 10) + 8)
         .unwrap();
     assert!(matches!(error(&file), FormatError::TooLarge));
 }
@@ -295,6 +295,54 @@ fn vhdx_regions_cannot_overlap() {
             modify_regions(&file, offset + 2, &[0]);
         }
         check_invalid(&file);
+    }
+}
+
+#[test]
+fn vhdx_regions_can_be_adjacent_in_any_order() {
+    let file = image(disk(1), &[]);
+    // The writer places the metadata before the table, which has only zeros here.
+    let mut metadata = vec![0; MIB];
+    file.read_exact_at(&mut metadata, 2 << 20).unwrap();
+    file.write_all_at(&metadata, 3 << 20).unwrap();
+    file.write_all_at(&vec![0; MIB], 2 << 20).unwrap();
+    modify_regions(&file, 32, &(3_u64 << 20).to_le_bytes());
+    modify_regions(&file, 64, &(2_u64 << 20).to_le_bytes());
+    assert!(content_of(ImageFormat::Vhdx, &file, &[]) == vec![0; MIB]);
+}
+
+/// Both headers are valid while a program uses an image. The older one can refer to a log that the
+/// program has already applied.
+#[test]
+fn the_header_with_the_larger_number_is_current() {
+    let positions = [64 << 10, 128 << 10];
+    let used = VhdxSettings {
+        has_log: true,
+        ..disk(1)
+    };
+    let headers = |settings| {
+        let file = image(settings, &[]);
+        positions.map(|position| {
+            let mut header = [0; 4096];
+            file.read_exact_at(&mut header, position).unwrap();
+            header
+        })
+    };
+    let [old, new] = headers(disk(1));
+    let [old_with_log, new_with_log] = headers(used);
+    for (headers, has_log) in [
+        ([&old_with_log, &new], false),
+        ([&new, &old_with_log], false),
+        ([&old, &new_with_log], true),
+        ([&new_with_log, &old], true),
+    ] {
+        let file = image(disk(1), &[]);
+        for (position, header) in positions.into_iter().zip(headers) {
+            file.write_all_at(header, position).unwrap();
+        }
+        let error = read_map(ImageFormat::Vhdx, &file, &[]).err();
+        let is_refused = matches!(error, Some(FormatError::Unsupported(Unsupported::UsedLog)));
+        assert_eq!((is_refused, error.is_some()), (has_log, has_log));
     }
 }
 
