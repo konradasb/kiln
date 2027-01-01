@@ -10,6 +10,7 @@
 
 mod restoring;
 
+use std::mem;
 use std::sync::Arc;
 
 use kiln_memory::GuestMemory;
@@ -124,7 +125,10 @@ impl RestingMachine {
         )
         .inspect_err(|error| log::warn!("the guest cannot reboot: {error}"))
         .ok();
-        let disks = DiskOrigin::Saved(disks);
+        let disks = DiskOrigin::Saved {
+            disks,
+            identities: mem::take(&mut state.disk_identities),
+        };
         let mut files = HostFiles::open(
             &state.spec,
             groundwork,
@@ -153,7 +157,8 @@ impl RestingMachine {
     }
 
     /// Returns the machine state, which matches the current contents of the memory. It lacks the
-    /// states of the back ends of vhost-user devices.
+    /// states of the back ends of vhost-user devices, and the identities of the disks in a
+    /// snapshot.
     ///
     /// # Errors
     ///
@@ -182,6 +187,7 @@ impl RestingMachine {
             pmem: addresses_of_images(parts.board.memory()),
             resolved: parts.io_devices.resolved(),
             vhost_user: Vec::new(),
+            disk_identities: Vec::new(),
             time_to_deadline_ms: None,
         })
     }

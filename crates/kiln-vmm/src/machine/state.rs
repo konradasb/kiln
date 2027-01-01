@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::MachineError;
 use super::architecture::{self, BoardState, SavedClocks, SavedVcpu};
+use super::disk_identity::{DiskIdentity, disk_identities};
 use super::host_hypervisor::open_hypervisor;
 use super::memory_layout::GrownMemory;
 
@@ -65,6 +66,14 @@ pub struct MachineState {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub(super) vhost_user: Vec<Option<HexBytes>>,
+    /// The identities of the disks in the snapshot, or of the temporary overlays of a VM that
+    /// migrates. Snapshots of Kiln 1.0 lack them.
+    #[serde(
+        default,
+        deserialize_with = "disk_identities",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub(crate) disk_identities: Vec<DiskIdentity>,
     /// The remaining time until the deadline of a VM that migrates, in milliseconds. A snapshot
     /// does not contain it, because the deadline of a restored VM counts from the restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,10 +137,12 @@ mod tests {
 
     #[test]
     fn a_list_with_an_entry_for_each_device_has_a_limit() {
+        let identity = r#"{ "disk": "", "contents": "" }"#;
         let share = r#"{ "next_node": 1, "next_handle": 0, "nodes": [], "handles": [] }"#;
         for (field, entry) in [
             ("shares", share),
             ("pmem", "0"),
+            ("disk_identities", identity),
             ("resolved", "[]"),
             ("vhost_user", "null"),
             ("vhost_user", r#""""#),

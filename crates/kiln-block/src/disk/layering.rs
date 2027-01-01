@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kiln_image::{Alignment, AlignmentError, ImageAccess, ImageError, PageCache};
-use kiln_overlay::{Layers, OverlayError, OverlayOutline, WhenNew};
+use kiln_overlay::{ContentId, Layers, OverlayError, OverlayOutline, WhenNew};
 use kiln_served_image::ServedImage;
 
 use super::Disk;
@@ -93,6 +93,17 @@ impl Disk {
             layers: files,
             ..self
         })
+    }
+
+    /// Returns the ID of the disk contents including all layers, for a disk with a new overlay.
+    /// Each layer identifies the contents below it, so this ID identifies all of them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the disk has no overlay, or if the overlay is not empty.
+    pub fn contents_of_layers(&self) -> Result<ContentId, DiskError> {
+        let overlay = self.overlay().ok_or(DiskError::NotShareable)?;
+        Ok(overlay.layers()?.id())
     }
 
     /// Creates the file of the overlay that a migration copies to this disk. `outline` describes

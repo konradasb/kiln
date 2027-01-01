@@ -99,7 +99,8 @@ pub use kiln_image_formats::{
     ConversionError, FormatError, ImageFormat, ImageOutline, Unsupported,
 };
 pub use kiln_overlay::{
-    ChangesSince, OverlayError, OverlayOutline, OverlayPosition, SavedPart, SnapshotBasis, WhenNew,
+    ChangesSince, ContentId, OverlayError, OverlayOutline, OverlayPosition, SavedPart,
+    SnapshotBasis, WhenNew,
 };
 pub use kiln_served_image::{OnTimeout, ServerError, ServerFiles, ServerSettings};
 pub use layer_files::LayerFile;

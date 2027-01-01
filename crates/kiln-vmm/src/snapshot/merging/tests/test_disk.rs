@@ -1,13 +1,12 @@
 //! A small disk with a real overlay, and the contents of a snapshot with such a disk.
 
-use kiln_block::{Disk, LayerFile, NewOverlay, OverlayLocation};
-use kiln_image::{Image, ImageAccess, PageCache};
 use kiln_overlay::{
     Layers, MAX_LAYERS, Overlay, Place, SECTOR_SIZE, SavedPart, SnapshotBasis, SnapshotLayer,
     WhenNew,
 };
 
 use super::*;
+use crate::machine::open_restored_disk;
 
 /// The number of sectors of the disk.
 pub(super) const SECTORS: usize = 8;
@@ -55,6 +54,12 @@ impl TestDisk {
         self.overlay.insert(sector..sector + 1);
     }
 
+    /// Increases the size of the disk.
+    pub(super) fn grow(&self, sectors: usize) {
+        let sectors = u64::try_from(sectors).unwrap();
+        self.overlay.size().grow(sectors, &self.file).unwrap();
+    }
+
     /// Returns the value of each sector. The base contains zeros.
     pub(super) fn sectors(&self) -> [u8; SECTORS] {
         array::from_fn(|sector| {
@@ -95,7 +100,8 @@ impl TestDisk {
             id: DISK.to_owned(),
             contents,
         };
-        let path = snapshots.save_with_disks(number, parent, pages, vec![disk]);
+        let identity = DiskIdentity::new(DISK, layer.content_id());
+        let path = snapshots.save_with_disks(number, parent, pages, vec![disk], &[identity]);
         let file = File::create_new(path.join(SavedDisk::file_name(DISK))).unwrap();
         if contents != DiskContents::Unchanged {
             self.write_layer(&layer, &file);
@@ -146,7 +152,7 @@ pub(super) fn contents_of(
 ) -> Result<(Values, TestDisk), SnapshotMergeError> {
     let directory = SavedDirectory::at(path);
     let read = read_state::<Value>(directory.read(STATE_FILE)?);
-    let (description, _) = read.map_err(|source| RestoreError::State {
+    let (description, state) = read.map_err(|source| RestoreError::State {
         path: directory.path_of(STATE_FILE),
         source,
     })?;
@@ -166,10 +172,8 @@ pub(super) fn contents_of(
         }
     }
     let layers = chain.disk_layers(DISK)?.files;
-    check_layers(&layers).map_err(|source| SnapshotMergeError::Disk {
-        id: DISK.to_owned(),
-        source,
-    })?;
+    let identities = state.get("disk_identities").cloned().unwrap_or(json!([]));
+    check_layers(&layers, serde_json::from_value(identities).unwrap())?;
     let layers = layers.iter().map(|path| File::open(path).unwrap());
     let disk = TestDisk::on_top(layers.collect());
     let sectors = disk.sectors();
@@ -177,14 +181,13 @@ pub(super) fn contents_of(
 }
 
 /// Opens the layers of a snapshot for a restored VM.
-fn check_layers(layers: &[PathBuf]) -> Result<(), DiskError> {
+fn check_layers(layers: &[PathBuf], identities: Vec<DiskIdentity>) -> Result<(), RestoreError> {
     let directory = TestDirectory::new("restored-disk");
     let base = directory.join("base");
     fs::write(&base, [0; 512 * SECTORS]).unwrap();
-    let base = Image::open(&base, ImageAccess::ReadOnly)?;
-    let location = OverlayLocation::Temporary(directory.to_path_buf());
-    let overlay = NewOverlay::create_with(location, PageCache::Used)?;
-    let layers: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
-    Disk::from_image(base, DISK)?.with_new_overlay(overlay, &[], &layers)?;
+    let spec = json!({ "id": DISK, "path": base, "temporary_overlay": &*directory });
+    let spec = serde_json::from_value(spec).unwrap();
+    let disks = [(DISK.to_owned(), layers.to_vec())].into_iter().collect();
+    open_restored_disk(&spec, disks, identities)?;
     Ok(())
 }

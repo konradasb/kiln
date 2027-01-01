@@ -14,9 +14,10 @@ use kiln_error_codes::ErrorCode;
 use kiln_memory::DataSearch;
 use kiln_snapshot::{
     CHANGED_PAGES_FILE, Checksum, Description, DiskContents, FileError, MEMORY_FILE, MemoryChain,
-    PageSet, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE, WorkingSet,
-    WriteError, read_state, write_state,
+    PageSet, ReadError, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE,
+    WorkingSet, WriteError, read_state, write_state,
 };
+use serde::Deserialize;
 use serde_json::value::RawValue;
 use thiserror::Error;
 
@@ -24,7 +25,7 @@ use super::RestoreError;
 use super::chain::{Chain, DiskLayers};
 use super::job::positions_of;
 use super::saved_directory::SavedDirectory;
-use crate::machine::code_of_disk_error;
+use crate::machine::{DiskIdentity, check_contents, code_of_disk_error, disk_identities};
 
 /// The maximum number of bytes that are copied between two checks for an interruption.
 const COPIED_AT_ONCE: u64 = 64 << 20;
@@ -109,6 +110,11 @@ pub fn merge_snapshots(
         path: source.path_of(STATE_FILE),
         source: error,
     })?;
+    let identities = serde_json::from_str::<SavedIdentities>(state.get());
+    let identities = identities.map_err(|error| RestoreError::State {
+        path: source.path_of(STATE_FILE),
+        source: ReadError::InvalidState(error.to_string()),
+    })?;
     let contents = Contents::read(&source, &description, &parents, since)?;
     let mut checksum = None;
     let files = SnapshotDirectory::create(merged, &contents.file_names())?;
@@ -130,7 +136,7 @@ pub fn merge_snapshots(
         })?;
     }
     for (id, layers) in &contents.disks {
-        write_disk(&files, id, layers, &is_wanted)?;
+        write_disk(&files, id, layers, &identities, &is_wanted)?;
     }
     let description = Description {
         parent: since,
@@ -150,6 +156,15 @@ pub fn merge_snapshots(
     })?;
     files.keep();
     Ok(description)
+}
+
+/// The part of the machine state that a merge reads. All other parts are skipped.
+#[derive(Debug, Deserialize)]
+struct SavedIdentities {
+    /// The identities of the disks. The merged snapshot keeps them, because a merged layer has the
+    /// ID of the highest one.
+    #[serde(default, deserialize_with = "disk_identities")]
+    disk_identities: Vec<DiskIdentity>,
 }
 
 /// The contents of the merged snapshot, without the state.
@@ -277,13 +292,17 @@ fn write_disk(
     files: &SnapshotDirectory,
     id: &str,
     layers: &DiskLayers,
+    identities: &SavedIdentities,
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), SnapshotMergeError> {
     if layers.contents == DiskContents::Unchanged {
         return Ok(());
     }
     files.write(&SavedDisk::file_name(id), |file| {
-        let written = write_merged_layers(&layers.files, file, is_wanted);
+        let written = write_merged_layers(&layers.files, file, is_wanted).and_then(|contents| {
+            let highest = layers.files.last().map(PathBuf::as_path);
+            check_contents(&identities.disk_identities, id, contents, highest)
+        });
         written.map_err(|source| SnapshotMergeError::Disk {
             id: id.to_owned(),
             source,

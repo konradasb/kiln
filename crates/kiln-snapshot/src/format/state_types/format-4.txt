@@ -274,6 +274,9 @@ kiln-virtio QueueSetup [deny_unknown_fields]
 kiln-vmm BlockRun [deny_unknown_fields]
   count: u64
   first: u64
+kiln-vmm DiskIdentity [deny_unknown_fields]
+  contents: HexBytes
+  disk: String
 kiln-vmm GrownMemory [deny_unknown_fields]
   blocks: Vec<BlockRun>
   boot_size: ByteSize
@@ -283,6 +286,7 @@ kiln-vmm LargeBarWindow [deny_unknown_fields]
 kiln-vmm MachineState [deny_unknown_fields]
   board: BoardState
   clocks: SavedClocks
+  disk_identities: Vec<DiskIdentity> = default
   memory: Option<GrownMemory> = default
   pmem: Vec<GuestAddress> = default
   resolved: Vec<Vec<ResolvedAddress>> = default

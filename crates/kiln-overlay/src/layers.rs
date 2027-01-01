@@ -29,9 +29,15 @@ pub const MAX_LAYERS: usize = 16;
 
 /// The ID of the contents of a disk: a random number, or 0 for the base.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ContentId(pub(crate) [u8; 16]);
+pub struct ContentId(pub(crate) [u8; 16]);
 
 impl ContentId {
+    /// Returns the bytes in the header of an overlay.
+    #[must_use]
+    pub const fn to_bytes(self) -> [u8; 16] {
+        self.0
+    }
+
     /// The ID of an unmodified disk.
     pub(crate) const BASE: Self = Self([0; 16]);
 
@@ -278,7 +284,8 @@ impl Layers {
     }
 
     /// Returns the ID of the disk contents including all layers.
-    pub(crate) fn id(&self) -> ContentId {
+    #[must_use]
+    pub fn id(&self) -> ContentId {
         self.id_of_lowest(self.count())
     }
 

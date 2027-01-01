@@ -26,7 +26,7 @@ mod sector_map;
 
 pub use commit::{CommitOutcome, MAX_STEPS, Step, StepOutcome, SyncFailed};
 pub use error::OverlayError;
-pub use layers::{Layers, MAX_LAYERS};
+pub use layers::{ContentId, Layers, MAX_LAYERS};
 pub use layout::{HEADER_SIZE, SECTOR_SIZE};
 pub use overlay::located::{LocatedSectors, Piece};
 pub use overlay::received::{OverlayOutline, ReceivedOverlay};

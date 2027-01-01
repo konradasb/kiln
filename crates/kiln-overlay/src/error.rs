@@ -56,6 +56,11 @@ pub enum OverlayError {
     /// The overlay does not match the layers below it.
     #[error("the overlay was created on top of other layers, or the layers are in the wrong order")]
     OtherLayers,
+    /// The layers have other contents than the disk in a snapshot.
+    #[error(
+        "the layer does not belong to the snapshot, which describes other contents of the disk"
+    )]
+    OtherContents,
     /// The content of a merged layer differs from that of the layers that it would replace.
     #[error("the file does not contain exactly the layers that it would replace")]
     OtherMergedLayers,

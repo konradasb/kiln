@@ -25,8 +25,8 @@ use kiln_units::{ByteSize, GuestAddress};
 
 use super::*;
 use crate::events::machine_events;
-use crate::machine::MachineState;
 use crate::migration::MigrationConnection;
+use crate::snapshot::job::tests::state;
 use crate::snapshot::job::{MemoryView, OtherDisk};
 
 /// The time that the destination waits for a message.
@@ -68,30 +68,6 @@ impl<R: Read> MigrationSink<R> for Zeros {
     fn write_disk(&mut self, _: u64, _: &[u8]) -> Result<(), MigrationError> {
         panic!("no disk is copied")
     }
-}
-
-/// Returns a state, which the source only serializes.
-#[cfg(target_arch = "x86_64")]
-fn state() -> MachineState {
-    let file = include_bytes!("../../../../tests/snapshots/1.0/full/state");
-    kiln_snapshot::read_state(&file[..]).unwrap().1
-}
-
-/// Returns a state, which the source only serializes.
-#[cfg(target_arch = "aarch64")]
-fn state() -> MachineState {
-    let state = serde_json::json!({
-        "spec": { "boot": { "kernel": "/unused" } },
-        "vcpus": [],
-        "clocks": { "wall_ns": 0, "counter_hz": 1, "vcpus": [] },
-        "board": {
-            "serial": kiln_devices::SerialState::default(),
-            "power_button": kiln_devices::PowerButtonState::default(),
-            "interrupt_controller": null,
-            "virtio": [],
-        },
-    });
-    serde_json::from_value(state).unwrap()
 }
 
 /// Returns a disk whose overlay was frozen for a fork, and is durable after [`DELAY`].

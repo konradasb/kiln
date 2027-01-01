@@ -14,9 +14,12 @@ use kiln_image::{Image, ImageAccess, ImageError, PageCache, WhenInUse};
 use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout, PassedPath};
 
 use super::MachineError;
+use super::check_contents;
 use super::host_files::DiskOrigin;
 use super::passed_files::{PassedFiles, Use, is_out_of_reach};
 use super::virtio_devices::{error_of_disk, error_of_overlay};
+#[cfg(test)]
+use super::{DiskIdentity, RestoredDisks};
 use crate::system;
 
 /// The open files of a disk that is added to a running VM. The confined process of the VM cannot
@@ -131,19 +134,43 @@ pub(super) fn open_disk(
     }
     let saved = match origin {
         DiskOrigin::New => None,
-        DiskOrigin::Saved(disks) => disks.files_of(spec),
+        DiskOrigin::Saved { disks, .. } => disks.files_of(spec),
     };
     let disk = match spec.size {
         Some(size) => disk.with_min_size(size),
         None => Ok(disk),
     };
     let disk = disk.map_err(|source| error_of_disk(spec, source))?;
-    let disk = with_overlay(disk, spec, origin, saved, passed);
+    let disk = with_overlay(disk, spec, origin, saved, passed).and_then(|disk| {
+        if let (Some(files), DiskOrigin::Saved { identities, .. }) = (saved, origin) {
+            let highest = files.last().or(spec.layers.last());
+            let id = spec.id.as_deref().unwrap_or_default();
+            check_contents(
+                identities,
+                id,
+                disk.contents_of_layers()?,
+                highest.map(PathBuf::as_path),
+            )?;
+        }
+        Ok(disk)
+    });
     let disk = disk.map_err(|source| error_of_overlay(spec, source))?;
     if saved.is_some() && memory.track_changes {
         disk.count_changes_since_restore();
     }
     Ok(disk)
+}
+
+/// Opens the disk of a restored or migrated guest, for tests without a VM.
+#[cfg(test)]
+pub(crate) fn open_restored_disk(
+    spec: &DiskSpec,
+    disks: RestoredDisks,
+    identities: Vec<DiskIdentity>,
+) -> Result<Disk, MachineError> {
+    let origin = DiskOrigin::Saved { disks, identities };
+    let passed = PassedFiles::default();
+    open_disk(spec, &origin, &MemorySpec::default(), &passed)
 }
 
 /// Creates the file for the overlay that a migration copies to this host. `contents` describes the
@@ -275,10 +302,10 @@ fn with_overlay(
         return match (origin, saved) {
             (_, Some(_)) => disk.with_unwritten_overlay(&path, &layers),
             (DiskOrigin::New, None) => disk.with_overlay(&path, &layers, WhenNew::Create),
-            (DiskOrigin::Saved(_), None) => disk.with_overlay(&path, &layers, WhenNew::Refuse),
+            (DiskOrigin::Saved { .. }, None) => disk.with_overlay(&path, &layers, WhenNew::Refuse),
         };
     }
-    if matches!(origin, DiskOrigin::Saved(_)) && saved.is_none() {
+    if matches!(origin, DiskOrigin::Saved { .. }) && saved.is_none() {
         // A manipulated snapshot can lack the files of the disk.
         return Err(OverlayError::Empty.into());
     }

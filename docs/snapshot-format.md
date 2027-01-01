@@ -107,8 +107,10 @@ much the file holds:
 | `unchanged` | Nothing: its length is 0 | |
 
 An incremental snapshot can hold a disk in full. As in every overlay, the header records the number
-of the layer below, so mismatched files are refused. A disk that has only grown since the parent has
-`changes` without sectors, because the header records the new size.
+of the layer below, so mismatched files are refused. From format 4, the second line of `state` also
+contains the number of the highest layer of each disk. A restore and `kiln snapshot merge` therefore
+refuse the file of another snapshot, even if both have the same layer below. A disk that has only
+grown since the parent has `changes` without sectors, because the header records the new size.
 
 **Neither the disk data nor the memory has a checksum,** because a restore does not read them
 completely. A restore refuses a file that is missing, too short or of another type, and names it. It

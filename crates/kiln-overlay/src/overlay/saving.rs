@@ -214,6 +214,13 @@ impl SnapshotLayer {
         self.contents.count()
     }
 
+    /// Returns the ID of the disk contents in the snapshot. Without any sectors to copy, the
+    /// highest layer of the last snapshot has this ID.
+    #[must_use]
+    pub fn content_id(&self) -> ContentId {
+        self.changes.saved
+    }
+
     /// Returns the state of the change tracking for the disk after the snapshot.
     #[must_use]
     pub fn changes_afterwards(&self) -> ChangesSince {

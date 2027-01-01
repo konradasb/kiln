@@ -71,6 +71,7 @@ impl RestingMachine {
             pmem: _,
             resolved,
             vhost_user: back_end_states,
+            disk_identities: _,
             time_to_deadline_ms: _,
         } = state;
         let snapshot = memory.snapshot;

@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io;
 use std::ops::{ControlFlow, Range};
 
-use kiln_overlay::{ChangesSince, Piece, Place, SECTOR_SIZE, SavedPart, SnapshotLayer};
+use kiln_overlay::{ChangesSince, ContentId, Piece, Place, SECTOR_SIZE, SavedPart, SnapshotLayer};
 use thiserror::Error;
 
 use crate::copy_guard::CopyGuard;
@@ -121,6 +121,13 @@ impl DiskCopy {
     #[must_use]
     pub fn part(&self) -> SavedPart {
         self.layer.part()
+    }
+
+    /// Returns the ID of the disk contents in the snapshot, which the highest layer of a restored
+    /// disk must have.
+    #[must_use]
+    pub fn content_id(&self) -> ContentId {
+        self.layer.content_id()
     }
 
     /// Returns the number of bytes to copy.

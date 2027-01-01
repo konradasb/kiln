@@ -183,6 +183,8 @@ the process of Kiln 1.0, and the new commands work with them.
 - The first line of `state` has a [checksum of its
   own](https://github.com/konradasb/kiln/blob/main/docs/snapshot-format.md#state), which a restore
   also verifies for the parents of a snapshot.
+- Snapshots identify the contents of their disks. A restore and `kiln snapshot merge` refuse the disk
+  file of another snapshot of the same VM.
 - A migration checks the counter frequency of the destination before it copies the memory.
 - Full snapshots of forked VMs skip unused memory, if the host has no swap space. For a guest with
   512 MiB in a Linux VM on an Apple M4, a snapshot takes 13.9 ms instead of 37.8 ms.

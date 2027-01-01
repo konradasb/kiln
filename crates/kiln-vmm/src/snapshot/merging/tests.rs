@@ -38,16 +38,18 @@ impl Snapshots {
         parent: Option<u8>,
         pages: [Option<u8>; COUNT],
     ) -> PathBuf {
-        self.save_with_disks(number, parent, pages, Vec::new())
+        self.save_with_disks(number, parent, pages, Vec::new(), &[])
     }
 
-    /// Creates a snapshot like [`Self::save`], whose description contains these disks.
+    /// Creates a snapshot like [`Self::save`], whose description contains these disks, and
+    /// whose state contains these identities.
     fn save_with_disks<const COUNT: usize>(
         &self,
         number: u8,
         parent: Option<u8>,
         pages: [Option<u8>; COUNT],
         disks: Vec<SavedDisk>,
+        identities: &[DiskIdentity],
     ) -> PathBuf {
         let path = self.path(&number.to_string());
         fs::create_dir(&path).unwrap();
@@ -82,7 +84,8 @@ impl Snapshots {
             disks,
         };
         let mut state = File::create(path.join(STATE_FILE)).unwrap();
-        write_state(&mut state, &description, &json!({ "number": number })).unwrap();
+        let machine = json!({ "number": number, "disk_identities": identities });
+        write_state(&mut state, &description, &machine).unwrap();
         path
     }
 }

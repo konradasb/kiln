@@ -39,7 +39,7 @@ use super::provisions::Groundwork;
 use super::shares;
 use super::virtio_devices::open_network;
 use super::workers::first_worker;
-use super::{MachineError, RestoredDisks};
+use super::{DiskIdentity, MachineError, RestoredDisks};
 use crate::console::ConsoleFiles;
 use crate::snapshot::SnapshotTarget;
 
@@ -49,7 +49,12 @@ pub(super) enum DiskOrigin {
     New,
     /// The files in the spec, for a guest that has already run. Some of its writes may be in
     /// snapshots.
-    Saved(RestoredDisks),
+    Saved {
+        /// The files in the snapshots.
+        disks: RestoredDisks,
+        /// The identities of the disks in the newest snapshot.
+        identities: Vec<DiskIdentity>,
+    },
 }
 
 /// The open files of a machine.

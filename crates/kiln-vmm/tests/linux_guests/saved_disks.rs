@@ -282,6 +282,37 @@ fn a_damaged_layer_of_a_snapshot_is_named() {
     assert_eq!(content(&socket), "goes_on");
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn a_disk_of_another_snapshot_is_refused() {
+    let base = empty_disk("other-snapshot-base");
+    let directory = Directory::new("other-snapshot");
+    let socket = directory.0.join("socket");
+    let mut vm = start(temporary(base.path(), &directory.0, &socket));
+    change(&socket, "earlier");
+    let (first, id, _) = save(&mut vm, "other-snapshot-first", None);
+    // The disk is unchanged in this snapshot, and has the same contents.
+    let (unchanged, _, contents) = save(&mut vm, "other-snapshot-unchanged", Some(id));
+    assert_eq!(contents, DiskContents::Unchanged);
+    change(&socket, "goes_on");
+    let (second, ..) = save(&mut vm, "other-snapshot-second", None);
+    vm.kill();
+    drop(vm);
+    let own = fs::read(first.disk()).unwrap();
+    fs::copy(second.disk(), first.disk()).unwrap();
+    let error = restore(&first, &[], json!({})).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::OverlayNotUsable, "{error}");
+    let path = first.disk();
+    assert!(
+        error.to_string().contains(path.to_str().unwrap()),
+        "{error}"
+    );
+    fs::write(path, own).unwrap();
+    let _ = fs::remove_file(&socket);
+    let _vm = restore(&unchanged, &[&first], json!({})).unwrap();
+    assert_eq!(content(&socket), "earlier");
+}
+
 /// Returns the number of dirty pages of a file in the page cache.
 fn unwritten_pages(path: &Path) -> u64 {
     let mut fincore = Command::new("fincore");

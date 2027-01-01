@@ -1,6 +1,6 @@
 //! Snapshots with one damaged file, each opened like in a restore.
 
-use super::test_disk::{TestDisk, contents_of};
+use super::test_disk::{SECTORS, TestDisk, contents_of};
 use super::*;
 
 /// The file of the disk.
@@ -183,4 +183,118 @@ fn a_changed_byte_of_a_state_file_is_detected() {
         }
         fs::write(&file, &content).unwrap();
     }
+}
+
+/// Replaces the file of the disk in a snapshot by that of another one. Checks that a restore and a
+/// merge of `newest` and its parents refuse the file, and restores it.
+fn check_exchanged_disk(newest: &Path, parents: &[PathBuf], changed: &Path, other: &Path) {
+    let file = changed.join(DISK_FILE);
+    let own = fs::read(&file).unwrap();
+    fs::copy(other.join(DISK_FILE), &file).unwrap();
+    let error = refusal(newest, parents, &file);
+    assert_eq!(error.code(), ErrorCode::OverlayNotUsable);
+    let merged = newest.with_extension("refused");
+    let error = merge_snapshots(newest, parents, None, &merged, || true).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::OverlayNotUsable);
+    let message = error.to_string();
+    assert!(message.contains(file.to_str().unwrap()), "{message}");
+    assert!(!merged.exists());
+    fs::write(&file, own).unwrap();
+    contents_of(newest, parents).unwrap();
+}
+
+#[test]
+fn a_disk_of_another_snapshot_is_refused() {
+    let snapshots = Snapshots::new("other-disk");
+    let mut disk = TestDisk::on_top(Vec::new());
+    disk.write(0, 1);
+    let full = disk.save_in(&snapshots, 1, None, [Some(1); PAGES]);
+    let (_, mut restored) = contents_of(&full, &[]).unwrap();
+    restored.overlay.count_changes_since_restore(0);
+    let save = |disk: &mut TestDisk, number, parent: Option<u8>| {
+        disk.write(1, number);
+        let page = parent.is_none().then_some(number);
+        disk.save_in(&snapshots, number, parent, [page; PAGES])
+    };
+    let parents = [full.clone()];
+
+    // Both layers match the parent.
+    let one = save(&mut disk, 2, Some(1));
+    let other = save(&mut restored, 3, Some(1));
+    check_exchanged_disk(&one, &parents, &one, &other);
+
+    // Both layers match the base.
+    let later = save(&mut restored, 4, None);
+    check_exchanged_disk(&full, &[], &full, &later);
+}
+
+#[test]
+fn the_disk_of_an_unchanged_or_grown_snapshot_is_verified() {
+    let snapshots = Snapshots::new("no-sectors");
+    let mut disk = TestDisk::on_top(Vec::new());
+    disk.write(0, 1);
+    let full = disk.save_in(&snapshots, 1, None, [Some(1); PAGES]);
+    let mut other = TestDisk::on_top(Vec::new());
+    other.write(0, 2);
+    let other = other.save_in(&snapshots, 2, None, [Some(2); PAGES]);
+
+    // This snapshot has no layer of its own, so the full one is the highest.
+    let unchanged = disk.save_in(&snapshots, 3, Some(1), [None; PAGES]);
+    assert_eq!(
+        read(&unchanged).0.disks[0].contents,
+        DiskContents::Unchanged
+    );
+    let parents = [full.clone()];
+    check_exchanged_disk(&unchanged, &parents, &full, &other);
+
+    // A grown disk has a layer without sectors, but with an ID of its own.
+    let (_, mut restored) = contents_of(&unchanged, &parents).unwrap();
+    restored.overlay.count_changes_since_restore(0);
+    let save = |disk: &mut TestDisk, number, sectors| {
+        disk.grow(sectors);
+        let path = disk.save_in(&snapshots, number, Some(3), [None; PAGES]);
+        assert_eq!(read(&path).0.disks[0].contents, DiskContents::Changes);
+        path
+    };
+    let grown = save(&mut disk, 4, 2 * SECTORS);
+    let other = save(&mut restored, 5, 2 * SECTORS);
+    check_exchanged_disk(&grown, &[unchanged, full], &grown, &other);
+}
+
+#[test]
+fn a_merged_snapshot_keeps_the_identity_of_its_disk() {
+    let (_snapshots, paths) = family("merged-identity", 1, 0);
+    let (_others, others) = family("other-identity", 11, 0);
+    let (newest, parents) = paths.split_last().unwrap();
+    let merged = newest.with_extension("merged");
+    merge_snapshots(newest, parents, None, &merged, || true).unwrap();
+    assert_eq!(read(&merged).1, read(newest).1);
+    contents_of(&merged, &[]).unwrap();
+    check_exchanged_disk(&merged, &[], &merged, &others[0]);
+}
+
+#[test]
+fn a_disk_without_an_identity_is_not_verified() {
+    let snapshots = Snapshots::new("no-identity");
+    let save = |number| {
+        let mut disk = TestDisk::on_top(Vec::new());
+        disk.write(0, number);
+        let path = disk.save_in(&snapshots, number, None, [Some(number); PAGES]);
+        // Kiln 1.0 writes no identities.
+        let (description, mut state) = read(&path);
+        state
+            .as_object_mut()
+            .unwrap()
+            .remove("disk_identities")
+            .unwrap();
+        let mut file = File::create(path.join(STATE_FILE)).unwrap();
+        write_state(&mut file, &description, &state).unwrap();
+        path
+    };
+    let (one, other) = (save(1), save(2));
+    fs::copy(other.join(DISK_FILE), one.join(DISK_FILE)).unwrap();
+    contents_of(&one, &[]).unwrap();
+    let merged = snapshots.path("merged");
+    merge_snapshots(&one, &[], None, &merged, || true).unwrap();
+    contents_of(&merged, &[]).unwrap();
 }

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kiln_image::PageCache;
-use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
+use kiln_overlay::{ContentId, Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
 use crate::layer_files::{LayerFile, open_complete_layers, read_layers};
@@ -38,11 +38,12 @@ pub fn merge_layers(
     // The name has to be durable: the spec of a VM can contain the file after this function has
     // returned, and its user can then remove the original layers.
     write_new_file(merged, |merged| {
-        write_merged_layers(layers, merged, is_wanted)
+        write_merged_layers(layers, merged, is_wanted).map(drop)
     })
 }
 
-/// Merges the layers into an empty file. The content is durable when this function returns.
+/// Merges the layers into an empty file. The content is durable when this function returns. Returns
+/// the ID of the disk contents including these layers.
 ///
 /// # Errors
 ///
@@ -51,7 +52,7 @@ pub fn write_merged_layers(
     layers: &[PathBuf],
     merged: &File,
     is_wanted: impl Fn() -> bool,
-) -> Result<(), DiskError> {
+) -> Result<ContentId, DiskError> {
     let layers: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
     // The merge reads each layer once, so the page cache does no harm.
     let files = open_complete_layers(&layers, PageCache::Used)?;
@@ -61,7 +62,8 @@ pub fn write_merged_layers(
     let below = Layers::none_below(&file.file).map_err(|source| lowest.error(source.into()))?;
     let layers = read_layers(below, &layers, &files)?;
     let files: Vec<_> = files.into_iter().map(|layer| layer.file).collect();
-    Ok(copy(&layers, &files, merged, is_wanted)?)
+    copy(&layers, &files, merged, is_wanted)?;
+    Ok(layers.id())
 }
 
 /// The layers of a disk that its spec does not contain. They are former temporary overlays, or come

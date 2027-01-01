@@ -60,6 +60,7 @@ const SOURCES: &[(&str, &str)] = sources![
     "kiln-vmm/src/machine/aarch64/clocks.rs",
     "kiln-vmm/src/machine/aarch64/platform_devices.rs",
     "kiln-vmm/src/machine/aarch64/processors.rs",
+    "kiln-vmm/src/machine/disk_identity.rs",
     "kiln-vmm/src/machine/large_bar_window.rs",
     "kiln-vmm/src/machine/memory_layout.rs",
     "kiln-vmm/src/machine/state.rs",

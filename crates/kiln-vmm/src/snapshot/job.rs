@@ -23,6 +23,7 @@ use kiln_units::rfc3339;
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
 use crate::events::EventSender;
+use crate::machine::DiskIdentity;
 use crate::migration::{OverlayPass, SentVm};
 use crate::{MachineError, MachineEvent, MachineState};
 
@@ -166,9 +167,12 @@ impl SnapshotJob {
     pub(crate) fn new(
         id: SnapshotId,
         target: Arc<SnapshotTarget>,
-        contents: SavedContents,
+        mut contents: SavedContents,
         is_wanted: Arc<AtomicBool>,
     ) -> Self {
+        let identities = contents.disks.iter();
+        let identities = identities.map(|disk| DiskIdentity::new(&disk.id, disk.copy.content_id()));
+        contents.state.disk_identities = identities.collect();
         let disks = contents.disks.iter().map(|disk| SavedDisk {
             id: disk.id.clone(),
             contents: match disk.copy.part() {
@@ -381,3 +385,6 @@ pub(super) fn positions_of(pages: Range<u64>) -> Range<u64> {
 pub(super) fn not_written(file: SnapshotFile) -> impl FnOnce(io::Error) -> SnapshotError {
     move |source| SnapshotError::NotWritten { file, source }
 }
+
+#[cfg(test)]
+mod tests;
