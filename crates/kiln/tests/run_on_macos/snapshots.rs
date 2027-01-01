@@ -28,6 +28,11 @@ pub(super) const FILL: &str = "busybox mount -t tmpfs none /mnt; \
                     busybox dd if=/dev/urandom of=/mnt/data bs=1M count=32; \
                     sum=$(busybox md5sum </mnt/data); echo filled: ${sum%% *}";
 
+/// A command for the shell that sleeps for 6 s, and prints a line after 1 s. The timer of the
+/// longer sleep certainly exists then.
+pub(super) const SLEEP: &str = "busybox sleep 6 & busybox sleep 1; echo sleeping for $((5+1)) s; \
+                     wait; echo slept for $((3+3)) s";
+
 /// A command for the shell that compares the data with the checksum in a variable.
 pub(super) const COMPARE: &str =
     "test \"$sum\" = \"$(busybox md5sum </mnt/data)\" && echo memory is $((1))ntact";
@@ -204,7 +209,9 @@ fn timers_and_clocks_continue_after_a_restore() {
     host.start_shell("web", &[]);
     let mut shell = host.console("web");
     host.wait_for("web", "Run /bin/sh as init process");
-    shell.enter("busybox sleep 6; echo slept for $((3+3)) s");
+    shell.enter(SLEEP);
+    // The snapshot would otherwise not contain the sleep if the console is slow.
+    host.wait_for("web", "sleeping for 6 s");
     host.output_of(&["snapshot", "create", "web", "snapshot"]);
     host.output_of(&["rm", "--force", "web"]);
     thread::sleep(GAP);

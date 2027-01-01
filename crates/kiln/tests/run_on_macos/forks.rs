@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::networks::{FROM_GUEST, FROM_HOST, Server, answer_of, has_gvproxy, request, serve};
 use super::networks::{address_of_host, unused_port};
 use super::shares::{processes, shared_directory};
-use super::snapshots::{COMPARE, COUNT, FILL, assert_consecutive};
+use super::snapshots::{COMPARE, COUNT, FILL, SLEEP, assert_consecutive};
 use super::{Host, is_confined, refusal};
 
 /// The setting of a VM that can be forked.
@@ -200,12 +200,10 @@ fn persistent_overlays_are_frozen() {
 fn timers_continue_in_a_child() {
     let host = Host::new();
     host.start_forkable(&[]);
-    let mut shell = host.console("web");
-    shell.enter("busybox sleep 4; echo slept for $((2+2)) s");
-    thread::sleep(Duration::from_secs(1));
+    host.ask("web", SLEEP, "sleeping for 6 s");
     host.output_of(&["fork", "--name=one", "web"]);
     for name in ["web", "one"] {
-        host.wait_for(name, "slept for 4 s");
+        host.wait_for(name, "slept for 6 s");
     }
 }
 
