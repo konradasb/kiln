@@ -13,6 +13,7 @@ mod activity;
 mod flush_task;
 mod request;
 
+use std::io;
 use std::sync::Arc;
 
 use activity::PmemCounters;
@@ -109,12 +110,12 @@ impl Device for Pmem {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         self.runner.start(session, |session, sources| {
             let image = Arc::clone(&self.image);
             let (limits, counters) = (self.limits.clone(), Arc::clone(&self.counters));
             FlushTask::new(session, image, limits, counters, sources)
-        });
+        })
     }
 }
 

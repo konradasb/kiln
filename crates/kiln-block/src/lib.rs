@@ -57,6 +57,7 @@ use linux as system;
 #[cfg(target_os = "macos")]
 use macos as system;
 
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -312,7 +313,7 @@ impl Device for Block {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         *self.signal.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(Arc::clone(&session.signal));
         self.announce_size();
@@ -321,21 +322,14 @@ impl Device for Block {
         let count = session.queues.len();
         let overlaid = storage.disk.overlay().filter(|_| count > 0);
         let overlaid = overlaid.map(|file| Overlaid::for_queues(file, count, &self.commit_wakeups));
-        let overlaid = match overlaid.transpose() {
-            Ok(overlaid) => overlaid.unwrap_or_default(),
-            Err(error) => {
-                log::error!("cannot start disk {}: {error}", storage.disk.id());
-                session.signal.report_broken();
-                return;
-            }
-        };
-        let started = overlaid.first().map(Overlaid::without_queue);
+        let overlaid = overlaid.transpose()?.unwrap_or_default();
+        let in_use = overlaid.first().map(Overlaid::without_queue);
         let mut overlaid = overlaid.into_iter();
         let mut claims =
             QueueClaims::for_queues(&storage.disk, count, &self.commit_wakeups).into_iter();
         let mut fetching = self.fetch_events.iter();
         let mut counters = self.counters.iter();
-        self.runner.start_each(session, |session, sources| {
+        let started = self.runner.start_each(session, |session, sources| {
             let resources = QueueResources {
                 overlaid: overlaid.next(),
                 claims: claims.next(),
@@ -350,11 +344,12 @@ impl Device for Block {
             BlockTask::new(session, storage, resources, limits, sources)
         });
         drop(overlaid);
-        // The tasks return the overlay when they end. If the host could not start any of them, the
-        // disk would otherwise stay unusable after a reset by the driver.
-        if let Some((file, started)) = storage.disk.overlay().zip(started) {
-            started.put_back(file);
+        // The tasks return the overlay when they end. If the host could not create them, the next
+        // session would otherwise not find it.
+        if let Some((file, in_use)) = storage.disk.overlay().zip(in_use) {
+            in_use.put_back(file);
         }
+        started
     }
 
     /// Drops the reads that wait for a disk server. The host completes all other requests.

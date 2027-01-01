@@ -71,6 +71,10 @@ The host refused to give Kiln memory, a thread or a file. The error says which.
 - Storage: if an overlay lacks the last writes of the guest after a stop or a removal of the disk,
   free some space, and check the storage for errors. The overlay contains all writes that the guest
   has flushed.
+- Devices of a running VM: if the log contains `the … device of the guest waits, because the host has
+  no resources for it`, the message names the cause. `No space left on device` means the limit
+  `fs.epoll.max_user_watches`, and not the storage. The requests of the guest wait, and the device
+  continues within a second after the resource is back.
 - The processor: `Device or resource busy` at the creation of a VM means that another hypervisor,
   such as VirtualBox, uses the virtualization of the processor. Stop it.
 

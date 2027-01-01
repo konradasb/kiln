@@ -157,6 +157,7 @@ in guest memory are copied before validation, and only the copy is used.
 | Available index decreases, or exceeds the size of the queue | The same. This limit also bounds the work of a device between two published results. |
 | Unsupported features selected | The device rejects the selection by clearing `FEATURES_OK`. |
 | Queue configuration changed while the device runs | The write is ignored. |
+| The host lacks a resource for a session, such as a file descriptor | The device waits with its queues at rest. Another attempt follows every second ([0272](../../docs/decisions/0272-devices-without-host-resources.md)). |
 | Two devices at the same address | The doorbells of the second device are not registered. Its notifications exit to the VMM and are slower. |
 | Request in flight does not complete | A pause returns after its time limit. The caller can wait again or cancel the pause. |
 | Saved state of a different device, for example of a disk with another size | The restore fails before the guest runs. |
@@ -193,6 +194,7 @@ already bounds the work.
 | `session_runner/common_end.rs` | the common end of all tasks of a session, so that a stop can be cancelled |
 | `session_runner/request_task.rs` | the task of a device that answers each request at once |
 | `returning_queues.rs` | the queues that a stopping device returns |
+| `waiting_devices.rs` | the devices that wait for a resource of the host |
 | `front_end.rs`, `front_end/registers.rs` | the ownership of the queues, and the common registers |
 | `driver_signal.rs` | the interrupt for configuration changes and errors |
 | `pci_transport.rs` | the PCI function with its BAR, and the saved state |
@@ -238,3 +240,5 @@ RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test notification_model
   construction from a state
 - [0044](../../docs/decisions/0044-virtio-over-pci-only.md): PCI as the only transport, with the
   measurements above
+- [0272](../../docs/decisions/0272-devices-without-host-resources.md): devices that wait for a
+  resource of the host

@@ -86,6 +86,21 @@ fn each_pair_uses_its_own_queue_of_the_link() {
 }
 
 #[test]
+fn a_device_continues_after_starts_without_resources() {
+    for worker_count in [1, PAIRS] {
+        let (device, far) = device(worker_count);
+        let mut guest = DeviceUnderTest::start(device, FEATURES);
+        let queues = guest.stop();
+        assert!(guest.resume_after_shortages(&queues) > 0);
+        for (pair, far) in far.iter().enumerate() {
+            guest.ask(2 * pair, &[], &[(DATA + 0x1000, 0x1000)]);
+            far.send(&[1; 30]).unwrap();
+            assert_eq!(guest.answers(2 * pair, 1), [(0, 30)]);
+        }
+    }
+}
+
+#[test]
 fn a_device_announces_its_mac_address() {
     let (device, far) = device(PAIRS);
     // A request before the start applies to the start.

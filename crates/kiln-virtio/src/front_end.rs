@@ -4,6 +4,9 @@
 //! Returning them can take as long as the slowest request in flight, so no vCPU waits until the
 //! end. After a reset, the status register keeps its value until the device has returned the
 //! queues. The specification requires drivers to wait for the status to become zero.
+//!
+//! If the host lacks a resource for a session, the front end keeps the queues, and the session
+//! [starts later](FrontEnd::start_waiting).
 
 use std::io;
 use std::sync::Arc;
@@ -17,9 +20,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::device::features;
 use crate::driver_signal::DriverSignalState;
+use crate::waiting_devices::is_shortage;
 use crate::{
     ActiveQueue, Device, DriverSignal, Queue, QueueError, QueueState, ReturningQueues, Session,
-    SessionOrigin,
+    SessionOrigin, WaitingDevices,
 };
 
 mod registers;
@@ -93,6 +97,9 @@ impl FrontEndState {
 enum Phase {
     /// No owner: the driver is not ready, or the device needs a reset.
     Idle,
+    /// No owner, because the host lacked a resource for the session of this origin. The next
+    /// attempt starts it. For the driver, the device is slow.
+    Waiting(SessionOrigin),
     /// The device.
     Running,
     /// The device, until it returns them. The reset is then complete.
@@ -120,6 +127,8 @@ pub(crate) struct FrontEnd {
     registers: DriverRegisters,
     /// The owner of the queues.
     phase: Phase,
+    /// Receives a report if the device waits for a resource of the host.
+    waiting: Arc<WaitingDevices>,
 }
 
 impl FrontEnd {
@@ -128,6 +137,7 @@ impl FrontEnd {
         memory: GuestMemory,
         device: Arc<dyn Device>,
         msix: Arc<Msix>,
+        waiting: Arc<WaitingDevices>,
         state: &FrontEndState,
     ) -> io::Result<Self> {
         let queues = state.registers.queues.iter();
@@ -140,6 +150,7 @@ impl FrontEnd {
             notifications: notifications.collect::<Result<_, _>>()?,
             registers: state.registers.clone(),
             phase: Phase::Idle,
+            waiting,
         };
         front_end.phase = front_end.phase_without_queues();
         Ok(front_end)
@@ -162,9 +173,10 @@ impl FrontEnd {
         &self.signal
     }
 
-    /// Returns the notification events of the queues that the device currently serves.
+    /// Returns the notification events of the queues that the device currently serves, or will as
+    /// soon as the host has the resources for the session. The events keep the notifications.
     pub(crate) fn served_queues(&self) -> impl Iterator<Item = (usize, &Event)> {
-        let is_running = matches!(self.phase, Phase::Running);
+        let is_running = matches!(self.phase, Phase::Running | Phase::Waiting(_));
         let queues = self.registers.queues.iter().zip(&self.notifications);
         queues
             .enumerate()
@@ -232,24 +244,59 @@ impl FrontEnd {
     fn start(&mut self, origin: SessionOrigin) {
         let vector = self.registers.configuration_vector;
         self.signal.connect(self.interrupt(vector));
-        match self.active_queues() {
-            Ok(queues) => {
-                if origin == SessionOrigin::Resumed {
-                    interrupt_once(&queues);
-                }
-                self.phase = Phase::Running;
-                self.device.start(Session {
-                    origin,
-                    features: self.registers.features,
-                    queues,
-                    signal: Arc::clone(&self.signal),
-                });
-            }
+        let queues = match self.active_queues() {
+            Ok(queues) => queues,
             Err(error) => {
                 log::warn!("cannot start the {:?} device: {error}", self.device.kind());
-                self.phase = Phase::Idle;
-                self.signal.report_broken();
+                self.give_up();
+                return;
             }
+        };
+        let was_waiting = matches!(self.phase, Phase::Waiting(_));
+        if origin == SessionOrigin::Resumed && !was_waiting {
+            interrupt_once(&queues);
+        }
+        let started = self.device.start(Session {
+            origin,
+            features: self.registers.features,
+            queues,
+            signal: Arc::clone(&self.signal),
+        });
+        let kind = self.device.kind();
+        match started {
+            Ok(()) => {
+                if was_waiting {
+                    log::info!("the {kind} device of the guest works again");
+                }
+                self.phase = Phase::Running;
+            }
+            Err(error) if is_shortage(&error) => {
+                if !was_waiting {
+                    log::error!(
+                        "the {kind} device of the guest waits, because the host has no resources \
+                         for it: {error}"
+                    );
+                }
+                self.phase = Phase::Waiting(origin);
+                self.waiting.add();
+            }
+            Err(error) => {
+                log::error!("cannot start the {kind} device of the guest: {error}");
+                self.give_up();
+            }
+        }
+    }
+
+    /// Makes the driver reset the device, which cannot serve it.
+    fn give_up(&mut self) {
+        self.phase = Phase::Idle;
+        self.signal.report_broken();
+    }
+
+    /// Starts the session again that could not start before, if there is one.
+    pub(crate) fn start_waiting(&mut self) {
+        if let Phase::Waiting(origin) = self.phase {
+            self.start(origin);
         }
     }
 
@@ -289,7 +336,7 @@ impl FrontEnd {
     fn reset(&mut self) {
         self.device.abandon_requests();
         self.phase = match std::mem::replace(&mut self.phase, Phase::Idle) {
-            Phase::Idle | Phase::Paused => {
+            Phase::Idle | Phase::Paused | Phase::Waiting(_) => {
                 self.finish_reset();
                 return;
             }
@@ -318,8 +365,11 @@ impl FrontEnd {
 
     /// Requests the queues from the device, if the device has them.
     pub(crate) fn begin_pause(&mut self) {
-        if matches!(self.phase, Phase::Running) {
-            self.phase = Phase::Pausing(self.device.stop());
+        match self.phase {
+            Phase::Running => self.phase = Phase::Pausing(self.device.stop()),
+            // The registers contain the positions of the queues.
+            Phase::Waiting(_) => self.phase = Phase::Paused,
+            _ => {}
         }
     }
 
@@ -328,7 +378,7 @@ impl FrontEnd {
     pub(crate) fn finish_pause(&mut self, timeout: Duration) -> bool {
         match &mut self.phase {
             Phase::Idle | Phase::Paused => {}
-            Phase::Running => return false,
+            Phase::Running | Phase::Waiting(_) => return false,
             Phase::Resetting(queues) => {
                 if queues.wait(timeout).is_none() {
                     return false;
@@ -366,8 +416,10 @@ impl FrontEnd {
         // reset continues.
         if matches!(self.phase, Phase::Pausing(_)) {
             self.finish_pause(Duration::MAX);
-            self.resume();
         }
+        // This includes a device that had no session before the pause, because the host had no
+        // resources for it.
+        self.resume();
     }
 
     /// Saves the position of each queue. If the device does not return a queue at rest, the set of

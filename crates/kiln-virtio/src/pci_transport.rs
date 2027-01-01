@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::front_end::FrontEnd;
-use crate::{Device, DriverSignal, FrontEndState};
+use crate::{Device, DriverSignal, FrontEndState, WaitingDevices};
 
 mod doorbells;
 mod register_map;
@@ -49,6 +49,8 @@ pub struct TransportHost {
     pub interrupts: Arc<InterruptRouter>,
     /// The size of the address in the BARs.
     pub bar_width: BarWidth,
+    /// Receives a report if a device waits for a resource of the host.
+    pub waiting: Arc<WaitingDevices>,
 }
 
 /// Number of bytes of the device-specific registers in the saved state. No device type of Kiln has
@@ -186,6 +188,12 @@ impl PciTransport {
         self.inner().place_doorbells();
     }
 
+    /// Starts the device if the host lacked a resource for that before. The caller repeats the call
+    /// at intervals while [`WaitingDevices::is_any`] returns true.
+    pub fn start_waiting(&self) {
+        self.inner().front_end.start_waiting();
+    }
+
     /// Allows the device to drop requests that it cannot complete at present
     /// ([`Device::abandon_requests`]). The next user of the device must be a new transport.
     pub fn abandon_requests(&self) {
@@ -305,6 +313,7 @@ impl PausedTransport {
             host.memory.clone(),
             device,
             Arc::clone(&msix),
+            Arc::clone(&host.waiting),
             &state.front_end,
         );
         let front_end = front_end.map_err(TransportError::Event)?;

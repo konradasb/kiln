@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 
@@ -25,6 +26,8 @@ pub(super) struct TestDevice {
     pub(super) session: Mutex<Option<Session>>,
     /// Sender for the queues after a stop.
     pub(super) stopping: Mutex<Option<Sender<Vec<ActiveQueue>>>>,
+    /// The error of the next starts.
+    pub(super) start_error: Mutex<Option<io::ErrorKind>>,
     /// Number of calls of [`Device::forget_driver`].
     pub(super) forgotten: AtomicU32,
 }
@@ -57,8 +60,12 @@ impl Device for TestDevice {
         unreachable!("the tests take the place of the tasks")
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
+        if let Some(error) = *self.start_error.lock().unwrap() {
+            return Err(error.into());
+        }
         *self.session.lock().unwrap() = Some(session);
+        Ok(())
     }
 
     fn stop(&self) -> ReturningQueues {
@@ -107,6 +114,11 @@ impl TestDevice {
             interrupt.raise();
         }
         count
+    }
+
+    /// Lets all following starts fail with this error, or none.
+    pub(super) fn fail_starts(&self, error: Option<io::ErrorKind>) {
+        *self.start_error.lock().unwrap() = error;
     }
 
     /// Returns whether the driver has notified a queue since the last call.
@@ -181,6 +193,7 @@ impl Guest {
             doorbells: Some(doorbells.clone()),
             interrupts: InterruptRouter::new(Arc::<RecordingController>::clone(&controller)),
             bar_width: BarWidth::Bits64,
+            waiting: Arc::new(WaitingDevices::new(Arc::new(Event::new().unwrap()))),
         };
         Self::on(host, controller, doorbells)
     }
@@ -192,6 +205,7 @@ impl Guest {
             doorbells: self.host.doorbells.clone(),
             interrupts: Arc::clone(&self.host.interrupts),
             bar_width: self.host.bar_width,
+            waiting: Arc::clone(&self.host.waiting),
         };
         Self::on(host, self.controller.clone(), self.doorbells.clone())
     }

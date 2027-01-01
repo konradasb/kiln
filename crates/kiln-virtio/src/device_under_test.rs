@@ -1,6 +1,7 @@
 //! A device connected to a driver, without a guest or a transport.
 #![expect(clippy::unwrap_used, reason = "tests fail by panicking")]
 
+use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,6 +9,7 @@ use kiln_event::Event;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 
+use crate::waiting_devices::is_shortage;
 use crate::{ActiveQueue, Buffer, Device, Driver, DriverSignal, Queue, Session, SessionOrigin};
 
 /// Time limit for every wait for the device.
@@ -48,7 +50,7 @@ impl<D: Device> DeviceUnderTest<D> {
     ///
     /// # Panics
     ///
-    /// Panics if the host cannot provide the memory or events.
+    /// Panics if the host cannot provide the memory or events, or if the device does not start.
     #[must_use]
     pub fn start(device: D, accepted: u64) -> Self {
         Self::start_as(SessionOrigin::NewDriver, device, accepted)
@@ -58,7 +60,7 @@ impl<D: Device> DeviceUnderTest<D> {
     ///
     /// # Panics
     ///
-    /// Panics if the host cannot provide the memory or events.
+    /// Panics if the host cannot provide the memory or events, or if the device does not start.
     #[must_use]
     pub fn start_as(origin: SessionOrigin, device: D, accepted: u64) -> Self {
         let ram = RamRange {
@@ -85,12 +87,13 @@ impl<D: Device> DeviceUnderTest<D> {
             interrupt: None,
         });
         let features = device.queue_features() | accepted;
-        device.start(Session {
+        let started = device.start(Session {
             origin,
             features,
             queues: queues.collect(),
             signal: Arc::clone(&signal),
         });
+        started.unwrap();
         Self {
             device,
             memory,
@@ -102,13 +105,54 @@ impl<D: Device> DeviceUnderTest<D> {
     }
 
     /// Resumes the device with the queues that [`DeviceUnderTest::stop`] returned.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the device does not start.
     pub fn resume(&self, queues: Vec<ActiveQueue>) {
+        self.try_to_resume(queues).unwrap();
+    }
+
+    /// Does the same as [`DeviceUnderTest::resume`], for a device that may not start.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the device.
+    pub fn try_to_resume(&self, queues: Vec<ActiveQueue>) -> io::Result<()> {
         self.device.start(Session {
             origin: SessionOrigin::Resumed,
             features: self.features,
             queues,
             signal: Arc::clone(&self.signal),
-        });
+        })
+    }
+
+    /// Resumes the device like [`DeviceUnderTest::resume`], on a host that accepts no event source
+    /// at first, and one more in each further attempt. Returns the number of failed attempts.
+    ///
+    /// # Panics
+    ///
+    /// Panics if an attempt fails for another reason, or if the device then reports an error.
+    pub fn resume_after_shortages(&self, queues: &[ActiveQueue]) -> usize {
+        let runner = self.device.runner();
+        for count in 0.. {
+            let again = queues.iter().map(|active| ActiveQueue {
+                index: active.index,
+                queue: Queue::new(self.memory.clone(), &active.queue.state().unwrap()).unwrap(),
+                notifications: Arc::clone(&active.notifications),
+                interrupt: active.interrupt.clone(),
+            });
+            runner.limit_sources(Some(count));
+            let resumed = self.try_to_resume(again.collect());
+            runner.limit_sources(None);
+            match resumed {
+                Ok(()) => return count,
+                Err(error) => assert!(is_shortage(&error), "{error}"),
+            }
+            assert!(!self.signal.is_broken());
+            assert!(self.stop().is_empty(), "a part of the session has started");
+        }
+        unreachable!("a device has a limited number of event sources");
     }
 
     /// Makes a chain of buffers available, each given as address and size, and notifies the device.

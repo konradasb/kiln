@@ -28,6 +28,7 @@ mod recording;
 mod rest;
 mod saving;
 mod state;
+mod waiting_devices;
 
 use std::collections::BTreeMap;
 use std::mem;
@@ -109,6 +110,8 @@ pub struct Vm {
     debugger: Option<Box<Debugger>>,
     /// The time of the last check of the files with guest memory.
     files_checked: Instant,
+    /// The time of the last attempt to start the devices that wait for a resource of the host.
+    devices_started: Instant,
 }
 
 /// The phases of a VM, with the machine in each phase.

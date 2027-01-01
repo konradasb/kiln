@@ -1,6 +1,6 @@
 //! Tests of devices with several tasks, one of which has a request in flight.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,11 @@ struct TwoTasks {
     /// Whether each queue has a request in flight.
     in_flight: [Arc<AtomicBool>; 2],
     /// The queue whose task cannot be created.
-    unavailable: Option<usize>,
+    unavailable: Mutex<Option<usize>>,
+    /// The number of runs of all tasks.
+    run_count: Arc<AtomicUsize>,
+    /// The number of finished tasks.
+    finished_count: Arc<AtomicUsize>,
 }
 
 /// The task of one queue.
@@ -36,6 +40,10 @@ struct OneQueue {
     active: ActiveQueue,
     /// Whether a request is in flight.
     in_flight: Arc<AtomicBool>,
+    /// The number of runs of all tasks.
+    run_count: Arc<AtomicUsize>,
+    /// The number of finished tasks.
+    finished_count: Arc<AtomicUsize>,
     /// The notifications of the queue.
     _notifications: Source<Arc<Event>>,
 }
@@ -44,6 +52,7 @@ impl Task for OneQueue {
     type Output = Vec<ActiveQueue>;
 
     fn run(&mut self, _wakeup: Wakeup) -> Progress {
+        self.run_count.fetch_add(1, Ordering::Relaxed);
         Progress::with(self.active.serve(8, |_, _| Ok(0)).unwrap())
     }
 
@@ -52,6 +61,7 @@ impl Task for OneQueue {
     }
 
     fn finish(self) -> Vec<ActiveQueue> {
+        self.finished_count.fetch_add(1, Ordering::Relaxed);
         vec![self.active]
     }
 }
@@ -75,34 +85,38 @@ impl Device for TwoTasks {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         self.runner.start_each(session, |session, sources| {
             let active = session.queues.into_iter().next().unwrap();
-            if self.unavailable == Some(active.index) {
+            if *self.unavailable.lock().unwrap() == Some(active.index) {
                 return Err(io::ErrorKind::OutOfMemory.into());
             }
             let notifications = Arc::clone(&active.notifications);
             Ok(OneQueue {
                 in_flight: Arc::clone(&self.in_flight[active.index]),
+                run_count: Arc::clone(&self.run_count),
+                finished_count: Arc::clone(&self.finished_count),
                 _notifications: sources.add_event(notifications, Token(0))?,
                 active,
             })
-        });
+        })
     }
 }
 
 /// Starts the device in new workers.
-fn started(unavailable: Option<usize>) -> DeviceUnderTest<TwoTasks> {
+fn started() -> DeviceUnderTest<TwoTasks> {
     let workers = [(); 2].map(|()| Arc::new(Worker::start("test").unwrap()));
-    started_in(workers.to_vec(), unavailable)
+    started_in(workers.to_vec())
 }
 
 /// Starts the device in these workers.
-fn started_in(workers: Vec<Arc<Worker>>, unavailable: Option<usize>) -> DeviceUnderTest<TwoTasks> {
+fn started_in(workers: Vec<Arc<Worker>>) -> DeviceUnderTest<TwoTasks> {
     let device = TwoTasks {
         runner: SessionRunner::with_workers(workers),
         in_flight: Default::default(),
-        unavailable,
+        unavailable: Mutex::default(),
+        run_count: Arc::default(),
+        finished_count: Arc::default(),
     };
     DeviceUnderTest::start(device, 0)
 }
@@ -148,7 +162,7 @@ impl Task for Observer {
 
 #[test]
 fn a_change_during_the_start_wakes_the_first_task() {
-    let device = started(None);
+    let device = started();
     let queues = device.stop();
     let workers = [(); 2].map(|()| Arc::new(Worker::start("test").unwrap()));
     let runner = Arc::new(SessionRunner::with_workers(workers.to_vec()));
@@ -160,17 +174,16 @@ fn a_change_during_the_start_wakes_the_first_task() {
         queues,
         signal: Arc::clone(&device.signal),
     };
-    runner.start_each(session, |session, _| {
+    let started = runner.start_each(session, |session, _| {
         let index = session.queues.first().unwrap().index;
         if index == 1 {
-            // The first task has already run, and the second one does not exist yet.
-            assert!(!observed.recv_timeout(DEADLINE).unwrap());
+            // No task runs yet.
+            assert!(observed.try_recv().is_err());
             let (runner, has_changed) = (Arc::clone(&runner), Arc::clone(&has_changed));
             std::thread::spawn(move || {
                 has_changed.store(true, Ordering::SeqCst);
                 runner.wake();
             });
-            std::thread::sleep(A_WHILE);
         }
         Ok(Observer {
             queues: session.queues,
@@ -183,13 +196,14 @@ fn a_change_during_the_start_wakes_the_first_task() {
             },
         })
     });
-    assert!(observed.recv_timeout(DEADLINE).unwrap());
+    started.unwrap();
+    while !observed.recv_timeout(DEADLINE).unwrap() {}
 }
 
 #[test]
 fn a_stop_can_be_cancelled_while_one_queue_has_a_request_in_flight() {
     for busy in 0..2 {
-        let mut device = started(None);
+        let mut device = started();
         set_in_flight(&device, busy, true);
         for _ in 0..3 {
             let mut queues = device.device.stop();
@@ -224,7 +238,7 @@ impl Task for Blocker {
 fn a_cancellation_does_not_wait_for_a_blocked_worker() {
     for busy in [None, Some(0), Some(1)] {
         let worker = Arc::new(Worker::start("test").unwrap());
-        let mut device = started_in(vec![Arc::clone(&worker); 2], None);
+        let mut device = started_in(vec![Arc::clone(&worker); 2]);
         check_service(&mut device);
         if let Some(busy) = busy {
             set_in_flight(&device, busy, true);
@@ -244,7 +258,7 @@ fn a_cancellation_does_not_wait_for_a_blocked_worker() {
 
 #[test]
 fn all_queues_return_after_a_late_cancellation() {
-    let mut device = started(None);
+    let mut device = started();
     let queues = device.device.stop();
     std::thread::sleep(A_WHILE);
     let mut queues = device.device.cancel_stop(queues).unwrap_err();
@@ -255,19 +269,38 @@ fn all_queues_return_after_a_late_cancellation() {
 }
 
 #[test]
-fn a_task_that_cannot_be_created_breaks_the_device() {
-    let device = started(Some(1));
-    assert!(device.signal.is_broken());
-    // The other queue still returns.
+fn a_session_starts_with_all_tasks_or_with_none() {
+    let mut device = started();
+    check_service(&mut device);
     let queues = device.stop();
-    assert_eq!(queues.len(), 1);
-    assert_eq!(queues[0].index, 0);
+    let TwoTasks {
+        unavailable,
+        run_count,
+        finished_count,
+        ..
+    } = &device.device;
+    let [runs, finished] = [run_count, finished_count].map(|count| count.load(Ordering::Relaxed));
+    *unavailable.lock().unwrap() = Some(1);
+    let error = device.try_to_resume(queues).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::OutOfMemory);
+    std::thread::sleep(A_WHILE);
+
+    // The task of the first queue has returned what it had taken, without a run.
+    let TwoTasks {
+        run_count,
+        finished_count,
+        ..
+    } = &device.device;
+    assert_eq!(run_count.load(Ordering::Relaxed), runs);
+    assert_eq!(finished_count.load(Ordering::Relaxed), finished + 1);
+    assert!(!device.signal.is_broken());
+    assert!(device.stop().is_empty());
 }
 
 #[test]
 fn a_dropped_session_does_not_wait_for_all_tasks() {
     let workers = [(); 2].map(|()| Arc::new(Worker::start("test").unwrap()));
-    let device = started_in(workers.to_vec(), None);
+    let device = started_in(workers.to_vec());
     set_in_flight(&device, 1, true);
     let [idle, busy] = device.device.in_flight.clone();
     drop(device);

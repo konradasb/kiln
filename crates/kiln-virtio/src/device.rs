@@ -1,6 +1,7 @@
 //! The back end of a device, which implements its device type.
 
 use std::fmt::{self, Debug, Display, Formatter};
+use std::io;
 use std::sync::Arc;
 
 use kiln_interrupts::{InterruptError, InterruptSignal};
@@ -191,7 +192,13 @@ pub trait Device: Debug + Send + Sync {
 
     /// Starts to serve the driver. The queues may already contain chains without a pending
     /// notification, so the device must check each queue immediately.
-    fn start(&self, session: Session);
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot provide what the session needs. The device is then the same as
+    /// before the call. After a lack of files or memory, the same session starts again later. After
+    /// any other error, the driver has to reset the device.
+    fn start(&self, session: Session) -> io::Result<()>;
 
     /// Requests the device to stop. The device takes no further chains, and returns each queue once
     /// none of its requests are in flight. The caller must not call this method outside a session.

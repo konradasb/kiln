@@ -81,6 +81,29 @@ enum TransportReset {
     Handled,
 }
 
+/// Returns the connections for a session of this origin, with their event sources. After an error,
+/// the connections of the previous session are available to the next one.
+fn attached_connections(
+    host_side: &HostSide,
+    origin: SessionOrigin,
+    sources: &Sources,
+) -> io::Result<(Connections, TransportReset)> {
+    let counters = Arc::clone(&host_side.counters);
+    let (mut connections, reset) = match host_side.take_connections() {
+        Some(connections) => (connections, TransportReset::Handled),
+        None if origin == SessionOrigin::Resumed => {
+            return Ok((Connections::after_restore(counters), TransportReset::Owed));
+        }
+        None => (Connections::new(counters), TransportReset::Handled),
+    };
+    if let Err(error) = connections.attach(sources) {
+        connections.detach();
+        *host_side.kept_connections() = Some(connections);
+        return Err(error);
+    }
+    Ok((connections, reset))
+}
+
 /// Transfers packets between the driver and the host sockets.
 pub(crate) struct VsockTask {
     /// The state that is independent of the session.
@@ -125,17 +148,6 @@ impl VsockTask {
         host_side: Arc<HostSide>,
         sources: &Sources,
     ) -> io::Result<Self> {
-        let kept = host_side.take_connections();
-        let counters = Arc::clone(&host_side.counters);
-        let (mut connections, reset) = match kept {
-            Some(connections) => (connections, TransportReset::Handled),
-            None if session.origin == SessionOrigin::Resumed => {
-                (Connections::after_restore(counters), TransportReset::Owed)
-            }
-            None => (Connections::new(counters), TransportReset::Handled),
-        };
-        connections.attach(sources)?;
-
         let Some(memory) = session.queues.first().map(|active| active.queue.memory()) else {
             return Err(io::Error::other("the driver enabled no queue"));
         };
@@ -151,9 +163,13 @@ impl VsockTask {
                 *queue = Some(active);
             }
         }
+        let listener = sources.add(Arc::clone(&host_side.listener), LISTENER)?;
+        // This is the last step that can fail, because only `attached_connections` puts the
+        // connections back.
+        let (connections, reset) = attached_connections(&host_side, session.origin, sources)?;
         let [receive, transmit, events] = queues;
         Ok(Self {
-            listener: sources.add(Arc::clone(&host_side.listener), LISTENER)?,
+            listener,
             host_side,
             receive,
             transmit,

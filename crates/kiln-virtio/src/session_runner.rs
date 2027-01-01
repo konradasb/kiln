@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kiln_event_loop::{RunningTask, Sources, StoppingTask, Task, Worker};
+use kiln_event_loop::{PreparedTask, RunningTask, Sources, StoppingTask, Task, Worker};
 use kiln_memory::GuestMemory;
 
 use crate::{ActiveQueue, Chain, DeviceKind, QueueError, ReturningQueues, Session};
 
-use common_end::CommonEnd;
+use common_end::{CommonEnd, Member};
 use request_task::RequestTask;
 
 /// Runs the tasks for each session of a device: one for all queues, or one for each. Most devices
@@ -52,8 +52,12 @@ impl Default for Stage {
 }
 
 impl SessionTasks {
-    /// Returns running tasks, which belong to `end`.
-    fn running(tasks: Vec<RunningTask<Vec<ActiveQueue>>>, end: Arc<CommonEnd>) -> Self {
+    /// Runs tasks, which belong to `end`.
+    fn run<T: Task<Output = Vec<ActiveQueue>>>(
+        tasks: Vec<PreparedTask<T>>,
+        end: Arc<CommonEnd>,
+    ) -> Self {
+        let tasks: Vec<_> = tasks.into_iter().map(PreparedTask::run).collect();
         end.set_wakers(tasks.iter().map(RunningTask::waker).collect());
         Self {
             stage: Stage::Running(tasks),
@@ -85,19 +89,23 @@ impl SessionRunner {
         }
     }
 
-    /// Starts the task that `create` returns for a session. If `create` fails, the device needs a
-    /// reset by the driver.
+    /// Starts the task that `create` returns for a session.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `create` does. No task runs then, and the caller can start the same session again.
     pub fn start<T: Task<Output = Vec<ActiveQueue>>>(
         &self,
         session: Session,
         create: impl FnOnce(Session, &Sources) -> io::Result<T>,
-    ) {
+    ) -> io::Result<()> {
         self.replace_tasks(|| {
             let end = Arc::default();
-            let task = self.workers.first();
-            let task = task.and_then(|worker| start_in(worker, session, &end, create));
-            SessionTasks::running(task.into_iter().collect(), end)
-        });
+            let prepared = self.workers.first();
+            let prepared = prepared.map(|worker| prepare_in(worker, session, &end, create));
+            let prepared = prepared.transpose()?;
+            Ok(SessionTasks::run(prepared.into_iter().collect(), end))
+        })
     }
 
     /// Starts a task that answers each request of a session with `answer`, in the order of arrival.
@@ -106,56 +114,89 @@ impl SessionRunner {
     /// Other tasks of the worker run after `batch` requests of each queue. A protocol violation by
     /// the driver, which is an error of `answer`, ends the processing until the driver resets the
     /// device.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host has no resources for the task, as [`Self::start`] does.
     pub fn start_answering(
         &self,
         kind: DeviceKind,
         session: Session,
         batch: usize,
         answer: impl FnMut(&GuestMemory, &Chain) -> Result<u32, QueueError> + Send + 'static,
-    ) {
+    ) -> io::Result<()> {
         self.start(session, |session, sources| {
             RequestTask::new(kind, session, batch, answer, sources)
-        });
+        })
     }
 
-    /// Starts one task for each queue of a session. `create` receives a session with one queue. If
-    /// it fails, the device needs a reset by the driver.
+    /// Starts one task for each queue of a session. `create` receives a session with one queue.
+    ///
+    /// # Errors
+    ///
+    /// Fails under the same conditions as [`Self::start_groups`].
     pub fn start_each<T: Task<Output = Vec<ActiveQueue>>>(
         &self,
         session: Session,
         create: impl FnMut(Session, &Sources) -> io::Result<T>,
-    ) {
-        self.start_groups(session, |queue| queue, create);
+    ) -> io::Result<()> {
+        self.start_groups(session, |queue| queue, create)
     }
 
     /// Starts one task for each group of queues. `group_of` returns the number of the group for the
     /// index of a queue, which is also the index of the worker. `create` receives a session with
-    /// the queues of a group. If it fails, the device needs a reset by the driver.
+    /// the queues of a group.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `create` does for any group. No task runs then: those that exist already are
+    /// [finished](Task::finish) without a run. The caller can start the same session again.
     pub fn start_groups<T: Task<Output = Vec<ActiveQueue>>>(
         &self,
         session: Session,
         group_of: impl Fn(usize) -> usize,
         mut create: impl FnMut(Session, &Sources) -> io::Result<T>,
-    ) {
+    ) -> io::Result<()> {
         let mut groups = BTreeMap::<usize, Vec<ActiveQueue>>::new();
         for queue in session.queues {
             groups.entry(group_of(queue.index)).or_default().push(queue);
         }
         self.replace_tasks(|| {
             let end = Arc::default();
-            let tasks = groups.into_iter().filter_map(|(group, queues)| {
-                let worker = self.workers.get(group)?;
+            let mut prepared = Vec::new();
+            for (group, queues) in groups {
+                let Some(worker) = self.workers.get(group) else {
+                    continue;
+                };
                 let part = Session {
                     origin: session.origin,
                     features: session.features,
                     queues,
                     signal: Arc::clone(&session.signal),
                 };
-                start_in(worker, part, &end, &mut create)
-            });
-            let tasks = tasks.collect();
-            SessionTasks::running(tasks, end)
-        });
+                match prepare_in(worker, part, &end, &mut create) {
+                    Ok(task) => prepared.push(task),
+                    Err(error) => {
+                        // The tasks return what they have taken from the device. The state of their
+                        // queues has not changed.
+                        prepared
+                            .into_iter()
+                            .map(PreparedTask::finish)
+                            .for_each(drop);
+                        return Err(error);
+                    }
+                }
+            }
+            Ok(SessionTasks::run(prepared, end))
+        })
+    }
+
+    /// Lets the tasks register only `count` further event sources in each worker, or any number.
+    #[cfg(any(test, feature = "driver"))]
+    pub(crate) fn limit_sources(&self, count: Option<usize>) {
+        self.workers
+            .iter()
+            .for_each(|worker| worker.limit_sources(count));
     }
 
     /// Requests the tasks to stop, and returns their queues, which arrive later. No task ends
@@ -206,15 +247,21 @@ impl SessionRunner {
         Ok(())
     }
 
-    /// Replaces the tasks with those that `start` returns, and ends the previous ones.
-    fn replace_tasks(&self, start: impl FnOnce() -> SessionTasks) {
+    /// Replaces the tasks with those that `start` returns, or with none after an error, and ends
+    /// the previous ones.
+    fn replace_tasks(&self, start: impl FnOnce() -> io::Result<SessionTasks>) -> io::Result<()> {
         // A new task can run before `start` returns. The lock lets `wake` wait until it finds this
         // task.
         let mut current = self.lock();
-        let previous = std::mem::replace(&mut *current, start());
+        let (tasks, result) = match start() {
+            Ok(tasks) => (tasks, Ok(())),
+            Err(error) => (SessionTasks::default(), Err(error)),
+        };
+        let previous = std::mem::replace(&mut *current, tasks);
         drop(current);
         // The lock is free while the previous tasks end.
         drop(previous);
+        result
     }
 
     /// Returns the tasks.
@@ -223,21 +270,14 @@ impl SessionRunner {
     }
 }
 
-/// Starts a task in a worker, which ends together with the others of `end`. If `create` fails, the
-/// device needs a reset by the driver.
-fn start_in<T: Task<Output = Vec<ActiveQueue>>>(
+/// Creates a task for a worker, which ends together with the others of `end`.
+fn prepare_in<T: Task<Output = Vec<ActiveQueue>>>(
     worker: &Worker,
     session: Session,
     end: &Arc<CommonEnd>,
     create: impl FnOnce(Session, &Sources) -> io::Result<T>,
-) -> Option<RunningTask<Vec<ActiveQueue>>> {
-    let signal = Arc::clone(&session.signal);
-    let task = worker.run(|sources| Ok(end.add(create(session, sources)?)));
-    task.inspect_err(|error| {
-        log::error!("cannot start a device session: {error}");
-        signal.report_broken();
-    })
-    .ok()
+) -> io::Result<PreparedTask<Member<T>>> {
+    worker.prepare(|sources| Ok(end.add(create(session, sources)?)))
 }
 
 #[cfg(test)]

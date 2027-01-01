@@ -14,10 +14,8 @@ use super::{Phase, StopReason, Vm};
 const INTERVAL: Duration = Duration::from_secs(5);
 
 impl Vm {
-    /// Returns the time until the next call of [`Self::take_events`] that is necessary without an
-    /// event. Returns `None` if there is no need for one.
-    #[must_use]
-    pub fn time_to_next_check(&self) -> Option<Duration> {
+    /// Returns the time until the next check of the files, or `None` if there is no need for one.
+    pub(super) fn time_to_file_check(&self) -> Option<Duration> {
         self.memory_to_check()?;
         Some(INTERVAL.saturating_sub(self.files_checked.elapsed()))
     }

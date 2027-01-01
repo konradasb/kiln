@@ -109,6 +109,28 @@ fn the_driver_learns_the_number_of_queues() {
 }
 
 #[test]
+fn a_disk_continues_after_starts_without_resources() {
+    for (files, service) in variants() {
+        let image = Image::new();
+        let mut guest = start(&image, files, service);
+        submit(&mut guest, 0, 0, WRITE, 9);
+        guest.answers(0, 1);
+        let queues = guest.stop();
+        // Each queue has at least one event source, and no attempt keeps its rings or the overlay.
+        assert!(guest.resume_after_shortages(&queues) > 0, "{service:?}");
+        for queue in 0..QUEUES {
+            submit(&mut guest, queue, 1, READ, 9);
+            guest.answers(queue, 1);
+            let data = guest.read(slot(queue, 1) + 0x200, 512);
+            assert_eq!(data, guest.read(slot(0, 0) + 0x200, 512));
+        }
+        submit(&mut guest, 1, 2, FLUSH, 0);
+        guest.answers(1, 1);
+        assert_eq!(guest.read(slot(1, 2) + 0xfff, 1), [DONE]);
+    }
+}
+
+#[test]
 fn the_end_of_a_copy_releases_the_held_writes_of_all_queues() {
     let image = Image::new();
     let service = (QUEUES, IoMethod::Synchronous);

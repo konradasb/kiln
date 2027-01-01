@@ -135,13 +135,13 @@ impl Device for SharedDirectory {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         let connection = Arc::clone(&self.connection);
         let counters = Arc::clone(&self.counters);
         let files = OpenFiles::new(self.descriptors);
         self.runner.start(session, |session, sources| {
             ShareTask::new(session, connection, files, counters, sources)
-        });
+        })
     }
 }
 

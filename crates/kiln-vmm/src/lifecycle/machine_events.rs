@@ -2,6 +2,7 @@
 //! progress of a snapshot.
 
 use std::mem;
+use std::time::Duration;
 
 use kiln_debugger::Stop as DebuggerStop;
 use kiln_memory::{GuestMemory, MemoryError, MemoryState};
@@ -33,6 +34,15 @@ impl Vm {
             self.end(StopReason::Failed, Some(error.into()));
         }
         self.check_files();
+        self.start_waiting_devices();
+    }
+
+    /// Returns the time until the next call of [`Self::take_events`] that is necessary without an
+    /// event. Returns `None` if there is no need for one.
+    #[must_use]
+    pub fn time_to_next_check(&self) -> Option<Duration> {
+        let times = [self.time_to_file_check(), self.time_to_device_start()];
+        times.into_iter().flatten().min()
     }
 
     /// Returns whether the guest kernel has panicked since the last call.

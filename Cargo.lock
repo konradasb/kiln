@@ -1796,6 +1796,7 @@ dependencies = [
  "log",
  "loom",
  "proptest",
+ "rustix",
  "serde",
  "serde_json",
  "thiserror",

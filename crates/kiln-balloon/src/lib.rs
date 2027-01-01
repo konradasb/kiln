@@ -243,7 +243,7 @@ impl Device for Balloon {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         *self.driver() = Some(Driver {
             signal: Arc::clone(&session.signal),
             features: session.features,
@@ -253,7 +253,7 @@ impl Device for Balloon {
         let hinting = Arc::clone(&self.hinting);
         self.runner.start(session, |session, sources| {
             BalloonTask::new(session, statistics, hinting, sources)
-        });
+        })
     }
 
     fn forget_driver(&self) {

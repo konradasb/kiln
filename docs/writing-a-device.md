@@ -41,9 +41,9 @@ Each device is a crate that depends on `kiln-virtio` and not on `kiln-vmm`.
            &self.runner
        }
 
-       fn start(&self, session: Session) {
+       fn start(&self, session: Session) -> io::Result<()> {
            self.runner
-               .start_answering(self.kind(), session, REQUESTS_AT_ONCE, answer);
+               .start_answering(self.kind(), session, REQUESTS_AT_ONCE, answer)
        }
    }
    ```
@@ -69,6 +69,9 @@ The code of a device follows these rules:
 - **A task never blocks.** It shares its worker with other devices.
 - **A protocol violation is an error, not a panic.** `start_answering` reports it to the driver, and
   ignores the driver until the driver resets the device.
+- **A session starts completely or not at all.** If `start` returns an error, the device must be as
+  before the call. After a shortage, such as too many open files, the front end [repeats the call
+  later](decisions/0272-devices-without-host-resources.md).
 - **Files are created in the constructor.** `start` runs in a vCPU thread, whose system call filter
   permits no new files. A new system call or ioctl in a task needs an entry in
   [`kiln-confinement`](../crates/kiln-confinement/README.md).
@@ -79,6 +82,8 @@ The code of a device follows these rules:
    requests into the queues of the device, and reads the responses.
    [`tests.rs` of `kiln-entropy`](../crates/kiln-entropy/src/tests.rs) covers a normal request, the
    limits, many requests, and a driver that violates the protocol.
+   `DeviceUnderTest::resume_after_shortages` checks that a device continues after starts that failed
+   at each of its event sources.
 2. **A fuzz target** runs arbitrary actions of a driver, including stops and restores. It needs a
    function such as [`fuzz/src/entropy.rs`](../fuzz/src/entropy.rs), which supplies almost valid
    requests, and its registration in `fuzz/Cargo.toml`, `fuzz/fuzz_targets`, `fuzz/src/lib.rs` and

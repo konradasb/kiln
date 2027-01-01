@@ -10,6 +10,7 @@ use crate::{Buffer, Driver, features};
 
 mod guest;
 mod restores;
+mod shortages;
 
 use guest::{Guest, SPECIAL, slot};
 

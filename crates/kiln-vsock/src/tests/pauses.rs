@@ -25,6 +25,26 @@ fn connections_survive_a_pause() {
     }
 }
 
+#[test]
+fn connections_survive_starts_without_resources() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let mut programs = [(); 2].map(|()| directory.connect(PORT));
+    let ports = [(); 2].map(|()| guest.accept());
+    for program in &mut programs {
+        assert_eq!(program.line(), "connected\n");
+    }
+    let queues = guest.device.stop();
+    // The sources of the three queues, the arrivals, the listener and the connections.
+    assert_eq!(guest.device.resume_after_shortages(&queues), 7);
+    for ports in ports {
+        guest.send_data(ports, b"still here\n");
+    }
+    for program in &mut programs {
+        assert_eq!(program.line(), "still here\n");
+    }
+}
+
 /// A task accepts at most 64 programs in one turn.
 #[test]
 fn many_programs_can_connect_during_a_pause() {

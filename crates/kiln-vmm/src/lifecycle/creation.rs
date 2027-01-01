@@ -80,6 +80,7 @@ impl Vm {
             is_memory_restored: false,
             is_panic_unreported: false,
             files_checked: Instant::now(),
+            devices_started: Instant::now(),
             panic_reaction: PanicReaction::default(),
             resized_memory: None,
             is_changing_vcpus: false,

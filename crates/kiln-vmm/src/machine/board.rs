@@ -20,6 +20,7 @@ use kiln_passthrough::DmaSpace;
 use kiln_pci::{BarWindow, ConfigurationMemory, PciBus, Slot};
 use kiln_virtio::{
     Device, PausedTransport, PausingTransport, PciTransport, PciTransportState, TransportHost,
+    WaitingDevices,
 };
 
 use host_devices::HostDevices;
@@ -112,6 +113,7 @@ impl Board {
             doorbells: vm.clone().doorbells(),
             interrupts: InterruptRouter::new(vm.clone()),
             bar_width: state.bar_width(),
+            waiting: Arc::new(WaitingDevices::new(events.signal())),
         };
         host.interrupts.postpone_connections();
 
@@ -321,6 +323,20 @@ impl Board {
     pub(super) fn place_doorbells(&self) {
         for (_, transport) in &self.transports {
             transport.place_doorbells();
+        }
+    }
+
+    /// Returns whether a device may be waiting for a resource that the host lacked.
+    pub(super) fn has_waiting_devices(&self) -> bool {
+        self.host.waiting.is_any()
+    }
+
+    /// Starts the devices that are waiting for a resource of the host.
+    pub(super) fn start_waiting_devices(&self) {
+        if self.host.waiting.take() {
+            for (_, transport) in &self.transports {
+                transport.start_waiting();
+            }
         }
     }
 

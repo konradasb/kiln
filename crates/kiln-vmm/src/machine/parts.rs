@@ -162,6 +162,16 @@ impl Parts {
         self.board.has_panicked()
     }
 
+    /// Returns whether a device may be waiting for a resource that the host lacked.
+    pub(crate) fn has_waiting_devices(&self) -> bool {
+        self.board.has_waiting_devices()
+    }
+
+    /// Starts the devices that are waiting for a resource of the host.
+    pub(crate) fn start_waiting_devices(&self) {
+        self.board.start_waiting_devices();
+    }
+
     /// Attaches a client to the console, if there is one.
     pub(crate) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
         let console = self.console.as_ref().ok_or(AttachError::NoConsole)?;

@@ -12,6 +12,7 @@ use kiln_devices::{
     SlotController, SlotControllerState,
 };
 use kiln_entropy::Entropy;
+use kiln_event::Event;
 use kiln_event_loop::{Step, Worker};
 use kiln_interrupts::{InterruptRouter, RecordingController};
 use kiln_memory::GuestMemory;
@@ -22,6 +23,7 @@ use kiln_pci::{
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::{
     Buffer, Device, Driver, PausedTransport, PciTransport, PciTransportState, TransportHost,
+    WaitingDevices,
 };
 
 use super::doorbells::Doorbells;
@@ -129,6 +131,7 @@ impl Board {
             doorbells: Some(doorbells.clone()),
             interrupts: InterruptRouter::new(Arc::new(RecordingController::default())),
             bar_width: BarWidth::Bits64,
+            waiting: Arc::new(WaitingDevices::new(Arc::new(Event::new().unwrap()))),
         };
         let shown_memory = Arc::new(ShownMemory::default());
         let pci = Arc::new(PciBus::new(Some(shown_memory.clone())));

@@ -7,6 +7,7 @@
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
+use std::io;
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
@@ -54,9 +55,9 @@ impl Device for Entropy {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         self.runner
-            .start_answering(self.kind(), session, REQUESTS_AT_ONCE, answer);
+            .start_answering(self.kind(), session, REQUESTS_AT_ONCE, answer)
     }
 }
 

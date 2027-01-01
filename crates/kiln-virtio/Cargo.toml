@@ -10,7 +10,7 @@ publish.workspace = true
 
 [features]
 # The guest's side of a virtqueue, for tests of devices.
-driver = []
+driver = ["kiln-event-loop/stepped"]
 
 [dependencies]
 kiln-event.workspace = true
@@ -21,11 +21,13 @@ kiln-memory.workspace = true
 kiln-pci.workspace = true
 kiln-units.workspace = true
 log.workspace = true
+rustix.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 zerocopy.workspace = true
 
 [dev-dependencies]
+kiln-event-loop = { workspace = true, features = ["stepped"] }
 kiln-interrupts = { workspace = true, features = ["recording"] }
 proptest.workspace = true
 serde_json.workspace = true

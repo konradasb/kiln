@@ -251,6 +251,5 @@ fn a_driver_can_omit_queues() {
 
     // A device without queues cannot work.
     drop(guest.device.stop());
-    guest.device.resume(Vec::new());
-    guest.device.wait_until_broken();
+    guest.device.try_to_resume(Vec::new()).unwrap_err();
 }

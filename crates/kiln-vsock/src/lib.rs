@@ -182,7 +182,7 @@ impl Device for Vsock {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         // The report must survive a reset of the device, because Linux resets all virtio devices
         // before it powers the machine off. The driver starts the device again in the next boot.
         if session.origin == SessionOrigin::NewDriver {
@@ -191,7 +191,7 @@ impl Device for Vsock {
         let host_side = Arc::clone(&self.host_side);
         self.runner.start(session, |session, sources| {
             VsockTask::new(session, host_side, sources)
-        });
+        })
     }
 
     fn forget_driver(&self) {

@@ -387,7 +387,7 @@ impl Device for Network {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         if !self.kernel.is_empty()
             && let Err(error) = session.use_interrupt_events()
         {
@@ -422,7 +422,7 @@ impl Device for Network {
                     },
                     sources,
                 )
-            });
+            })
     }
 
     fn forget_driver(&self) {

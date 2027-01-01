@@ -332,17 +332,14 @@ impl Device for VhostUser {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         self.shared.is_abandoned.store(false, Ordering::Release);
-        if let Err(error) = session.use_interrupt_events() {
-            // The back end cannot serve the queues without events, so the device does not work.
-            let name = &self.shared.settings.name;
-            log::error!("cannot create the events of the device `{name}`: {error}");
-        }
+        // The back end cannot serve the queues without events.
+        session.use_interrupt_events().map_err(io::Error::other)?;
         let shared = Arc::clone(&self.shared);
         self.runner.start(session, |session, sources| {
             SessionTask::new(session, shared, sources.clone())
-        });
+        })
     }
 
     fn commanded_settings(&self) -> Vec<u8> {

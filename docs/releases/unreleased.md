@@ -1152,3 +1152,6 @@ the release page on GitHub shows this text.
 - A restored VM whose memory cannot be loaded, for example because its memory server has ended, stops
   at once also if this happens while it resumes. Before, it stopped after 10 s, and the guest could
   read zeros shortly before that.
+- A guest keeps its disks and its network if the host lacks a resource, such as open files or memory,
+  while the VM resumes after a pause, a snapshot or a fork. The device waits and continues when the
+  resource is back. Before, the guest could not use it until a reboot.

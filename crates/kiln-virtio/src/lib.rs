@@ -30,6 +30,7 @@ mod polling;
 mod queue;
 mod returning_queues;
 mod session_runner;
+mod waiting_devices;
 
 pub use active_queue::ActiveQueue;
 pub use chain::{Buffer, Buffers, Chain};
@@ -52,3 +53,4 @@ pub use polling::AdaptivePolling;
 pub use queue::{Queue, QueueError, QueueState};
 pub use returning_queues::ReturningQueues;
 pub use session_runner::SessionRunner;
+pub use waiting_devices::WaitingDevices;

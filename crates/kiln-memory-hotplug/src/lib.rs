@@ -19,6 +19,7 @@ mod held_blocks;
 mod registers;
 mod request;
 
+use std::io;
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
@@ -146,7 +147,7 @@ impl Device for MemoryHotplug {
         &self.runner
     }
 
-    fn start(&self, session: Session) {
+    fn start(&self, session: Session) -> io::Result<()> {
         self.driver.begin(Arc::clone(&session.signal));
         self.announce_request();
         let blocks = Arc::clone(&self.blocks);
@@ -156,7 +157,7 @@ impl Device for MemoryHotplug {
             blocks.answer(request).write(memory, chain)
         };
         self.runner
-            .start_answering(self.kind(), session, REQUESTS_AT_ONCE, answer);
+            .start_answering(self.kind(), session, REQUESTS_AT_ONCE, answer)
     }
 
     // The blocks remain plugged. A new driver unplugs all blocks first, because it does not know
