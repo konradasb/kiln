@@ -45,6 +45,21 @@ impl VmDirectory {
         Ok(claim)
     }
 
+    /// Returns the directory of this API socket and its lock, if the standard input of this process
+    /// is this lock.
+    pub(crate) fn with_inherited_lock(api_socket: &Path) -> io::Result<Option<(Self, Lock)>> {
+        let path = api_socket.parent().unwrap_or(Path::new(""));
+        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+            return Ok(None);
+        };
+        let lock = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        if !is_at(&lock, &path.join(LOCK))? {
+            return Ok(None);
+        }
+        let directory = Self::new(path.to_owned(), name.to_owned(), store_of_user());
+        Ok(Some((directory, Lock(lock))))
+    }
+
     /// Reserves the name without a preparation of the directory. Returns `None` if the name belongs
     /// to a VM, or to a process that creates or awaits one.
     pub(crate) fn reserve(&self) -> Result<Option<Claim>, Failure> {
@@ -63,17 +78,9 @@ impl Claim {
     /// Returns the directory of this API socket, if `kiln serve --detach` has reserved it for this
     /// process. The standard input is then the lock.
     pub(crate) fn inherited(api_socket: &Path) -> io::Result<Option<Self>> {
-        let path = api_socket.parent().unwrap_or(Path::new(""));
-        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
-            return Ok(None);
-        };
-        let directory = VmDirectory::new(path.to_owned(), name.to_owned(), store_of_user());
-        if !directory.is_waiting() {
-            return Ok(None);
-        }
-        let lock = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-        let lock = is_at(&lock, &path.join(LOCK))?.then_some(Lock(lock));
-        Ok(lock.map(|lock| Self {
+        let inherited = VmDirectory::with_inherited_lock(api_socket)?;
+        let inherited = inherited.filter(|(directory, _)| directory.is_waiting());
+        Ok(inherited.map(|(directory, lock)| Self {
             directory,
             lock,
             is_kept: false,

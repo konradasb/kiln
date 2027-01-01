@@ -11,9 +11,9 @@ use kiln_spec::{OnStop, SerialOutput, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{ConsoleFiles, ConsoleOutput, Groundwork, PassedFiles, Provisions, SavedVm, Vm};
 
-use super::OneVm;
 use super::passed_networks::passed_networks;
 use super::reserved_directory::{fit_overrides, fit_spec, record};
+use super::{OneVm, document};
 use crate::failure::{Failure, host_failure};
 use crate::parent_process::{Dependence, outlive_parent};
 use crate::runtime_directory::{Claim, VmDirectory};
@@ -63,6 +63,7 @@ impl OneVm {
             own_paths,
             preparations,
             reserved,
+            reserved_by_creator,
             dependence,
             cancellation,
         } = self
@@ -83,6 +84,11 @@ impl OneVm {
             }
         };
         record(directory, &vm, VmDirectory::write_background_vm)?;
+        // A kill of the command ends this process until the next step, and the command may not live
+        // to record the VM afterwards.
+        if let Some(directory) = reserved_by_creator {
+            directory.write_background_vm(&document(&vm))?;
+        }
         if *dependence == Some(Dependence::UntilCreation) {
             outlive_parent()?;
         }

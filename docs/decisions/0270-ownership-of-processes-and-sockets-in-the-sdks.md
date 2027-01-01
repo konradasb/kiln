@@ -54,3 +54,6 @@ two questions then have separate answers:
   file. The child ends if the pipe closes before the client has confirmed that it knows the child. A
   fork passes open files over the socket of the parent, so no wrapper can close them. `kiln relay`
   would hold the write end for Node.js. An entry in `features` would announce the support.
+
+[0279](0279-records-of-interrupted-commands.md) solves this for `kiln fork` without a change of the API.
+For the SDKs, the questions remain open.

@@ -64,7 +64,10 @@ impl BackgroundVm {
             ..Self::new(claim.directory().clone())
         };
         vm.launch(claim.lock(), &CreateVm::new(spec), &signals)
-            .inspect_err(|_| revert())?;
+            .inspect_err(|_| {
+                claim.directory().remove_new_record();
+                revert();
+            })?;
         Ok(CreatedVm {
             vm: Self::new(claim.keep()),
             signals,
@@ -118,6 +121,7 @@ impl BackgroundVm {
         let vm = Self::new(claim.directory().clone());
         vm.launch(claim.lock(), &request, &signals)
             .inspect_err(|_| {
+                claim.directory().remove_new_record();
                 if let Some(files) = &files {
                     files.remove_after_failure();
                 }
@@ -151,7 +155,12 @@ impl BackgroundVm {
         let created = client.create(request).map_err(Failure::from);
         let recorded = created.and_then(|vm| match self.lifetime {
             Lifetime::OfVm if !signals.are_absent() => Err(ClientError::Cancelled.into()),
-            Lifetime::OfVm => self.directory.write_background_vm(&vm).map(drop),
+            // The process has recorded the VM before its response. Otherwise, a kill of this
+            // command could leave a VM that no command finds.
+            Lifetime::OfVm => {
+                self.directory.complete_record();
+                Ok(())
+            }
             // The VM ends with the command, and does not exist after a restart of the host.
             Lifetime::OfParent => self.directory.write_vm(&vm),
         });
@@ -182,7 +191,7 @@ impl BackgroundVm {
             .env("KILN_LOG_FORMAT", diagnostics::format().as_str())
             // The process must not keep a file system of the user busy.
             .current_dir("/")
-            // A process of `kiln serve --detach` records its VM itself. The path can be relative.
+            // The process records its VM itself. The path can be relative.
             .envs(store.as_ref().map(ImageStore::environment))
             // Ctrl-C applies to this process, not to the VM.
             .process_group(0)

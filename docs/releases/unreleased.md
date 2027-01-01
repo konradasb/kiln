@@ -1248,3 +1248,6 @@ the release page on GitHub shows this text.
 - In a shared image store, a VM that arrives no longer replaces the record of another VM that has
   arrived under the same name and whose source still exists. The other VM was missing after a restart
   of its host.
+- A killed `kiln create`, `run --detach`, `snapshot restore` or `fork` leaves no running VM that
+  `kiln ps` does not list. See
+  [decision 0279](https://github.com/konradasb/kiln/blob/main/docs/decisions/0279-records-of-interrupted-commands.md).

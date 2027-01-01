@@ -81,6 +81,9 @@ Each VM has a directory in `$XDG_RUNTIME_DIR/kiln`, or in `/run/kiln`:
   therefore record the disks of both.
 - **A killed process leaves its directory.** `kiln ps` lists such a VM as stopped, and `kiln start`
   creates it again from `vm.json`.
+- **A killed command leaves no VM without a record.** What a command intends is on the disk before its
+  request, in `vm.json.fork` or `vm.json.migration`, or the process records itself. The next command
+  completes the work ([0279](../../docs/decisions/0279-records-of-interrupted-commands.md)).
 - **A restart of the host empties the runtime directory**, which is in memory. Each background VM
   also has a record on the disk, next to the container images. The first command that looks for VMs
   creates their directories again from the records
@@ -96,9 +99,10 @@ sequenceDiagram
     C->>V: start kiln serve, with the lock as standard input
     V-->>C: the API socket is ready
     C->>V: create the VM
-    V->>V: create the VM
+    V->>V: create the VM, write vm.json and the record
+    V->>V: no longer depend on the command
     V-->>C: its state
-    C->>C: write vm.json and the record
+    C->>C: complete the record
     C->>V: start the VM
     V->>V: confine the threads, run the guest
     V-->>C: running
@@ -237,5 +241,6 @@ with real VMs on a lab host. On macOS, `remote_commands.rs` runs it with a simul
 [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md) forwarded ports,
 [0221](../../docs/decisions/0221-records-of-background-vms.md) records of VMs,
 [0225](../../docs/decisions/0225-clients-of-a-running-program.md) `attach`,
-[0226](../../docs/decisions/0226-access-tokens-for-remote-clients.md) access tokens.
+[0226](../../docs/decisions/0226-access-tokens-for-remote-clients.md) access tokens,
+[0279](../../docs/decisions/0279-records-of-interrupted-commands.md) records of interrupted commands.
 [`docs/INTERFACE.md`](../../docs/INTERFACE.md) specifies the commands and the exit codes.

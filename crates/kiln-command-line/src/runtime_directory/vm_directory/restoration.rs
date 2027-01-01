@@ -48,6 +48,36 @@ impl VmDirectory {
         Ok(self.write_record(place, vm))
     }
 
+    /// Writes the record on the disk of a VM that its process has recorded, if the process could
+    /// not write it. A failure is only a warning, which the user does not see in the log of the
+    /// process.
+    pub(crate) fn complete_record(&self) {
+        if matches!(self.place_of_own_record(), Ok(Some(_))) {
+            return;
+        }
+        match self.read_vm() {
+            Ok(vm) => {
+                let place = self
+                    .check_that_it_is_not_elsewhere()
+                    .and_then(|()| self.new_record_place());
+                self.write_record(place, &vm);
+            }
+            Err(failure) => log::warn!("{}", failure.detail),
+        }
+    }
+
+    /// Removes the record on the disk of a VM whose creation has failed after its process had
+    /// recorded it. A failure is only a warning, because the user must learn why the VM does not
+    /// exist. The caller holds the lock.
+    pub(crate) fn remove_new_record(&self) {
+        // A name without a VM can have the record of a VM in another runtime directory.
+        if self.has_vm()
+            && let Err(failure) = self.remove_record()
+        {
+            log::warn!("{}", failure.detail);
+        }
+    }
+
     /// Writes the record on the disk to a new place, and returns its path. A failure is only a
     /// warning.
     fn write_record(&self, place: Result<RecordPlace, Failure>, vm: &Vm) -> Option<PathBuf> {

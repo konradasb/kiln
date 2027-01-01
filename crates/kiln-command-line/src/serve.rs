@@ -16,8 +16,8 @@ use crate::diagnostics::{limit_waits, name_vm_in_text, tell};
 use crate::failure::{Failure, host_failure};
 use crate::one_vm::{OneVm, Preparations};
 use crate::open_file_limit::raise_open_file_limit;
-use crate::parent_process::observe_parent;
-use crate::runtime_directory::Claim;
+use crate::parent_process::{Dependence, observe_parent};
+use crate::runtime_directory::{Claim, VmDirectory};
 use crate::signals::EndSignals;
 use crate::version;
 
@@ -115,6 +115,7 @@ fn serve(socket: &Path, launch_id: Option<String>) -> Result<(), Failure> {
     let preparations = Preparations::ahead();
     let reserved = Claim::inherited(socket)
         .map_err(|error| host_failure("to use the runtime directory", &error))?;
+    let reserved_by_creator = directory_of_creator(socket, dependence)?;
     let own_paths = match &reserved {
         Some(claim) => claim.directory().own_paths(),
         None => OwnPaths {
@@ -126,6 +127,7 @@ fn serve(socket: &Path, launch_id: Option<String>) -> Result<(), Failure> {
         own_paths,
         preparations,
         reserved,
+        reserved_by_creator,
         dependence,
         cancellation: signals
             .file()
@@ -140,6 +142,19 @@ fn serve(socket: &Path, launch_id: Option<String>) -> Result<(), Failure> {
         tell(format_args!("the VM has stopped: {reason}"));
     }
     Ok(())
+}
+
+/// Returns the runtime directory of the future VM if a command such as `kiln create` waits for it.
+fn directory_of_creator(
+    socket: &Path,
+    dependence: Option<Dependence>,
+) -> Result<Option<VmDirectory>, Failure> {
+    if dependence != Some(Dependence::UntilCreation) {
+        return Ok(None);
+    }
+    let inherited = VmDirectory::with_inherited_lock(socket)
+        .map_err(|error| host_failure("to use the runtime directory", &error))?;
+    Ok(inherited.map(|(directory, _)| directory))
 }
 
 #[cfg(test)]

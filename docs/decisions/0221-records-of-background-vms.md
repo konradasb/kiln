@@ -21,10 +21,10 @@ killed, so all commands work without a special case.
   of the VM is not in it: after a restart, every VM is stopped. The console log is lost.
 - **Only the user can read it** (mode 0600 in a directory with mode 0700). A spec can contain
   secrets in the metadata and in the kernel arguments.
-- **The commands of the user write it, not the process of the VM**, which the guest may have
-  compromised. The exception is a process of `kiln serve --detach`, as for the file in the runtime
-  directory ([0176](0176-background-process-without-a-vm.md)). It writes the record before the guest
-  runs.
+- **After the start of the guest, only the commands of the user write it, not the process of the VM**,
+  which the guest may have compromised. The process writes the first record itself, before the guest
+  runs, so that a kill of the command leaves no VM without a record
+  ([0279](0279-records-of-interrupted-commands.md)).
 - **A change of the VM replaces the record atomically**, for example after a fork, which makes the
   overlay a layer. If this fails, the command fails. A failure for a new VM is only a warning,
   because the VM can run without a record.
