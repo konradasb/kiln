@@ -268,6 +268,8 @@ A test in `release_versions.rs` compares the versions in these files.
 
 - **A program fails:** the error contains the complete command line and the exit status.
 - **A tool is not installed:** the error contains the name of the program that could not be started.
+- **A test skips itself**, for example because the machine has no suitable PCI device: it counts as
+  successful. The output ends with a list of these tests, which is also in `test-logs/skipped-tests`.
 - **A test fails:** the logs are copied to `.lab/results/<environment>/test-logs/` first.
 - **An environment cannot run a task:** the error contains the reason, for example that the VM on
   the Mac is too slow for benchmarks.

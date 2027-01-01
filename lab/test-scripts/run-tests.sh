@@ -6,6 +6,10 @@
 # line. These include binaries that were not run, or whose script was killed. A run without any test,
 # for example because of a wrong filter, fails too.
 #
+# A test skips itself if the machine lacks something, such as a program or a PCI device, and is then
+# counted as successful. The script prints these tests at the end, and lists them in
+# test-logs/skipped-tests.
+#
 # KILN_LAB_DIRECTORY overrides the directory of the binaries. KILN_TEST_PROCESSORS overrides the
 # CPUs for the tests, which by default exclude CPU 0 for the services of the host. KILN_TEST_SECONDS
 # overrides the time limit of 480 s per binary. Test programs of the Go SDK end with .test, those of
@@ -114,6 +118,32 @@ report_failure() {
   printf '%-20s FAILED\n%s\n' "$name" "$reason"
 }
 
+# Adds each test that has skipped itself to test-logs/skipped-tests, with its reason. Removes the
+# output of all successful Rust tests from the log, which has no other use.
+record_skipped_tests() {
+  local name=$1 log=$2
+  # Rust prints the line `successes:` before the output, and again before the list of names.
+  awk -v program="$name" -v skipped=test-logs/skipped-tests '
+    NR == FNR {
+      if ($0 == "successes:") { if (!first) first = FNR; last = FNR }
+      next
+    }
+    first && FNR >= first && FNR <= last {
+      if (/^---- .* stdout ----$/) test = $2
+      if (/^skipped/) print program ", " test ": " $0 >>skipped
+      next
+    }
+    # The names, and the empty lines around them.
+    last && FNR > last && /^(    .*)?$/ { next }
+    FNR > last { last = 0 }
+    { print }
+    # Go prints the reason in the line before.
+    /^--- SKIP/ { print program ", " $3 ": " previous >>skipped }
+    /^ok .* # SKIP|\.\.\. skipped / { print program ", " $0 >>skipped }
+    { previous = $0; sub(/^ +/, "", previous) }
+  ' "$log" "$log" >"$log.part" && mv "$log.part" "$log"
+}
+
 # Runs one binary with its own runtime directory and its own directory for temporary files. Its output
 # is printed at once, and not mixed with that of others. The binary fails if its tests succeed, but
 # leave temporary files.
@@ -129,7 +159,7 @@ run_one() {
     set -- --test-reporter=tap --test-name-pattern="${1:-.}" "$binary"
     binary=programs/node
   else
-    set -- --include-ignored "$@"
+    set -- --include-ignored --show-output "$@"
   fi
   log=test-logs/$name.log
   runtime=$(mktemp -d /tmp/kiln-tests-XXXXXX)
@@ -140,9 +170,12 @@ run_one() {
   trap clean_up EXIT
   # A killed background VM leaves its record in the image store.
   export XDG_RUNTIME_DIR=$runtime KILN_IMAGES=$runtime/images TMPDIR
+  result=0
   # Bash makes background commands ignore SIGINT and SIGQUIT, and Kiln would then ignore them too.
-  if run_with_limit env --default-signal=INT,QUIT \
-    taskset --cpu-list "$KILN_TEST_PROCESSORS" "$binary" "$@" >"$log" 2>&1; then
+  run_with_limit env --default-signal=INT,QUIT \
+    taskset --cpu-list "$KILN_TEST_PROCESSORS" "$binary" "$@" >"$log" 2>&1 || result=$?
+  record_skipped_tests "$name" "$log"
+  if ((result == 0)); then
     echo "$name" >>test-logs/finished-programs
     left=$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -printf '%f ')
     if [[ -n $left ]]; then
@@ -159,7 +192,8 @@ run_one() {
     return 1
   fi
 }
-export -f name_of processes_of print_threads clean_up run_with_limit report_failure run_one
+export -f name_of processes_of print_threads clean_up run_with_limit report_failure \
+  record_skipped_tests run_one
 
 # Records the binaries without a result as failed. xargs starts no further ones after a signal has
 # killed the script of one.
@@ -174,12 +208,22 @@ report_unfinished() {
   done
 }
 
+# Prints the tests that have skipped themselves.
+print_skipped_tests() {
+  if [[ -s test-logs/skipped-tests ]]; then
+    echo "skipped tests:"
+    sort test-logs/skipped-tests | sed 's/^/  /'
+  fi
+}
+
 printf '%s\0' tests/* |
   xargs --null --max-procs 3 --replace='{}' bash -c 'run_one "$@"' run_one '{}' "$@" || {
   report_unfinished
+  print_skipped_tests
   echo "failed: see above" >&2
   exit 1
 }
+print_skipped_tests
 
 # The lines are those of Rust and Python, of Go, and of TypeScript.
 if ! grep --quiet --extended-regexp '^(test result: .* [1-9][0-9]* passed|--- PASS|# pass [1-9])' \
