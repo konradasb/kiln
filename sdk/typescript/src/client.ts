@@ -62,7 +62,7 @@ import { Forking } from "./forking.js";
 import type { Child, ChildNetwork, Forks } from "./forks.js";
 import { connectToPort, type GuestVsock, INTERVAL_MS, REMOTE_INTERVAL_MS } from "./guest.js";
 import { connectToDestination, unknownOutcome } from "./migration.js";
-import { directFlag, freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
+import { freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
 import { addNetworks } from "./passed-networks.js";
 import { checkFileCount, type PassedFile } from "./relay.js";
 import {
@@ -71,6 +71,7 @@ import {
   readRemoteHost,
   type TokenCredentials,
 } from "./remote.js";
+import { directFlag } from "./request-files.js";
 import { storeSnapshot } from "./snapshot-stream.js";
 import { disksToSave, NewSnapshot, readSnapshotId, withNewWorkingSet } from "./snapshots.js";
 import { pause, withTimeLimit } from "./time-limit.js";
@@ -646,36 +647,10 @@ export class Client {
    * overlay if it does not exist. If the disk has a disk server, this method connects to it, and
    * waits for its answer. A disk without an ID gets the first free one, such as `disk1`.
    */
-  async addDisk(name: string, disk: DiskSpec, options?: RequestOptions): Promise<Vm> {
-    socketOf(this.#target());
-    const id = disk.id ?? freeId(await this.vm(name, options), "disk");
-    const device = new NewDevice();
-    let isSent = false;
-    try {
-      const document = await device.disk({ ...disk, id });
-      isSent = true;
-      const path = pathOf(name, "disks", id);
-      const request: HttpRequest = {
-        method: "PUT",
-        path,
-        document,
-        files: device.files,
-        onNotSent: () => {
-          isSent = false;
-        },
-      };
-      return await this.#fetch<Vm>("Vm", request, options);
-    } catch (error) {
-      // After any other error, the VM may use the overlay.
-      const isRefused = error instanceof ProblemError || error instanceof NotConnectedError;
-      isSent &&= !isRefused;
-      throw error;
-    } finally {
-      if (device.overlay) {
-        device.overlay.isUsed = isSent;
-      }
-      await device.close();
-    }
+  addDisk(name: string, disk: DiskSpec, options?: RequestOptions): Promise<Vm> {
+    return this.#addDevice(name, "disks", [disk.id, "disk"], options, (device, id) =>
+      device.disk({ ...disk, id }),
+    );
   }
 
   /**
@@ -827,22 +802,14 @@ export class Client {
    * The `backend` is the device, as for a child of a {@link fork}. By default, it is the `tap` of the
    * network card, or a new network if the backend in its spec is `automatic` or `user`.
    */
-  async addNetwork(
+  addNetwork(
     name: string,
     network: NetworkSpec,
     options: RequestOptions & { backend?: ChildNetwork } = {},
   ): Promise<Vm> {
-    socketOf(this.#target());
-    const id = network.id ?? freeId(await this.vm(name, options), "net");
-    const device = new NewDevice();
-    try {
-      const document = await device.network({ ...network, id }, options.backend);
-      const path = pathOf(name, "networks", id);
-      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
-      return await this.#fetch<Vm>("Vm", request, options);
-    } finally {
-      await device.close();
-    }
+    return this.#addDevice(name, "networks", [network.id, "net"], options, (device, id) =>
+      device.network({ ...network, id }, options.backend),
+    );
   }
 
   /**
@@ -852,18 +819,10 @@ export class Client {
    * spec of the VM requires `lifecycle.hotplug`. A share without a tag gets the first free one, such
    * as `share0`.
    */
-  async addShare(name: string, share: ShareSpec, options?: RequestOptions): Promise<Vm> {
-    socketOf(this.#target());
-    const tag = share.tag ?? freeId(await this.vm(name, options), "share");
-    const device = new NewDevice();
-    try {
-      const document = await device.share({ ...share, tag });
-      const path = pathOf(name, "shares", tag);
-      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
-      return await this.#fetch<Vm>("Vm", request, options);
-    } finally {
-      await device.close();
-    }
+  addShare(name: string, share: ShareSpec, options?: RequestOptions): Promise<Vm> {
+    return this.#addDevice(name, "shares", [share.tag, "share"], options, (device, tag) =>
+      device.share({ ...share, tag }),
+    );
   }
 
   /**
@@ -873,14 +832,10 @@ export class Client {
    * The spec of the VM requires `lifecycle.hotplug` and `memory.shared`. A device without an ID gets
    * the first free one, such as `vhost0`.
    */
-  async addVhostUser(name: string, given: VhostUserSpec, options?: RequestOptions): Promise<Vm> {
-    socketOf(this.#target());
-    const id = given.id ?? freeId(await this.vm(name, options), "vhost");
-    const device = new NewDevice();
-    const document = device.vhostUser({ ...given, id });
-    const path = pathOf(name, "vhost-user", id);
-    const request: HttpRequest = { method: "PUT", path, document, files: device.files };
-    return this.#fetch<Vm>("Vm", request, options);
+  addVhostUser(name: string, given: VhostUserSpec, options?: RequestOptions): Promise<Vm> {
+    return this.#addDevice(name, "vhost-user", [given.id, "vhost"], options, (device, id) =>
+      device.vhostUser({ ...given, id }),
+    );
   }
 
   /**
@@ -890,18 +845,10 @@ export class Client {
    * of the VM requires `lifecycle.hotplug`. A device without an ID gets the first free one, such as
    * `pmem0`.
    */
-  async addPmem(name: string, pmem: PmemSpec, options?: RequestOptions): Promise<Vm> {
-    socketOf(this.#target());
-    const id = pmem.id ?? freeId(await this.vm(name, options), "pmem");
-    const device = new NewDevice();
-    try {
-      const document = await device.pmem({ ...pmem, id });
-      const path = pathOf(name, "pmem", id);
-      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
-      return await this.#fetch<Vm>("Vm", request, options);
-    } finally {
-      await device.close();
-    }
+  addPmem(name: string, pmem: PmemSpec, options?: RequestOptions): Promise<Vm> {
+    return this.#addDevice(name, "pmem", [pmem.id, "pmem"], options, (device, id) =>
+      device.pmem({ ...pmem, id }),
+    );
   }
 
   /**
@@ -914,22 +861,10 @@ export class Client {
    * The first such device pins the whole memory of the guest, so the call takes longer for a larger
    * VM.
    */
-  async addHostDevice(
-    name: string,
-    hostDevice: HostDeviceSpec,
-    options?: RequestOptions,
-  ): Promise<Vm> {
-    socketOf(this.#target());
-    const id = hostDevice.id ?? freeId(await this.vm(name, options), "host");
-    const device = new NewDevice();
-    try {
-      const document = await device.hostDevice({ ...hostDevice, id });
-      const path = pathOf(name, "host-devices", id);
-      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
-      return await this.#fetch<Vm>("Vm", request, options);
-    } finally {
-      await device.close();
-    }
+  addHostDevice(name: string, hostDevice: HostDeviceSpec, options?: RequestOptions): Promise<Vm> {
+    return this.#addDevice(name, "host-devices", [hostDevice.id, "host"], options, (device, id) =>
+      device.hostDevice({ ...hostDevice, id }),
+    );
   }
 
   /**
@@ -982,6 +917,47 @@ export class Client {
    */
   removeHostDevice(name: string, id: string, options?: RequestOptions): Promise<void> {
     return this.#removeDevice(name, "host-devices", id, options);
+  }
+
+  /**
+   * Opens the files of a device, and sends the request to add it. `given` is the ID in its spec, if
+   * there is one, and the prefix of a generated ID.
+   */
+  async #addDevice(
+    name: string,
+    kind: string,
+    [given, prefix]: [string | null | undefined, string],
+    options: RequestOptions | undefined,
+    open: (device: NewDevice, id: string) => object | Promise<object>,
+  ): Promise<Vm> {
+    socketOf(this.#target());
+    const id = given ?? freeId(await this.vm(name, options), prefix);
+    const path = pathOf(name, kind, id);
+    const device = new NewDevice();
+    let isSent = false;
+    const onNotSent = () => {
+      isSent = false;
+    };
+    try {
+      const document = await open(device, id);
+      isSent = true;
+      const { files } = device;
+      return await this.#fetch<Vm>(
+        "Vm",
+        { method: "PUT", path, document, files, onNotSent },
+        options,
+      );
+    } catch (error) {
+      // After any other error, the VM may use the overlay.
+      const isRefused = error instanceof ProblemError || error instanceof NotConnectedError;
+      isSent &&= !isRefused;
+      throw error;
+    } finally {
+      if (device.overlay) {
+        device.overlay.isUsed = isSent;
+      }
+      await device.close();
+    }
   }
 
   async #removeDevice(

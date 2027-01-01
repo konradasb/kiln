@@ -1,13 +1,9 @@
 /**
  * Creates what the children of a VM need, and removes what no VM uses.
- *
- * The process of a VM can open nothing, so this package opens the files and passes them.
  */
 
-import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
-import { type FileHandle, lstat, open, rm, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { lstat, rm } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import type { Client } from "./client.js";
 import { connectOnce } from "./connection.js";
@@ -24,11 +20,9 @@ import type {
 } from "./documents.js";
 import { InvalidResponseError, KilnError, ProblemError } from "./errors.js";
 import type { Child, ChildNetwork, Forks, Overlay } from "./forks.js";
-import { directFlag, NEW_FILE } from "./new-device.js";
 import { checkOverlay } from "./overlay-header.js";
-import { checkFileCount, descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
-import { mtuOf } from "./tap.js";
-import { openVhost } from "./vhost.js";
+import { checkFileCount, type PassedFile } from "./relay.js";
+import { RequestFiles } from "./request-files.js";
 
 const PATIENCE_MS = 5000;
 
@@ -52,10 +46,8 @@ export interface ForkPlan {
 
 /** One fork, with the files that it needs. */
 export class Forking {
-  /** The files that go with the request. */
-  readonly files: PassedFile[] = [];
   readonly #plan: ForkPlan;
-  readonly #handles: FileHandle[] = [];
+  readonly #files = new RequestFiles();
   /** The paths of the new overlays. */
   readonly #created: string[] = [];
   /** The paths at which the relay creates sockets. */
@@ -93,11 +85,14 @@ export class Forking {
     return this.#request;
   }
 
-  /** Closes the files. The processes of the VMs have their own descriptors. */
-  async close(): Promise<void> {
-    for (const handle of this.#handles.splice(0)) {
-      await handle.close();
-    }
+  /** The files that go with the request. */
+  get files(): readonly PassedFile[] {
+    return this.#files.passed;
+  }
+
+  /** Closes the files. */
+  close(): Promise<void> {
+    return this.#files.close();
   }
 
   /** Removes the files that no VM uses, and returns the result of the fork. */
@@ -191,33 +186,9 @@ export class Forking {
     }
   }
 
-  /** Adds a file to the request. */
-  #pass(file: PassedFile): { fd: number } {
-    this.files.push(file);
-    return { fd: descriptorCount(this.files) - 1 };
-  }
-
-  #passDescriptor(descriptor: number | undefined): { fd: number } | undefined {
-    return descriptor === undefined ? undefined : this.#pass({ descriptor });
-  }
-
-  /** Adds a tap device, which the relay opens. It has a descriptor for each queue. */
-  #passTap(tap: string, queues: number): { fd: number }[] {
-    const first = descriptorCount(this.files);
-    this.files.push({ tap, queues });
-    return queueDescriptors(first, queues);
-  }
-
   /** Returns a network card of the parent. The VM refuses an unknown one. */
   #cardOf(card: string): NetworkSpec {
     return this.#plan.vm.spec.networks?.find(({ id }) => id === card) ?? {};
-  }
-
-  /** Opens the files of vhost-net for a card. Without them, Kiln serves the card itself. */
-  async #openVhost(card: string): Promise<number[]> {
-    const handles = (await ignoreFailure(openVhost(this.#cardOf(card)))) ?? [];
-    this.#handles.push(...handles);
-    return handles.map(({ fd }) => fd);
   }
 
   /** Adds a listening socket, which the relay creates. */
@@ -228,7 +199,7 @@ export class Forking {
     }
     this.#sockets.push(path);
     const onListening = (socket: CreatedSocket) => this.#createdSockets.set(path, socket);
-    return this.#pass({ listen: path, onListening });
+    return this.#files.pass({ listen: path, onListening });
   }
 
   async #newChild(child: Child): Promise<NewChild> {
@@ -240,9 +211,9 @@ export class Forking {
     return {
       name: child.name,
       listener: await this.#listen(resolve(child.socket)),
-      stdin: this.#passDescriptor(child.stdin),
-      stdout: this.#passDescriptor(child.stdout),
-      stderr: this.#passDescriptor(child.stderr),
+      stdin: this.#files.passDescriptor(child.stdin),
+      stdout: this.#files.passDescriptor(child.stdout),
+      stderr: this.#files.passDescriptor(child.stderr),
       keep: child.keepOutput,
       vsock: vsock && { listener: await this.#listen(vsock), socket: vsock, cid: child.cid },
       networks: Object.fromEntries(networks),
@@ -253,14 +224,13 @@ export class Forking {
 
   /** Adds a network that the relay creates. The relay also completes the returned document. */
   #passNewNetwork(card: string, ports: string[]): NewNetwork {
-    const parent = this.#plan.vm.spec.networks?.find(({ id }) => id === card);
-    if (parent?.backend !== "automatic" && parent?.backend !== "user") {
+    // The parent still uses its ports and its connection to passt.
+    const { id, backend, queues } = this.#cardOf(card);
+    if (backend !== "automatic" && backend !== "user") {
       throw new TypeError(`Kiln has not created the network of ${card}, and cannot create another`);
     }
-    // The parent still uses its ports and its connection to passt.
-    const { id, backend, queues } = parent;
     const document = {} as NewNetwork;
-    this.files.push({
+    this.#files.pass({
       network: { id, backend, queues, ports } as NetworkSpec,
       onCreated: (network) => Object.assign(document, network),
     });
@@ -271,24 +241,11 @@ export class Forking {
     if ("create" in network) {
       return this.#passNewNetwork(card, network.ports ?? []);
     }
-    const isOpen = "device" in network;
-    const queues = isOpen
-      ? [network.device, ...(network.otherQueues ?? [])].map((file) =>
-          this.#pass({ descriptor: file }),
-        )
-      : this.#passTap(network.tap, this.#cardOf(card).queues ?? 1);
-    const [device, ...otherQueues] = queues;
-    const vhost = isOpen ? (network.vhost ?? []) : await this.#openVhost(card);
-    return {
-      mtu: isOpen ? network.mtu : await mtuOf(network.tap),
-      device,
-      other_queues: otherQueues,
-      tap: network.tap,
-      address: network.address,
-      rules: this.#passDescriptor(network.rules),
-      ports: network.ports ?? [],
-      ...(vhost.length ? { vhost: vhost.map((descriptor) => this.#pass({ descriptor })) } : {}),
-    } as NewNetwork;
+    const parent = this.#cardOf(card);
+    // Without the files of vhost-net, Kiln serves the card itself.
+    const vhost = (await ignoreFailure(this.#files.vhostOf(network, parent))) ?? [];
+    const files = await this.#files.passNetwork(network, parent, vhost);
+    return { ...files, tap: network.tap, ports: network.ports ?? [] } as NewNetwork;
   }
 
   /** Creates an overlay for each disk that has one: the given one, or one of the same kind. */
@@ -302,12 +259,11 @@ export class Forking {
     const overlays: [string, NewOverlay][] = [];
     for (const disk of disks) {
       const { id, overlay, temporary_overlay } = disk;
-      const flag = directFlag(disk);
       if (!id) {
         continue;
       }
       if (Object.hasOwn(given, id)) {
-        overlays.push([id, await this.#newOverlay(given[id] as Overlay, flag)]);
+        overlays.push([id, await this.#newOverlay(given[id] as Overlay, disk)]);
       } else if ((temporary_overlay || overlay)?.startsWith("/dev/fd/")) {
         // The number was only valid for the request that created the VM.
         throw new KilnError(
@@ -316,22 +272,22 @@ export class Forking {
         );
       } else if (temporary_overlay) {
         const temporary = { temporaryDirectory: temporary_overlay };
-        overlays.push([id, await this.#newOverlay(temporary, flag)]);
+        overlays.push([id, await this.#newOverlay(temporary, disk)]);
       } else {
-        overlays.push([id, await this.#newOverlayBeside(overlay ?? "", flag)]);
+        overlays.push([id, await this.#newOverlayBeside(overlay ?? "", disk)]);
       }
     }
     return Object.fromEntries(overlays);
   }
 
   /** Creates a file beside an overlay, with the first number that is free. */
-  async #newOverlayBeside(path: string, flag: number): Promise<NewOverlay> {
+  async #newOverlayBeside(path: string, disk: DiskSpec): Promise<NewOverlay> {
     await checkOverlay(path);
     // An earlier fork may have added a number already.
     const base = path.replace(/\.[0-9]+$/, "");
     for (let number = 1; ; number += 1) {
       try {
-        return await this.#newOverlay({ path: `${base}.${number}` }, flag);
+        return await this.#newOverlay({ path: `${base}.${number}` }, disk);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
           throw error;
@@ -340,41 +296,17 @@ export class Forking {
     }
   }
 
-  /** Creates an overlay, and opens it twice: as a layer it must not be writable. */
-  async #newOverlay(overlay: Overlay, flag: number): Promise<NewOverlay> {
+  /** Creates an overlay, and opens it. */
+  async #newOverlay(overlay: Overlay, disk: DiskSpec): Promise<NewOverlay> {
     if ("path" in overlay) {
       const path = resolve(overlay.path);
-      await this.#create(path);
+      await this.#files.createOverlay(path);
       this.#created.push(path);
-      return { ...(await this.#openTwice(path, flag)), overlay: path };
+      return { ...(await this.#files.openOverlay(path, disk)), overlay: path };
     }
     const directory = resolve(overlay.temporaryDirectory);
-    const path = join(directory, `.kiln-overlay-${randomBytes(8).toString("hex")}`);
-    await this.#create(path);
-    try {
-      return { ...(await this.#openTwice(path, flag)), temporary_overlay: directory };
-    } finally {
-      await unlink(path);
-    }
-  }
-
-  /**
-   * Creates a file. A file system that refuses `O_DIRECT` can do so after it has created the file, so
-   * the file is created without this flag.
-   */
-  async #create(path: string): Promise<void> {
-    this.#handles.push(await open(path, NEW_FILE, 0o600));
-  }
-
-  async #openTwice(path: string, flag: number): Promise<Pick<NewOverlay, "writable" | "readable">> {
-    const writable = await this.#open(path, constants.O_RDWR | flag);
-    return { writable, readable: await this.#open(path, constants.O_RDONLY | flag) };
-  }
-
-  async #open(path: string, flags: number): Promise<{ fd: number }> {
-    const handle = await open(path, flags, 0o600);
-    this.#handles.push(handle);
-    return this.#pass({ descriptor: handle.fd });
+    const files = await this.#files.openTemporaryOverlay(directory, disk);
+    return { ...files, temporary_overlay: directory };
   }
 }
 

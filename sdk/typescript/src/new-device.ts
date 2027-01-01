@@ -1,13 +1,10 @@
 /**
  * Opens the files of devices that are added to a running VM.
- *
- * The process of a VM can open nothing, so this package opens the files and passes them.
  */
 
-import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, open, stat, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import type {
   AddDisk,
@@ -27,23 +24,9 @@ import type {
 } from "./documents.js";
 import type { ChildNetwork } from "./forks.js";
 import { OverlayUse } from "./overlay-use.js";
-import { descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
-import { mtuOf } from "./tap.js";
+import type { PassedFile } from "./relay.js";
+import { directFlag, RequestFiles } from "./request-files.js";
 import { findVfioFiles } from "./vfio.js";
-import { openVhost } from "./vhost.js";
-
-/** The flags for an overlay that must not exist yet. */
-export const NEW_FILE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL;
-
-/**
- * Returns the flag that every open of a file of the disk needs.
- *
- * The process of a VM cannot change the flags of a file that it receives. Only Linux has `O_DIRECT`,
- * and VMs run only there.
- */
-export function directFlag(disk: DiskSpec | undefined): number {
-  return disk?.direct_io ? (constants.O_DIRECT ?? 0) : 0;
-}
 
 /** Returns the backend that the spec of a network card describes, if this package can open it. */
 function defaultBackend(card: NetworkSpec): ChildNetwork | undefined {
@@ -56,17 +39,18 @@ function defaultBackend(card: NetworkSpec): ChildNetwork | undefined {
 
 /** The files of a new device. */
 export class NewDevice {
-  /** The files that go with the request. */
-  readonly files: PassedFile[] = [];
-  readonly #handles: FileHandle[] = [];
+  readonly #files = new RequestFiles();
   /** The use of the persistent overlay, if the disk has one. */
   overlay: OverlayUse | undefined;
 
-  /** Closes the files. The process of the VM has its own descriptors. */
+  /** The files that go with the request. */
+  get files(): readonly PassedFile[] {
+    return this.#files.passed;
+  }
+
+  /** Closes the files, and ends the use of the overlay. */
   async close(): Promise<void> {
-    for (const handle of this.#handles.splice(0)) {
-      await handle.close();
-    }
+    await this.#files.close();
     this.overlay?.end();
     this.overlay = undefined;
   }
@@ -93,7 +77,7 @@ export class NewDevice {
       this.overlay = new OverlayUse(disk.overlay);
     }
     const sources = disk.server ? this.#passServed(disk) : { image: await this.#openImage(disk) };
-    const files = await this.#overlay(disk, directFlag(disk));
+    const files = await this.#overlay(disk);
     return { disk, ...sources, ...(files ? { overlay: files } : {}) };
   }
 
@@ -105,34 +89,15 @@ export class NewDevice {
     }
     if ("create" in network) {
       const document = { network: card } as AddNetwork;
-      this.files.push({
+      this.#files.pass({
         network: card,
         onCreated: ({ device, other_queues, mtu, rules, address }) =>
           Object.assign(document, { device, other_queues, mtu, rules, address }),
       });
       return document;
     }
-    const mtu = "device" in network ? network.mtu : await mtuOf(network.tap);
-    const [device, ...otherQueues] =
-      "device" in network
-        ? [network.device, ...(network.otherQueues ?? [])].map((file) => this.#pass(file))
-        : this.#passTap(network.tap, card.queues ?? 1);
-    const vhost = "device" in network ? (network.vhost ?? []) : await this.#openVhost(card);
-    return {
-      network: card,
-      device,
-      other_queues: otherQueues,
-      ...(vhost.length ? { vhost: vhost.map((descriptor) => this.#pass(descriptor)) } : {}),
-      mtu,
-      rules: network.rules === undefined ? undefined : this.#pass(network.rules),
-      address: network.address,
-    } as AddNetwork;
-  }
-
-  async #openVhost(card: NetworkSpec): Promise<number[]> {
-    const handles = await openVhost(card);
-    this.#handles.push(...handles);
-    return handles.map(({ fd }) => fd);
+    const vhost = await this.#files.vhostOf(network, card);
+    return { network: card, ...(await this.#files.passNetwork(network, card, vhost)) };
   }
 
   /**
@@ -143,14 +108,13 @@ export class NewDevice {
     const share = { ...given, path: resolve(given.path) };
     const { O_RDONLY, O_DIRECTORY, O_APPEND } = constants;
     const flags = O_RDONLY | O_DIRECTORY | (share.read_only ? 0 : O_APPEND);
-    return { share, directory: await this.#open(share.path, flags) };
+    return { share, directory: await this.#files.open(share.path, flags) };
   }
 
   /** Adds the files of a vhost-user device. The relay connects to the back end. */
   vhostUser(given: VhostUserSpec): AddVhostUser {
     const vhost_user = { ...given, socket: resolve(given.socket) };
-    const fd = descriptorCount(this.files);
-    this.files.push({ vhostUser: vhost_user });
+    const { fd } = this.#files.pass({ vhostUser: vhost_user });
     return { vhost_user, connection: { fd }, directory: { fd: fd + 1 } };
   }
 
@@ -158,7 +122,7 @@ export class NewDevice {
   async pmem(given: PmemSpec): Promise<AddPmem> {
     const pmem = { ...given, path: resolve(given.path) };
     const flags = await flagsOfImage(pmem.path, pmem.read_only ?? false);
-    return { pmem, image: await this.#open(pmem.path, flags) };
+    return { pmem, image: await this.#files.open(pmem.path, flags) };
   }
 
   /** Opens the files of a PCI device of the host. */
@@ -166,31 +130,23 @@ export class NewDevice {
     const { device, memory, group } = await findVfioFiles(host_device.address);
     return {
       host_device,
-      device: await this.#open(device, "r+"),
-      memory: await this.#open(memory, "r+"),
+      device: await this.#files.open(device, "r+"),
+      memory: await this.#files.open(memory, "r+"),
       ...(group === undefined ? {} : { group }),
     };
   }
 
-  /** Opens an overlay twice. The second file is read-only, for a later fork. */
-  async #overlay(
-    { overlay, temporary_overlay }: DiskSpec,
-    flag: number,
-  ): Promise<OverlayFiles | undefined> {
+  /** Opens the overlay of a disk, if it has one. */
+  async #overlay(disk: DiskSpec): Promise<OverlayFiles | undefined> {
+    const { overlay, temporary_overlay } = disk;
     if (temporary_overlay) {
-      const path = join(temporary_overlay, `.kiln-overlay-${randomBytes(8).toString("hex")}`);
-      await this.#create(path);
-      try {
-        return await this.#openTwice(path, flag);
-      } finally {
-        await unlink(path);
-      }
+      return this.#files.openTemporaryOverlay(temporary_overlay, disk);
     }
     if (!overlay) {
       return undefined;
     }
     try {
-      await this.#create(overlay);
+      await this.#files.createOverlay(overlay);
       if (this.overlay) {
         this.overlay.isNew = true;
       }
@@ -199,51 +155,19 @@ export class NewDevice {
         throw error;
       }
     }
-    return this.#openTwice(overlay, flag);
-  }
-
-  /**
-   * Creates a file. A file system that refuses `O_DIRECT` can do so after it has created the file, so
-   * the file is created without this flag.
-   */
-  async #create(path: string): Promise<void> {
-    this.#handles.push(await open(path, NEW_FILE, 0o600));
-  }
-
-  async #openTwice(path: string, flag: number): Promise<OverlayFiles> {
-    const writable = await this.#open(path, constants.O_RDWR | flag);
-    return { writable, readable: await this.#open(path, constants.O_RDONLY | flag) };
+    return this.#files.openOverlay(overlay, disk);
   }
 
   async #openImage(disk: DiskSpec) {
     const { path, read_only, overlay, temporary_overlay } = disk;
     const isReadOnly = read_only || Boolean(overlay || temporary_overlay);
-    return this.#open(path, (await flagsOfImage(path, isReadOnly)) | directFlag(disk));
-  }
-
-  async #open(path: string, flags: string | number): Promise<{ fd: number }> {
-    const handle = await open(path, flags, 0o600);
-    this.#handles.push(handle);
-    return this.#pass(handle.fd);
-  }
-
-  #pass(descriptor: number): { fd: number } {
-    this.files.push({ descriptor });
-    return { fd: descriptorCount(this.files) - 1 };
+    return this.#files.open(path, (await flagsOfImage(path, isReadOnly)) | directFlag(disk));
   }
 
   /** Adds the connection to a disk server, and the directory of its socket. */
   #passServed(disk: DiskSpec): Pick<AddDisk, "image" | "server_directory"> {
-    const fd = descriptorCount(this.files);
-    this.files.push({ served: disk });
+    const { fd } = this.#files.pass({ served: disk });
     return { image: { fd }, server_directory: { fd: fd + 1 } };
-  }
-
-  /** Adds a tap device, which has a descriptor for each queue. */
-  #passTap(tap: string, queues: number): { fd: number }[] {
-    const first = descriptorCount(this.files);
-    this.files.push({ tap, queues });
-    return queueDescriptors(first, queues);
   }
 }
 

@@ -56,24 +56,7 @@ type (
 		Memory     passedFile `json:"memory"`
 		Group      *int       `json:"group,omitempty"`
 	}
-	useMergedLayer struct {
-		Count int        `json:"count"`
-		Path  string     `json:"path"`
-		Layer passedFile `json:"layer"`
-	}
-	mergeUnlistedLayers struct {
-		File passedFile `json:"file"`
-	}
 )
-
-// LayerCounts has the numbers of the layers of a disk at the start of a merge.
-type LayerCounts struct {
-	// Listed is the number of layers in the spec of the disk. They are below the
-	// merged layer.
-	Listed int `json:"listed"`
-	// Unlisted is the number of layers in the file.
-	Unlisted int `json:"unlisted"`
-}
 
 // AddDisk adds a disk to a running VM, and returns the VM. The guest detects the
 // disk without a rescan. The spec of the VM requires [Lifecycle.Hotplug].
@@ -86,15 +69,8 @@ type LayerCounts struct {
 // the VM is unchanged, unless the error is [ErrInterrupted] or that of the
 // context.
 func (c *Client) AddDisk(ctx context.Context, name string, disk Disk) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	if disk.ID == "" {
-		id, err := c.freeID(ctx, name, "disk")
-		if err != nil {
-			return nil, err
-		}
-		disk.ID = id
+	if err := c.nameDevice(ctx, name, &disk.ID, "disk"); err != nil {
+		return nil, err
 	}
 	if err := makeAbsolute(&disk.Path, &disk.Overlay, &disk.TemporaryOverlay); err != nil {
 		return nil, fmt.Errorf("kiln: disk %s: %w", disk.ID, err)
@@ -140,85 +116,6 @@ func (c *Client) addDisk(ctx context.Context, name string, disk Disk) (*VM, over
 	return vm, state, nil
 }
 
-// UseMergedLayer replaces the lowest count layers of the disk with this ID with
-// the merged layer in a file, and returns the VM. The content of the disk stays
-// the same. The spec of the VM requires [Lifecycle.Forkable], and the guest is
-// paused during the replacement.
-//
-// The command "kiln disk merge" creates such a file from the lowest layers in
-// the spec, also while the VM is running. The file can also contain the layers of
-// [Client.MergeUnlistedLayers].
-func (c *Client) UseMergedLayer(
-	ctx context.Context, name, disk string, count int, merged string,
-) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	path, err := filepath.Abs(merged)
-	if err != nil {
-		return nil, fmt.Errorf("kiln: cannot open the merged layer: %w", err)
-	}
-	vm, err := c.VM(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	flags := 0
-	for _, current := range vm.Spec.Disks {
-		if current.ID == disk {
-			flags = current.openFlags()
-		}
-	}
-	file, err := os.OpenFile(path, os.O_RDONLY|flags, 0)
-	if err != nil {
-		return nil, fmt.Errorf("kiln: cannot open the merged layer: %w", err)
-	}
-	defer file.Close()
-	var passed passedFiles
-	body := useMergedLayer{Count: count, Path: path, Layer: passed.add(file)}
-	return do[VM](ctx, c, request{
-		method: http.MethodPut, path: vmPath(name, "disks", disk, "merged-layer"), body: body,
-		files: passed,
-	})
-}
-
-// MergeUnlistedLayers merges the layers of a disk that its spec does not contain
-// into a new file, and returns the numbers of the layers. They are former
-// temporary overlays, which have no path, or come from a snapshot below a
-// temporary overlay. The spec of the VM requires [Lifecycle.Forkable]. The guest
-// is paused briefly at the start, and runs during the merge.
-//
-// If the spec contains no layers, [Client.UseMergedLayer] can replace the layers
-// with this file. Otherwise, merge the file with the layers in the spec first.
-// The command "kiln disk merge --vm" performs all steps.
-//
-// Only the current user can read the file. No file remains after an error, or if
-// the disk has no such layers.
-func (c *Client) MergeUnlistedLayers(
-	ctx context.Context, name, disk, merged string,
-) (*LayerCounts, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	file, err := os.OpenFile(merged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("kiln: cannot create the merged layer: %w", err)
-	}
-	defer file.Close()
-	var passed passedFiles
-	body := mergeUnlistedLayers{File: passed.add(file)}
-	counts, err := do[LayerCounts](ctx, c, request{
-		method: http.MethodPost, path: vmPath(name, "disks", disk, "unlisted-layers"), body: body,
-		files: passed,
-	})
-	if err != nil || counts.Unlisted == 0 {
-		err = errors.Join(err, os.Remove(merged))
-	}
-	if err != nil {
-		return nil, err
-	}
-	return counts, nil
-}
-
 // AddNetwork adds a network card to a running VM, and returns the VM. The guest
 // detects the card without a rescan, but has to configure its address itself.
 // The spec of the VM requires [Lifecycle.Hotplug].
@@ -231,15 +128,8 @@ func (c *Client) MergeUnlistedLayers(
 func (c *Client) AddNetwork(
 	ctx context.Context, name string, card Network, backend ChildNetwork,
 ) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	if card.ID == "" {
-		id, err := c.freeID(ctx, name, "net")
-		if err != nil {
-			return nil, err
-		}
-		card.ID = id
+	if err := c.nameDevice(ctx, name, &card.ID, "net"); err != nil {
+		return nil, err
 	}
 	if backend.Device == nil && backend.Tap == "" {
 		backend.Tap = card.Tap
@@ -275,15 +165,8 @@ func (c *Client) AddNetwork(
 // The spec of the VM requires [Lifecycle.Hotplug]. A share without a tag gets the
 // first free one, such as "share0".
 func (c *Client) AddShare(ctx context.Context, name string, share Share) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	if share.Tag == "" {
-		tag, err := c.freeID(ctx, name, "share")
-		if err != nil {
-			return nil, err
-		}
-		share.Tag = tag
+	if err := c.nameDevice(ctx, name, &share.Tag, "share"); err != nil {
+		return nil, err
 	}
 	path, err := filepath.Abs(share.Path)
 	if err != nil {
@@ -315,15 +198,8 @@ func (c *Client) AddShare(ctx context.Context, name string, share Share) (*VM, e
 // [Lifecycle.Hotplug] and [Memory.Shared]. A device without an ID gets the first
 // free one, such as "vhost0".
 func (c *Client) AddVhostUser(ctx context.Context, name string, device VhostUser) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	if device.ID == "" {
-		id, err := c.freeID(ctx, name, "vhost")
-		if err != nil {
-			return nil, err
-		}
-		device.ID = id
+	if err := c.nameDevice(ctx, name, &device.ID, "vhost"); err != nil {
+		return nil, err
 	}
 	socket, err := filepath.Abs(device.Socket)
 	if err != nil {
@@ -351,15 +227,8 @@ func (c *Client) AddVhostUser(ctx context.Context, name string, device VhostUser
 // The spec of the VM requires [Lifecycle.Hotplug]. A device without an ID gets
 // the first free one, such as "pmem0".
 func (c *Client) AddPmem(ctx context.Context, name string, device Pmem) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	if device.ID == "" {
-		id, err := c.freeID(ctx, name, "pmem")
-		if err != nil {
-			return nil, err
-		}
-		device.ID = id
+	if err := c.nameDevice(ctx, name, &device.ID, "pmem"); err != nil {
+		return nil, err
 	}
 	path, err := filepath.Abs(device.Path)
 	if err != nil {
@@ -387,15 +256,8 @@ func (c *Client) AddPmem(ctx context.Context, name string, device Pmem) (*VM, er
 // longer for a larger VM. A device without an ID gets the first free one, such
 // as "host0".
 func (c *Client) AddHostDevice(ctx context.Context, name string, device HostDevice) (*VM, error) {
-	if c.remote != nil {
-		return nil, errFilesNotSent
-	}
-	if device.ID == "" {
-		id, err := c.freeID(ctx, name, "host")
-		if err != nil {
-			return nil, err
-		}
-		device.ID = id
+	if err := c.nameDevice(ctx, name, &device.ID, "host"); err != nil {
+		return nil, err
 	}
 	var making resources
 	defer making.closeFiles()
@@ -515,45 +377,32 @@ func (v *VM) hasShare(tag string) bool {
 // hasDevice returns whether a disk, a network card, a vhost-user device, a pmem
 // device or a PCI device of the host has this ID.
 func (v *VM) hasDevice(id string) bool {
-	for _, disk := range v.Spec.Disks {
-		if disk.ID == id {
-			return true
-		}
-	}
-	for _, card := range v.Spec.Networks {
-		if card.ID == id {
-			return true
-		}
-	}
-	for _, device := range v.Spec.VhostUser {
-		if device.ID == id {
-			return true
-		}
-	}
-	for _, device := range v.Spec.Pmem {
-		if device.ID == id {
-			return true
-		}
-	}
-	for _, device := range v.Spec.HostDevices {
-		if device.ID == id {
-			return true
-		}
-	}
-	return false
+	spec := &v.Spec
+	return slices.ContainsFunc(spec.Disks, func(disk Disk) bool { return disk.ID == id }) ||
+		slices.ContainsFunc(spec.Networks, func(card Network) bool { return card.ID == id }) ||
+		slices.ContainsFunc(spec.VhostUser, func(device VhostUser) bool { return device.ID == id }) ||
+		slices.ContainsFunc(spec.Pmem, func(device Pmem) bool { return device.ID == id }) ||
+		slices.ContainsFunc(spec.HostDevices, func(device HostDevice) bool { return device.ID == id })
 }
 
-// freeID returns the first ID with this prefix that no device of the VM has.
-func (c *Client) freeID(ctx context.Context, name, prefix string) (string, error) {
+// nameDevice sets the ID of a new device, if it is empty, to the first one with
+// this prefix that no device of the VM has. It fails for a VM on another host,
+// which cannot receive the files of a device.
+func (c *Client) nameDevice(ctx context.Context, name string, id *string, prefix string) error {
+	if c.remote != nil {
+		return errFilesNotSent
+	}
+	if *id != "" {
+		return nil
+	}
 	vm, err := c.VM(ctx, name)
 	if err != nil {
-		return "", err
+		return err
 	}
-	for number := 0; ; number++ {
-		if id := fmt.Sprintf("%s%d", prefix, number); !vm.hasDevice(id) && !vm.hasShare(id) {
-			return id, nil
-		}
+	for number := 0; *id == "" || vm.hasDevice(*id) || vm.hasShare(*id); number++ {
+		*id = fmt.Sprintf("%s%d", prefix, number)
 	}
+	return nil
 }
 
 // disk opens the files of a new disk.
