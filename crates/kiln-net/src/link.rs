@@ -128,7 +128,7 @@ impl LinkQueue {
     /// at a time.
     pub(crate) fn access(&self) -> LinkAccess<'_> {
         match &*self.link {
-            Link::Tap(tap) => LinkAccess::Packets(tap.queue(self.index)),
+            Link::Tap(tap) => LinkAccess::Packets(tap.queue(self.index), Some(tap)),
             Link::Stream(stream) => LinkAccess::Stream(stream.access()),
         }
     }
@@ -143,8 +143,9 @@ impl AsRawFd for LinkQueue {
 /// Access to a link for moving frames. Every frame has the virtio header in front.
 #[derive(Debug)]
 pub(crate) enum LinkAccess<'link> {
-    /// Each system call moves one frame, including its virtio header.
-    Packets(BorrowedFd<'link>),
+    /// Each system call moves one frame, including its virtio header. The tap device reports
+    /// failures. Tests use a socket without one.
+    Packets(BorrowedFd<'link>, Option<&'link Tap>),
     /// Frames are parts of a byte stream.
     Stream(StreamAccess<'link>),
 }
@@ -153,7 +154,7 @@ impl LinkAccess<'_> {
     /// Returns whether a frame can be sent now. If not, the link becomes writable later.
     pub(crate) fn can_send(&mut self) -> bool {
         match self {
-            Self::Packets(_) => true,
+            Self::Packets(..) => true,
             Self::Stream(stream) => stream.flush(),
         }
     }
@@ -177,7 +178,10 @@ impl LinkAccess<'_> {
         overflow: &mut [u8],
     ) -> io::Result<ByteSize> {
         match self {
-            Self::Packets(file) => buffers.read_into_first(count, *file, overflow),
+            Self::Packets(file, tap) => {
+                let received = buffers.read_into_first(count, *file, overflow);
+                received.inspect_err(|error| report_failure(*tap, error))
+            }
             Self::Stream(stream) => {
                 let frame = stream.next_frame()?;
                 buffers.fill_from(frame, overflow).map_err(io::Error::other)
@@ -193,9 +197,19 @@ impl LinkAccess<'_> {
     /// Fails if the frame is dropped.
     pub(crate) fn send(&mut self, start: &mut [u8], rest: &mut IoBuffers) -> io::Result<()> {
         match self {
-            Self::Packets(file) => send_packet(start, rest, *file),
+            Self::Packets(file, tap) => {
+                let sent = send_packet(start, rest, *file);
+                sent.inspect_err(|error| report_failure(*tap, error))
+            }
             Self::Stream(stream) => stream.send(start, rest),
         }
+    }
+}
+
+/// Has the tap device report an error.
+fn report_failure(tap: Option<&Tap>, error: &io::Error) {
+    if let Some(tap) = tap {
+        tap.report_failure(error);
     }
 }
 

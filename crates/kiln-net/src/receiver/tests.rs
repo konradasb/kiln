@@ -1,7 +1,8 @@
 //! Tests with a datagram socket in place of a tap device.
 
 use std::os::fd::AsFd;
-use std::os::unix::net::UnixDatagram;
+use std::os::linux::net::SocketAddrExt as _;
+use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -72,7 +73,7 @@ impl Setup {
 
     fn serve(&mut self) -> bool {
         let progress = self.receiver.serve(
-            &mut LinkAccess::Packets(self.near.as_fd()),
+            &mut LinkAccess::Packets(self.near.as_fd(), None),
             &RateLimits::default(),
             None,
             &mut idle_polling(),
@@ -91,6 +92,22 @@ impl Setup {
     fn position(self) -> u16 {
         self.receiver.into_queue().queue.state().unwrap().position
     }
+}
+
+/// The link does not announce the frames after the failed read again.
+#[test]
+fn a_failed_read_does_not_delay_the_next_frames() {
+    let mut setup = Setup::new(FrameLayout::ManyChains);
+    setup.add_chains(0, 2, 0x1000);
+    setup.far.send(&frame(60)).unwrap();
+    // A socket reports one error if its peer disconnects without having read everything.
+    setup.near.send(&[0]).unwrap();
+    let name = format!("kiln-net-{}", std::process::id());
+    let address = SocketAddr::from_abstract_name(name).unwrap();
+    let _other = UnixDatagram::bind_addr(&address).unwrap();
+    setup.far.connect_addr(&address).unwrap();
+    assert!(!setup.serve());
+    assert_eq!(setup.guest.used(), [(0, 60)]);
 }
 
 #[test]
@@ -180,7 +197,7 @@ fn a_frame_beyond_the_limit_stays_with_the_host() {
     let progress = setup
         .receiver
         .serve(
-            &mut LinkAccess::Packets(setup.near.as_fd()),
+            &mut LinkAccess::Packets(setup.near.as_fd(), None),
             &limits,
             None,
             &mut idle_polling(),
@@ -198,7 +215,7 @@ fn a_frame_beyond_the_limit_stays_with_the_host() {
     setup
         .receiver
         .serve(
-            &mut LinkAccess::Packets(setup.near.as_fd()),
+            &mut LinkAccess::Packets(setup.near.as_fd(), None),
             &limits,
             None,
             &mut idle_polling(),
@@ -329,7 +346,7 @@ fn a_chain_without_room_for_a_header_breaks_the_device() {
         setup
             .receiver
             .serve(
-                &mut LinkAccess::Packets(setup.near.as_fd()),
+                &mut LinkAccess::Packets(setup.near.as_fd(), None),
                 &RateLimits::default(),
                 None,
                 &mut idle_polling()
@@ -403,7 +420,7 @@ fn an_answer_of_the_metadata_service_goes_before_all_others() {
         let limits = limits(1);
         limits.spend(ByteSize::from_kib(1));
         let progress = setup.receiver.serve(
-            &mut LinkAccess::Packets(setup.near.as_fd()),
+            &mut LinkAccess::Packets(setup.near.as_fd(), None),
             &limits,
             Some(&service),
             &mut idle_polling(),
@@ -436,7 +453,7 @@ fn a_reply_of_the_metadata_service_survives_a_pause_without_chains() {
     let mut setup = Setup::new(FrameLayout::ManyChains);
     let serve = |setup: &mut Setup| {
         let progress = setup.receiver.serve(
-            &mut LinkAccess::Packets(setup.near.as_fd()),
+            &mut LinkAccess::Packets(setup.near.as_fd(), None),
             &RateLimits::default(),
             Some(&service),
             &mut idle_polling(),

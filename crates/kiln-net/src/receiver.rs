@@ -100,6 +100,10 @@ struct PreparedChain {
     size: ByteSize,
 }
 
+/// The number of successive failed reads after which a pass ends. A failed read discards its frame,
+/// so the next one can succeed. If the link itself has failed, every read fails.
+const MAX_FAILURES: usize = 16;
+
 /// The prepared chains that the link can use for the next frame.
 #[derive(Clone, Copy, Debug)]
 struct Offer {
@@ -190,6 +194,7 @@ impl Receiver {
         let reception = filter.as_ref().map(|filter| filter.begin_reception());
         let expects = |reception: &Reception<'_>| reception.awaits_response(now);
         let mut awaits_response = reception.as_ref().is_some_and(expects);
+        let mut failures: usize = 0;
         for turn in 0..FRAMES_AT_ONCE {
             self.prepare_chains()?;
             // Without a chain, the frame remains at its source, where it survives a pause. The
@@ -215,6 +220,7 @@ impl Receiver {
             let offer = (!awaits_response).then(|| self.offer(link));
             match self.receive(link, offer) {
                 Ok(size) => {
+                    failures = 0;
                     if turn == 0 {
                         polling.record_requests(now);
                     }
@@ -229,7 +235,12 @@ impl Receiver {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
                     if error.kind() != io::ErrorKind::WouldBlock {
-                        log::debug!("cannot receive frames: {error}");
+                        log::debug!("cannot receive a frame: {error}");
+                        failures = failures.saturating_add(1);
+                        // The link announces only new frames, and not those that it has already.
+                        if failures < MAX_FAILURES {
+                            continue;
+                        }
                     }
                     self.active.publish()?;
                     return Ok(Progress::Waiting);

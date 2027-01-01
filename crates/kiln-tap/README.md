@@ -97,6 +97,8 @@ kernel for it and reports the answer.
   works, but the kernel does not report the MTU of its device. The crate logs a warning and assumes
   1500 bytes. An interface of this namespace can have the same name, so the crate compares the MAC
   addresses before it reads the MTU by name.
+- **The device is removed or disabled while a VM uses it.** Each read or write then fails. The
+  first failure leads to a warning in the log, and the VM continues without the network.
 
 ## Compared with Firecracker and Cloud Hypervisor
 

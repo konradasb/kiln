@@ -89,6 +89,8 @@ This list describes networks on Linux. [VMs on a Mac](macos.md#networks) has the
 - **`ping`** needs permission from the host: `sysctl net.ipv4.ping_group_range`.
 - **Early connections hang.** passt accepts a connection to a published port before the guest has
   booted, and closes it after 10 seconds. Clients should use a timeout and try again.
+- **If passt ends unexpectedly,** the guest has no network until the VM starts again. The log of Kiln
+  then contains the warning `the guest has lost a network`. The VM continues to run.
 - **In a jail**, Kiln cannot start passt. Connect the VM to [a running
   one](#connecting-to-a-running-passt).
 

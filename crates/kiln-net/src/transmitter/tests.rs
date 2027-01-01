@@ -30,7 +30,7 @@ fn a_frame_is_sent_whatever_buffers_it_is_in() {
     guest.add(&[(DATA, 5), (DATA + 5, 12)], &[]);
     guest.add(&[(DATA, 14)], &[]);
     let progress = transmitter.serve(
-        &mut LinkAccess::Packets(near.as_fd()),
+        &mut LinkAccess::Packets(near.as_fd(), None),
         &RateLimits::default(),
         None,
         &mut idle_polling(),
@@ -61,7 +61,7 @@ fn a_frame_with_an_invalid_offload_request_is_lost() {
     guest.add(&[(DATA, 72)], &[]);
     guest.add(&[(DATA + 100, 72)], &[]);
     let progress = transmitter.serve(
-        &mut LinkAccess::Packets(near.as_fd()),
+        &mut LinkAccess::Packets(near.as_fd(), None),
         &RateLimits::default(),
         None,
         &mut idle_polling(),
@@ -86,7 +86,7 @@ fn the_queue_is_polled_while_frames_arrive_in_time() {
     let received = Instant::now();
     (0..4).for_each(|_| polling.record_requests(received));
     let mut serve = || {
-        let mut link = LinkAccess::Packets(near.as_fd());
+        let mut link = LinkAccess::Packets(near.as_fd(), None);
         let limits = RateLimits::default();
         let progress = transmitter.serve(&mut link, &limits, None, &mut polling);
         progress.unwrap()
@@ -121,7 +121,7 @@ fn a_frame_beyond_the_limit_stays_in_the_queue() {
     );
     let progress = transmitter
         .serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &limits,
             None,
             &mut idle_polling(),
@@ -134,7 +134,7 @@ fn a_frame_beyond_the_limit_stays_in_the_queue() {
     // Without the limit, the frame is sent.
     transmitter
         .serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             None,
             &mut idle_polling(),
@@ -154,7 +154,7 @@ fn a_frame_that_cannot_be_sent_is_lost() {
     // A chain without readable buffers is also returned.
     guest.add(&[], &[(DATA, 64)]);
     let progress = transmitter.serve(
-        &mut LinkAccess::Packets(near.as_fd()),
+        &mut LinkAccess::Packets(near.as_fd(), None),
         &RateLimits::default(),
         None,
         &mut idle_polling(),
@@ -176,7 +176,7 @@ fn a_frame_outside_of_ram_breaks_the_device() {
     assert!(
         transmitter
             .serve(
-                &mut LinkAccess::Packets(near.as_fd()),
+                &mut LinkAccess::Packets(near.as_fd(), None),
                 &RateLimits::default(),
                 None,
                 &mut idle_polling()
@@ -211,7 +211,7 @@ fn a_frame_that_goes_where_the_guest_may_not_is_refused() {
     guest.add(&[(DATA, 20)], &[]);
     transmitter
         .serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             None,
             &mut idle_polling(),
@@ -229,7 +229,7 @@ fn a_frame_that_goes_where_the_guest_may_not_is_refused() {
     guest.add(&[(DATA + 100, 100)], &[]);
     transmitter
         .serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             None,
             &mut idle_polling(),
@@ -258,7 +258,7 @@ fn only_questions_for_permitted_names_leave() {
     guest.add(&[(DATA + 1000, 1081)], &[]);
     transmitter
         .serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             None,
             &mut idle_polling(),
@@ -334,7 +334,7 @@ fn what_is_for_the_metadata_service_does_not_leave() {
     guest.add(&[(DATA + 100, 54)], &[]);
     guest.add(&[(DATA, 54), (DATA, 60_000)], &[]);
     let progress = transmitter.serve(
-        &mut LinkAccess::Packets(near.as_fd()),
+        &mut LinkAccess::Packets(near.as_fd(), None),
         &RateLimits::default(),
         Some(&service),
         &mut idle_polling(),
@@ -363,7 +363,7 @@ fn the_metadata_service_receives_frames_up_to_its_limit() {
         let size = u64::try_from(MAX_QUESTION_SIZE).unwrap() + excess;
         guest.add(&[(DATA, size)], &[]);
         let progress = transmitter.serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             Some(&service),
             &mut idle_polling(),
@@ -393,7 +393,7 @@ fn the_metadata_can_change_while_a_frame_is_copied() {
     let served = Arc::clone(&service);
     thread::spawn(move || {
         let progress = transmitter.serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             Some(&served),
             &mut idle_polling(),
@@ -439,7 +439,7 @@ fn a_dhcp_request_is_answered_and_does_not_leave() {
         guest.write(DATA, &request);
         guest.add(&[(DATA, 12), (DATA + 12, size - 12)], &[]);
         let progress = transmitter.serve(
-            &mut LinkAccess::Packets(near.as_fd()),
+            &mut LinkAccess::Packets(near.as_fd(), None),
             &RateLimits::default(),
             None,
             &mut idle_polling(),
@@ -465,7 +465,7 @@ fn a_frame_without_room_for_a_mac_address_is_no_dhcp_request() {
     guest.write(DATA, &[&[0; 12][..], &[0xff; 5]].concat());
     guest.add(&[(DATA, 17)], &[]);
     let progress = transmitter.serve(
-        &mut LinkAccess::Packets(near.as_fd()),
+        &mut LinkAccess::Packets(near.as_fd(), None),
         &RateLimits::default(),
         None,
         &mut idle_polling(),

@@ -1,4 +1,4 @@
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::iter;
 use std::process::Command;
 
@@ -170,6 +170,35 @@ fn a_device_that_is_closed_soon_is_opened() {
         });
         Tap::open(name, 1).unwrap();
         end.join().unwrap();
+    };
+    thread::spawn(test).join().unwrap();
+}
+
+#[test]
+#[ignore = "needs root"]
+fn the_first_failure_of_a_device_has_a_cause() {
+    let test = || {
+        // Only this namespace contains the devices below.
+        let _other = tap_in_new_namespace("kiln-other", 1500);
+        let ip = |arguments: &str| {
+            let mut ip = Command::new("ip");
+            assert!(ip.args(arguments.split(' ')).status().unwrap().success());
+        };
+        let tap = Tap::create("kiln-down", 1).unwrap();
+        let mut queue = File::from(tap.queue(0).try_clone_to_owned().unwrap());
+        assert_eq!(tap.first_failure(&io::ErrorKind::WouldBlock.into()), None);
+        // The device is down at first.
+        let error = queue.write(&[0; 72]).unwrap_err();
+        assert_eq!(tap.first_failure(&error), Some("is down on the host"));
+        assert_eq!(tap.first_failure(&error), None);
+
+        let tap = Tap::create("kiln-removed", 1).unwrap();
+        ip("link delete kiln-removed");
+        let mut queue = File::from(tap.queue(0).try_clone_to_owned().unwrap());
+        let error = queue.read(&mut [0; 2048]).unwrap_err();
+        assert_eq!(tap.first_failure(&error), Some("was removed from the host"));
+        assert_eq!(tap.first_failure(&error), None);
+        queue.write(&[0; 72]).unwrap_err();
     };
     thread::spawn(test).join().unwrap();
 }

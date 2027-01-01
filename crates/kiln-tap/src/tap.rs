@@ -3,6 +3,7 @@
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{io, thread};
@@ -135,6 +136,8 @@ pub struct Tap {
     others: Vec<File>,
     /// The number of queues that take part. These are the first ones.
     active_count: Mutex<usize>,
+    /// Whether the log contains a warning about a failure of the device.
+    has_reported_failure: AtomicBool,
     /// Whether the host supports UDP segmentation offload.
     has_udp_segmentation: bool,
     /// The MTU in bytes.
@@ -290,6 +293,7 @@ impl Tap {
             first,
             others,
             active_count: Mutex::new(1),
+            has_reported_failure: AtomicBool::new(false),
             has_udp_segmentation: false,
             mtu,
         };
@@ -356,6 +360,22 @@ impl Tap {
         Ok(())
     }
 
+    /// Logs a warning if the error of a read or write shows that the host has removed or disabled
+    /// the device. Further errors cause no warning, because each frame of the guest can lead to
+    /// one.
+    pub fn report_failure(&self, error: &io::Error) {
+        if let Some(cause) = self.first_failure(error) {
+            log::warn!("the guest has lost a network: the tap device {cause}");
+        }
+    }
+
+    /// Returns the cause for the warning, if none was logged yet.
+    fn first_failure(&self, error: &io::Error) -> Option<&'static str> {
+        let cause = failure(error)?;
+        let is_first = !self.has_reported_failure.swap(true, Ordering::Relaxed);
+        is_first.then_some(cause)
+    }
+
     /// Returns a tap device that uses datagram sockets instead, one for each queue. Each datagram
     /// is a frame with its virtio header. The sockets must be in non-blocking mode. A socket
     /// receives frames even if its queue does not take part.
@@ -370,6 +390,7 @@ impl Tap {
             first: file(first),
             others: others.into_iter().map(file).collect(),
             active_count: Mutex::new(1),
+            has_reported_failure: AtomicBool::new(false),
             has_udp_segmentation: true,
             mtu: 1500,
         }
@@ -413,6 +434,16 @@ fn read_mtu_of_passed(file: &File, name: [u8; requests::NAME_SIZE]) -> io::Resul
         ));
     }
     requests::read_mtu(&any_socket, name)
+}
+
+/// Returns what has happened to a device, if a read or write failed with this error because of it.
+fn failure(error: &io::Error) -> Option<&'static str> {
+    match error.raw_os_error()? {
+        #[cfg(target_os = "linux")]
+        libc::EBADFD => Some("was removed from the host"),
+        libc::EIO => Some("is down on the host"),
+        _ => None,
+    }
 }
 
 /// Returns the result of a request to a tap device. With the feature `socket`, the file can be a
