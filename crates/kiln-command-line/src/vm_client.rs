@@ -317,14 +317,15 @@ impl VmClient {
     }
 
     /// Replaces the lowest layers of a disk with a merged layer. The error is that of the client,
-    /// which shows whether the VM can use the file.
+    /// which shows whether the VM can use the file. There is no time limit, as for
+    /// [`VmClient::add_disk`].
     pub(crate) fn use_merged_layer(
         &self,
         id: &str,
         count: usize,
         path: &Path,
     ) -> Result<Vm, ClientError> {
-        ask(|| self.quick().use_merged_layer(&self.name, id, count, path))
+        ask(|| self.client.use_merged_layer(&self.name, id, count, path))
     }
 
     /// Adds a network card with open files.
