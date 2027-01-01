@@ -80,8 +80,8 @@ struct Metrics {
 }
 
 impl ShowMetrics {
-    /// Prints one document with the metrics of all requested VMs. Unresponsive VMs delay it only
-    /// once, by the time limit of a request.
+    /// Prints one document with the metrics of all requested VMs. Each group of VMs is asked at the
+    /// same time, so several unresponsive ones delay it as long as one.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let mut documents = Vec::new();
         let mut failures = Vec::new();
@@ -188,6 +188,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::path::Path;
     use std::thread::{self, JoinHandle};
+    use std::time::{Duration, Instant};
 
     use kiln_spec::VmSpec;
     use kiln_test_files::TestDirectory;
@@ -258,6 +259,19 @@ mod tests {
         assert_eq!(samples(metrics), [responding(0)]);
         process.join().unwrap();
         drop(claim);
+    }
+
+    #[test]
+    fn a_process_that_does_not_respond_delays_the_metrics_for_a_short_time() {
+        let files = TestDirectory::new("slow-metrics");
+        let path = files.join("api.sock");
+        // The kernel accepts the connection, and nothing reads the request.
+        let _process = UnixListener::bind(&path).unwrap();
+        let name = "web".to_owned();
+        let started = Instant::now();
+        let metrics = Metrics::of_socket(&NamedSocket { name, path }).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(samples(metrics), [responding(0)]);
     }
 
     #[test]

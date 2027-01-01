@@ -105,7 +105,8 @@ knows the previous reason.
 
 ### KilnVmUnresponsive
 
-**Condition:** the process of a VM has existed, but not answered `kiln metrics`, for 2 minutes.
+**Condition:** the process of a VM has existed, but not answered `kiln metrics` within 4 s, for
+2 minutes.
 **Severity:** critical.
 
 No command can reach the VM. The guest can continue nevertheless, because its vCPUs and devices have

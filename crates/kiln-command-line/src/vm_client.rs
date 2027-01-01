@@ -26,6 +26,10 @@ use crate::{remote_vm, vm_at_socket};
 /// The time limit for a request without disk I/O.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The time limit for a request of the metrics. `kiln metrics` waits once for the background VMs
+/// and once for the sockets, and Prometheus gives up after 10 s by default.
+const METRICS_TIMEOUT: Duration = Duration::from_secs(4);
+
 /// The client of one VM.
 #[derive(Clone, Debug)]
 pub(crate) struct VmClient {
@@ -162,7 +166,8 @@ impl VmClient {
 
     /// Returns the metrics of the VM in the Prometheus text format.
     pub(crate) fn metrics(&self) -> Result<String, Failure> {
-        self.request(|client, _| client.metrics())
+        let client = self.client.clone().with_timeout(METRICS_TIMEOUT);
+        ask(|| client.metrics()).map_err(|error| self.failure(error))
     }
 
     /// Returns all past events of the VM after the one with this number, followed by new ones.

@@ -104,6 +104,10 @@ WantedBy=timers.target
   VM says about another VM. The output has at most 65,536 samples of each VM.
 - **A socket without a VM adds nothing.** The script therefore does not fail while a service starts
   or stops.
+- **A VM process that does not respond** delays the output by up to 4 s, and one behind `--socket`
+  by another 4 s. Several such processes cause no further delay, because the command asks up to 32
+  at the same time. The sum is below 10 s, the default of `scrape_timeout` in Prometheus, for an
+  exporter that runs the command at each scrape.
 - **A failed run keeps the last file,** and [an alert](monitoring.md#kilnmetricsstale) reports its
   age.
 - **For VMs of another user,** set `User=` in the service, and `XDG_RUNTIME_DIR=/run/user/UID` in
@@ -117,7 +121,7 @@ not reset when the guest reboots. `rate()` handles all of these cases.
 
 | Metric | Other labels | Description |
 |---|---|---|
-| `kiln_vm_process_responding` | | Written by `kiln metrics` only: 1 if the process of the VM has answered, and 0 if it exists but has not answered within 30 s. A VM whose process was killed has no such metric, but the [reason `failed`](#state-and-stop-reason) |
+| `kiln_vm_process_responding` | | Written by `kiln metrics` only: 1 if the process of the VM has answered, and 0 if it exists but has not answered within 4 s. A VM whose process was killed has no such metric, but the [reason `failed`](#state-and-stop-reason) |
 | `kiln_vm_info` | `version` | Always 1. The label holds the Kiln version |
 | `kiln_vm_state` | `state` | 1 for the current state of the VM, and 0 for each other state among `created`, `running`, `paused` and `stopped` |
 | `kiln_vm_stop_reason` | `reason` | 1 for the reason why the VM has stopped, and 0 for each other [reason](#state-and-stop-reason). All are 0 if the VM has not stopped |

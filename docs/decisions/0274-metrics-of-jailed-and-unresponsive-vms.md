@@ -36,5 +36,6 @@ printed a warning. No alert rule could detect such a VM.
 
 **Consequences.**
 
-- An unresponsive process delays the output by up to 30 s, the time limit of a request.
+- An unresponsive process delays the output by up to 4 s, and one behind `--socket` by another 4 s.
+  The sum is below 10 s, the default time limit of Prometheus for a scrape.
 - `GET /v1/metrics` and `kiln expose` do not have the new metric. Prometheus has `up` for them.
