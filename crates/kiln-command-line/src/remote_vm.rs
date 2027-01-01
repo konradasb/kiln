@@ -79,7 +79,7 @@ pub(crate) fn the_only(mut vms: Vec<Vm>, api: &str) -> Result<Vm, Failure> {
     vms.pop().ok_or_else(|| Failure {
         code: ErrorCode::VmNotFound,
         detail: format!("the process at `{api}` has no VM yet"),
-        fix: None,
+        fix: Some("migrate or create the VM, or end the process".to_owned()),
     })
 }
 
