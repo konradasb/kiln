@@ -83,6 +83,13 @@ const VSOCK_REGISTERS: &str = "/board/virtio/2/transport/device_registers";
 /// so Kiln ignores the registers in the state, and saves their initial values.
 const POWER_BUTTON: &str = "/board/power_button";
 
+/// The index register of the RTC of an x86-64 machine.
+const CLOCK_INDEX: &str = "/board/clock/index";
+
+/// The bits of the index register of the RTC. A restore clears the highest bit, like a write of the
+/// guest.
+const CLOCK_INDEX_BITS: u64 = 0x7f;
+
 /// The configuration space of the memory device, which is the last device. It describes the actual
 /// memory, and not the one in the state.
 const MEMORY_REGISTERS: &str = "/board/virtio/4/transport/device_registers";
@@ -155,6 +162,9 @@ fn restore(saved: &Saved, input: &Input) -> Result<(), String> {
         if let Some(value) = expected.pointer_mut(ignored) {
             *value = saved.state.pointer(ignored).unwrap().clone();
         }
+    }
+    if let Some(index) = expected.pointer_mut(CLOCK_INDEX) {
+        *index = (index.as_u64().unwrap() & CLOCK_INDEX_BITS).into();
     }
     for registers in DISK_REGISTERS {
         let actual = saved.state.pointer(registers).and_then(Value::as_str);
