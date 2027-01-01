@@ -38,8 +38,11 @@ struct Storage {
     path: PathBuf,
     /// Lets the storage respond to the end of files.
     release: Sender<()>,
-    /// The thread of the file system. It returns whether it has waited in vain for the release.
-    thread: JoinHandle<bool>,
+    /// Receives a message when the storage stops to respond.
+    blocked: Receiver<()>,
+    /// The thread of the file system, until its end. It returns whether it has waited in vain for
+    /// the release.
+    thread: Option<JoinHandle<bool>>,
 }
 
 impl Storage {
@@ -55,11 +58,13 @@ impl Storage {
         let data = CStr::from_bytes_with_nul(data.as_bytes()).unwrap();
         mount("kiln-test", &path, "fuse", MountFlags::empty(), data).unwrap();
         let (release, released) = channel();
-        let thread = thread::spawn(move || serve(&connection, &released));
+        let (is_blocked, blocked) = channel();
+        let thread = thread::spawn(move || serve(&connection, &released, &is_blocked));
         Self {
             path,
             release,
-            thread,
+            blocked,
+            thread: Some(thread),
         }
     }
 
@@ -69,9 +74,14 @@ impl Storage {
         options.read(true).write(true).open(&self.path).unwrap()
     }
 
+    /// Waits until the end of a file has blocked the storage. All other requests then wait too.
+    fn wait_until_blocked(&self) {
+        self.blocked.recv_timeout(LONG_PAUSE).unwrap();
+    }
+
     /// Lets the storage respond, and removes it once the server has closed its files. `file` is the
     /// file of the test. The server must not have waited for the storage before.
-    fn release_files_of(self, server: &mut Server, file: File) {
+    fn release_files_of(mut self, server: &mut Server, file: File) {
         self.release.send(()).unwrap();
         drop(file);
         let deadline = Instant::now() + LONG_PAUSE;
@@ -80,15 +90,26 @@ impl Storage {
             thread::sleep(Duration::from_millis(1));
             server.closing.update();
         }
-        unmount(&self.path, UnmountFlags::DETACH).unwrap();
-        fs::remove_file(&self.path).unwrap();
-        let was_in_vain = self.thread.join().unwrap();
+        let thread = self.thread.take().unwrap();
+        drop(self);
+        let was_in_vain = thread.join().unwrap();
         assert!(!was_in_vain, "the server has waited for the storage");
     }
 }
 
-/// Answers the requests of the kernel until the file system is unmounted and has no open file.
-fn serve(mut connection: &File, released: &Receiver<()>) -> bool {
+/// Without this, a failed test would never end: its process would wait for the storage that it has
+/// served itself.
+impl Drop for Storage {
+    fn drop(&mut self) {
+        // With `FORCE`, the kernel ends all requests.
+        let _ = unmount(&self.path, UnmountFlags::FORCE | UnmountFlags::DETACH);
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Answers the requests of the kernel until the end of the file system. Reports the first request
+/// that waits to `is_blocked`.
+fn serve(mut connection: &File, released: &Receiver<()>, is_blocked: &Sender<()>) -> bool {
     let mut is_released = false;
     let mut was_in_vain = false;
     let mut request = vec![0; 1 << 17];
@@ -112,6 +133,7 @@ fn serve(mut connection: &File, released: &Receiver<()>) -> bool {
             OPEN => (0, vec![0; 16]),
             FLUSH => {
                 if !is_released {
+                    let _ = is_blocked.send(());
                     was_in_vain |= released.recv_timeout(LONG_PAUSE).is_err();
                     is_released = true;
                 }
@@ -171,8 +193,10 @@ fn unresponsive_storage_in_invalid_messages_does_not_block_others() {
         let message = |message: Message, files: &[BorrowedFd<'_>]| {
             send_with_files(&client, &message.to_bytes(), files).unwrap();
         };
-        message(Message::Listener, &[file.as_fd()]);
         message(Message::Connection, &[file.as_fd()]);
+        receive_all(&mut server);
+        storage.wait_until_blocked();
+        message(Message::Listener, &[file.as_fd()]);
         message(Message::Connection, &[socket.as_fd(), file.as_fd()]);
         message(Message::Socket(name), &[file.as_fd(), file.as_fd()]);
         // The server does not accept this message from a VM without such devices.

@@ -154,9 +154,10 @@ pub(super) const CONTROL: &[c_long] = &[
 ];
 
 /// Additional system calls of a ring server. It receives the files of a disk, and creates an
-/// `io_uring` that can access only these. It closes the files through a ring of its own. It also
-/// connects to a disk server: it checks the type of the socket for the result, finds the other
-/// socket, connects, and sends the connection to the VM.
+/// `io_uring` that can access only these. It closes the files through a ring of its own. It checks
+/// a received listener with `statx`, which can avoid a wait for storage. It also connects to a disk
+/// server: it checks the type of the socket for the result, finds the other socket, connects, and
+/// sends the connection to the VM.
 pub(super) const RING_SERVER: &[c_long] = &[
     libc::SYS_fstat,
     libc::SYS_getsockopt,
@@ -166,6 +167,7 @@ pub(super) const RING_SERVER: &[c_long] = &[
     libc::SYS_recvmsg,
     libc::SYS_sendmsg,
     libc::SYS_sendto,
+    libc::SYS_statx,
 ];
 
 /// Additional system calls of a gateway. It accepts connections, opens a connection to the VM for

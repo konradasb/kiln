@@ -16,6 +16,7 @@ use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 
 use libc::{c_int, c_ulong, sock_fprog};
+use rustix::fs::{AtFlags, FileType, StatxFlags, statx};
 use seccompiler::BpfProgram;
 
 /// Receives the trapped system calls of all threads with a filter.
@@ -77,9 +78,25 @@ impl TrapListener {
         Ok(Self(unsafe { OwnedFd::from_raw_fd(listener) }))
     }
 
-    /// Returns whether the file is a listener. Another process may have sent a different file.
+    /// Returns whether the file is a listener. Another process may have sent a different file, and
+    /// its storage may not respond.
     #[must_use]
     pub fn is_genuine(&self) -> bool {
+        self.has_no_storage() && self.knows_its_requests()
+    }
+
+    /// Returns whether the kernel has created the file without a file system. Only such a file has
+    /// no type. Unlike `fstat`, the call never asks a FUSE or NFS server.
+    fn has_no_storage(&self) -> bool {
+        let without_wait = AtFlags::EMPTY_PATH | AtFlags::STATX_DONT_SYNC;
+        statx(&self.0, c"", without_wait, StatxFlags::TYPE).is_ok_and(|status| {
+            FileType::from_raw_mode(status.stx_mode.into()) == FileType::Unknown
+        })
+    }
+
+    /// Returns whether the file accepts a request for a listener. A file with storage would pass it
+    /// to its file system.
+    fn knows_its_requests(&self) -> bool {
         // The IDs of the kernel begin with a random number, so this one very likely has no call.
         let mut id = 0_u64;
         let checked = self.request_uninterrupted(libc::SECCOMP_IOCTL_NOTIF_ID_VALID, &raw mut id);
