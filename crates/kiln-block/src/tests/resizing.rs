@@ -300,6 +300,16 @@ fn the_driver_is_notified_once_for_each_size() {
 }
 
 #[test]
+fn a_former_driver_is_not_notified() {
+    let image = Image::new();
+    let guest = image.start(ImageAccess::ReadWrite, FEATURE_FLUSH);
+    drop(guest.stop());
+    guest.device.forget_driver();
+    resize(&guest, 512).unwrap();
+    assert_eq!(guest.configuration_generation(), 0);
+}
+
+#[test]
 fn a_driver_is_notified_of_a_size_that_changed_before_its_activation() {
     let image = Image::new();
     let worker = Arc::new(Worker::start("test").unwrap());

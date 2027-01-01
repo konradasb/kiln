@@ -19,6 +19,7 @@ use super::*;
 #[cfg(target_os = "linux")]
 mod attached_files;
 mod clearing;
+mod configuration;
 #[cfg(target_os = "linux")]
 mod direct_io;
 #[cfg(target_os = "linux")]
@@ -315,21 +316,6 @@ fn completed_requests_are_counted() {
         throttled: Duration::ZERO,
     };
     assert_eq!(guest.device.activity(), expected);
-}
-
-#[test]
-fn the_guest_reads_the_configuration_and_the_serial_number() {
-    let image = Image::new();
-    let mut guest = image.start(ImageAccess::ReadOnly, FEATURE_FLUSH);
-    let mut configuration = [0; 16];
-    guest.device.read_configuration(0, &mut configuration);
-    assert_eq!(configuration[..8], 256_u64.to_le_bytes());
-    assert_eq!(configuration[12..], 254_u32.to_le_bytes());
-    guest.write(DATA + 0x1000, &[0xff; 24]);
-    assert_eq!(ask(&mut guest, READ_ID, 0, 0, 24), (DONE, 21));
-    let expected = [&b"disk0"[..], &[0; 15], &[0xff; 4]].concat();
-    assert_eq!(guest.read(DATA + 0x1000, 24), expected);
-    assert_eq!(ask(&mut guest, READ_ID, 0, 0, 2), (DONE, 3));
 }
 
 #[test]

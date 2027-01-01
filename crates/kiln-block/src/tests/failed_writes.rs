@@ -2,6 +2,7 @@
 
 use std::os::fd::AsRawFd;
 
+use kiln_overlay::{CommitOutcome, Step, StepOutcome};
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 
 use super::overlays::{read_all, write};
@@ -83,6 +84,27 @@ fn a_flush_fails_if_the_map_cannot_be_written() {
         overlaid.guest.resume(queues);
         assert_eq!(ask(&mut overlaid.guest, READ, 1, 0, 512), (DONE, 513));
     }
+}
+
+#[test]
+fn a_failed_sync_is_known_when_the_device_is_at_rest() {
+    let mut overlaid = OverlaidGuest::start(IoMethod::IoUring);
+    write(&mut overlaid.guest, 1, 0xaa);
+    let _queues = overlaid.guest.stop();
+    let device = &overlaid.guest.device;
+    device.check_syncs().unwrap();
+    let failed = device
+        .storage()
+        .disk
+        .overlay()
+        .unwrap()
+        .with_state(|overlay| {
+            overlay.begin_commit().unwrap();
+            assert!(matches!(overlay.next_step(), Some(Step::Sync)));
+            overlay.end_step(StepOutcome::Failed)
+        });
+    assert_eq!(failed.unwrap(), Some(CommitOutcome::Failed));
+    device.check_syncs().unwrap_err();
 }
 
 #[test]

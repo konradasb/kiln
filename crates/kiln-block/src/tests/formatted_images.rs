@@ -271,6 +271,29 @@ fn a_backing_file_must_be_named_and_unused() {
 }
 
 #[test]
+fn only_a_raw_disk_has_a_suggested_format() {
+    let image = Qcow2::new(IoMethod::IoUring);
+    assert_eq!(image.open().unwrap().format_suggested_by_content(), None);
+    let raw = Disk::open(&image.path(), ImageAccess::ReadOnly, "disk0").unwrap();
+    assert_eq!(raw.format_suggested_by_content(), Some(ImageFormat::Qcow2));
+    let raw = image.0.open(ImageAccess::ReadOnly).unwrap();
+    assert_eq!(raw.format_suggested_by_content(), None);
+}
+
+/// The worker must decode compressed clusters itself, whatever serves the other requests.
+#[cfg(target_os = "linux")]
+#[test]
+fn compressed_clusters_affect_the_method_of_a_disk() {
+    let image = Qcow2::new(IoMethod::IoUring);
+    let method = |disk: &Disk| IoMethod::of_disk(disk, &rings());
+    let raw = image.0.open(ImageAccess::ReadOnly).unwrap();
+    assert_eq!(method(&raw), IoMethod::IoUring);
+    drop(raw);
+    let formatted = image.open().unwrap();
+    assert_eq!(method(&formatted), IoMethod::SynchronousWrites);
+}
+
+#[test]
 fn an_image_is_converted_to_a_raw_file() {
     let image = Qcow2::new(IoMethod::IoUring);
     let raw = image.0.0.with_extension("raw");
