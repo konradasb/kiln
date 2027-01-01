@@ -245,7 +245,8 @@ If the gateway cannot reach a VM, it can answer with any error status. Without a
 - With TLS 1.3, a client whose certificate is refused learns that from the response to its first
   request, and not when it connects.
 - A client has ten seconds to present its certificate. Up to 48 clients can be connected at once,
-  and those that have not yet presented a certificate are dropped to make room for others.
+  and those that have not yet presented a certificate, or that have accepted no data for ten seconds,
+  are dropped to make room for others.
 - Certificate revocation lists are not supported. Issue short-lived certificates, or create a new
   CA.
 - Connections have forward secrecy: an attacker who records a connection and later steals a key

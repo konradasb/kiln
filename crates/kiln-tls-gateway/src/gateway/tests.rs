@@ -239,6 +239,31 @@ fn known_clients_keep_their_places() {
 }
 
 #[test]
+fn a_client_that_reads_nothing_can_be_replaced() {
+    let stall_timeout = Duration::from_millis(300);
+    let fixture = Fixture::with(|gateway| gateway.stall_timeout = stall_timeout);
+    let connect = |_| {
+        let mut client = fixture.client();
+        client.write_all(b"1").unwrap();
+        (client, fixture.accept())
+    };
+    let mut pairs: Vec<_> = (0..MAX_CONNECTIONS).map(connect).collect();
+    let (_, stalled) = &mut pairs[1];
+    say_all_that_fits(stalled);
+    let mut next = fixture.client();
+    next.write_all(b"2").unwrap();
+    assert_eq!(read_exactly(&mut fixture.accept(), 1), b"2");
+    // The other clients are still connected.
+    pairs.remove(1);
+    for (client, vm) in &mut pairs {
+        vm.write_all(b"3").unwrap();
+        assert_eq!(read_exactly(client, 1), b"3");
+    }
+    drop(pairs);
+    fixture.finish();
+}
+
+#[test]
 fn an_unreachable_client_is_detected() {
     let fixture = Fixture::with(|gateway| {
         // The connections inherit the option.

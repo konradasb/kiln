@@ -69,7 +69,7 @@ connection. Each client may move 16 pieces of 16 KiB before the next client gets
 | The address is in use, or is not an address of the host | `GatewayError::NotListening` |
 | A certificate or key is unusable | `GatewayError::Credentials` |
 | A client has no valid certificate | The connection is closed with a TLS alert, and a warning is logged |
-| 48 clients are connected | The oldest client without a verified certificate, or with all data of a closed connection, is dropped; if there is none, new clients wait |
+| 48 clients are connected | A new client replaces the oldest one without a verified certificate or with all data of a closed connection, or else the oldest one that has accepted no data for 10 s; if there is none, new clients wait |
 | The process has too many open files | All connections are closed, and clients can connect again |
 | The VM closes a connection before it has read all data | The client still receives the last response, and the gateway discards the unread data |
 | A client still sends when the VM closes the connection | The gateway sends the last response, and discards data from the client until the client closes the connection, for at most 2 s |

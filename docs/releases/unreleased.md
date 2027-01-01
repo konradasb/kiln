@@ -1214,3 +1214,6 @@ the release page on GitHub shows this text.
   VM. See [requests](https://github.com/konradasb/kiln/blob/main/docs/api.md#requests).
 - A client of the API that sends a request with a body of more than 1 MiB can read the error. Before,
   the process closed the connection while the client was still sending.
+- A client of `kiln expose` that accepts no data for 10 s no longer prevents new clients from
+  connecting if there are 48 clients. See [limits of remote
+  access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#limits).

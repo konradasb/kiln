@@ -36,6 +36,8 @@ pub(crate) struct Connection {
     for_vm: Vec<u8>,
     /// Whether the client can send more data.
     input: Input,
+    /// The time since which the client has accepted no data, if data is waiting for it.
+    stalled_since: Option<Instant>,
 }
 
 /// The state of the connection to the VM.
@@ -97,6 +99,7 @@ impl Connection {
             vm: VmSide::Closed(deadline),
             for_vm: Vec::new(),
             input: Input::Open,
+            stalled_since: None,
         })
     }
 
@@ -111,6 +114,11 @@ impl Connection {
     /// Returns whether the handshake is incomplete.
     pub(crate) fn is_unverified(&self) -> bool {
         matches!(self.vm, VmSide::Closed(_))
+    }
+
+    /// Returns the time since which the client has accepted no data, if data is waiting for it.
+    pub(crate) fn stalled_since(&self) -> Option<Instant> {
+        self.stalled_since
     }
 
     /// Returns the sockets to poll, and the events. The socket of the client is always included,
@@ -316,8 +324,14 @@ impl Connection {
             return Ok(Progress::None);
         }
         match self.tls.write_tls(&mut self.client) {
-            Ok(_) => Ok(Progress::Made),
-            Err(error) if is_temporary(&error) => Ok(Progress::None),
+            Ok(_) => {
+                self.stalled_since = None;
+                Ok(Progress::Made)
+            }
+            Err(error) if is_temporary(&error) => {
+                self.stalled_since.get_or_insert_with(Instant::now);
+                Ok(Progress::None)
+            }
             Err(error) => Err(error),
         }
     }

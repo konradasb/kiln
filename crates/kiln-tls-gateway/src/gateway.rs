@@ -26,6 +26,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The time that clients have to receive the last data after the VM process has exited.
 const FAREWELL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The time after which a new client can replace one that accepts no data.
+const STALL_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The delay before another attempt to accept clients or to connect to the VM, if the host lacks
 /// resources for a connection. The listening socket remains ready in the meantime.
 const RETRY_PAUSE: Duration = Duration::from_millis(100);
@@ -45,6 +48,8 @@ pub struct Gateway {
     handshake_timeout: Duration,
     /// The time that clients have to receive the last data of the VM.
     farewell_timeout: Duration,
+    /// The time after which a new client can replace one that accepts no data.
+    stall_timeout: Duration,
     /// The clients, the oldest first.
     connections: Vec<Connection>,
     /// The time of the next attempt to accept clients, if the last one has failed.
@@ -132,6 +137,7 @@ impl Gateway {
             vm: VmProcess::Present(watch),
             handshake_timeout: HANDSHAKE_TIMEOUT,
             farewell_timeout: FAREWELL_TIMEOUT,
+            stall_timeout: STALL_TIMEOUT,
             connections: Vec::new(),
             next_attempt: None,
         })
@@ -170,7 +176,7 @@ impl Gateway {
             VmProcess::Present(_) => self.next_attempt,
             VmProcess::Unknown(time) | VmProcess::Gone(time) => Some(time),
         };
-        let next = deadlines.chain(next).min()?;
+        let next = deadlines.chain(next).chain(self.next_room()).min()?;
         Some(next.saturating_duration_since(Instant::now()))
     }
 
@@ -235,11 +241,31 @@ impl Gateway {
         self.connections.len() < MAX_CONNECTIONS || self.oldest_replaceable().is_some()
     }
 
+    /// Returns the time at which a new client can replace one that accepts no data, if there is no
+    /// room before.
+    fn next_room(&self) -> Option<Instant> {
+        if self.has_room() {
+            return None;
+        }
+        let stalled = self
+            .connections
+            .iter()
+            .filter_map(Connection::stalled_since);
+        stalled.min()?.checked_add(self.stall_timeout)
+    }
+
     /// Returns the index of the oldest connection that a new client can replace: its handshake is
-    /// incomplete, or the client has all data of the VM.
+    /// incomplete, or the client has all data of the VM. If there is none, returns that of the
+    /// oldest client that has accepted no data for some time.
     fn oldest_replaceable(&self) -> Option<usize> {
+        let has_deadline = |connection: &Connection| connection.deadline().is_some();
+        let has_stalled = |connection: &Connection| {
+            let since = connection.stalled_since();
+            since.is_some_and(|since| since.elapsed() >= self.stall_timeout)
+        };
         let mut connections = self.connections.iter();
-        connections.position(|connection| connection.deadline().is_some())
+        let oldest = connections.position(has_deadline);
+        oldest.or_else(|| self.connections.iter().position(has_stalled))
     }
 
     /// Accepts new clients while there is room.
