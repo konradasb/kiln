@@ -33,6 +33,7 @@ mod guest_clock;
 mod host_restarts;
 mod images;
 mod interruptions;
+mod killed_commands;
 mod many_clients;
 mod memory_server;
 mod metrics;

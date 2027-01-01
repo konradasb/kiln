@@ -346,7 +346,10 @@ pub(crate) mod tests {
             memory: None,
             cpu: None,
             deadline: None,
-            process: HostProcess { id: 1 },
+            // No system has a process with this ID.
+            process: HostProcess {
+                id: i32::MAX.unsigned_abs(),
+            },
             addresses: BTreeMap::new(),
             disks: BTreeMap::new(),
             lost_writes: BTreeMap::new(),

@@ -21,7 +21,7 @@ const GREET: &str = "busybox nc -lk -p 7000 -e busybox echo HELLO & echo READY; 
 
 /// A guest script that prints the contents of the second disk, and then writes a counter to it with
 /// direct I/O.
-const COUNT_ON_DISK: &str = "busybox mount -t devtmpfs none /dev; \
+pub(crate) const COUNT_ON_DISK: &str = "busybox mount -t devtmpfs none /dev; \
      echo FOUND $(busybox head -n 1 /dev/vdb | busybox tr -d '\\000'); i=0; while true; do \
      echo $i | busybox dd of=/dev/vdb bs=512 conv=sync oflag=direct 2>/dev/null; \
      echo COUNT $(busybox head -n 1 /dev/vdb); i=$((i + 1)); busybox usleep 5000; done";
