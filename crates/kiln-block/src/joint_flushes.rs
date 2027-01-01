@@ -12,13 +12,12 @@
 //! A queue without flushes takes no lock.
 
 use std::mem;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-
-use kiln_event::Event;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 
 use crate::durable_requests::DurableRequests;
 use crate::request::{Request, Status};
+use crate::synchronization::{AtomicU64, Event, Mutex, MutexGuard};
 
 /// The flushes of all queues of a disk. It outlives a session, because flushes that were submitted
 /// before a failure can stay in a queue during a stop of the device.

@@ -119,11 +119,7 @@ impl ServedQueue {
                 return Ok(Progress::Paused(time));
             }
             let Some(chain) = self.active.queue.pop()? else {
-                if let Some(failures) = failures
-                    && (number == 0 || !is_write_through)
-                {
-                    self.flushes.pass_failures(failures);
-                }
+                self.end_failures(failures, number > 0, is_write_through);
                 return Ok(Progress::Waiting);
             };
             if number == 0 {

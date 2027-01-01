@@ -329,6 +329,7 @@ failed sync of the snapshot is recorded, and the flush reports it. The settler u
 | `configuration.rs` | The features and the configuration registers |
 | `task.rs`, `task/served_queue.rs`, `task/queue_sources.rs` | The task that serves a queue, the queue with its requests in flight, and the events that wake up the task |
 | `joint_flushes.rs`, `task/flushes.rs`, `durable_requests.rs` | The joint syncs of a raw disk, their use by a queue, and the requests that wait for a sync or a commit |
+| `synchronization.rs` | The primitives for shared state, which the concurrency models replace |
 | `fetching.rs` | Reads that wait for a disk server |
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |
@@ -371,6 +372,17 @@ with io_uring. Tests with real guests are in `crates/kiln-vmm/tests/linux_guests
 `block` and `direct_block` send arbitrary requests to a disk with and without the page cache.
 `cargo xtask prove` proves with Kani that no request leaves its disk, and that each operation of the
 kernel is within the data of its file, also after a partial transfer.
+
+The models in `tests/joint_flushes_model` run the code of the joint flushes for up to three queues
+with [loom](https://github.com/tokio-rs/loom), also on a Mac. Loom tries every order of the accesses
+to shared state with at most three preemptions, or two with three queues. No flush from before a
+failure succeeds, and no queue waits forever, also if the queue with the sync violates the protocol,
+after a stop, and with a new driver. The models also show that they find a missing wakeup, a weaker
+memory ordering, and answers that the driver receives too late.
+
+```bash
+RUSTFLAGS="--cfg loom" cargo test -p kiln-block --test joint_flushes_model
+```
 
 **Decisions.** [0014](../../docs/decisions/0014-raw-disks.md) raw disks,
 [0062](../../docs/decisions/0062-overlays-for-disks.md) overlays,

@@ -21,6 +21,23 @@ impl ServedQueue {
         (!is_write_through || self.ring.is_idle()).then_some(failures)
     }
 
+    /// Records that the queue is empty, so these failures no longer affect its flushes. `failures`
+    /// is the result of [`Self::passable_failures`] before the task took requests from the queue,
+    /// and `has_taken` is whether it took any.
+    pub(super) fn end_failures(
+        &self,
+        failures: Option<u64>,
+        has_taken: bool,
+        is_write_through: bool,
+    ) {
+        // The durable writes among the taken requests may still be in flight.
+        if let Some(failures) = failures
+            && !(has_taken && is_write_through)
+        {
+            self.flushes.pass_failures(failures);
+        }
+    }
+
     /// Completes a request as soon as all earlier writes are durable.
     pub(super) fn wait_until_durable(&mut self, request: Request) -> Result<(), QueueError> {
         let (answerable, status) = match &mut self.overlaid {

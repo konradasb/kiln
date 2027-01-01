@@ -51,6 +51,7 @@ mod slow_writes;
 mod socket_types;
 mod spare_queues;
 mod storage;
+mod synchronization;
 mod system_calls;
 mod task;
 

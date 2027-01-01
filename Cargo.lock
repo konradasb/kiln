@@ -667,6 +667,7 @@ dependencies = [
  "kiln-virtio",
  "libc",
  "log",
+ "loom",
  "proptest",
  "rustix",
  "serde",
