@@ -103,6 +103,10 @@ fn build_kernel(architecture: Architecture, root: &Path, guest: &Path) -> Result
     process::run(
         Command::new("docker")
             .args(["run", "--rm", "--env", "DOWNLOADS=/out"])
+            // Otherwise, the kernel contains the time of the build and the ID of the container, so
+            // two builds differ.
+            .args(["--env", "KBUILD_BUILD_TIMESTAMP=1970-01-01"])
+            .args(["--env", "KBUILD_BUILD_USER=kiln", "--env", "KBUILD_BUILD_HOST=kiln"])
             .args([
                 "--volume",
                 &format!("{}:/kernel:ro", root.join("guest/kernel").display()),
