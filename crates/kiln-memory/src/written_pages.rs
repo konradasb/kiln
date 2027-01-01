@@ -3,9 +3,11 @@
 //! The dirty log of KVM contains the pages that the guest has written, but not those that Kiln has
 //! written for its devices. An incremental snapshot or a migration needs both.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 
 use kiln_units::ByteSize;
+
+use crate::synchronization::AtomicU64;
 
 /// The page size of the record, which is that of KVM's dirty log.
 pub(crate) const PAGE: ByteSize = ByteSize::from_kib(4);
@@ -61,6 +63,7 @@ impl WrittenPages {
 }
 
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use super::*;
 

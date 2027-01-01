@@ -13,6 +13,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod synced_file;
+mod synchronization;
 
 #[cfg(target_os = "linux")]
 use linux as system;

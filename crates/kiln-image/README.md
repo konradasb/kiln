@@ -61,7 +61,15 @@ but not those of its pmem devices.
 |---|---|
 | `image.rs` | `Image`, its access and its size |
 | `claims.rs` | locks, claims and the wait for them |
+| `synced_file.rs` | the descriptor for the syncs of the VMM, and their errors |
+| `synchronization.rs` | the primitives for shared state, which the concurrency models replace |
 | `error.rs` | the errors |
 
 **Tests.** `cargo test -p kiln-image`. The tests of block devices are in
-`crates/kiln-vmm/tests`, because they require privileges.
+`crates/kiln-vmm/tests`, because they require privileges. `tests/synced_file_model.rs` checks with
+[loom](https://github.com/tokio-rs/loom) that a write error reaches both the guest and the VMM,
+whichever of them executes the sync that reports it:
+
+```bash
+RUSTFLAGS="--cfg loom" cargo test -p kiln-image --test synced_file_model
+```

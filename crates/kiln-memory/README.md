@@ -230,6 +230,7 @@ memory copy.
 | `address_range.rs` | the location of guest memory in the VM process |
 | `device_memory.rs` | the mapping of registers of a passed-through device |
 | `written_pages.rs` | the record of Kiln's writes |
+| `synchronization.rs` | the primitives for shared state, which the concurrency models replace |
 | `shared_write_log.rs` | the log for the writes of other processes, such as vhost-user back ends |
 | `page_use.rs`, `present_pages.rs` | queries of the page table |
 | `mapping/reclaim.rs` | the return of unused pages to the host |
@@ -245,12 +246,15 @@ memory copy.
 cargo test -p kiln-memory     # on Linux or macOS
 cargo xtask test          # also the tests that require privileges
 cargo xtask prove
+RUSTFLAGS="--cfg loom" cargo test -p kiln-memory --test written_pages_model
 ```
 
 - A property test compares random accesses with the same accesses to an array.
 - Tests truncate a mapped file, and check that the loss is reported and the process survives.
 - The copy functions have tests that can run under Miri, which detects undefined behaviour. One of
   them copies the same bytes in three threads at once.
+- `tests/written_pages_model.rs` checks with [loom](https://github.com/tokio-rs/loom) that a live
+  snapshot copies each page again that a device has written during the copy.
 - The fuzz targets of the devices cover access with invalid addresses.
 - The modules `proofs` prove with Kani that a range for a system call is entirely in one region, for
   every layout of three regions and every address. Further proofs cover copies of up to 16 bytes,

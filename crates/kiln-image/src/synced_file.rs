@@ -8,9 +8,11 @@
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 use thiserror::Error;
+
+use crate::synchronization::{AtomicBool, AtomicUsize};
 
 /// The file of a writable image for syncs by the VMM.
 #[derive(Debug)]

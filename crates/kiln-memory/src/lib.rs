@@ -35,6 +35,7 @@ mod page_use;
 mod plugged_blocks;
 mod present_pages;
 mod shared_write_log;
+mod synchronization;
 #[cfg(target_os = "linux")]
 mod withheld_memory;
 mod written_pages;
