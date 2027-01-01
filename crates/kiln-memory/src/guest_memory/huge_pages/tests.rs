@@ -78,18 +78,22 @@ fn a_page_is_repaired_once_no_child_shares_it() {
     memory.write(word, &1_u32).unwrap();
     assert_eq!(memory.repair_huge_page(START), Repair::NotNeeded);
 
-    let child = WaitingChild::new();
-    assert_eq!(
-        memory.repair_huge_page(START),
-        Repair::NotYet,
-        "still whole, but shared"
-    );
-    memory.write(word, &2_u32).unwrap();
-    assert_eq!(memory.huge_pages().len(), 3);
-    assert_eq!(memory.repair_huge_page(START), Repair::NotYet);
-    drop(child);
-
-    assert_eq!(memory.repair_huge_page(START), Repair::Done);
+    // The kernel thread `khugepaged` can repair the page first, as soon as the child has ended.
+    let repairs = iter::repeat_with(|| {
+        let child = WaitingChild::new();
+        assert_eq!(
+            memory.repair_huge_page(START),
+            Repair::NotYet,
+            "still whole, but shared"
+        );
+        memory.write(word, &2_u32).unwrap();
+        assert_eq!(memory.huge_pages().len(), 3);
+        assert_eq!(memory.repair_huge_page(START), Repair::NotYet);
+        drop(child);
+        memory.repair_huge_page(START)
+    });
+    let repair = repairs.take(10).find(|repair| *repair != Repair::NotNeeded);
+    assert_eq!(repair, Some(Repair::Done));
     assert_eq!(memory.huge_pages().len(), 4);
     assert_eq!(memory.read::<u32>(word).unwrap(), 2);
     assert_eq!(memory.repair_huge_page(START), Repair::NotNeeded);
