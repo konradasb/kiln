@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::env::consts::ARCH;
+use std::fmt::Write;
 use std::fs::File;
 use std::io;
 use std::ops::Range;
@@ -206,14 +207,23 @@ impl ArrivedVm {
         &self.vm
     }
 
-    /// Gives the VM back to the source, because it cannot run here.
+    /// Gives the VM back to the source, because it cannot run here. The source continues at once,
+    /// so the caller must have removed all records of the VM.
     pub fn refuse(self, code: &str, detail: &str) {
         // The disk images must be unlocked before the source continues.
         drop(self.vm);
-        drop(self.overlays);
+        let mut detail = detail.to_owned();
+        // A confined thread cannot remove the files. Another attempt would fail because of them.
+        for path in self.overlays.remove() {
+            let _ = write!(
+                detail,
+                ". Delete the overlay {}, which remains at the destination, before another attempt",
+                path.display()
+            );
+        }
         self.connection.refuse(Refusal {
             code: code.to_owned(),
-            detail: detail.to_owned(),
+            detail,
         });
     }
 
@@ -227,8 +237,8 @@ impl ArrivedVm {
     ///
     /// # Errors
     ///
-    /// Fails if the guest cannot run. It then continues on the source.
-    pub fn go_on(self) -> Result<Vm, ActionError> {
+    /// Fails if the guest cannot run. The caller must then [refuse](Self::refuse) the returned VM.
+    pub fn go_on(self) -> Result<Vm, (Box<Self>, ActionError)> {
         let Self {
             mut vm,
             overlays,
@@ -242,8 +252,7 @@ impl ArrivedVm {
                 overlays,
                 connection,
             };
-            arrived.refuse(&error.code().to_string(), &error.to_string());
-            return Err(error);
+            return Err((Box::new(arrived), error));
         }
         overlays.keep();
         vm.announce_networks();

@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::ops::Range;
+use std::path::PathBuf;
 
 use kiln_block::ReceivedOverlayFile;
 use kiln_migration::MigrationError;
@@ -91,6 +92,18 @@ impl ReceivedOverlays {
         for overlay in self.0 {
             overlay.file.keep();
         }
+    }
+
+    /// Removes the files, because the VM continues at the source. Returns the paths of those that
+    /// remain.
+    pub(super) fn remove(self) -> Vec<PathBuf> {
+        let remaining = self.0.into_iter().filter_map(|overlay| {
+            let path = overlay.file.path().to_owned();
+            let error = overlay.file.remove().err()?;
+            log::warn!("cannot remove the overlay {}: {error}", path.display());
+            Some(path)
+        });
+        remaining.collect()
     }
 
     /// Changes one of the files. The source has chosen `disk`.

@@ -1,8 +1,9 @@
 //! `kiln migrate` between two processes, whose threads are confined.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixListener;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
@@ -158,6 +159,55 @@ fn a_vm_arrives_as_a_background_vm() {
     user.kiln(&["rm", "--force", "moved"]);
     user.expect_no_vms();
     assert!(!socket.parent().unwrap().exists());
+}
+
+/// Connects the client of `listener` to the process at `destination`. Returns whether one of the
+/// `records` still existed when the process refused the VM.
+fn relay_refusal(listener: &UnixListener, destination: &Path, records: &[PathBuf]) -> Option<bool> {
+    let (source, _) = listener.accept().unwrap();
+    let destination = UnixStream::connect(destination).unwrap();
+    let (mut requests, mut received) = (
+        source.try_clone().unwrap(),
+        destination.try_clone().unwrap(),
+    );
+    thread::spawn(move || io::copy(&mut requests, &mut received));
+    let mut had_record = None;
+    for reply in BufReader::new(LimitedReader::new(destination)).split(b'\n') {
+        let mut reply = reply.unwrap();
+        if reply.starts_with(b"{\"failed\"") {
+            had_record = Some(records.iter().any(|record| record.exists()));
+        }
+        reply.push(b'\n');
+        (&source).write_all(&reply).unwrap();
+    }
+    source.shutdown(Shutdown::Both).unwrap();
+    had_record
+}
+
+/// The guest continues at the source after the refusal. If the process at the destination is killed
+/// then, nothing may start a second copy of the guest.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_refused_vm_has_no_record_at_the_destination() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    let destination = wait_for_vm(&user, "moved");
+    let records = ["kiln/moved/vm.json", "images/vms/moved/vm.json"];
+    let records = records.map(|record| user.directory.join(record));
+    let socket = user.directory.join("relay");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let relay = thread::spawn(move || relay_refusal(&listener, &destination, &records));
+    // The deadline passes before the guest resumes, but after the VM was recorded.
+    let deadline = r#"--set=lifecycle.deadline={"after_ms":1,"action":"pause"}"#;
+    let to = socket.to_str().unwrap();
+    user.expect_failure(&["migrate", deadline, "web", to], 1, "KILN-E0316");
+    assert_eq!(result_of("the refusal", relay), Some(false));
+    assert_eq!(user.inspect("web")["state"], "running");
+    let reserved = user.directory.join("kiln/moved");
+    wait_until("the end of the destination", || !reserved.exists());
+    assert_eq!(user.list(), [("web".to_owned(), "running".to_owned())]);
+    user.kiln(&["rm", "--force", "web"]);
+    user.expect_no_vms();
 }
 
 #[test]

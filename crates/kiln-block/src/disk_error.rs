@@ -76,7 +76,11 @@ pub enum DiskError {
     #[error("the overlay of a restored disk must be new or empty")]
     OverlayNotNew,
     /// A migration would replace an existing file with the overlay.
-    #[error("the overlay {} already exists, and a migration does not replace it", .0.display())]
+    #[error(
+        "the overlay {} already exists, and a migration does not replace it. Delete the file if an \
+         earlier migration was interrupted, or select another path for the overlay",
+        .0.display()
+    )]
     OverlayExists(PathBuf),
     /// A migration needs the path of the overlay to create the file.
     #[error("a migration can copy an overlay only to a path, and not to an open file")]

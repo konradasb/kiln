@@ -1229,6 +1229,9 @@ the release page on GitHub shows this text.
   [KILN-E0522](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0522) and names the
   next steps, because the guest may run at the destination. Previously, it reported only a lost
   connection.
+- A destination that refuses a VM during the handover removes its records of the VM first. Before, it
+  listed a stopped copy of the VM if it was killed at this moment. The error also names a copied
+  overlay that the destination could not remove.
 - In a shared image store, a VM that arrives no longer replaces the record of another VM that has
   arrived under the same name and whose source still exists. The other VM was missing after a restart
   of its host.

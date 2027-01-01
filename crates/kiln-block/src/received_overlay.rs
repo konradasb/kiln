@@ -28,8 +28,8 @@ const SYNC_INTERVAL: u64 = 32 << 20;
 /// The size of the buffer of zeros for a file system without holes.
 const ZEROS: usize = 16 << 10;
 
-/// A new overlay whose content comes from another host. A drop removes the file, unless
-/// [`Self::keep`] was called.
+/// A new overlay whose content comes from another host. A drop removes the file like
+/// [`Self::remove`], unless [`Self::keep`] was called.
 #[derive(Debug)]
 pub struct ReceivedOverlayFile {
     /// The path.
@@ -151,6 +151,31 @@ impl ReceivedOverlayFile {
         self.is_kept = true;
     }
 
+    /// Removes the file, because the VM continues on the other host and the content is outdated
+    /// from now on. If this is not possible, no VM can use the file, unless one does already.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file remains.
+    pub fn remove(mut self) -> io::Result<()> {
+        self.is_kept = true;
+        self.discard()
+    }
+
+    /// Implements [`Self::remove`].
+    fn discard(&self) -> io::Result<()> {
+        // Without the lock, another VM uses the file. This does not wait, because a confined thread
+        // may not sleep.
+        lock(&self.file, ImageAccess::ReadWrite).map_err(io::Error::other)?;
+        // A confined thread may not remove the file, but it can make it unusable.
+        fs::remove_file(&self.path).inspect_err(|_| {
+            if let Err(error) = self.overlay.revoke(&self.file) {
+                let path = self.path.display();
+                log::warn!("a VM could use the outdated overlay {path}: {error}");
+            }
+        })
+    }
+
     /// Returns the position of sectors in the file.
     fn position_of(&self, sectors: &Range<u64>) -> io::Result<u64> {
         if sectors.start >= sectors.end || sectors.end > self.overlay.sector_count() {
@@ -171,24 +196,13 @@ impl ReceivedOverlayFile {
     }
 }
 
-/// The VM continues on the other host, so the content is outdated from now on.
 impl Drop for ReceivedOverlayFile {
     fn drop(&mut self) {
-        if self.is_kept {
-            return;
-        }
-        let path = self.path.display();
-        // Without the lock, another VM uses the file. This does not wait, because a confined thread
-        // may not sleep.
-        if let Err(error) = lock(&self.file, ImageAccess::ReadWrite) {
-            log::warn!("cannot remove the overlay {path}: {error}");
-        } else if let Err(error) = fs::remove_file(&self.path) {
-            // A confined thread may not remove the file, but it can make it unusable.
-            let revoked = self.overlay.revoke(&self.file);
+        if !self.is_kept
+            && let Err(error) = self.discard()
+        {
+            let path = self.path.display();
             log::warn!("cannot remove the overlay {path} of the failed migration: {error}");
-            if let Err(error) = revoked {
-                log::warn!("a VM could use the outdated overlay {path}: {error}");
-            }
         }
     }
 }

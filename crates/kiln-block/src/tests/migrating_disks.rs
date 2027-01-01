@@ -271,9 +271,27 @@ fn an_overlay_in_use_is_not_removed() {
     let mut received = migration.receive().unwrap();
     received.complete().unwrap();
     let other = migration.open_copy().unwrap();
-    drop(received);
+    received.remove().unwrap_err();
     assert!(migration.copy().exists());
     drop(other);
+    // The other VM can use the file again.
+    migration.open_copy().unwrap();
+}
+
+#[test]
+fn an_overlay_that_cannot_be_removed_is_unusable_and_reported() {
+    let migration = Migration::new();
+    let mut received = migration.receive().unwrap();
+    received.complete().unwrap();
+    // A directory in place of the file causes an error for every user, as the confinement of the
+    // thread does.
+    let (copy, moved) = (migration.copy(), migration.copy().with_extension("moved"));
+    fs::rename(&copy, &moved).unwrap();
+    fs::create_dir(&copy).unwrap();
+    received.remove().unwrap_err();
+    fs::remove_dir(&copy).unwrap();
+    fs::rename(&moved, &copy).unwrap();
+    migration.open_copy().unwrap_err();
 }
 
 #[test]

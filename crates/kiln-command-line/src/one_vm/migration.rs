@@ -127,8 +127,9 @@ fn arrive(
 }
 
 /// Prepares the VM to run, records it, confines this thread, and takes the VM over from the source.
-/// After a failure, the reserved directory and the record on the disk are removed. The VM continues
-/// on the source, and must not start here after a restart of the host.
+/// After a failure, the VM continues on the source, and must not start here after a restart of the
+/// host. Its records are therefore removed before the source learns of the failure, and the
+/// reserved directory afterwards.
 fn take_over(
     mut arrived: ArrivedVm,
     mut own_paths: OwnPaths,
@@ -148,21 +149,26 @@ fn take_over(
         own_paths.files.extend(record);
         confine_control_thread(&own_paths, arrived.vm())
     });
-    let taken_over = match confined {
-        Ok(()) => arrived.go_on().map_err(Failure::from),
-        Err(failure) => {
-            arrived.refuse(&failure.code.to_string(), &failure.detail);
-            Err(failure)
-        }
-    };
-    if taken_over.is_ok() {
-        reserved.map(Claim::keep);
-    } else {
-        for record in own_paths.files.iter().skip(own_files) {
-            if let Err(error) = fs::remove_file(record) {
-                log::warn!("cannot remove {}: {error}", record.display());
+    let (arrived, failure) = match confined {
+        Ok(()) => match arrived.go_on() {
+            Ok(vm) => {
+                reserved.map(Claim::keep);
+                return Ok(vm);
             }
+            Err((arrived, error)) => (*arrived, Failure::from(error)),
+        },
+        Err(failure) => (arrived, failure),
+    };
+    for record in own_paths.files.iter().skip(own_files) {
+        if let Err(error) = fs::remove_file(record) {
+            log::warn!("cannot remove {}: {error}", record.display());
         }
     }
-    taken_over
+    if let Some(claim) = &reserved
+        && let Err(failure) = claim.directory().unlist(claim.lock())
+    {
+        log::warn!("{}", failure.detail);
+    }
+    arrived.refuse(&failure.code.to_string(), &failure.detail);
+    Err(failure)
 }
