@@ -2,6 +2,7 @@
 
 use kiln_cpu_profile::{ArmIdRegister, arm_address_bits};
 use kiln_hypervisor::{HypervisorError, RegisterId, Vcpu, VcpuState};
+use kiln_units::ByteSize;
 use serde::{Deserialize, Serialize};
 
 use super::register_id;
@@ -42,6 +43,28 @@ impl ProcessorDescription {
         arm_address_bits(register.unwrap_or_default())
     }
 
+    /// Returns whether the processor can translate addresses with pages of this size.
+    #[must_use]
+    pub fn supports_pages_of(&self, size: ByteSize) -> bool {
+        /// The position of the field `TGRAN16`, in which zero means that the size is missing.
+        const PAGES_OF_16_KIB: u32 = 20;
+        /// The positions of the fields `TGRAN64` and `TGRAN4`, in which a negative number means
+        /// that the size is missing.
+        const PAGES_OF_64_KIB: u32 = 24;
+        const PAGES_OF_4_KIB: u32 = 28;
+        let register = self.register(register_id(ArmIdRegister::Memory0));
+        let Some(register) = register else {
+            return true;
+        };
+        let field = |position: u32| register >> position & 0xf;
+        match size.as_u64() {
+            0x1000 => field(PAGES_OF_4_KIB) < 8,
+            0x4000 => field(PAGES_OF_16_KIB) != 0,
+            0x1_0000 => field(PAGES_OF_64_KIB) < 8,
+            _ => false,
+        }
+    }
+
     /// Returns the value of a register, if the description contains it.
     pub(super) fn register(&self, id: RegisterId) -> Option<u64> {
         let mut registers = self.0.iter();
@@ -53,4 +76,29 @@ impl ProcessorDescription {
 fn ids() -> impl Iterator<Item = RegisterId> {
     let features = ArmIdRegister::ALL.into_iter().map(register_id);
     [RegisterId::MAIN_ID].into_iter().chain(features)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_processor_supports_some_page_sizes() {
+        for (register, expected) in [
+            // An Apple M4, a Neoverse N1, and a processor with 52-bit addresses for all sizes.
+            (0x0f10_0003, [true, true, false]),
+            (0x0010_1122, [true, true, true]),
+            (0x1020_1126, [true, true, true]),
+            (0xf000_1122, [false, false, true]),
+        ] {
+            let id = register_id(ArmIdRegister::Memory0);
+            let processor = ProcessorDescription(vec![(id, register)]);
+            let sizes = [4, 16, 64].map(ByteSize::from_kib);
+            let supported = sizes.map(|size| processor.supports_pages_of(size));
+            assert_eq!(supported, expected, "{register:#x}");
+        }
+        // The description of another version of Kiln can lack the register.
+        let unknown = ProcessorDescription::default();
+        assert!(unknown.supports_pages_of(ByteSize::from_kib(64)));
+    }
 }

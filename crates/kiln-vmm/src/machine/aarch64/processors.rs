@@ -3,6 +3,7 @@
 //! The vCPUs have all features of the host processor that KVM supports, unless the spec has a CPU
 //! profile. KVM is the source of their registers, which include the description of the processor.
 
+use kiln_boot::{BootError, EntryState};
 use kiln_cpu::{HostProcessor as LimitableProcessor, ProcessorDescription, ProcessorFeatures};
 use kiln_hypervisor::{Hypervisor, HypervisorError, Vcpu, VcpuStart, VcpuState, counter_frequency};
 use kiln_spec::CpuSpec;
@@ -92,6 +93,21 @@ impl GuestProcessors {
         let description = ProcessorDescription::of_new_vcpu(&**first)?;
         board.vm.start_interrupt_controller(&INTERRUPT_CONTROLLER)?;
         Ok((vcpus, Self { description }))
+    }
+
+    /// Checks that the processors support the page size of a kernel. Without this size, the kernel
+    /// stops before it can print a message.
+    ///
+    /// # Errors
+    ///
+    /// Fails if they do not.
+    pub(in crate::machine) fn check_entry(&self, entry: &EntryState) -> Result<(), BootError> {
+        match entry.page_size() {
+            Some(size) if !self.description.supports_pages_of(size) => {
+                Err(BootError::UnsupportedPageSize { size })
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Creates the vCPUs for a saved guest, without their state, and starts the interrupt

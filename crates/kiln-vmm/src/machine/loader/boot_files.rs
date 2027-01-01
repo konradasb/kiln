@@ -241,6 +241,14 @@ pub(super) fn withhold<'file>(
     Ok(None)
 }
 
+/// Adds the path in a spec to an error of its kernel or firmware.
+pub(in crate::machine) fn error_of_first_program(
+    error: BootError,
+    spec: &BootSpec,
+) -> MachineError {
+    with_path(error, FirstProgram::path(spec))
+}
+
 /// Adds the path of the kernel or the firmware to an error that this file causes.
 fn with_path(error: BootError, path: &Path) -> MachineError {
     match error {
@@ -249,6 +257,7 @@ fn with_path(error: BootError, path: &Path) -> MachineError {
         | BootError::UnknownFirmwareFormat
         | BootError::InvalidKernel { .. }
         | BootError::UnsupportedKernel { .. }
+        | BootError::UnsupportedPageSize { .. }
         | BootError::UnsupportedCompression { .. } => MachineError::FirstProgram {
             path: path.to_owned(),
             source: error,

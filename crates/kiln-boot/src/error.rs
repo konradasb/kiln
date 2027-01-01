@@ -42,6 +42,15 @@ pub enum BootError {
         /// The missing feature.
         problem: &'static str,
     },
+    /// The processor does not support the page size of the kernel.
+    #[error(
+        "the kernel is not supported: its pages have {size}, which the processor of this host does \
+         not support; use a kernel with pages of 4KiB"
+    )]
+    UnsupportedPageSize {
+        /// The size of a page.
+        size: ByteSize,
+    },
     /// The kernel is compressed in a format that Kiln cannot decompress.
     #[error(
         "the kernel is not supported: it is compressed with {compression}, and Kiln supports only \

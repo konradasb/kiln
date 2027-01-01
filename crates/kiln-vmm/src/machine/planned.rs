@@ -26,7 +26,7 @@ use super::empty_vm::EmptyVm;
 use super::forking::require_helper;
 use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::large_bar_window::LargeBarWindow;
-use super::loader::{BootFiles, Loader};
+use super::loader::{BootFiles, Loader, error_of_first_program};
 use super::memory_layout::MemoryLayout;
 use super::pmem_files::attach_images;
 use super::provisions::{Groundwork, Provisions};
@@ -220,6 +220,9 @@ impl PlannedMachine {
         let first = vcpus.first().ok_or(MachineError::WrongState {
             problem: "there is no vCPU",
         })?;
+        processors
+            .check_entry(&entry)
+            .map_err(|error| error_of_first_program(error, &spec.boot))?;
         entry.apply(&**first)?;
         let vcpus = new_vcpu_threads(&spec, vcpu_thread, vcpus, &assembly.board, sender.clone())?
             .into_paused();

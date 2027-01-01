@@ -39,17 +39,38 @@ struct Header {
     efi_offset: u32,
 }
 
-/// Validates a kernel, and places it at `base`, a multiple of 2 MiB. The content of a compressed
-/// kernel is returned separately.
+/// A validated kernel with its position in guest memory.
+pub(super) struct PlacedImage<'file> {
+    /// The kernel.
+    pub(super) kernel: PlacedKernel<'file>,
+    /// The content of the kernel, if it is compressed.
+    pub(super) compressed: Option<CompressedImage<'file>>,
+    /// The size of the pages that the kernel uses, if its header contains it.
+    pub(super) page_size: Option<ByteSize>,
+}
+
+impl Header {
+    /// Returns the size of the pages that the kernel uses. Linux has written it since version 4.6.
+    fn page_size(&self) -> Option<ByteSize> {
+        match self.flags >> 1 & 0b11 {
+            1 => Some(ByteSize::from_kib(4)),
+            2 => Some(ByteSize::from_kib(16)),
+            3 => Some(ByteSize::from_kib(64)),
+            _ => None,
+        }
+    }
+}
+
+/// Validates a kernel, and places it at `base`, a multiple of 2 MiB.
 pub(super) fn place<'file>(
     memory: &GuestMemory,
     file: &'file File,
     base: GuestAddress,
-) -> Result<(PlacedKernel<'file>, Option<CompressedImage<'file>>), BootError> {
+) -> Result<PlacedImage<'file>, BootError> {
     match kiln_compressed_kernel::find(file)?.ok_or(BootError::UnknownFormat)? {
         Kernel::Image(part) => {
             let header = read_structure(file, part.position())?;
-            let header = header.ok_or(BootError::UnknownFormat)?;
+            let header: Header = header.ok_or(BootError::UnknownFormat)?;
             let mut kernel = place_header(memory, &header, part.size(), base)?;
             let image = Image {
                 file,
@@ -59,19 +80,27 @@ pub(super) fn place<'file>(
             };
             image.check(memory)?;
             kernel.images.push(image);
-            Ok((kernel, None))
+            Ok(PlacedImage {
+                kernel,
+                compressed: None,
+                page_size: header.page_size(),
+            })
         }
         Kernel::Compressed(compressed) => {
-            let header = transmute!(compressed.header()?);
+            let header: Header = transmute!(compressed.header()?);
             let kernel = place_header(memory, &header, ByteSize::ZERO, base)?;
-            let image = CompressedImage {
+            let compressed = CompressedImage {
                 kernel: compressed,
                 range: RamRange {
                     start: kernel.start,
                     size: ByteSize::from_bytes(header.memory_size),
                 },
             };
-            Ok((kernel, Some(image)))
+            Ok(PlacedImage {
+                page_size: header.page_size(),
+                kernel,
+                compressed: Some(compressed),
+            })
         }
     }
 }
@@ -154,7 +183,9 @@ mod tests {
         let ram = layout[0].start;
         let file = unlinked_file(file);
         let base = ram.checked_add(ByteSize::from_mib(2)).unwrap();
-        let (kernel, compressed) = place(&memory, &file, base)?;
+        let PlacedImage {
+            kernel, compressed, ..
+        } = place(&memory, &file, base)?;
         let mut images = GuestImages::default();
         images.add(&kernel.images, &memory)?;
         images.set_compressed_kernel(compressed);
@@ -190,6 +221,25 @@ mod tests {
             ubuntu,
         ] {
             assert_eq!(load_from(&file, &kernel).unwrap(), (2 << 20, 7 << 20));
+        }
+    }
+
+    #[test]
+    fn the_header_contains_the_page_size() {
+        for (flags, expected) in [
+            (0b1000, None),
+            (0b1010, Some(4)),
+            (0b1100, Some(16)),
+            (0b1110, Some(64)),
+        ] {
+            let kernel = kernel(0, 4096, flags);
+            for file in [kernel.clone(), gzip(&kernel)] {
+                let layout = aarch64_layout(ByteSize::from_mib(32));
+                let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
+                let file = unlinked_file(&file);
+                let placed = place(&memory, &file, layout[0].start).unwrap();
+                assert_eq!(placed.page_size, expected.map(ByteSize::from_kib));
+            }
         }
     }
 

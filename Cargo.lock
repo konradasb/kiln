@@ -828,6 +828,7 @@ dependencies = [
  "kiln-cpu-profile",
  "kiln-hypervisor",
  "kiln-kvm",
+ "kiln-units",
  "serde",
  "thiserror",
 ]

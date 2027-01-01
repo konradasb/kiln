@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 kiln-cpu-profile.workspace = true
 kiln-hypervisor.workspace = true
+kiln-units.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

@@ -159,7 +159,7 @@ of the running kernel.
 
 Boot a kernel with pages of 4 KiB. Most distributions install one by default, and offer larger
 pages as a separate package, such as `kernel-64k` on Red Hat Enterprise Linux and
-`linux-generic-64k` on Ubuntu. The page size of the guest kernel is independent of the host.
+`linux-generic-64k` on Ubuntu. The page size of the guest kernel can differ from that of the host.
 
 ## KILN-E0201
 
@@ -567,6 +567,9 @@ guests.
 `file <path>` identifies the file type. Distributions provide a suitable kernel at
 `/boot/vmlinuz-<version>`. On x86-64, if the whole file is compressed, decompress it first. On
 aarch64, this is necessary only for other formats, such as `xz`.
+
+Kernels for aarch64 have pages of 4, 16 or 64 KiB, and a processor can lack one of these sizes. The
+processors of Macs lack 64 KiB. Every processor that Kiln runs on supports 4 KiB.
 
 ## KILN-E0410
 

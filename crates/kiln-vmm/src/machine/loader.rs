@@ -38,7 +38,7 @@ use kiln_memory::GuestMemory;
 use kiln_thread::IdleThread;
 use kiln_trace::{TraceContext, enter, try_in_span};
 
-pub(super) use boot_files::BootFiles;
+pub(super) use boot_files::{BootFiles, error_of_first_program};
 pub(super) use late_files::LateFiles;
 pub(super) use requests::EndOfWrites;
 pub(super) use start::Start;

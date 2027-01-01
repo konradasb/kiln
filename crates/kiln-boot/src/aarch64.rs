@@ -59,6 +59,8 @@ pub struct BootPlan<'a> {
     device_tree: GuestAddress,
     /// The kernel.
     kernel: PlacedKernel<'a>,
+    /// The size of the pages that the kernel uses, if its header contains it.
+    page_size: Option<ByteSize>,
     /// The content of the kernel, if it is compressed.
     compressed_kernel: Option<CompressedImage<'a>>,
     /// The initramfs, if there is one.
@@ -78,7 +80,11 @@ pub(crate) fn plan<'a>(
     let kernel_base = device_tree
         .checked_add(DESCRIPTION_SPACE)
         .unwrap_or(device_tree);
-    let (kernel, compressed_kernel) = image::place(memory, sources.kernel, kernel_base)?;
+    let image::PlacedImage {
+        kernel,
+        compressed: compressed_kernel,
+        page_size,
+    } = image::place(memory, sources.kernel, kernel_base)?;
     let initramfs = embedded_parts::initramfs(sources)?
         .map(|part| initramfs::place(memory, part, &kernel, initramfs_limit(kernel.start)))
         .transpose()?;
@@ -86,6 +92,7 @@ pub(crate) fn plan<'a>(
     Ok(BootPlan {
         device_tree,
         kernel,
+        page_size,
         compressed_kernel,
         initramfs,
         arguments: sources.arguments,
@@ -121,6 +128,7 @@ impl<'a> BootPlan<'a> {
         EntryState {
             address: self.kernel.start,
             device_tree: self.device_tree,
+            page_size: self.page_size,
         }
     }
 
@@ -157,6 +165,7 @@ impl<'a> BootPlan<'a> {
         let Self {
             device_tree,
             kernel,
+            page_size: _,
             compressed_kernel,
             initramfs,
             arguments,

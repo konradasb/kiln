@@ -359,6 +359,7 @@ fn of_boot(error: &BootError) -> ErrorCode {
         | BootError::UnknownFirmwareFormat
         | BootError::InvalidKernel { .. }
         | BootError::UnsupportedKernel { .. }
+        | BootError::UnsupportedPageSize { .. }
         | BootError::UnsupportedCompression { .. } => ErrorCode::KernelNotSupported,
         BootError::ArgumentsTooLong { .. } | BootError::ZeroInArguments => {
             ErrorCode::InvalidKernelArguments

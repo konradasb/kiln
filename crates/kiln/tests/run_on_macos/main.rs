@@ -358,6 +358,24 @@ fn a_missing_feature_is_named() {
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
 }
 
+/// The processors of Macs do not support pages of 64 KiB. The kernel would stop without a message.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_kernel_with_an_unsupported_page_size_is_refused() {
+    /// The position of the flags in the header of a kernel. Bits 1 and 2 are the page size.
+    const FLAGS: usize = 24;
+    let host = Host::new();
+    let mut kernel = fs::read(lab_kernel()).unwrap();
+    kernel[FLAGS] |= 0b110;
+    let path = host.directory.join("kernel");
+    fs::write(&path, kernel).unwrap();
+    let option = format!("--kernel={}", path.display());
+    let message = refusal(&run_program(&mut host.kiln(&["run", &option])).unwrap());
+    assert!(message.contains("its pages have 64KiB"), "{message}");
+    assert!(message.contains(path.to_str().unwrap()), "{message}");
+    assert!(message.contains("KILN-E0409"), "{message}");
+}
+
 #[test]
 #[ignore = "needs a Mac with the guest of the lab"]
 fn a_guest_continues_after_the_refusal_of_a_debugger() {

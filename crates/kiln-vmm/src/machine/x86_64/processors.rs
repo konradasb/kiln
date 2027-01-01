@@ -1,5 +1,6 @@
 //! The processors that the vCPUs of a machine present to the guest.
 
+use kiln_boot::{BootError, EntryState};
 use kiln_cpu::{CpuSettings, HostProcessor, OptionalFeatures, ProcessorDescription, Visibility};
 use kiln_hypervisor::{ARCH_CAPABILITIES, CpuidLeaf, Hypervisor, Vcpu, VcpuState};
 use kiln_spec::CpuSpec;
@@ -85,6 +86,17 @@ impl GuestProcessors {
             tsc_khz,
         };
         Ok((vcpus, processors))
+    }
+
+    /// Checks that the processors can run a kernel. On x86-64, they can run every kernel that the
+    /// boot loader accepts.
+    #[expect(
+        clippy::unnecessary_wraps,
+        clippy::unused_self,
+        reason = "the method for aarch64 can fail, and has the same signature"
+    )]
+    pub(in crate::machine) fn check_entry(&self, _entry: &EntryState) -> Result<(), BootError> {
+        Ok(())
     }
 
     /// Creates the vCPUs for a saved guest, without their state.
