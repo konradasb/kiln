@@ -1,0 +1,55 @@
+# Reports failed runs of the other workflows on `main` and on a schedule, which belong to no pull
+# request. The first failure opens an issue, and each further one adds a comment to it, so everybody
+# who watches the repository receives a notification. After the issue is closed, the next failure
+# opens another one.
+name: Report failures
+
+on:
+  # Such a run has a token with write access, also for a pull request of a fork. This workflow
+  # ignores pull requests, does not check out the repository, and uses no artifacts or outputs of the
+  # failed run.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [Check, CodeQL, KVM, Prove, Scorecard, Website]
+    types: [completed]
+
+permissions: {}
+
+# There is no concurrency group, because GitHub would cancel a waiting run, and its failure would
+# not be reported. Two failures at the same moment can therefore open two issues.
+
+jobs:
+  report:
+    # A newer push cancels the run of an older one. A scheduled run is cancelled only by a person or
+    # by a time limit.
+    if: >-
+      github.event.workflow_run.head_branch == github.event.repository.default_branch
+      && contains(fromJSON('["push", "schedule"]'), github.event.workflow_run.event)
+      && (contains(fromJSON('["failure", "timed_out", "startup_failure"]'),
+      github.event.workflow_run.conclusion)
+      || (github.event.workflow_run.event == 'schedule'
+      && github.event.workflow_run.conclusion == 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or add a comment to the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUES: repos/${{ github.repository }}/issues
+          TITLE: Failed runs on the main branch
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          body="**$WORKFLOW** ended with \`$CONCLUSION\` at $COMMIT (\`$EVENT\`): $URL"
+          # Anybody can open an issue with this title, so its author matters too.
+          number=$(gh api "$ISSUES?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq 'map(select(.title == env.TITLE and .pull_request == null))[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api "$ISSUES/$number/comments" --raw-field body="$body" --silent
+          else
+            gh api "$ISSUES" --raw-field title="$TITLE" --raw-field body="$body" --silent
+          fi
