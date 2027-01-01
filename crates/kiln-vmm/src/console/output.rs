@@ -217,6 +217,10 @@ impl ShortenedFile {
     fn print(&mut self, lost: &mut u64, bytes: &[u8]) -> io::Result<()> {
         write_all(&mut self.file, lost, bytes)?;
         let end = self.file.stream_position()?;
+        if end < self.hole_end {
+            // Another program has truncated the file, for example to rotate it.
+            self.hole_end = 0;
+        }
         let limit = self.keep.saturating_add(self.keep / 4);
         if end.saturating_sub(self.hole_end) > limit {
             let hole_end = end.saturating_sub(self.keep) / BLOCK_SIZE * BLOCK_SIZE;
@@ -248,4 +252,37 @@ fn write_all(file: &mut File, lost: &mut u64, bytes: &[u8]) -> io::Result<()> {
         *lost = 0;
     }
     file.write_all(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn a_truncated_file_keeps_its_limit() {
+        const KEEP: u64 = 64 << 10;
+        let files = TestDirectory::new("truncated-console");
+        let path = files.join("console.log");
+        let open = || OpenOptions::new().create(true).append(true).open(&path);
+        let mut output = ShortenedFile::new(open().unwrap(), ByteSize::from_bytes(KEEP)).unwrap();
+        let mut print = |count| {
+            for _ in 0..count {
+                output.print(&mut 0, &[b'x'; 4096]).unwrap();
+            }
+            (output.hole_end, output.file.metadata().unwrap().len())
+        };
+        let (hole_end, end) = print(100);
+        assert!(hole_end > 4 * KEEP, "{hole_end} {end}");
+
+        // `logrotate` does this with `copytruncate`.
+        open().unwrap().set_len(0).unwrap();
+        let (hole_end, end) = print(40);
+        assert_eq!(end, 40 * 4096);
+        assert!(
+            (1..=KEEP + KEEP / 4).contains(&(end - hole_end)),
+            "{hole_end}"
+        );
+    }
 }

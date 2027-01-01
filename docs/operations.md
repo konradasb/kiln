@@ -371,8 +371,8 @@ own messages have these limits:
   gives the VMs a journal of their own, with its own limit in `/etc/systemd/journald@kiln.conf`.
   `journalctl --namespace kiln --unit kiln@web` then prints the console.
 - **`logrotate` needs `copytruncate`** for a file in `serial.path`. Kiln appends to the open file,
-  continues at the start after a truncation, and cannot open another file. Do not rotate a file with
-  `serial.keep`, which needs no rotation.
+  continues at the start after a truncation, and cannot open another file. A file with
+  `serial.keep` needs no rotation.
 
 ### Clocks
 
