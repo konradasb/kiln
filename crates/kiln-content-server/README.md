@@ -159,6 +159,8 @@ The tests require Linux, but neither KVM nor root. They use real sockets:
   servers are restarted in between.
 - A simulated VM sends each kind of invalid message, disconnects, or receives nothing.
 - Property tests send arbitrary sequences of messages.
+- The fuzz target `content_server` runs VMs with arbitrary messages. Another VM with the same disk then
+  still loads the whole disk.
 - `tests/open_file_limit.rs` checks that a server without free descriptors continues later.
 - `tests/log_rate.rs` checks that many failed connections share a log message.
 

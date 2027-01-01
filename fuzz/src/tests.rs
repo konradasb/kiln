@@ -12,6 +12,7 @@ const TARGETS: &[Target] = &[
     ("balloon", crate::balloon),
     ("block", crate::block),
     ("compressed_kernel", crate::compressed_kernel),
+    ("content_server", crate::content_server),
     ("debugger", crate::debugger),
     ("dhcp", crate::dhcp),
     ("direct_block", crate::direct_block),

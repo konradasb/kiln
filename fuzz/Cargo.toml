@@ -33,6 +33,7 @@ kiln-bus.workspace = true
 kiln-compressed-kernel = { workspace = true, features = ["files"] }
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 kiln-confinement.workspace = true
+kiln-content-server.workspace = true
 kiln-debugger.workspace = true
 kiln-devices.workspace = true
 kiln-dhcp.workspace = true
@@ -45,6 +46,7 @@ kiln-hypervisor.workspace = true
 kiln-interrupts = { workspace = true, features = ["recording"] }
 kiln-memory.workspace = true
 kiln-memory-hotplug.workspace = true
+kiln-message-socket.workspace = true
 kiln-metadata.workspace = true
 kiln-memory-protocol = { workspace = true, features = ["server"] }
 kiln-oci-image = { workspace = true, features = ["verification"] }
@@ -76,6 +78,7 @@ rustix = { workspace = true, features = ["event", "fs", "net"] }
 libfuzzer-sys = { workspace = true, optional = true }
 rustls.workspace = true
 ruzstd = { workspace = true, features = ["hash", "std"] }
+serde.workspace = true
 serde_json.workspace = true
 vmm-sys-util.workspace = true
 zerocopy.workspace = true
@@ -107,6 +110,13 @@ doc = false
 [[bin]]
 name = "compressed_kernel"
 path = "fuzz_targets/compressed_kernel.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "content_server"
+path = "fuzz_targets/content_server.rs"
 required-features = ["libfuzzer"]
 test = false
 doc = false

@@ -30,6 +30,7 @@ kiln-boot = { path = "crates/kiln-boot" }
 kiln-command-line = { path = "crates/kiln-command-line" }
 kiln-compressed-kernel = { path = "crates/kiln-compressed-kernel" }
 kiln-confinement = { path = "crates/kiln-confinement" }
+kiln-content-server = { path = "crates/kiln-content-server" }
 kiln-core-file = { path = "crates/kiln-core-file" }
 kiln-cpu = { path = "crates/kiln-cpu" }
 kiln-cpu-caches = { path = "crates/kiln-cpu-caches" }
