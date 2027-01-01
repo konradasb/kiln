@@ -456,7 +456,17 @@ available defences, and Kiln disables none of them. The following are your respo
   cache, and thus whether another guest has recently read the block. VMs that share the image of a
   [pmem device](pmem.md) do map the same pages. Give each tenant its own copy of all of these.
 - **Processor vulnerabilities.** No file in `/sys/devices/system/cpu/vulnerabilities` should report
-  `Vulnerable`.
+  `Vulnerable`. Let the firmware or the early boot of the kernel load the current microcode.
+- **Huge pages with instructions.** On some Intel processors, a guest can stop the whole host with a
+  machine check ([iTLB multihit](https://docs.kernel.org/admin-guide/hw-vuln/multihit.html)). By
+  default, KVM prevents this on affected processors, and splits huge pages from which a guest
+  executes code. Do not set the parameter `nx_huge_pages` of the module `kvm` to `off` or `never`
+  there. The cost for guests with huge pages has not been measured with Kiln.
+- **Rowhammer.** Frequent accesses to DRAM can change bits in adjacent rows, which may belong to
+  another VM or to the host. Neither Kiln nor the kernel prevents this. Like
+  [Firecracker](https://github.com/firecracker-microvm/firecracker/blob/v1.19.0/docs/prod-host-setup.md#use-memory-with-rowhammer-mitigation-support),
+  Kiln recommends ECC memory with Target Row Refresh. Both make an attack harder, but do not exclude
+  it.
 
 `kiln doctor` checks SMT, memory merging and processor vulnerabilities. It also shows whether the host
 has swap space on a disk, to which guest memory can be written.

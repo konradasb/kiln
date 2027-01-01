@@ -62,8 +62,19 @@ Kiln is one static program without a configuration file, a database or a daemon.
    space, and a swapped guest is slow. Use a host without swap, or set `MemorySwapMax=0` in the unit
    or `--cgroup-limit memory.swap.max=0` in the jail. The systemd template does this. `kiln doctor`
    shows the swap space on disks.
-5. **Reserve [huge pages](memory.md)** if the spec of a VM requires them.
-6. **Run `kiln doctor`** as the user that will start the VMs: `sudo kiln doctor` for jailed VMs.
+5. **Turn nested virtualization off** unless a VM needs [it](nested-virtualization.md). Kiln hides it
+   from guests by default. Without it in KVM, no mistake in a spec can offer it to an untrusted
+   guest:
+
+   ```sh
+   echo 'options kvm_intel nested=0' >/etc/modprobe.d/kiln.conf  # kvm_amd for AMD
+   ```
+6. **Keep the other parameters of KVM.** `min_timer_period_us` limits the rate of periodic timer
+   interrupts, by default to one in 200 µs for each vCPU. Firecracker's guide suggests a higher
+   value against the load of `kvm-pit` threads. Kiln does not use the PIT of KVM, so these threads
+   do not exist. A limit for the CPU time of each VM, such as `CPUQuota=`, bounds its vCPU threads.
+7. **Reserve [huge pages](memory.md)** if the spec of a VM requires them.
+8. **Run `kiln doctor`** as the user that will start the VMs: `sudo kiln doctor` for jailed VMs.
 
 **Storage.** Each directory can be a file system of its own. Separate the data of the VMs from the
 root file system, so that a full disk does not stop the services of the host:
@@ -575,6 +586,6 @@ These files remain. Delete those that you no longer need:
 | `/run/kiln`, and `/run/user/UID/kiln` of each user | Empty directories, which disappear with the next restart of the host. On a Mac, `~/.local/state/kiln` |
 | `/srv/kiln` | The jails of the services, with the disks of their VMs. [Unmount](#removal-of-a-vm) everything in them first |
 | `/etc/systemd/system/kiln@*` | Drop-in files of `systemctl edit`, and units that you have copied. Run `systemctl daemon-reload` afterwards |
-| `/etc/sysctl.d/90-kiln.conf`, `/etc/tmpfiles.d/kiln.conf`, `/etc/udev/rules.d/10-kiln.rules` | The settings from [the preparation](#preparation) and for [networks](#capacity) |
+| `/etc/sysctl.d/90-kiln.conf`, `/etc/modprobe.d/kiln.conf`, `/etc/tmpfiles.d/kiln.conf`, `/etc/udev/rules.d/10-kiln.rules` | The settings from [the preparation](#preparation) and for [networks](#capacity) |
 | `/var/lib/node_exporter/textfile/kiln.prom` | The last [metrics](metrics.md#a-timer-for-the-node-exporter) of the timer |
 | Disks, overlays and snapshots at paths of your own | [The data of VMs](#removal-of-a-vm) |
