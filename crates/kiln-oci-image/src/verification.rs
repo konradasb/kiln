@@ -21,7 +21,9 @@ mod disk_contents;
 mod memory_disk;
 mod memory_image;
 
-pub use archive_writer::{ArchiveWriter, Header, docker_archive, docker_archive_with};
+pub use archive_writer::{
+    ArchiveWriter, Header, correct_checksum, docker_archive, docker_archive_with,
+};
 pub use disk_check::check_disk;
 pub use disk_contents::{DiskContents, FoundFile, FoundKind};
 pub use memory_disk::MemoryDisk;

@@ -135,15 +135,12 @@ impl ArchiveWriter {
             &octal(header.modified.0.max(0).cast_unsigned(), 11),
             11,
         );
-        put(148, b"        ", 8);
         put(156, &[header.kind], 1);
         put(157, header.target, 100);
         put(257, b"ustar\x0000", 8);
         put(329, &octal(header.device.0.into(), 7), 7);
         put(337, &octal(header.device.1.into(), 7), 7);
-        let checksum = block.iter().map(|byte| u64::from(*byte)).sum();
-        block[148..154].copy_from_slice(&octal(checksum, 6));
-        block[154] = 0;
+        correct_checksum(&mut block);
         self.archive.extend(block);
     }
 
@@ -160,6 +157,14 @@ impl ArchiveWriter {
         self.archive.extend([0; 1024]);
         self.archive
     }
+}
+
+/// Writes the checksum of a header in an archive to its field.
+pub fn correct_checksum(header: &mut [u8; 512]) {
+    // The sum includes its own field as spaces.
+    header[148..156].fill(b' ');
+    let checksum: u64 = header.iter().map(|byte| u64::from(*byte)).sum();
+    header[148..155].copy_from_slice(format!("{checksum:06o}\0").as_bytes());
 }
 
 /// Adds a record, whose length includes its own digits.

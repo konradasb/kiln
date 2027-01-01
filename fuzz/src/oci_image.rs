@@ -5,7 +5,9 @@ mod archive;
 use std::fs::File;
 
 use arbitrary::Arbitrary;
-use kiln_oci_image::verification::{ArchiveWriter, Header, MemoryDisk, MemoryImage, check_disk};
+use kiln_oci_image::verification::{
+    ArchiveWriter, Header, MemoryDisk, MemoryImage, check_disk, correct_checksum,
+};
 use kiln_oci_image::{DiskSettings, ImageArchive, ImageError, write_disk};
 use kiln_units::ByteSize;
 use rustix::fs::{MemfdFlags, memfd_create};
@@ -62,13 +64,33 @@ struct Member<'data> {
     gaps: Option<Vec<u32>>,
 }
 
+/// The positions of the fields of a header: the name, the mode, the user, the group, the size, the
+/// time of the last modification, the type, the target, the magic number, the device, the prefix of
+/// the name, and the map and the size of a sparse file of GNU tar.
+const FIELDS: [usize; 13] = [
+    0, 100, 108, 116, 124, 136, 156, 157, 257, 329, 345, 386, 483,
+];
+
 /// A modification of an archive.
 #[derive(Arbitrary, Debug)]
-struct Change<'data> {
-    /// The position.
-    position: u32,
-    /// The new bytes.
-    bytes: &'data [u8],
+enum Change<'data> {
+    /// Overwrites any bytes.
+    Bytes {
+        /// The position.
+        position: u32,
+        /// The new bytes.
+        bytes: &'data [u8],
+    },
+    /// Overwrites a field of a header. The checksum of the header stays correct, because a fuzzer
+    /// almost never finds the new one.
+    Field {
+        /// The index of the header.
+        header: u16,
+        /// The index of the field in [`FIELDS`].
+        field: u8,
+        /// The new bytes.
+        bytes: &'data [u8],
+    },
 }
 
 /// Returns a path of up to four names.
@@ -80,13 +102,39 @@ fn path((count, choices): (u8, [u8; 2])) -> String {
 
 /// Overwrites parts of an archive.
 fn modify(archive: &mut [u8], changes: &[Change<'_>]) {
-    for change in changes {
-        let position = usize::try_from(change.position).unwrap() % archive.len();
-        let bytes = archive[position..].iter_mut().zip(change.bytes);
-        for (byte, new) in bytes {
+    let overwrite = |old: &mut [u8], new: &[u8]| {
+        for (byte, new) in old.iter_mut().zip(new) {
             *byte = *new;
         }
+    };
+    for change in changes {
+        match change {
+            Change::Bytes { position, bytes } => {
+                let position = usize::try_from(*position).unwrap() % archive.len();
+                overwrite(&mut archive[position..], bytes);
+            }
+            Change::Field {
+                header,
+                field,
+                bytes,
+            } => {
+                let (blocks, _) = archive.as_chunks_mut();
+                let mut headers = blocks.iter_mut().filter(|block| is_header(block));
+                if let Some(header) = headers.nth((*header).into()) {
+                    let position = FIELDS[usize::from(*field) % FIELDS.len()];
+                    overwrite(&mut header[position..], bytes);
+                    correct_checksum(header);
+                }
+            }
+        }
     }
+}
+
+/// Returns whether a block of an archive is a header with a correct checksum.
+fn is_header(block: &[u8; 512]) -> bool {
+    let mut corrected = *block;
+    correct_checksum(&mut corrected);
+    corrected == *block
 }
 
 impl Member<'_> {
@@ -182,5 +230,34 @@ pub fn oci_image(data: &[u8]) {
     let layers = image.open_layers(&archive);
     if layers.is_ok_and(|layers| write_disk(&image, layers, &disk, settings).is_ok()) {
         let _ = check_disk(&disk);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Detects a target whose modified headers are all refused.
+    #[test]
+    fn a_modified_header_describes_a_sparse_file_of_gnu_tar() {
+        let mut writer = ArchiveWriter::default();
+        writer.add(&Header::default(), &[7; 512]);
+        let mut archive = writer.finish();
+        let change = |field, bytes| Change::Field {
+            header: 0,
+            field,
+            bytes,
+        };
+        let changes = [
+            change(0, &b"sparse"[..]),
+            change(6, b"S"),
+            // The offset and the length of the only segment.
+            change(11, b"00000010000\x0000000001000\0"),
+            change(12, b"00000020000\0"),
+        ];
+        modify(&mut archive, &changes);
+        let image = MemoryImage::new(&[archive]);
+        let disk = image.convert_and_check(MAX_DISK_SIZE).unwrap();
+        assert_eq!(disk.files[&b"sparse"[..]].size, 0o20000);
     }
 }
