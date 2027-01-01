@@ -44,6 +44,9 @@ use crate::server::Privileges;
 use crate::system::{self, Barrier};
 use crate::{Access, Connection, ExtendedAttributes, ServerForks, process};
 
+#[cfg(any(test, feature = "simulation"))]
+pub(crate) mod simulation;
+
 /// The timeout for the confirmation of a message.
 const TIMEOUT: Duration = Duration::from_secs(5);
 

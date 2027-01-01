@@ -92,9 +92,10 @@ With the other two VMMs, a separate proxy such as `socat` or Envoy has to provid
 - `test_router.rs`: a simulated gateway with access tokens and several VMs, for tests of the clients
 
 The unit tests use real sockets on the loopback interface, with clients that present no certificate,
-send nothing, read nothing or disconnect. `crates/kiln/tests/expose.rs` controls a Linux guest
-through the gateway. `kiln expose` confines the process with seccomp and Landlock
-([`kiln-confinement`](../kiln-confinement)).
+send nothing, read nothing or disconnect. The fuzz target `fuzz/src/tls_gateway.rs` connects an
+arbitrary client to an arbitrary VM, and compares the sent and received data.
+`crates/kiln/tests/expose.rs` controls a Linux guest through the gateway. `kiln expose` confines the
+process with seccomp and Landlock ([`kiln-confinement`](../kiln-confinement)).
 
 - [0046: A separate process for the network API](../../docs/decisions/0046-the-api-over-a-network.md)
 - [0098: Snapshot stream as the HTTP response](../../docs/decisions/0098-snapshot-stream-as-http-response.md)

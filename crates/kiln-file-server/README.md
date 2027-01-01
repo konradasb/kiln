@@ -291,6 +291,7 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 | `connection.rs` | `Connection`, the VM's end: start, save, restore and fork a server |
 | `process.rs` | the forks and their confinement |
 | `starter.rs` | `ServerStarter`, the process that starts servers for a confined VM |
+| `starter/simulation.rs` | the same without processes, for tests |
 | `frame.rs` | frame and reply headers, and size limits |
 | `frame_reader.rs` | `FrameReader`, which receives the requests with few system calls |
 | `open_file.rs` | the interface for transfers without the server: `FileUse`, `FileGrant` and the replies |
@@ -322,6 +323,8 @@ cargo test -p kiln-file-server     # on Linux or macOS
 - A property test changes names between restores, and compares each open file with a model.
 - The fuzz target `fuzz/src/file_server.rs` sends arbitrary requests, moves the state between
   servers, and checks that no file outside the directory changes.
+- The fuzz target `fuzz/src/server_starter.rs` sends arbitrary messages from a fork to the process
+  that starts the servers, and checks that the other VMs still get servers.
 - Tests with real guests are in `crates/kiln-vmm/tests/linux_guests/shares.rs`, and those of
   confined VM processes in `crates/kiln/tests/`. Those on macOS are in
   `crates/kiln/tests/run_on_macos/shares.rs`.

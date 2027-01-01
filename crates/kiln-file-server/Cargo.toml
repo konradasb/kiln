@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# A starter of file servers without processes, for its fuzz target.
+simulation = []
+
 [dependencies]
 kiln-confinement.workspace = true
 kiln-fork.workspace = true

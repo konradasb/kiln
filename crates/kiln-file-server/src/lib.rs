@@ -41,6 +41,8 @@ pub use open_file::{Direction, FileGrant, FileReply, FileTransfer, FileUse};
 pub use saved::SavedFiles;
 pub use server::serve_unconfined;
 pub use starter::ServerStarter;
+#[cfg(any(test, feature = "simulation"))]
+pub use starter::simulation::SimulatedStarter;
 
 /// The access of a guest to a shared directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
