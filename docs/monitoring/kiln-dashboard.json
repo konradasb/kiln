@@ -2038,6 +2038,62 @@
           "legendFormat": "{{network}} {{direction}}"
         }
       ]
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Snapshots, forks and migrations",
+      "description": "Operations that ended in the rate interval before each point, by result. They include the crash dump or snapshot at a panic of the guest. The log of the VM contains the error of each failure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 50,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by(operation, result) (increase(kiln_vm_operations_total{instance=~\"$host\", vm=\"$vm\"}[$__rate_interval])) > 0",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{operation}}: {{result}}"
+        }
+      ]
     }
   ]
 }
