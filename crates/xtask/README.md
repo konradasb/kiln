@@ -250,13 +250,19 @@ maintainer prepares the release in one commit:
    test, without the variable, then refuses changes that would break its clients.
 
 The tag `vVERSION` starts the [release workflow](../../.github/workflows/release.yaml), which tests
-and publishes the files ([decision 0078](../../docs/decisions/0078-signed-releases.md)). After the
-publication, another commit points to the new release:
+and publishes the files ([decision 0078](../../docs/decisions/0078-signed-releases.md)). If a job
+fails for a reason outside of the repository, run the failed jobs again: the workflow replaces its
+own draft, and never changes a published release.
+
+After the publication, create the tag `sdk/go/vVERSION` for the same commit. Go finds the versions of
+a module in a subdirectory by such tags. Another commit then points to the new release:
 
 1. Replace `Formula/kiln.rb` with the file `kiln.rb` of the release.
 2. Set the version in [`docs/verifying-releases.md`](../../docs/verifying-releases.md), and
    `LATEST_RELEASE` in [`repository.ts`](../../site/source/repository.ts).
 3. Update the answers in [`questions.ts`](../../site/source/pages/main-page/questions.ts).
+
+A test in `release_versions.rs` compares the versions in these files.
 
 ## How it fails
 

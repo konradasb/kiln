@@ -5,8 +5,14 @@ fork them, and run commands in their guests. It requires Python 3.11 or later, h
 dependencies, and needs the `kiln` program on the host of the VMs, which runs Linux or
 [macOS](../../docs/macos.md).
 
-Each [release](https://github.com/konradasb/kiln/releases) includes a wheel. To install the latest
-source:
+Each [release](https://github.com/konradasb/kiln/releases) includes a wheel:
+
+```bash
+pip install ./kiln_vmm-VERSION-py3-none-any.whl
+```
+
+The next command installs the SDK from the latest source, which can need a `kiln` that is not
+released yet:
 
 ```bash
 pip install 'kiln-vmm @ git+https://github.com/konradasb/kiln#subdirectory=sdk/python'

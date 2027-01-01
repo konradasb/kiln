@@ -9,6 +9,11 @@ library, and needs the `kiln` program on the host of the VMs, which runs Linux o
 go get github.com/konradasb/kiln/sdk/go
 ```
 
+Without a version, `go get` selects the latest one with a tag such as `sdk/go/v1.2.0`, or the latest
+commit if there is no such tag. An SDK works with the same or a later version of `kiln`, so a commit
+after the latest release can need a `kiln` that is not released yet. To get the SDK of a release,
+append `@` and the commit of the [release](https://github.com/konradasb/kiln/releases).
+
 ```go
 vmm, err := kiln.Launch(ctx, exec.Command("kiln"), "/run/web.sock")
 if err != nil {
