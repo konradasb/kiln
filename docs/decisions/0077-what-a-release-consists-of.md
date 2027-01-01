@@ -16,8 +16,7 @@ decision. [0200](0200-oci-images.md) added them, with a kernel in the archive of
 - **The quick start needs no root and installs nothing.** For that reason, it has no network.
 - **`lab/test-scripts/follow-guide.sh` runs the README's own commands,** so the two cannot diverge.
   Only the download address differs. The script fails after five minutes; excluding the download, it
-  takes 2 s on the lab host. The KVM workflow runs it every night that has changes, and for each
-  release.
+  takes 2 s on the lab host. The KVM workflow runs it every night and for each release.
 
 **Licences.** The guest archive includes the kernel configuration, and states where to find the
 sources of the kernel and of all packages. The source of the kernel is a file of the release

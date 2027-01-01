@@ -24,14 +24,13 @@ jobs:
     needs: test
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    # This job builds nothing, so only these commands and two actions by GitHub can sign or publish
-    # files.
+    # This job builds nothing and runs no file of the release, so only these commands and the actions
+    # by GitHub can sign or publish files.
     permissions:
       contents: write
       id-token: write
       attestations: write
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,11 +40,18 @@ jobs:
         with:
           name: release
           path: files
+      # The tests could access the files too. The checksum comes directly from the job that built them.
+      - name: Check that the files are those of the build
+        run: |
+          echo "$CHECKSUM  files/SHA256SUMS" | sha256sum --check
+          (cd files && sha256sum --check --strict SHA256SUMS)
+          diff <(cut -c 67- files/SHA256SUMS | sort) <(ls -A files | grep -vx SHA256SUMS | sort)
+        env:
+          CHECKSUM: ${{ needs.test.outputs.checksum }}
       - name: Check that the version matches the tag
         run: |
-          (cd files && sha256sum --check SHA256SUMS)
-          tar -xzf files/kiln-x86_64.tar.gz -C "$RUNNER_TEMP"
-          version=$("$RUNNER_TEMP/kiln/kiln" --version | cut -d ' ' -f 2)
+          # The build writes the version that `kiln --version` prints into the formula.
+          version=$(sed -n 's/^  version "\([0-9.]*\)"$/\1/p' files/kiln.rb)
           ls "files/kiln_vmm-$version-py3-none-any.whl" "files/kiln-vmm-$version.tgz" \
             files/kiln{,-agent}-{x86_64,aarch64}.{deb,rpm} files/kiln.rb \
             files/kiln{,-guest}-{x86_64,aarch64}.tar.gz files/kiln-macos-aarch64.tar.gz \
@@ -58,24 +64,29 @@ jobs:
             echo "A trial, which is never published." >notes.md
             echo "TAG=trial-$GITHUB_RUN_ID" >>"$GITHUB_ENV"
           fi
+      - name: Remove the draft of an earlier attempt
+        run: |
+          # A published release never changes.
+          if is_draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ $is_draft != true ]]; then
+              echo "::error::the release $TAG is already published"
+              exit 1
+            fi
+            gh release delete "$TAG" --yes
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       # Signatures are published in a permanent public log, with the names of the repository and the
-      # commit. The private alternative of GitHub is not part of this plan.
+      # commit.
       - name: Attest the build provenance
         id: attest
-        if: ${{ !github.event.repository.private }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: files/*
       - name: Add the attestation to the files
-        if: steps.attest.outcome == 'success'
         run: cp "$BUNDLE" files/kiln.sigstore.json
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-      - name: Report the missing signatures
-        if: steps.attest.outcome == 'skipped'
-        run: |
-          printf '\nThese files are not signed, as the repository was private.\n' >>notes.md
-          echo "::warning::the files are not signed, as the repository is private"
       - name: Create a draft release
         run: |
           # The command names no commit, because the token of a workflow cannot create a tag for a
@@ -83,17 +94,31 @@ jobs:
           gh release create "$TAG" files/* --draft --title "$TAG" --notes-file notes.md
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.size) \(.name)"' |
             tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # The downloads in the README are those of the latest release. A fix for an earlier minor version
+      # must not replace them.
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/')
-        run: gh release edit "$TAG" --draft=false --latest
+        run: |
+          # GitHub would create a tag that was removed during the tests again, for the newest commit.
+          [[ $(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha) == "$GITHUB_SHA" ]]
+          latest=$(gh release view --json tagName --jq .tagName)
+          newest=$(printf '%s\n' "$latest" "$TAG" | sort --version-sort | tail -1)
+          is_latest=$([[ $newest == "$TAG" ]] && echo true || echo false)
+          gh release edit "$TAG" --draft=false --latest="$is_latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Delete the trial release
         if: always() && !startsWith(github.ref, 'refs/tags/')
         run: gh release delete "$TAG" --yes
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # Follows the README with the published files.
   try:
     needs: publish
-    if: startsWith(github.ref, 'refs/tags/') && !github.event.repository.private
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

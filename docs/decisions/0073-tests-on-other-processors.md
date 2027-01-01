@@ -12,8 +12,9 @@ processors.
   four machines each run the whole suite with the same script as the lab host. No test is left out.
 - **Four machines, because the processor cannot be chosen.** Each run reports its processor. If
   either vendor is missing from the four, the workflow warns. For a release tag, it fails.
-- **Triggers: nightly after a day with commits, on release tags and on demand.** The repository is
-  private, and its CI minutes are limited. The lab host still runs everything before each commit.
+- **Triggers: each night, on release tags and on demand.** The lab host still runs everything before
+  each commit. While the repository was private and its CI minutes were limited, a night without new
+  commits had no run.
 - **Cached guest kernel.** It takes ten minutes to build and seldom changes.
 - **No benchmarks.** These machines are themselves virtual, and they are shared with other users.
 

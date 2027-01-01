@@ -5,14 +5,17 @@
 # A maintainer runs it for a pull request by adding the label `kvm-tests`. Such a run has no secrets
 # and a read-only token. After new commits, the label must be removed and added again.
 #
-# This workflow covers processors that differ from that of the lab host. It runs on request, and
-# each night after a day with commits, because CI minutes are limited. It also runs for releases:
-# release.yaml publishes the files that are built and tested here. It has no benchmarks, because the
-# runners are shared virtual machines.
+# This workflow covers processors that differ from that of the lab host. It runs on request and each
+# night. It also runs for releases: release.yaml publishes the files that are built and tested here.
+# It has no benchmarks, because the runners are shared virtual machines.
 name: KVM
 
 on:
   workflow_call:
+    outputs:
+      checksum:
+        description: The SHA-256 checksum of the file SHA256SUMS in the artifact `release`
+        value: ${{ jobs.build.outputs.checksum }}
   schedule:
     - cron: "23 1 * * *"
   workflow_dispatch:
@@ -34,27 +37,12 @@ env:
   AR_aarch64_unknown_linux_musl: ar
 
 jobs:
-  changes:
+  build:
     if: github.event_name != 'pull_request' || github.event.label.name == 'kvm-tests'
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    outputs:
-      count: ${{ steps.commits.outputs.count }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: tree:0
-      - name: Count the commits of the last day
-        id: commits
-        run: echo "count=$(git rev-list --count --since='25 hours ago' HEAD)" >>"$GITHUB_OUTPUT"
-
-  build:
-    needs: changes
-    if: github.event_name != 'schedule' || needs.changes.outputs.count != '0'
-    runs-on: ubuntu-26.04
     timeout-minutes: 90
+    outputs:
+      checksum: ${{ steps.checksum.outputs.sha256 }}
     env:
       # Debug information is not used, and makes the files ten times as large.
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -113,6 +101,13 @@ jobs:
           echo "$RUNNER_TEMP/zig/bin" >>"$GITHUB_PATH"
       - name: Package the release
         run: cargo xtask pack-release
+      # A build changes a lock file that does not match its manifest. The release would then contain
+      # dependencies that the commit does not list.
+      - name: Check that the build has changed no source
+        run: git diff --exit-code
+      - name: Calculate the checksum of the list of files
+        id: checksum
+        run: echo "sha256=$(sha256sum .lab/release/SHA256SUMS | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -154,8 +149,17 @@ jobs:
         with:
           name: release
           path: files
-      - name: Install the packages on several distributions
-        run: bash release/try-packages.sh files
+      - name: Download the packages of the latest release
+        run: |
+          gh release download --dir previous --pattern "*-$(uname -m).deb" \
+            --pattern "*-$(uname -m).rpm"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - name: Install the packages on several distributions, and upgrade the latest release
+        run: |
+          bash release/try-packages.sh files
+          bash release/try-packages.sh files previous
 
   test:
     needs: build
@@ -227,8 +231,11 @@ jobs:
           path: processor
           retention-days: 1
 
+  # A failed test on one machine does not prevent the move between the others. A release requires all
+  # jobs.
   processors:
-    needs: test
+    needs: [build, test]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -268,6 +275,7 @@ jobs:
   # GitHub assigns the processors, so some machines have the same one, and some must refuse the guest.
   move:
     needs: processors
+    if: ${{ !cancelled() && needs.processors.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     strategy:

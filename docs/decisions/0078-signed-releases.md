@@ -14,8 +14,8 @@ decision.
   command ([instructions](../verifying-releases.md)). There is no key to manage.
 - **A private repository signs nothing.** GitHub does not offer attestations for private
   repositories on this plan. `cosign` could sign the release, but it would record the repository
-  name and its commits in a public, permanent log. That decision is not ours to make. The release
-  states that it is not signed.
+  name and its commits in a public, permanent log. That decision is not ours to make. Since the
+  repository is public, the workflow publishes nothing without a signature.
 - **A dry run** (`gh workflow run release.yaml`) performs every step except publishing, using a
   draft release that it then deletes.
 

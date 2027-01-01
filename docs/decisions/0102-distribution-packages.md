@@ -28,8 +28,8 @@ their files, and removes them: on Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedo
 9. With the files of an earlier release as its second argument, it installs that release first, and
 upgrades it. Files of an administrator, such as drop-in files of the units, must survive the upgrade
 and the removal. It installs the formula in Homebrew's own container. The KVM workflow runs this
-script each night that has changes, and for each release. The first run found that the rpm packages
-left an empty directory behind. A Debian 13 guest with the package and systemd was tested by hand:
+script each night and for each release, also with the packages of the latest release. The first run
+found that the rpm packages left an empty directory behind. A Debian 13 guest with the package and systemd was tested by hand:
 `kiln exec` reached it.
 
 **Rejected.**
