@@ -40,6 +40,63 @@ tests:
       - alertname: KilnVmCrashed
         eval_time: 25m
 
+  - name: A process that does not respond alerts after two minutes
+    interval: 1m
+    input_series:
+      - series: kiln_vm_process_responding{instance="host1", vm="web"}
+        values: 1x10 0x10 1x10
+      - series: kiln_vm_process_responding{instance="host1", vm="busy"}
+        values: 1x10 0 1x19
+      # The process was killed, which is another alert.
+      - series: kiln_vm_process_responding{instance="host1", vm="killed"}
+        values: 1x10 _x20
+    alert_rule_test:
+      - alertname: KilnVmUnresponsive
+        eval_time: 12m
+      - alertname: KilnVmUnresponsive
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: host1, vm: web}
+            exp_annotations:
+              summary: Kiln does not respond for the VM web on host1
+              description: >-
+                The process of the VM exists, but does not answer requests. The guest may have
+                stopped too. Look for a process in the state D, and for storage that does not
+                respond.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnvmunresponsive
+      - alertname: KilnVmUnresponsive
+        eval_time: 25m
+
+  - name: Only a failed service of a VM alerts
+    interval: 1m
+    input_series:
+      - series: node_systemd_unit_state{instance="host1", name="kiln@web.service", state="failed", type="simple"}
+        values: 0x5 1x10
+      - series: node_systemd_unit_state{instance="host1", name="kiln@web.service", state="active", type="simple"}
+        values: 1x5 0x10
+      - series: node_systemd_unit_state{instance="host1", name="kiln@off.service", state="inactive", type="simple"}
+        values: 1x15
+      - series: node_systemd_unit_state{instance="host1", name="backup.service", state="failed", type="oneshot"}
+        values: 1x15
+    alert_rule_test:
+      - alertname: KilnServiceFailed
+        eval_time: 5m
+      - alertname: KilnServiceFailed
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: host1
+              name: kiln@web.service
+              state: failed
+              type: simple
+            exp_annotations:
+              summary: The service kiln@web.service on host1 has failed
+              description: >-
+                The VM of the service has crashed or failed, or could not be created, and systemd
+                does not start it again. The journal of the service shows the error.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnservicefailed
+
   - name: A panic alerts once, as a crash if the VM has stopped
     interval: 1m
     input_series:
@@ -126,6 +183,29 @@ tests:
               description: *disk
               runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilndiskfailures
       - alertname: KilnDiskFailures
+        eval_time: 40m
+
+  - name: One failed sync of a pmem device alerts for 15 minutes
+    interval: 1m
+    input_series:
+      - series: kiln_pmem_failures_total{instance="host1", vm="web", pmem="pmem0"}
+        values: 0x10 1x40
+      - series: kiln_pmem_failures_total{instance="host1", vm="web", pmem="pmem1"}
+        values: 3x50
+    alert_rule_test:
+      - alertname: KilnPmemFailures
+        eval_time: 10m
+      - alertname: KilnPmemFailures
+        eval_time: 13m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: host1, vm: web, pmem: pmem0}
+            exp_annotations:
+              summary: Failed syncs of pmem0 of the VM web on host1
+              description: >-
+                The storage of the host has failed to store flushed data of the guest in the last 15
+                minutes. The log of the VM shows the error.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnpmemfailures
+      - alertname: KilnPmemFailures
         eval_time: 40m
 
   - name: Only a running VM needs its file server

@@ -366,6 +366,9 @@ the release page on GitHub shows this text.
   exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).
 - The new metric `kiln_vm_process_responding` is 0 for a VM whose process does not respond to
   `kiln metrics`. Before, such a VM was missing in the output.
+- New [alert rules](https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#alerts) report
+  VMs whose process does not respond, failed systemd services of VMs, and failed syncs of pmem
+  devices.
 - `kiln metrics` leaves out invalid lines, repeated samples, and samples with the name of another VM.
   Previously, one such line could make Prometheus refuse the metrics of all VMs.
 - A program on the host that connects to the vsock socket of a VM at its limit of open files is

@@ -253,7 +253,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "1000 * label_join(\n  ALERTS_FOR_STATE{alertname=~\"Kiln.+\", instance=~\"$host\"}\n    and ignoring(alertstate) ALERTS{alertname=~\"Kiln.+\", alertstate=\"firing\"},\n  \"device\", \"\", \"disk\", \"share\"\n)",
+          "expr": "1000 * label_join(\n  ALERTS_FOR_STATE{alertname=~\"Kiln.+\", instance=~\"$host\"}\n    and ignoring(alertstate) ALERTS{alertname=~\"Kiln.+\", alertstate=\"firing\"},\n  \"device\", \"\", \"disk\", \"pmem\", \"share\", \"name\"\n)",
           "refId": "A",
           "format": "table",
           "instant": true,

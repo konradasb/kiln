@@ -23,15 +23,33 @@ const TARGET_LABELS: [&str; 2] = ["instance", "job"];
 
 /// The metrics of other programs that the files use, with their labels: the node exporter, and the
 /// alerts of Prometheus.
-const FOREIGN_METRICS: [(&str, &[&str]); 3] = [
+const FOREIGN_METRICS: [(&str, &[&str]); 4] = [
     ("node_textfile_mtime_seconds", &["file"]),
+    ("node_systemd_unit_state", &["name", "state", "type"]),
     (
         "ALERTS",
-        &["alertname", "alertstate", "severity", "vm", "disk", "share"],
+        &[
+            "alertname",
+            "alertstate",
+            "severity",
+            "vm",
+            "disk",
+            "pmem",
+            "share",
+            "name",
+        ],
     ),
     (
         "ALERTS_FOR_STATE",
-        &["alertname", "severity", "vm", "disk", "share"],
+        &[
+            "alertname",
+            "severity",
+            "vm",
+            "disk",
+            "pmem",
+            "share",
+            "name",
+        ],
     ),
 ];
 
