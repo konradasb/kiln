@@ -1303,3 +1303,5 @@ the release page on GitHub shows this text.
 - If the file with the names of the images is damaged, the error says how to restore the names, and
   `kiln image pull` fails before the download. If the disk is full, all errors of the image store
   say how to continue.
+- `kiln image pull` and `kiln run` accept images with more than 120 layers under the default limit
+  of 256 open files on a Mac, and with up to 500 layers under that of 1,024 on Linux.

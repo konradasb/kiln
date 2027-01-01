@@ -163,6 +163,39 @@ fn a_credential_helper_provides_the_password() {
     assert_eq!(text(&output.unwrap()), format!("{name}\n"));
 }
 
+/// Docker creates up to 127 layers, and the default limit of macOS is 256 open files.
+#[test]
+#[ignore = "needs a lab host"]
+fn an_image_can_have_many_layers() {
+    let layers: Vec<_> = (0..127)
+        .map(|number: u32| {
+            let mut writer = ArchiveWriter::default();
+            writer.add(&Header::default(), &number.to_le_bytes());
+            writer.finish()
+        })
+        .collect();
+    let image = MemoryImage::new(&layers);
+    let registry = TestRegistry::start(move |request| serve_image(&image, request));
+    let user = User::new();
+    let name = format!("{}/app:1", registry.host());
+    let pull_with_limit = |limit: &str| {
+        let pull = user.command(&["pull", &name]);
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &format!("ulimit {limit} && exec \"$0\" \"$@\"")]);
+        shell.arg(pull.get_program()).args(pull.get_args());
+        shell.current_dir(&user.0);
+        let variables = pull.get_envs();
+        shell.envs(variables.filter_map(|(name, value)| Some((name, value?))));
+        run_program(&mut shell).unwrap()
+    };
+    // Kiln cannot raise this limit.
+    let output = pull_with_limit("-n 64");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("KILN-E0104"), "{error}");
+    assert_eq!(user.files(), [""; 0]);
+    assert_eq!(text(&pull_with_limit("-Sn 256")), format!("{name}\n"));
+}
+
 /// A change of a response.
 type Change = fn(TestResponse) -> TestResponse;
 

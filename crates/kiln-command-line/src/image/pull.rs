@@ -14,6 +14,7 @@ use super::{failure, write_names};
 use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
+use crate::open_file_limit::raise_open_file_limit;
 use progress::Progress;
 
 /// The arguments of `kiln image pull`.
@@ -116,6 +117,7 @@ fn pull(
     let credentials = Credentials::of_user(reference);
     let registry = Registry::of(reference, transport, credentials);
     let registry = registry.map_err(|error| failure(&error.into()))?;
+    raise_open_file_limit();
     let signals = DeferredSignals::block()?;
     let progress = Progress::new(reference.familiar());
     let observe = |step| {

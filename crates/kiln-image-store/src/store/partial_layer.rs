@@ -87,7 +87,12 @@ impl ImageStore {
     ) -> Result<BTreeMap<Digest, PartialLayer>, StoreError> {
         let _lock = Lock::of_store(&self.directory)?;
         let open = |digest| Ok((digest, PartialLayer::open(&self.directory, &digest)?));
-        digests.map(open).collect()
+        let layers: Result<_, _> = digests.map(open).collect();
+        if layers.is_err() {
+            // The first error is the important one. The next import removes the new files too.
+            let _ = self.remove_unused_layers(MAX_KEPT_SIZE);
+        }
+        layers
     }
 
     /// Closes the files of layers. Removes them, unless a later command can continue the download.

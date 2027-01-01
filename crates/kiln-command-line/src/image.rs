@@ -17,6 +17,7 @@ use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::image_vm::{ImageArguments, Purpose};
+use crate::open_file_limit::raise_open_file_limit;
 use crate::output_format::{Format, write_document, write_rows};
 use crate::terminal_text::{escape, escape_line};
 use crate::vm_description::VmDescription;
@@ -266,6 +267,7 @@ pub(crate) fn import(
     selection: &Selection,
     name: Option<&ImageReference>,
 ) -> Result<Imported, Failure> {
+    raise_open_file_limit();
     let signals = DeferredSignals::block()?;
     let is_wanted = || signals.are_absent();
     let imported = store.import(source, selection, name, &is_wanted);
