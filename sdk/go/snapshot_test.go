@@ -171,6 +171,30 @@ func TestAWorkingSetIsAddedToItsSnapshot(t *testing.T) {
 	}
 }
 
+func TestAWorkingSetIsNeverThatOfAConcurrentRecording(t *testing.T) {
+	directory := scratch(t)
+	header := []byte(`{"kiln_snapshot":1,"id":"s1"}` + "\n{}\n")
+	os.WriteFile(filepath.Join(directory, "state"), header, 0o600)
+	unfinished := filepath.Join(directory, "working-set.unfinished")
+	for _, status := range []int{200, 404} {
+		client, _ := fakeKiln(t, func(fakeRequest) (int, string) {
+			// Another program begins, and has not written everything yet.
+			os.Remove(unfinished)
+			os.WriteFile(unfinished, []byte("incomplete"), 0o600)
+			if status == 404 {
+				return status, notFound
+			}
+			return status, `{"snapshot":"s1","read_size":"4KiB","written_size":"8KiB"}`
+		})
+		if _, err := client.RecordWorkingSet(t.Context(), "web", directory); err == nil {
+			t.Error("the working set was recorded")
+		}
+		if names := directoryNames(t, directory); names != "state working-set.unfinished" {
+			t.Error(names)
+		}
+	}
+}
+
 func TestNothingIsLeftOfAWorkingSetWithoutAPlace(t *testing.T) {
 	client, _ := fakeKiln(t, func(fakeRequest) (int, string) {
 		return 200, `{"snapshot":"s1","read_size":"4KiB","written_size":"8KiB"}`

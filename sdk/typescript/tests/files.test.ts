@@ -16,6 +16,7 @@ import {
   DiskServerError,
   ErrorCode,
   InvalidResponseError,
+  KilnError,
   ProblemError,
   type Version,
   type Vm,
@@ -191,6 +192,26 @@ describe("snapshots", () => {
       await writeFile(state, content);
       const expected = /is not the state of a snapshot/;
       await assert.rejects(client.recordWorkingSet("web", directory), expected);
+    }
+  });
+
+  test("a working set is never that of a concurrent recording", async (t) => {
+    const directory = await newDirectory(t);
+    await writeFile(join(directory, "state"), '{"kiln_snapshot":1,"id":"s1"}\n{}\n');
+    const unfinished = join(directory, "working-set.unfinished");
+    const answers: Answer[] = [
+      [200, { snapshot: "s1", read_size: "4KiB", written_size: "8KiB" }],
+      [404, NOT_FOUND],
+    ];
+    for (const answer of answers) {
+      const { client } = await fakeKiln(t, async () => {
+        // Another program begins, and has not written everything yet.
+        await rm(unfinished);
+        await writeFile(unfinished, "incomplete");
+        return answer;
+      });
+      await assert.rejects(client.recordWorkingSet("web", directory), KilnError);
+      assert.deepEqual(await names(directory), ["state", "working-set.unfinished"]);
     }
   });
 });

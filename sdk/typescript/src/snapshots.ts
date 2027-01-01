@@ -1,6 +1,6 @@
 /** The files of a snapshot. The process of a VM can open none, so this package does. */
 
-import { type FileHandle, mkdir, open, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, open, rename, rm, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -141,14 +141,26 @@ export async function withNewWorkingSet<T>(
   try {
     const result = await write({ descriptor: file.fd });
     await file.sync();
+    if (!(await isAt(unfinished, file))) {
+      throw new KilnError(`another program records a working set in ${directory}`);
+    }
     await rename(unfinished, path);
     return result;
   } catch (error) {
-    await unlink(unfinished);
+    if (await isAt(unfinished, file)) {
+      await unlink(unfinished);
+    }
     throw error;
   } finally {
     await file.close();
   }
+}
+
+/** Returns whether a path still leads to an open file, and not to that of another program. */
+async function isAt(path: string, file: FileHandle): Promise<boolean> {
+  const own = await file.stat({ bigint: true });
+  const present = await lstat(path, { bigint: true }).catch(() => undefined);
+  return present?.dev === own.dev && present.ino === own.ino;
 }
 
 /** Returns the ID in the first line of a snapshot's state, which has the same form in every format. */

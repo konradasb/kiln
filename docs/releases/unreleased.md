@@ -1165,3 +1165,5 @@ the release page on GitHub shows this text.
 - A lack of open files or memory on the host always has the error code
   [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104). Before, the
   code depended on the operation, and could mean an error in Kiln or a missing disk server.
+- If two programs record the working set of the same snapshot at the same time, the earlier recording
+  fails. Previously, it could add an incomplete working set to the snapshot.

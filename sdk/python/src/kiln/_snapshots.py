@@ -99,12 +99,23 @@ def new_working_set(directory: "str | os.PathLike[str]") -> Iterator[int]:
     try:
         yield file
         os.fsync(file)
+        if not _is_at(unfinished, file):
+            raise KilnError(f"another program records a working set in {directory}")
         unfinished.rename(path)
     except BaseException:
-        unfinished.unlink()
+        if _is_at(unfinished, file):
+            unfinished.unlink()
         raise
     finally:
         os.close(file)
+
+
+def _is_at(path: Path, file: int) -> bool:
+    """Returns whether a path still leads to an open file, and not to that of another program."""
+    try:
+        return os.path.samestat(path.lstat(), os.fstat(file))
+    except FileNotFoundError:
+        return False
 
 
 def read_id(directory: "str | os.PathLike[str]") -> str:

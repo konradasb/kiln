@@ -166,6 +166,26 @@ class SnapshotTest(FakeTest):
             with self.assertRaisesRegex(kiln.KilnError, "is not the state of a snapshot"):
                 client.record_working_set("web", self.directory)
 
+    def test_a_working_set_is_never_that_of_a_concurrent_recording(self) -> None:
+        answers: list[Answer] = [
+            (200, {"snapshot": "s1", "read_size": "4KiB", "written_size": "8KiB"}),
+            (404, NOT_FOUND),
+        ]
+        unfinished = self.directory / "working-set.unfinished"
+
+        def respond(_: Request) -> Answer:
+            # Another program begins, and has not written everything yet.
+            unfinished.unlink()
+            unfinished.write_text("incomplete")
+            return answers.pop(0)
+
+        (self.directory / "state").write_text('{"kiln_snapshot":1,"id":"s1"}\n{}\n')
+        client = self.kiln(respond)
+        for _ in range(2):
+            with self.assertRaises(kiln.KilnError):
+                client.record_working_set("web", self.directory)
+            self.assertEqual(self.names(), ["state", "working-set.unfinished"])
+
 
 class DeviceTest(FakeTest):
     def test_a_disk_is_added_with_its_files(self) -> None:

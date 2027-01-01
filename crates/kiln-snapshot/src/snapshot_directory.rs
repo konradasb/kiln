@@ -5,7 +5,7 @@
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -114,7 +114,8 @@ impl SnapshotDirectory {
 ///
 /// # Errors
 ///
-/// Fails if the file or its directory entry cannot be created or synced, or if `write` fails.
+/// Fails if the file or its directory entry cannot be created or synced, if `write` fails, or if
+/// another process adds the same file at the same time. Of two such attempts, the later one wins.
 pub fn add_file<T, E: From<FileError>>(
     directory: &Path,
     name: &str,
@@ -136,14 +137,29 @@ pub fn add_file<T, E: From<FileError>>(
     let written = write(&file).and_then(|written| {
         let synced = kiln_file_sync::sync_all(&file);
         synced.map_err(of_file(&unfinished))?;
+        if !is_at(&file, &unfinished) {
+            let error = io::Error::other("another process writes the same file");
+            return Err(of_file(&path)(error).into());
+        }
         fs::rename(&unfinished, &path).map_err(of_file(&path))?;
         sync_entries(directory)?;
         Ok(written)
     });
     written.inspect_err(|_| {
-        // A failure is harmless, because the next attempt removes the file.
-        let _ = fs::remove_file(&unfinished);
+        if is_at(&file, &unfinished) {
+            // A failure is harmless, because the next attempt removes the file.
+            let _ = fs::remove_file(&unfinished);
+        }
     })
+}
+
+/// Returns whether a path still leads to an open file, and not to that of another process.
+fn is_at(file: &File, path: &Path) -> bool {
+    let identity = |file: fs::Metadata| (file.dev(), file.ino());
+    let (Ok(own), Ok(present)) = (file.metadata(), fs::symlink_metadata(path)) else {
+        return false;
+    };
+    identity(own) == identity(present)
 }
 
 /// Makes the names of the files in a directory durable.
@@ -226,5 +242,23 @@ mod tests {
         add(b"next").unwrap();
         assert_eq!(fs::read(path.join("working-set")).unwrap(), b"next");
         assert!(!unfinished.exists());
+    }
+
+    #[test]
+    fn an_added_file_is_never_that_of_a_concurrent_attempt() {
+        let path = TestDirectory::new("added-concurrently");
+        let (added, unfinished) = (path.join("file"), path.join("file.unfinished"));
+        for is_written in [true, false] {
+            let result = add_file(&path, "file", |_| {
+                // Another process begins, and has not written everything yet.
+                fs::remove_file(&unfinished).unwrap();
+                fs::write(&unfinished, "incomplete").unwrap();
+                let failure = of_file(&path)(io::ErrorKind::Other.into());
+                is_written.then_some(()).ok_or(failure)
+            });
+            result.unwrap_err();
+            assert!(!added.exists());
+            assert_eq!(fs::read(&unfinished).unwrap(), b"incomplete");
+        }
     }
 }

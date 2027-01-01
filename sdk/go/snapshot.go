@@ -266,15 +266,37 @@ func (c *Client) RecordWorkingSet(
 		method: http.MethodPost, path: vmPath(name, "working-set"), body: body, files: passed,
 	})
 	if err != nil {
-		return nil, errors.Join(err, os.Remove(unfinished))
+		return nil, errors.Join(err, removeIfSame(unfinished, file))
 	}
 	err = file.Sync()
+	if err == nil && !isAt(unfinished, file) {
+		err = fmt.Errorf("another program records one in %s", directory)
+	}
 	if err == nil {
 		err = os.Rename(unfinished, path)
 	}
 	if err != nil {
-		err = errors.Join(err, os.Remove(unfinished))
+		err = errors.Join(err, removeIfSame(unfinished, file))
 		return nil, fmt.Errorf("kiln: cannot record a working set: %w", err)
 	}
 	return set, nil
+}
+
+// isAt returns whether a path still leads to an open file, and not to that of
+// another program.
+func isAt(path string, file *os.File) bool {
+	own, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	present, err := os.Lstat(path)
+	return err == nil && os.SameFile(own, present)
+}
+
+// removeIfSame removes an open file, unless another program has replaced it.
+func removeIfSame(path string, file *os.File) error {
+	if !isAt(path, file) {
+		return nil
+	}
+	return os.Remove(path)
 }
