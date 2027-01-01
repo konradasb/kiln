@@ -231,6 +231,35 @@ fn a_removed_disk_reports_lost_writes() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_disk_without_a_free_slot_leaves_its_overlay_empty() {
+    let base = empty_disk("slotless-base");
+    let [first, socket] = ["slotless-overlay", "slotless-socket"].map(ScratchFile::new);
+    let mut spec = serving(base.path(), first.path(), socket.path());
+    spec.lifecycle.hotplug = true;
+    let disk = spec.disks[1].clone();
+    let mut vm = start(spec);
+    let mut overlays = Vec::new();
+    // The PCI bus has 31 slots.
+    let error = (0..=31).find_map(|number| {
+        let overlay = ScratchFile::new(&format!("slotless-overlay-{number}"));
+        let disk = DiskSpec {
+            id: Some(format!("added{number}")),
+            overlay: Some(overlay.path().to_owned()),
+            ..disk.clone()
+        };
+        overlays.push(overlay);
+        vm.add_disk(disk.clone(), with_overlay(&disk)).err()
+    });
+    let error = error.unwrap();
+    assert!(error.to_string().contains("devices"), "{error}");
+    let is_empty = |overlay: &ScratchFile| fs::metadata(overlay.path()).unwrap().len() == 0;
+    let (refused, added) = overlays.split_last().unwrap();
+    assert!(is_empty(refused));
+    assert!(!added.iter().any(is_empty));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn an_overlay_of_a_paused_vm_can_be_copied() {
     let base = empty_disk("copied-base");
     let names = ["copied-overlay", "copy", "copied-socket", "copy-socket"];

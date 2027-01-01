@@ -61,13 +61,15 @@ impl Parts {
     ///
     /// # Errors
     ///
-    /// Fails if the host cannot provide the resources of the device.
+    /// Fails if there is no free slot, or if the host cannot provide the resources of the device.
     pub(crate) fn create_disk(
         &mut self,
         mut spec: VmSpec,
         disk: DiskSpec,
         files: DiskFiles,
     ) -> Result<UnpluggedDevice, MachineError> {
+        // The client removes its new overlay after a refusal only if the file is still empty.
+        self.board.check_free_slot()?;
         let position = spec.disks.len();
         let files = disk_in_files(&disk, files)?;
         let devices = self.create(|assembly| assembly.add_disk(&disk, files))?;

@@ -360,6 +360,14 @@ impl RestoreError {
             }) if source.kind() == io::ErrorKind::NotFound => Some(format!(
                 "specify the new path of the disk, such as with `--disk {id}=PATH`"
             )),
+            Self::Machine(MachineError::Overlay {
+                id,
+                source: DiskError::Image(ImageError::Open(source)),
+                ..
+            }) if source.kind() == io::ErrorKind::NotFound => Some(format!(
+                "specify a copy of the overlay from the time of the snapshot, such as with \
+                 `--disk {id}=overlay=PATH`"
+            )),
             Self::Machine(error) => error.fix(),
             Self::Memory(error) => error.fix(),
             Self::Open { source, .. } if source.kind() == io::ErrorKind::NotFound => {
@@ -386,11 +394,20 @@ mod tests {
 
     #[test]
     fn a_missing_disk_can_have_another_path() {
-        let fix = |kind: io::ErrorKind| {
+        let (id, path) = ("data".to_owned(), PathBuf::from("/moved"));
+        let source = |kind: io::ErrorKind| ImageError::Open(kind.into()).into();
+        let overlay = MachineError::Overlay {
+            id: id.clone(),
+            path: path.clone(),
+            source: source(io::ErrorKind::NotFound),
+        };
+        let missing = RestoreError::from(overlay).fix().unwrap();
+        assert!(missing.contains("`--disk data=overlay=PATH`"), "{missing}");
+        let fix = |kind| {
             let disk = MachineError::Disk {
-                id: "data".to_owned(),
-                path: "/moved".into(),
-                source: ImageError::Open(kind.into()).into(),
+                id: id.clone(),
+                path: path.clone(),
+                source: source(kind),
             };
             RestoreError::from(disk).fix()
         };

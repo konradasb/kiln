@@ -199,11 +199,13 @@ impl Board {
 
     /// Takes the lowest free slot.
     pub(super) fn take_slot(&mut self) -> Result<Slot, MachineError> {
-        self.free_slots
-            .pop()
-            .ok_or_else(|| MachineError::TooManyDevices {
-                limit: Slot::all().count(),
-            })
+        self.free_slots.pop().ok_or_else(too_many_devices)
+    }
+
+    /// Checks that there is a free slot.
+    pub(in crate::machine) fn check_free_slot(&self) -> Result<(), MachineError> {
+        let free = self.free_slots.last();
+        free.map(drop).ok_or_else(too_many_devices)
     }
 
     /// Returns a slot to the free ones, which are in descending order.
@@ -248,5 +250,12 @@ impl Board {
             .slot_controller
             .as_ref()
             .ok_or(MachineError::NotHotpluggable)
+    }
+}
+
+/// Returns the error for a device without a free slot.
+fn too_many_devices() -> MachineError {
+    MachineError::TooManyDevices {
+        limit: Slot::all().count(),
     }
 }
