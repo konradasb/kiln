@@ -150,22 +150,36 @@ fn a_damaged_file_is_named_or_has_no_effect() {
     }
 }
 
+/// Opens a snapshot like a restore, and returns the error, which must name the file.
+fn refusal(path: &Path, parents: &[PathBuf], file: &Path) -> SnapshotMergeError {
+    let Err(error) = contents_of(path, parents) else {
+        panic!("{} is not refused", file.display());
+    };
+    let message = error.to_string();
+    assert!(message.contains(file.to_str().unwrap()), "{message}");
+    error
+}
+
 #[test]
-fn a_changed_bit_of_a_state_file_has_no_effect_on_the_contents() {
-    let (_snapshots, paths) = family("changed-bits", 1, 0);
+fn a_changed_byte_of_a_state_file_is_detected() {
+    let (_snapshots, paths) = family("changed-bytes", 1, 0);
     let (newest, parents) = paths.split_last().unwrap();
-    let (intact, _) = contents_of(newest, parents).unwrap();
     for path in &paths {
         let file = path.join(STATE_FILE);
         let content = fs::read(&file).unwrap();
-        for index in 0..content.len() {
+        let description = content.iter().position(|byte| *byte == b'\n').unwrap();
+        // Nothing depends on the machine state of an ancestor.
+        let end = if path == newest {
+            content.len()
+        } else {
+            description
+        };
+        for index in 0..end {
             let mut changed = content.clone();
-            changed[index] ^= 1 << (index % 8);
+            // This bit does not change the case of a letter.
+            changed[index] ^= 1;
             fs::write(&file, &changed).unwrap();
-            // The description also contains fields such as the time, which have no effect.
-            if let Ok((values, _)) = contents_of(newest, parents) {
-                assert_eq!(values, intact, "byte {index} of {}", file.display());
-            }
+            refusal(newest, parents, &file);
         }
         fs::write(&file, &content).unwrap();
     }

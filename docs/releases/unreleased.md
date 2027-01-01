@@ -180,6 +180,9 @@ the process of Kiln 1.0, and the new commands work with them.
   all types can be saved if the back end can save its state, and can have `memory.max`. If it logs
   its writes, they can also be migrated, and run during a snapshot.
 - The host kernel also serves the vhost-net cards of forked VMs.
+- The first line of `state` has a [checksum of its
+  own](https://github.com/konradasb/kiln/blob/main/docs/snapshot-format.md#state), which a restore
+  also verifies for the parents of a snapshot.
 - A migration checks the counter frequency of the destination before it copies the memory.
 - Full snapshots of forked VMs skip unused memory, if the host has no swap space. For a guest with
   512 MiB in a Linux VM on an Apple M4, a snapshot takes 13.9 ms instead of 37.8 ms.

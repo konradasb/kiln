@@ -47,8 +47,8 @@ web-snapshot/
 
 **`state` has two lines of JSON.** The first line contains the metadata: ID, parent, Kiln version
 and memory size. Its fields never change, so each version of Kiln can identify each snapshot, and
-other programs can manage snapshots. The second line contains the state of the machine, and is
-private to Kiln.
+other programs can manage snapshots. Its last field is a checksum of the line itself. The second
+line contains the state of the machine, and is private to Kiln.
 
 **Upgrades step by step.** The format has one version number. If a release changes the machine
 state, it also contains a function that converts the previous format:
@@ -87,7 +87,8 @@ record these pages, and load them in advance in later restores.
   size and checksum. An incomplete snapshot is therefore detected.
 - **The snapshot comes from a newer Kiln:** an older version rejects it, and the error names the
   version that wrote it. It never ignores unknown data.
-- **The machine state is damaged:** the checksum detects this. A checksum does not detect
+- **The metadata or the machine state is damaged:** each line has a checksum, which detects this. A
+  restore reads only the metadata of the parents, and verifies it. A checksum does not detect
   intentional changes, because an attacker can also change the checksum. Kiln therefore also
   validates all values.
 - **The memory file is damaged:** Kiln does not detect this. A checksum would require a read of the

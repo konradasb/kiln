@@ -31,7 +31,7 @@ need these files.
 Two lines of JSON. The first describes the snapshot:
 
 ```json
-{"kiln_snapshot":3,"id":"000102030405060708090a0b0c0d0e0f","kiln":"1.0.0","architecture":"x86_64","created":"2026-12-22T09:00:00.000Z","memory_bytes":536870912,"page_bytes":4096,"state_bytes":15,"state_crc32":"406322bd"}
+{"kiln_snapshot":4,"id":"000102030405060708090a0b0c0d0e0f","kiln":"1.1.0","architecture":"x86_64","created":"2027-01-01T09:00:00.000Z","memory_bytes":536870912,"page_bytes":4096,"state_bytes":15,"state_crc32":"406322bd","description_crc32":"2d5bdb28"}
 ```
 
 | Field | Description |
@@ -47,9 +47,16 @@ Two lines of JSON. The first describes the snapshot:
 | `changed_pages_crc32` | CRC-32 of `changed-pages`. Incremental snapshots only |
 | `disks` | Disks included in the snapshot, if any: the `id` and `contents` of each |
 | `state_bytes`, `state_crc32` | Length and CRC-32 of the second line, excluding the line ending |
+| `description_crc32` | CRC-32 of the first line. Always the last field. Since format 4 |
 
 **The first line is stable.** Its fields never change or disappear, whatever the format. New fields
 may be added, so ignore any that you do not recognise.
+
+**`description_crc32` verifies the first line alone,** so the `state` of a parent can be checked
+without its second line. It is the CRC-32 of all bytes before `,"description_crc32"`. This text, the
+eight digits and `"}` are the last 32 bytes of the line. Kiln refuses a line that does not match,
+and a line in format 4 or later without this field. A program that changes the line must compute the
+checksum again.
 
 **The second line is private to Kiln.** It is JSON so that it can be inspected, but it changes with
 each format. Never edit it. To give a restored VM different disks or networks, use `overrides` in

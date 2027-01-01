@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
 use kiln_error_codes::ErrorCode;
-use kiln_snapshot::{CHANGED_PAGES_FILE, Description, MEMORY_FILE, STATE_FILE, SnapshotId};
+use kiln_snapshot::{
+    CHANGED_PAGES_FILE, Checksum, Description, MEMORY_FILE, STATE_FILE, SnapshotId,
+};
 use kiln_spec::{
     DiskSpec, MemoryLoad, NetworkSpec, SavedClock, SavedMemory, SerialOutput, SpecOverrides,
     VmSpec, VsockSpec,
@@ -392,6 +394,17 @@ fn problem(directory: &Directory) -> ErrorCode {
     error.code()
 }
 
+/// Returns a state file with this change of its first line, whose checksum is valid again.
+fn with_changed_description(state: &str, from: &str, to: &str) -> String {
+    let (line, state) = state.split_once('\n').unwrap();
+    let field = ",\"description_crc32\":\"";
+    let (description, _) = line.split_once(field).unwrap();
+    assert!(description.contains(from), "{description}");
+    let description = description.replacen(from, to, 1);
+    let checksum = Checksum::of(description.as_bytes());
+    format!("{description}{field}{checksum}\"}}\n{state}")
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_damaged_snapshot_is_refused() {
@@ -417,6 +430,9 @@ fn a_damaged_snapshot_is_refused() {
     let number = format!("\"kiln_snapshot\":{}", kiln_snapshot::format::NEWEST);
     let newer = state.replace(&number, "\"kiln_snapshot\":999");
     fs::write(&state_path, newer).unwrap();
+    assert_eq!(problem(&directory), ErrorCode::SnapshotDamaged);
+    let newer = with_changed_description(&state, &number, "\"kiln_snapshot\":999");
+    fs::write(&state_path, newer).unwrap();
     assert_eq!(problem(&directory), ErrorCode::SnapshotFormatNotSupported);
     let architectures = ["\"x86_64\"", "\"aarch64\""];
     let (here, other) = if cfg!(target_arch = "x86_64") {
@@ -424,7 +440,7 @@ fn a_damaged_snapshot_is_refused() {
     } else {
         (architectures[1], architectures[0])
     };
-    let elsewhere = state.replacen(here, other, 1);
+    let elsewhere = with_changed_description(&state, here, other);
     fs::write(&state_path, elsewhere).unwrap();
     assert_eq!(problem(&directory), ErrorCode::StateNotRestorable);
     fs::remove_file(&state_path).unwrap();

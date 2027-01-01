@@ -155,13 +155,20 @@ fn supported_format(input: &mut Unstructured<'_>) -> arbitrary::Result<u32> {
     input.int_in_range(OLDEST..=NEWEST)
 }
 
-/// Returns a state file with a valid checksum. Kiln itself writes only the newest format.
+/// Returns a state file with valid checksums. Kiln itself writes only the newest format.
 fn state_file(format: u32, description: &Description, state: &[u8]) -> Vec<u8> {
     let mut header = serde_json::to_value(description).unwrap();
     header["kiln_snapshot"] = format.into();
     header["state_bytes"] = state.len().into();
     header["state_crc32"] = serde_json::to_value(Checksum::of(state)).unwrap();
-    [header.to_string().as_bytes(), b"\n", state, b"\n"].concat()
+    let mut header = header.to_string();
+    if format >= 4 {
+        // The checksum is the last field, and includes everything before it.
+        header.pop();
+        let checksum = Checksum::of(header.as_bytes());
+        header = format!(r#"{header},"description_crc32":"{checksum}"}}"#);
+    }
+    [header.as_bytes(), b"\n", state, b"\n"].concat()
 }
 
 /// Parses an arbitrary machine state. A valid one is unchanged after serialization and parsing.
@@ -169,7 +176,7 @@ fn check_state(format: u32, state: &[u8]) {
     let file = state_file(format, &description(0), state);
     let value = read_state::<Value>(&file[..]).map(|(_, value)| value);
     if let Err(error) = &value {
-        // The format and the checksum are valid.
+        // The format and the checksums are valid.
         assert!(matches!(error, ReadError::InvalidState(_)), "{error}");
     }
     // A state in an older format is converted.

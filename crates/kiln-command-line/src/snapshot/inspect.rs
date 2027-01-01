@@ -167,6 +167,7 @@ fn not_read(path: &Path, error: &ReadError) -> Failure {
 mod tests {
     use std::fs;
 
+    use kiln_snapshot::Checksum;
     use kiln_test_files::TestDirectory;
     use kiln_units::ByteSize;
     use serde_json::{Value, json};
@@ -191,6 +192,10 @@ mod tests {
             for (field, value) in changes.as_object().unwrap() {
                 header[field] = value.clone();
             }
+            let mut header = header.to_string();
+            header.pop();
+            let checksum = Checksum::of(header.as_bytes());
+            let header = format!(r#"{header},"description_crc32":"{checksum}"}}"#);
             fs::write(&state, format!("{header}\n{rest}")).unwrap();
             let failure = read(&files).unwrap_err();
             assert!(!failure.detail.contains(char::is_control), "{failure}");

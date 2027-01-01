@@ -3,6 +3,10 @@
 //! The first line contains the size and the checksum of the second one, so an incomplete file is
 //! detected. The usual method, a rename of the complete file, is not available, because a confined
 //! thread cannot rename files.
+//!
+//! The last field of the first line is a checksum of the line itself. A restore reads only this
+//! line of an ancestor, so the line is verified without the second one. The checksum is a field,
+//! because the releases before it ignore unknown fields, and must still find the format version.
 
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 
@@ -14,7 +18,8 @@ use thiserror::Error;
 use crate::format::{self, NEWEST, OLDEST};
 use crate::{Checksum, Description};
 
-/// The maximum length of the first line.
+/// The maximum length of the first line. A VM has fewer than 32 disks, whose IDs have at most 63
+/// bytes, so its line is shorter.
 const MAX_HEADER_BYTES: u64 = 4096;
 
 /// The maximum size of the machine state. The state of a VM with 1,000 vCPUs is much smaller.
@@ -23,7 +28,16 @@ const MAX_STATE_BYTES: u64 = 256 << 20;
 /// The maximum length of the file: both lines and their line endings.
 pub(crate) const MAX_FILE_BYTES: u64 = MAX_HEADER_BYTES + MAX_STATE_BYTES + 1;
 
-/// The first line.
+/// The first format whose first line has a checksum.
+const FIRST_WITH_CHECKSUM: u32 = 4;
+
+/// The text between the verified part of the first line and the digits of its checksum.
+const BEFORE_CHECKSUM: &[u8] = br#","description_crc32":""#;
+
+/// The text after the digits.
+const AFTER_CHECKSUM: &[u8] = br#""}"#;
+
+/// The first line, without its own checksum.
 #[derive(Debug, Deserialize, Serialize)]
 struct Header {
     /// The format version. The name of the field identifies the file type.
@@ -131,26 +145,48 @@ pub fn write_state(
         state_bytes,
         state_crc32: Checksum::of(&state),
     };
-    let header = serde_json::to_vec(&header).map_err(invalid)?;
+    let header = with_checksum(serde_json::to_vec(&header).map_err(invalid)?);
+    if u64::try_from(header.len()).unwrap_or(u64::MAX) >= MAX_HEADER_BYTES {
+        return Err(WriteError::State(format!(
+            "its description exceeds the limit of {MAX_HEADER_BYTES} bytes"
+        )));
+    }
     for part in [&header[..], b"\n", &state, b"\n"] {
         file.write_all(part)?;
     }
     Ok(file.flush()?)
 }
 
-/// Reads the metadata of a snapshot in any format. This function does not read the machine state,
-/// which may be damaged or in an unsupported format.
+/// Adds the checksum to the first line, as its last field.
+fn with_checksum(mut header: Vec<u8>) -> Vec<u8> {
+    // The closing brace of the object.
+    header.pop();
+    let checksum = Checksum::of(&header).to_string();
+    header.extend([BEFORE_CHECKSUM, checksum.as_bytes(), AFTER_CHECKSUM].concat());
+    header
+}
+
+/// Divides the first line into the verified part and its checksum, if it ends with one.
+fn split_checksum(header: &[u8]) -> Option<(&[u8], Checksum)> {
+    let header = header.strip_suffix(AFTER_CHECKSUM)?;
+    let (header, digits) = header.split_last_chunk::<{ Checksum::DIGITS }>()?;
+    let checksum = str::from_utf8(digits).ok()?.parse().ok()?;
+    Some((header.strip_suffix(BEFORE_CHECKSUM)?, checksum))
+}
+
+/// Reads the metadata of a snapshot in any format, and verifies its checksum, if it has one. This
+/// function does not read the machine state, which may be damaged or in an unsupported format.
 ///
 /// # Errors
 ///
-/// Fails if the file is not the state file of a snapshot.
+/// Fails if the file is not the state file of a snapshot, or if its first line is damaged.
 pub fn read_description(file: impl Read) -> Result<Description, ReadError> {
     let mut file = BufReader::new(file);
     Ok(read_header(&mut file)?.description)
 }
 
-/// Returns whether a state file in any format was written up to its end. Neither the checksum nor
-/// the machine state is verified.
+/// Returns whether a state file in any format was written up to its end. Neither the checksum of
+/// the machine state nor the state itself is verified.
 ///
 /// # Errors
 ///
@@ -246,7 +282,7 @@ pub fn read_state<S: DeserializeOwned>(file: impl Read) -> Result<(Description, 
     Ok((description, state.parse()?))
 }
 
-/// Reads the first line.
+/// Reads and verifies the first line.
 fn read_header(file: &mut impl BufRead) -> Result<Header, ReadError> {
     let mut line = Vec::new();
     let mut beginning = file.take(MAX_HEADER_BYTES);
@@ -260,8 +296,19 @@ fn read_header(file: &mut impl BufRead) -> Result<Header, ReadError> {
             "the first line is not terminated".to_owned(),
         ));
     }
+    let checksum = split_checksum(&line);
+    // The number of the format is not reliable before this check.
+    if checksum.is_some_and(|(header, checksum)| Checksum::of(header) != checksum) {
+        return Err(ReadError::Damaged(
+            "the checksum of the description does not match",
+        ));
+    }
     let header = serde_json::from_slice(&line);
-    header.map_err(|error| ReadError::NotASnapshot(error.to_string()))
+    let header: Header = header.map_err(|error| ReadError::NotASnapshot(error.to_string()))?;
+    if header.format >= FIRST_WITH_CHECKSUM && checksum.is_none() {
+        return Err(ReadError::Damaged("the description has no valid checksum"));
+    }
+    Ok(header)
 }
 
 /// Reads and verifies the second line.

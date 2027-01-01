@@ -6,15 +6,15 @@ use std::str::FromStr;
 use crc32fast::Hasher;
 use serde::{Deserialize, Serialize};
 
-/// The number of hexadecimal digits in the text form.
-const DIGITS: usize = 8;
-
 /// A CRC-32 checksum, compatible with the programs `crc32` and `gzip`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Checksum(u32);
 
 impl Checksum {
+    /// The number of hexadecimal digits in the text form.
+    pub(crate) const DIGITS: usize = 8;
+
     /// Computes the checksum of a slice.
     #[must_use]
     pub fn of(bytes: &[u8]) -> Self {
@@ -56,7 +56,7 @@ impl RunningChecksum {
 
 impl Display for Checksum {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{:0DIGITS$x}", self.0)
+        write!(formatter, "{:0digits$x}", self.0, digits = Self::DIGITS)
     }
 }
 
@@ -72,7 +72,7 @@ impl FromStr for Checksum {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let error = "a checksum is eight hexadecimal digits";
         // `from_str_radix` accepts a sign.
-        if text.len() != DIGITS || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if text.len() != Self::DIGITS || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(error);
         }
         u32::from_str_radix(text, 16).map(Self).map_err(|_| error)

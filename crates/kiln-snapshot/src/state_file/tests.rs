@@ -19,6 +19,19 @@ const FORMAT_1: &str = concat!(
     "\n",
 );
 
+/// A state file in format 4, whose first line ends with its checksum. This text must never change.
+const FORMAT_4: &str = concat!(
+    r#"{"kiln_snapshot":4,"id":"000102030405060708090a0b0c0d0e0f","#,
+    r#""parent":"101112131415161718191a1b1c1d1e1f","kiln":"1.1.0","#,
+    r#""architecture":"x86_64","created":"2027-01-01T09:00:00.000Z","#,
+    r#""memory_bytes":536870912,"page_bytes":4096,"changed_pages_crc32":"cbf43926","#,
+    r#""disks":[{"id":"disk0","contents":"full"}],"#,
+    r#""state_bytes":15,"state_crc32":"406322bd","description_crc32":"e87c4b48"}"#,
+    "\n",
+    r#"{"registers":7}"#,
+    "\n",
+);
+
 fn description() -> Description {
     Description {
         id: SnapshotId::from_random([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
@@ -39,6 +52,17 @@ fn read(file: &str) -> Result<(Description, Value), ReadError> {
     read_state(file.as_bytes())
 }
 
+/// Returns a state file with this format number, whose first line has a valid checksum.
+fn of_format(number: &str) -> String {
+    let file = FORMAT_1.replace(
+        "{\"kiln_snapshot\":1,",
+        &format!("{{\"kiln_snapshot\":{number},"),
+    );
+    let (header, state) = file.split_once('\n').unwrap();
+    let header = with_checksum(header.as_bytes().to_vec());
+    format!("{}\n{state}", String::from_utf8(header).unwrap())
+}
+
 /// Returns the error message for an invalid file.
 fn error(file: &str) -> String {
     read(file).unwrap_err().to_string()
@@ -49,11 +73,67 @@ fn a_written_state_can_be_read() {
     let mut file = Vec::new();
     let state = json!({ "registers": 7 });
     write_state(&mut file, &description(), &state).unwrap();
-    // Only the format version differs from format 1.
-    let number = format!("{{\"kiln_snapshot\":{NEWEST},");
-    let expected = FORMAT_1.replace("{\"kiln_snapshot\":1,", &number);
+    // Only the format version and the checksum differ from format 1.
+    let expected = of_format(&NEWEST.to_string());
     assert_eq!(String::from_utf8(file).unwrap(), expected);
     assert_eq!(read(FORMAT_1).unwrap(), (description(), state));
+}
+
+#[test]
+fn the_first_line_of_format_4_ends_with_its_checksum() {
+    let (description, _) = read(FORMAT_4).unwrap();
+    let (line, _) = FORMAT_4.split_once('\n').unwrap();
+    for index in 0..line.len() {
+        for bit in 0..8 {
+            let mut changed = FORMAT_4.as_bytes().to_vec();
+            changed[index] ^= 1 << bit;
+            // An ancestor of a restored snapshot is read only up to here.
+            if let Ok(read) = read_description(&changed[..]) {
+                // The digits of the checksum can be in upper case.
+                assert!(changed.eq_ignore_ascii_case(FORMAT_4.as_bytes()));
+                assert_eq!(read, description, "bit {bit} of byte {index}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_description_without_its_checksum_is_damaged() {
+    let (line, state) = FORMAT_4.split_once('\n').unwrap();
+    let (header, _) = split_checksum(line.as_bytes()).unwrap();
+    let header = str::from_utf8(header).unwrap();
+    let without = format!("{header}}}\n{state}");
+    let code = |file: &str| read(file).unwrap_err().code();
+    assert_eq!(code(&without), ErrorCode::SnapshotDamaged);
+    assert!(error(&without).ends_with("the description has no valid checksum"));
+    // Earlier formats have no checksum.
+    read(&without.replace("\"kiln_snapshot\":4", "\"kiln_snapshot\":3")).unwrap();
+    let other = FORMAT_4.replace("\"kiln_snapshot\":4", "\"kiln_snapshot\":3");
+    assert!(error(&other).ends_with("the checksum of the description does not match"));
+}
+
+#[test]
+fn the_description_of_a_vm_with_many_disks_has_room() {
+    let disks = |count: usize| Description {
+        disks: (0..count)
+            .map(|number| SavedDisk {
+                id: format!("{number:0>63}"),
+                contents: DiskContents::Unchanged,
+            })
+            .collect(),
+        ..description()
+    };
+    let mut file = Vec::new();
+    // A PCI bus has 32 slots.
+    write_state(&mut file, &disks(32), &()).unwrap();
+    assert_eq!(read_description(&file[..]).unwrap(), disks(32));
+    // No release could read a longer line.
+    let refused = write_state(&mut Vec::new(), &disks(60), &()).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("exceeds the limit of 4096 bytes")
+    );
 }
 
 #[test]
@@ -76,23 +156,19 @@ fn a_modified_state_is_detected() {
 
 #[test]
 fn snapshots_of_other_versions_are_identified() {
-    let of_format = |format: &str| {
-        let format = format!("\"kiln_snapshot\":{format},\"later\":{{\"field\":[]}}");
-        FORMAT_1
-            .replace("\"kiln_snapshot\":1", &format)
-            .replace("1.0.0", "9.1.0")
-    };
-    let newer = of_format("99");
+    let with_later_field =
+        |format: &str| of_format(&format!("{format},\"later\":{{\"field\":[]}}"));
+    let newer = with_later_field("99");
     assert_eq!(
         error(&newer),
         format!(
-            "the snapshot of Kiln 9.1.0 has format 99, but this version supports only formats up to \
+            "the snapshot of Kiln 1.0.0 has format 99, but this version supports only formats up to \
              {NEWEST}"
         )
     );
-    assert_eq!(read_description(newer.as_bytes()).unwrap().kiln, "9.1.0");
-    assert!(error(&of_format("0")).ends_with("supports only formats from 1"));
-    read(&of_format("1")).unwrap();
+    assert_eq!(read_description(newer.as_bytes()).unwrap(), description());
+    assert!(error(&with_later_field("0")).ends_with("supports only formats from 1"));
+    read(&with_later_field("1")).unwrap();
 }
 
 #[test]
@@ -245,8 +321,7 @@ fn a_state_file_is_complete_with_its_last_byte() {
         assert!(!is_complete(&file), "{length}");
     }
     // A newer version of Kiln wrote this file.
-    let newer = FORMAT_1.replace("{\"kiln_snapshot\":1,", "{\"kiln_snapshot\":9999,");
-    assert!(is_complete(&newer));
+    assert!(is_complete(&of_format("9999")));
     let huge = FORMAT_1.replace(
         "\"state_bytes\":15,",
         "\"state_bytes\":18446744073709551615,",
