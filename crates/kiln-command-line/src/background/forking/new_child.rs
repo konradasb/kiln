@@ -16,13 +16,15 @@ use super::super::own_resources::KEPT_OUTPUT;
 use super::new_overlays::NewOverlays;
 use super::{ChildNetworks, ForkOptions};
 use crate::failure::{Failure, host_failure};
-use crate::runtime_directory::{Claim, VmDirectory};
+use crate::runtime_directory::{ChangeLock, Claim, Overlays, UnfinishedFork, VmDirectory};
 
 /// A child whose process does not exist or has not responded yet.
 #[derive(Debug)]
 pub(super) struct NewVm {
     /// The directory, with the sockets and logs.
     claim: Claim,
+    /// The lock that shows other commands that this one still works on the child.
+    _change: ChangeLock,
     /// The overlays.
     overlays: NewOverlays,
     /// The position among all children.
@@ -43,7 +45,11 @@ impl NewVm {
         options: &ForkOptions,
         names: &mut OverlayNames,
     ) -> Result<(Self, NewChild<OwnedFd>), Failure> {
+        let directory = claim.directory();
+        let change = directory.lock_changes(&|| true)?;
         let mut child = Self {
+            _change: change
+                .ok_or_else(|| BackgroundVm::new(directory.clone()).removed_meanwhile())?,
             claim,
             overlays: NewOverlays::default(),
             index,
@@ -106,14 +112,36 @@ impl NewVm {
         BackgroundVm::new(self.claim.directory().clone())
     }
 
-    /// Records the child. Of `answer`, which is from the untrusted VM process, this uses only
-    /// values that cause no action on the host. A child that does not respond has no answer.
+    /// Writes what the next command needs to list the child if this one is killed. `parent` is the
+    /// spec before the fork, and `parent_overlays` are those that may become layers of the child.
+    pub(super) fn announce(
+        &self,
+        parent: &VmSpec,
+        parent_overlays: Overlays,
+    ) -> Result<(), Failure> {
+        let vm = self.describe(None, HostProcess { id: 0 }, parent);
+        let fork = UnfinishedFork::Child {
+            vm: Box::new(vm),
+            parent_overlays,
+        };
+        self.claim.directory().write_unfinished_fork(&fork)
+    }
+
+    /// Records the child. A child that does not respond has no answer.
     pub(super) fn write_down(
         &self,
         answer: Option<&Vm>,
         process: HostProcess,
         parent: &VmSpec,
     ) -> Result<(), Failure> {
+        let directory = self.claim.directory();
+        directory.write_background_vm(&self.describe(answer, process, parent))?;
+        directory.remove_unfinished_fork()
+    }
+
+    /// Returns the description of the child. Of `answer`, which is from the untrusted VM process,
+    /// this uses only values that cause no action on the host.
+    fn describe(&self, answer: Option<&Vm>, process: HostProcess, parent: &VmSpec) -> Vm {
         let directory = self.claim.directory();
         let mut spec = parent.clone();
         spec.name = Some(directory.name().to_owned());
@@ -139,7 +167,7 @@ impl NewVm {
             vsock.cid = now.map_or(vsock.cid, |now| now.cid);
         }
         self.overlays.describe(&mut spec);
-        let recorded = directory.write_background_vm(&Vm {
+        Vm {
             name: directory.name().to_owned(),
             state: answer.map_or(VmState::Paused, |answer| answer.state),
             stop: None,
@@ -153,8 +181,7 @@ impl NewVm {
             disks: BTreeMap::new(),
             lost_writes: BTreeMap::new(),
             spec,
-        });
-        recorded.map(drop)
+        }
     }
 
     /// Keeps the child, and returns its name.

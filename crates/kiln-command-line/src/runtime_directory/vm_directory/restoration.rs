@@ -136,7 +136,7 @@ impl VmDirectory {
     }
 
     /// Returns the place of the record on the disk, if this VM has one. It can be damaged.
-    fn place_of_own_record(&self) -> Result<Option<RecordPlace>, Failure> {
+    pub(super) fn place_of_own_record(&self) -> Result<Option<RecordPlace>, Failure> {
         let place = self.expected_place()?;
         let has_record = |place: &RecordPlace| match place.read() {
             Ok(record) => record.is_some_and(|record| self.owns(&record)),
@@ -217,6 +217,7 @@ impl VmDirectory {
 
     /// Creates the directory again if only the record of the VM still exists.
     pub(crate) fn restore(&self) -> Result<(), Failure> {
+        self.complete_unfinished_child()?;
         if self.is_existing_or_expected() {
             return Ok(());
         }

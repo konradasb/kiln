@@ -207,3 +207,4 @@ Decision records:
 - [0270](decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): Ownership of processes and
   sockets in the SDKs
 - [0271](decisions/0271-ready-line-of-the-relay.md): Ready line of the relay
+- [0279](decisions/0279-records-of-interrupted-commands.md): Records of interrupted commands

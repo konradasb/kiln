@@ -1251,3 +1251,5 @@ the release page on GitHub shows this text.
 - A killed `kiln create`, `run --detach`, `snapshot restore` or `fork` leaves no running VM that
   `kiln ps` does not list. See
   [decision 0279](https://github.com/konradasb/kiln/blob/main/docs/decisions/0279-records-of-interrupted-commands.md).
+- After a kill of `kiln fork`, `kiln start` uses the overlay with the newest data. Previously, it
+  refused the VM, because its record named the overlay from before the fork.

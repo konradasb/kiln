@@ -10,6 +10,7 @@ mod host_identity;
 mod process_identity;
 mod restoration;
 mod store_path;
+mod unfinished_fork;
 mod vm_record;
 
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
@@ -33,6 +34,8 @@ use crate::failure::Failure;
 pub(crate) use change_lock::ChangeLock;
 pub(crate) use claim::Claim;
 use process_identity::has_as_input;
+use unfinished_fork::UNFINISHED_FORK;
+pub(crate) use unfinished_fork::{Overlays, UnfinishedFork};
 pub(crate) use vm_record::RECORDS;
 
 /// The time limit for the end of the VM process after the stop of the VM.
@@ -46,9 +49,10 @@ const INTERVAL: Duration = Duration::from_millis(1);
 const MINIMUM_AGE: Duration = Duration::from_secs(10);
 
 /// The files in the directory. The lock is removed last.
-const FILES: [&str; 10] = [
+const FILES: [&str; 11] = [
     VM,
     UNFINISHED_VM,
+    UNFINISHED_FORK,
     STORE,
     UNFINISHED_STORE,
     WAITING,

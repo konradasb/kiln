@@ -5,6 +5,7 @@ mod created;
 mod data_users;
 mod devices;
 mod forking;
+mod kill_points;
 mod launching;
 mod live_changes;
 mod merged_layers;
@@ -205,7 +206,11 @@ impl BackgroundVm {
     fn vm_without_process(&self) -> Result<Vm, Failure> {
         self.check_that_it_has_arrived()?;
         let recorded = self.directory.read_vm()?;
-        let detail = format!("process {} no longer exists", recorded.process.id);
+        let detail = match recorded.process.id {
+            // A command was killed before it learned the ID.
+            0 => "the process of the VM no longer exists".to_owned(),
+            id => format!("process {id} no longer exists"),
+        };
         let migrated = recorded.stop.as_ref();
         let migrated = migrated.filter(|stop| stop.reason == StopReason::Migrated);
         let stop = migrated.cloned().unwrap_or_else(|| Stop {
@@ -267,12 +272,18 @@ impl BackgroundVm {
     fn make_again(&self, change: &Change) -> Result<(), Failure> {
         // The spec is from the runtime directory, not from the process, because the guest could
         // have compromised the process.
-        let spec = self.recorded()?.spec;
-        check_inherited(&spec.descriptors())?;
+        let mut recorded = self.recorded()?;
+        check_inherited(&recorded.spec.descriptors())?;
         self.end_process()?;
         let lock = self.directory.lock_after_end()?;
         let lock = lock.ok_or_else(|| self.removed_meanwhile())?;
-        self.launch(&lock, &CreateVm::new(spec), &change.signals)
+        if self.directory.unfinished_fork()?.is_some() {
+            // The process can have completed the fork of a killed command just before its end.
+            self.directory.write_vm(&recorded)?;
+            self.complete_interrupted_fork()?;
+            recorded = self.directory.read_vm()?;
+        }
+        self.launch(&lock, &CreateVm::new(recorded.spec), &change.signals)
     }
 
     /// Returns the failure for a VM that another process has removed.

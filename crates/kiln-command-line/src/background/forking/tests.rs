@@ -1,4 +1,7 @@
-//! Tests of the preparation of children.
+//! Tests of the preparation of children, and of forks without a guest.
+
+mod interruptions;
+pub(super) mod simulated_vm;
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
@@ -7,6 +10,7 @@ use std::{fs, thread};
 use kiln_test_files::TestDirectory;
 use kiln_unix_socket::receive_with_files;
 use serde_json::json;
+use simulated_vm::write_header;
 
 use super::*;
 use crate::background::tests::running_vm;
@@ -218,25 +222,27 @@ fn a_new_overlay_with_data_survives_the_end_of_the_process() {
     let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
     let claim = directory.clone().claim().unwrap();
     let [old, new] = ["web.overlay", "web.overlay.1"].map(|name| files.join(name));
-    fs::write(&old, "old").unwrap();
+    write_header(&old, 1, 0, false);
     let disks = json!([{ "path": "/disk", "overlay": old }]);
     let mut recorded = running_vm(spec(json!({ "disks": disks })));
     directory.write_vm(&recorded).unwrap();
 
     // The process switches to the new overlay, and is killed before its response.
     let listener = UnixListener::bind(directory.api_socket()).unwrap();
-    let written = new.clone();
+    let overlays = [old.clone(), new.clone()];
     let process = thread::spawn(move || {
         let (mut connection, _) = listener.accept().unwrap();
         connection.read_exact(&mut [0]).unwrap();
-        fs::write(written, "of the guest").unwrap();
+        let [old, new] = overlays;
+        write_header(&new, 2, 1, false);
+        write_header(&old, 1, 0, true);
     });
     let vm = BackgroundVm::new(directory.clone());
     let names = &mut OverlayNames::default();
     let forked = vm.fork_once(Vec::new(), &no_children(), &mut recorded, names);
     process.join().unwrap();
     assert!(forked.is_err());
-    assert_eq!(fs::read(&new).unwrap(), b"of the guest");
+    assert!(new.exists());
     let disk = &directory.read_vm().unwrap().spec.disks[0];
     assert_eq!(disk.overlay, Some(new));
     assert_eq!(disk.layers, [old]);

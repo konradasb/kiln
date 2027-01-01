@@ -7,29 +7,33 @@
 //! next start of the VM.
 
 mod child_networks;
+mod interrupted;
 mod new_child;
 mod new_overlays;
+mod settling;
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
-use kiln_api::{CreateForks, ForkedChild, Vm, VmState};
+use kiln_api::{CreateForks, ForkedChild, Forks, Vm, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::fork_files::{OverlayNames, without_unaccepted_vhost};
 use kiln_sdk::{Error as ClientError, MAX_PASSED_FILES};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 
 use super::change::Change;
+use super::kill_points::{KillPoint, reach};
 use super::launching::last_words;
 use super::{BackgroundVm, PATIENCE};
 use crate::failure::Failure;
 use crate::open_file_limit::raise_open_file_limit;
-use crate::runtime_directory::{Claim, RuntimeDirectory};
-use crate::vm_client::is_gone;
+use crate::runtime_directory::{Claim, Overlays, RuntimeDirectory, UnfinishedFork};
+use crate::vm_client::{is_gone, leaves_files_unused};
 use child_networks::check_networks;
 use new_child::NewVm;
-use new_overlays::{NewOverlays, ParentNow};
+use new_overlays::NewOverlays;
+use settling::VmNow;
 
 pub(crate) use child_networks::ChildNetworks;
 
@@ -136,28 +140,24 @@ impl BackgroundVm {
             children.push(child);
             request.children.push(sent);
         }
+        // From here on, a kill of this command loses neither a child nor an overlay: the next
+        // command finds these files.
+        let new_overlays = self.announce(&recorded.spec, &own, &children)?;
         // A restored guest may have to load all its memory first.
         let forked = self
             .client
             .patient()
             .fork_with_files(self.directory.name(), request);
-        // The VM may have new overlays even after a failed fork. Only its process knows: the record
-        // still has the old ones.
-        let now = match &forked {
-            Ok(forks) => ParentNow::Uses(Box::new(forks.vm.spec.clone())),
-            Err(_) => match self.client.vm(PATIENCE) {
-                Ok(vm) => ParentNow::Uses(Box::new(vm.spec)),
-                Err(error) if is_gone(&error) => ParentNow::Ended,
-                Err(_) => ParentNow::Unknown,
-            },
-        };
-        if own.settle(&mut recorded.spec, &now)
-            && let Err(failure) = self.directory.write_vm(recorded)
+        let own_overlays = own.files();
+        own.keep();
+        reach(KillPoint::Forked);
+        if let Err(failure) = self.record_overlays(recorded, &new_overlays, &own_overlays, &forked)
         {
             // The overlays of the children are removed, so their processes must end first.
             abandon_all(children, &recorded.spec);
             return Err(failure);
         }
+        reach(KillPoint::ForkRecorded);
         match forked {
             Ok(forks) => {
                 let mut forked = forks.children.into_iter();
@@ -171,6 +171,78 @@ impl BackgroundVm {
                 Err(self.client.failure(error))
             }
         }
+    }
+
+    /// Writes what the next command needs to complete this fork if this command is killed. Returns
+    /// all new overlays that the VM may use afterwards, with those of earlier forks.
+    fn announce(
+        &self,
+        parent: &VmSpec,
+        own: &NewOverlays,
+        children: &[NewVm],
+    ) -> Result<Overlays, Failure> {
+        let earlier = self.earlier_overlays()?;
+        let mut overlays = earlier.clone();
+        // The current overlay, and possibly those of earlier forks, become layers of the children.
+        let mut of_parent = earlier.clone();
+        for disk in &parent.disks {
+            if let (Some(id), Some(overlay)) = (&disk.id, &disk.overlay) {
+                let paths = of_parent.entry(id.clone()).or_default();
+                paths.push(overlay.clone());
+            }
+        }
+        for (id, new) in own.files() {
+            overlays.entry(id).or_default().extend(new);
+        }
+        if !overlays.is_empty() {
+            self.directory
+                .write_unfinished_fork(&UnfinishedFork::Parent {
+                    new_overlays: overlays.clone(),
+                })?;
+        }
+        reach(KillPoint::ForkAnnounced);
+        for child in children {
+            child
+                .announce(parent, of_parent.clone())
+                // The caller removes the new overlays, and a child could then have such a path.
+                .inspect_err(|_| self.withdraw(&overlays, &earlier))?;
+        }
+        reach(KillPoint::ChildrenAnnounced);
+        Ok(overlays)
+    }
+
+    /// Forgets the new overlays of a fork that has failed before its request.
+    fn withdraw(&self, overlays: &Overlays, earlier: &Overlays) {
+        if let Err(failure) = self.replace_new_overlays(overlays, earlier.clone()) {
+            log::warn!("{}", failure.detail);
+        }
+    }
+
+    /// Records the overlays that the VM uses after a request for a fork. The VM may have new ones
+    /// even after a failed fork. Only its process knows: the record still has the old ones.
+    fn record_overlays(
+        &self,
+        recorded: &mut Vm,
+        new_overlays: &Overlays,
+        own: &Overlays,
+        forked: &Result<Forks, ClientError>,
+    ) -> Result<(), Failure> {
+        if new_overlays.is_empty() {
+            return Ok(());
+        }
+        let now = match forked {
+            Ok(forks) => VmNow::Uses(Box::new(forks.vm.spec.clone())),
+            Err(_) => match self.client.vm(PATIENCE) {
+                Ok(vm) => VmNow::Uses(Box::new(vm.spec)),
+                Err(error) if is_gone(&error) => VmNow::Ended,
+                // The process could still complete the fork. The next command settles this.
+                Err(_) => return Ok(()),
+            },
+        };
+        // After an answer, the process no longer has the request.
+        let is_answered = forked.as_ref().map_or_else(leaves_files_unused, |_| true);
+        let of_answered = is_answered.then_some(own);
+        self.settle_overlays(recorded, new_overlays, &now, of_answered)
     }
 
     /// Creates the directories of the children.
@@ -260,7 +332,10 @@ fn finish(child: NewVm, forked: Option<ForkedChild>, parent: &VmSpec) -> Result<
         Err(error) => Err(error.into()),
     };
     match recorded {
-        Ok(()) => Ok(child.keep()),
+        Ok(()) => {
+            reach(KillPoint::ChildRecorded);
+            Ok(child.keep())
+        }
         Err(failure) => {
             child.abandon(Some(process), parent)?;
             Err(failure)

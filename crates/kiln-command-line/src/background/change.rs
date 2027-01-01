@@ -19,11 +19,13 @@ pub(super) struct Change {
 }
 
 impl BackgroundVm {
-    /// Waits for the changes of other commands, and begins one. The state of the VM must be read
-    /// afterwards.
+    /// Waits for the changes of other commands, completes that of a killed one, and begins another.
+    /// The state of the VM must be read afterwards.
     pub(super) fn begin_change(&self) -> Result<Change, Failure> {
         let change = self.begin_change_if_present()?;
-        change.ok_or_else(|| self.removed_meanwhile())
+        let change = change.ok_or_else(|| self.removed_meanwhile())?;
+        self.complete_interrupted_fork()?;
+        Ok(change)
     }
 
     /// Begins a change, or returns `None` if another command has removed the VM.

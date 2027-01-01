@@ -17,7 +17,9 @@ use kiln_spec::VmSpec;
 
 use crate::failure::Failure;
 
-pub(crate) use vm_directory::{ChangeLock, Claim, Lock, RECORDS, VmDirectory};
+pub(crate) use vm_directory::{
+    ChangeLock, Claim, Lock, Overlays, RECORDS, UnfinishedFork, VmDirectory,
+};
 
 /// The directory of all VMs of the current user.
 #[derive(Debug)]
@@ -109,7 +111,13 @@ impl RuntimeDirectory {
             Err(failure) => log::warn!("{}", failure.detail),
         }
         let names = names_in(&self.path)?;
-        Ok(names.iter().map(|name| self.vm(name)).collect())
+        let directories: Vec<_> = names.iter().map(|name| self.vm(name)).collect();
+        for directory in &directories {
+            if let Err(failure) = directory.complete_unfinished_child() {
+                log::warn!("`{}`: {}", directory.name(), failure.detail);
+            }
+        }
+        Ok(directories)
     }
 
     /// Creates the directories again that a restart of the host has removed. Returns the VMs for
