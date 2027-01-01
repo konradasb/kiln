@@ -229,7 +229,6 @@ device knows its queues, its files and the guest memory, but not the hypervisor 
 | [`kiln-passthrough`](../crates/kiln-passthrough/README.md) | Gives a guest control of a PCI device of the host, with VFIO and the IOMMU |
 | [`kiln-image`](../crates/kiln-image/README.md) | Opening and locking the images of disks and pmem devices |
 | [`kiln-image-formats`](../crates/kiln-image-formats/README.md) | Read-only access to qcow2, VHD, VHDX and VMDK disk images |
-| [`kiln-overlay`](../crates/kiln-overlay/README.md) | The overlay format: holds a guest's writes to a disk, while the disk itself stays unchanged |
 | [`kiln-served-image`](../crates/kiln-served-image/README.md) | Disk images that a disk server fetches on demand |
 | [`kiln-file-server`](../crates/kiln-file-server/README.md) | FUSE server for host directories, in a confined process |
 | [`kiln-host-network`](../crates/kiln-host-network/README.md) | A host network that is exclusive to one VM and is removed with it |
@@ -291,6 +290,7 @@ Documents, files and messages that other programs, other hosts or later versions
 | [`kiln-migration`](../crates/kiln-migration/README.md) | The protocol between the two hosts of a live migration |
 | [`kiln-memory-protocol`](../crates/kiln-memory-protocol/README.md) | The protocol between a VM and a memory server |
 | [`kiln-disk-protocol`](../crates/kiln-disk-protocol/README.md) | The protocol between a VM and a disk server |
+| [`kiln-overlay`](../crates/kiln-overlay/README.md) | The overlay format: holds a guest's writes to a disk, while the disk itself stays unchanged |
 | [`kiln-message-socket`](../crates/kiln-message-socket/README.md) | Connections for JSON messages and open files to programs on the same host, such as a memory server |
 | [`kiln-content-server`](../crates/kiln-content-server/README.md) | Library for authors of memory servers and disk servers. Kiln itself does not use it |
 | [`kiln-cpu-profile`](../crates/kiln-cpu-profile/README.md) | Names of CPU features, and profiles that limit a guest to some of them |
