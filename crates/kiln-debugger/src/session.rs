@@ -17,6 +17,7 @@ use crate::packet::{Incoming, Received, packet};
 use crate::stopped_guest::{RegisterCache, StoppedGuest};
 use crate::{Architecture, Guest, HardwareBreakpoint, ProtocolError};
 
+use resumption::MaskedStep;
 use traps::Reason;
 
 /// The size of the output from which on no more commands are processed. A debugger waits for the
@@ -196,8 +197,8 @@ pub struct Session {
     unreported: BTreeMap<usize, Reason>,
     /// The exceptions to return to the guest when it continues.
     exceptions: BTreeMap<usize, Exception>,
-    /// The previous interrupt masks of the vCPUs that are in a step.
-    interrupt_masks: BTreeMap<usize, u64>,
+    /// The vCPUs whose interrupts are masked for a step.
+    interrupt_masks: BTreeMap<usize, MaskedStep>,
 }
 
 impl Session {

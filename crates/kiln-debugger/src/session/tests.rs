@@ -334,6 +334,7 @@ fn a_step_on_arm_masks_interrupts() {
 
     // The instruction causes an exception.
     debugger.run("vCont;s:1");
+    debugger.guest.set(0, "ELR_EL1", 0x8004);
     debugger.guest.set(0, "SPSR_EL1", 0xc5);
     debugger.guest.set(0, "cpsr", 0x3c5);
     debugger.guest.set(0, "pc", 0x4200);
@@ -348,6 +349,19 @@ fn a_step_on_arm_masks_interrupts() {
     debugger.guest.set(0, "pc", 0x4800);
     debugger.trap(0, step);
     assert_eq!(debugger.guest.value(0, "cpsr"), 0x5);
+
+    // A step in the exception vectors, which the guest has entered for another instruction.
+    let mut guest = SimulatedGuest::aarch64();
+    guest.set(0, "pc", 0x4200);
+    guest.set(0, "ELR_EL1", 0x9000);
+    guest.set(0, "SPSR_EL1", 0xc5);
+    let mut debugger = Debugger::new(guest);
+    debugger.run("vCont;s:1");
+    assert_eq!(debugger.guest.value(0, "cpsr"), 0xc5);
+    debugger.guest.set(0, "pc", 0x4204);
+    debugger.trap(0, step);
+    assert_eq!(debugger.guest.value(0, "cpsr"), 0x5);
+    assert_eq!(debugger.guest.value(0, "SPSR_EL1"), 0xc5);
 
     // `mrs x0, DAIF` shows the mask to the guest.
     let mut debugger = Debugger::new(SimulatedGuest::aarch64());

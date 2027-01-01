@@ -4,13 +4,34 @@ use super::{Motion, Request, Session, State, VcpuRun};
 use crate::command::{Action, Thread};
 use crate::hexadecimal::encode;
 use crate::interrupt_mask::uses_interrupt_mask;
-use crate::{Architecture, Guest};
+use crate::{Architecture, Guest, Registers};
 
 /// The bits of the aarch64 processor state that mask interrupts and fast interrupts.
 const INTERRUPT_MASKS: u64 = 0b11 << 6;
 
 /// The size of the exception vectors of aarch64.
 const VECTORS_SIZE: u64 = 0x800;
+
+/// A step of a vCPU with masked interrupts.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MaskedStep {
+    /// The address of the instruction.
+    instruction: u64,
+    /// The interrupt masks before the step.
+    masks: u64,
+}
+
+impl MaskedStep {
+    /// Returns whether the instruction has caused an exception. The code of the exception vectors
+    /// can also be stepped. Only an exception stores the address of the instruction, or that of the
+    /// next one after a system call, as the address to return to.
+    fn has_caused_exception(self, registers: &Registers) -> bool {
+        let vectors = registers.value("VBAR_EL1");
+        let offset = registers.program_counter().checked_sub(vectors);
+        let return_offset = registers.value("ELR_EL1").checked_sub(self.instruction);
+        offset.is_some_and(|offset| offset < VECTORS_SIZE) && matches!(return_offset, Some(0 | 4))
+    }
+}
 
 impl Session {
     /// Lets the guest continue. The first action that matches a vCPU applies to it.
@@ -96,7 +117,11 @@ impl Session {
         }
         registers.set_value("cpsr", state | INTERRUPT_MASKS);
         if guest.set_registers(vcpu, &registers).is_ok() {
-            self.interrupt_masks.insert(vcpu, state & INTERRUPT_MASKS);
+            let step = MaskedStep {
+                instruction: registers.program_counter(),
+                masks: state & INTERRUPT_MASKS,
+            };
+            self.interrupt_masks.insert(vcpu, step);
         }
     }
 
@@ -104,16 +129,17 @@ impl Session {
     /// mask is in the saved processor state.
     pub(super) fn restore_interrupts(&mut self, guest: &mut dyn Guest) {
         let mut guest = Self::stopped_guest(&mut self.registers, guest);
-        while let Some((vcpu, masks)) = self.interrupt_masks.pop_first() {
+        while let Some((vcpu, step)) = self.interrupt_masks.pop_first() {
             let Ok(mut registers) = guest.registers(vcpu) else {
                 continue;
             };
-            let vectors = registers.value("VBAR_EL1");
-            let offset = registers.program_counter().checked_sub(vectors);
-            let is_in_vector = offset.is_some_and(|offset| offset < VECTORS_SIZE);
-            let name = if is_in_vector { "SPSR_EL1" } else { "cpsr" };
+            let name = if step.has_caused_exception(&registers) {
+                "SPSR_EL1"
+            } else {
+                "cpsr"
+            };
             let state = registers.value(name);
-            registers.set_value(name, state & !INTERRUPT_MASKS | masks);
+            registers.set_value(name, state & !INTERRUPT_MASKS | step.masks);
             // The hypervisor has accepted the same change before the step.
             let _ = guest.set_registers(vcpu, &registers);
         }
