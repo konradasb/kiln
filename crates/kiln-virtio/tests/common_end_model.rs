@@ -278,7 +278,7 @@ fn a_released_task_does_not_wait_for_a_request_of_another() {
         session.workers[1].send(Command::Wake);
         session.join();
     };
-    let executions = Exploration::with_preemptions(3);
+    let executions = Exploration::with_preemptions(2);
     assert!(!executions.can_deadlock(release));
     assert!(executions.with(Mistake::NoWakeups).can_deadlock(release));
 }

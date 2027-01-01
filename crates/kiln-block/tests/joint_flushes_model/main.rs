@@ -200,6 +200,12 @@ fn no_request_from_before_a_failure_succeeds() {
     }
 }
 
+/// The executions of a model with a stop, which has many more steps. All mistakes that were tried
+/// need at most two preemptions.
+fn two_queues_during_stop() -> Exploration {
+    Exploration::with_preemptions(2)
+}
+
 /// Three queues have too many executions for three preemptions.
 #[test]
 fn a_failure_reaches_three_queues() {
@@ -245,13 +251,13 @@ fn another_queue_repeats_the_sync_of_a_broken_queue() {
 
 #[test]
 fn a_failure_affects_requests_that_stay_in_a_queue_during_a_stop() {
-    assert!(!two_queues().can_happen(|| has_wrong_success_after_stop(false)));
-    assert!(two_queues().can_happen(|| has_wrong_success_after_stop(true)));
+    assert!(!two_queues_during_stop().can_happen(|| has_wrong_success_after_stop(false)));
+    assert!(two_queues_during_stop().can_happen(|| has_wrong_success_after_stop(true)));
 }
 
 #[test]
 fn a_failure_does_not_affect_the_next_driver() {
-    assert!(!two_queues().can_happen(|| {
+    assert!(!two_queues_during_stop().can_happen(|| {
         let model = Model::new(2, &[ErrorKind::Other]);
         let results = stop_during_requests(&model);
         for queue in &model.queues {

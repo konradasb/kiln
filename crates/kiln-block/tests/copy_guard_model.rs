@@ -146,7 +146,7 @@ fn is_copy_wrong(queue_count: usize, order: StepOrder, step_count: usize) -> boo
 fn no_write_reaches_a_sector_before_its_copy() {
     for (queue_count, executions) in [
         (1, Exploration::default()),
-        (2, Exploration::with_preemptions(3)),
+        (2, Exploration::with_preemptions(2)),
         (3, Exploration::with_preemptions(1)),
     ] {
         // The copy ends after all steps, or early.

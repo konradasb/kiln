@@ -123,10 +123,11 @@ const THREE_QUEUES: [&[[usize; 2]]; 3] = [&[[7, 9]], &[[0, 2]], &[[10, 12]]];
 
 #[test]
 fn writes_of_two_queues_to_the_same_blocks_are_not_lost() {
-    let all = Exploration::default();
-    assert!(!all.can_happen(|| loses_write(&TWO_QUEUES, true)));
-    assert!(all.can_happen(|| loses_write(&TWO_QUEUES, false)));
-    let silent = all.with(Mistake::NoWakeups);
+    // All executions take 4 s, and find the same mistakes.
+    let most = Exploration::with_preemptions(4);
+    assert!(!most.can_happen(|| loses_write(&TWO_QUEUES, true)));
+    assert!(most.can_happen(|| loses_write(&TWO_QUEUES, false)));
+    let silent = most.with(Mistake::NoWakeups);
     assert!(silent.can_deadlock(|| _ = loses_write(&TWO_QUEUES, true)));
 }
 

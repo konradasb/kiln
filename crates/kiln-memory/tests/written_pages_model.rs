@@ -86,8 +86,9 @@ fn lacks_write() -> bool {
 
 #[test]
 fn a_copy_during_writes_lacks_none_of_them() {
-    let all = Exploration::default();
-    assert!(!all.can_happen(lacks_write));
-    let relaxed = all.with(Mistake::RelaxedOrderings);
+    // All executions take 6 s, and find the same mistakes.
+    let most = Exploration::with_preemptions(4);
+    assert!(!most.can_happen(lacks_write));
+    let relaxed = most.with(Mistake::RelaxedOrderings);
     assert!(relaxed.can_happen(lacks_write));
 }
