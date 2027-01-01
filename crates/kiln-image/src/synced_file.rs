@@ -2,12 +2,13 @@
 //!
 //! Linux reports a write error once for each open file, and then treats the lost data as written.
 //! The next sync succeeds. A failure is therefore recorded, because a repeated snapshot or
-//! migration would otherwise succeed although data was lost.
+//! migration would otherwise succeed although data was lost. The same applies to a failed flush of
+//! the guest, whose error the host may not report to the VMM.
 
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use thiserror::Error;
 
@@ -20,6 +21,10 @@ pub struct SyncedFile {
     serves_guest: bool,
     /// Whether a sync has failed.
     has_failed: AtomicBool,
+    /// The number of syncs in flight.
+    syncs_in_flight: AtomicUsize,
+    /// Whether a flush of the guest has failed.
+    has_failed_flush: AtomicBool,
     /// Whether a flush of the guest has failed without a response.
     has_unanswered_failure: AtomicBool,
 }
@@ -37,6 +42,8 @@ impl SyncedFile {
             file,
             serves_guest,
             has_failed: AtomicBool::new(false),
+            syncs_in_flight: AtomicUsize::new(0),
+            has_failed_flush: AtomicBool::new(false),
             has_unanswered_failure: AtomicBool::new(false),
         }
     }
@@ -45,27 +52,52 @@ impl SyncedFile {
     ///
     /// # Errors
     ///
-    /// Fails if `sync` fails, or if an earlier one has failed.
+    /// Fails if `sync` fails, or if an earlier one or a flush of the guest has failed.
     pub fn sync_with(&self, sync: impl FnOnce(&File) -> io::Result<()>) -> io::Result<()> {
-        self.check()?;
-        sync(&self.file).inspect_err(|_| self.has_failed.store(true, Ordering::Release))
+        self.check_syncs()?;
+        self.syncs_in_flight.fetch_add(1, Ordering::AcqRel);
+        let synced = sync(&self.file);
+        if synced.is_err() {
+            self.has_failed.store(true, Ordering::Release);
+        }
+        self.syncs_in_flight.fetch_sub(1, Ordering::AcqRel);
+        synced?;
+        // A flush at the same time may have consumed the error.
+        self.check_syncs()
+    }
+
+    /// Checks that no sync and no flush of the guest has failed.
+    pub(crate) fn check_syncs(&self) -> io::Result<()> {
+        if self.has_failed_flush.load(Ordering::Acquire) {
+            return Err(io::Error::other(SyncFailed));
+        }
+        self.check()
+    }
+
+    /// Records that a flush of the guest has failed.
+    pub(crate) fn note_failed_flush(&self) {
+        self.has_failed_flush.store(true, Ordering::Release);
     }
 
     /// Records that a flush of the guest has failed, but that the guest receives no response.
     pub(crate) fn note_unanswered_failure(&self) {
+        self.note_failed_flush();
         self.has_unanswered_failure.store(true, Ordering::Release);
     }
 
-    /// Checks that nothing has consumed an error that a flush of the guest must report.
+    /// Checks that nothing has consumed an error that a flush of the guest must report. Returns a
+    /// temporary error if this is not known yet, because the VMM syncs the same open file.
     pub(crate) fn check_flush(&self) -> io::Result<()> {
         if self.has_unanswered_failure.load(Ordering::Acquire) {
             return Err(io::Error::other(SyncFailed));
         }
-        if self.serves_guest {
-            self.check()
-        } else {
-            Ok(())
+        if !self.serves_guest {
+            return Ok(());
         }
+        if self.syncs_in_flight.load(Ordering::Acquire) > 0 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.check()
     }
 
     /// Checks that no sync has failed.

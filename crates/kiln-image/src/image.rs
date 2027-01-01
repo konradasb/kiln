@@ -248,6 +248,42 @@ impl Image {
         self.synced.as_ref()
     }
 
+    /// Makes the writes of the guest durable with `sync`, for a flush of the guest. The guest must
+    /// learn of an error.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `sync` fails, or like [`Self::check_flush`].
+    pub fn flush_with(&self, sync: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+        let flushed = loop {
+            match sync(&self.file).and_then(|()| self.check_flush()) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                flushed => break flushed,
+            }
+        };
+        flushed.inspect_err(|_| self.note_failed_flush())
+    }
+
+    /// Records a failed flush of the guest. Syncs by the VMM fail from now on, because the writes of
+    /// the guest may be lost, and the host does not report the error again. Later flushes of the
+    /// guest can succeed, because the guest has learned of the failure.
+    pub fn note_failed_flush(&self) {
+        if let Some(synced) = &self.synced {
+            synced.note_failed_flush();
+        }
+    }
+
+    /// Checks that no sync by the VMM and no flush of the guest has failed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the image may lack writes of the guest.
+    pub fn check_syncs(&self) -> io::Result<()> {
+        self.synced
+            .as_ref()
+            .map_or(Ok(()), |synced| synced.check_syncs())
+    }
+
     /// Records that a flush of the guest has failed, but that the guest receives no response. The
     /// host does not report the error again, so [`Self::check_flush`] fails from now on.
     pub fn note_unanswered_failure(&self) {
@@ -262,7 +298,8 @@ impl Image {
     ///
     /// # Errors
     ///
-    /// Fails if such a sync or flush has failed.
+    /// Fails if such a sync or flush has failed. The error is `WouldBlock` if such a sync is in
+    /// flight: the flush must be repeated, because the sync may have consumed its error.
     pub fn check_flush(&self) -> io::Result<()> {
         self.synced
             .as_ref()

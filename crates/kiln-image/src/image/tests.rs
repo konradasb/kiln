@@ -22,6 +22,12 @@ impl Scratch {
     fn open(&self, access: ImageAccess) -> Result<Image, ImageError> {
         Image::open(&self.0, access)
     }
+
+    /// Returns the image in a passed file, which the flushes of the guest and the VMM share.
+    fn pass(&self) -> Image {
+        let file = File::options().read(true).write(true).open(&self.0);
+        Image::from_file(file.unwrap(), ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap()
+    }
 }
 
 impl Drop for Scratch {
@@ -139,10 +145,7 @@ fn only_a_writable_image_has_a_descriptor_for_syncs() {
 fn a_failed_sync_is_remembered() {
     let scratch = Scratch::new();
     let opened = || scratch.open(ImageAccess::ReadWrite).unwrap();
-    let passed = || {
-        let file = File::options().read(true).write(true).open(&scratch.0);
-        Image::from_file(file.unwrap(), ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap()
-    };
+    let passed = || scratch.pass();
     // The flushes of the guest use the same open file only if it was passed.
     let images: [(&dyn Fn() -> Image, bool); 2] = [(&opened, false), (&passed, true)];
     for (open, is_flush_affected) in images {
@@ -163,6 +166,47 @@ fn a_failed_sync_is_remembered() {
             .sync_with(kiln_file_sync::sync_all)
             .unwrap_err();
     }
+}
+
+/// The host may report lost data only to the guest, which shares a passed file with the VMM.
+#[test]
+fn a_failed_flush_is_remembered_for_the_vmm() {
+    let scratch = Scratch::new();
+    let image = scratch.pass();
+    image.check_syncs().unwrap();
+    let lost = image.flush_with(|_| Err(io::Error::from_raw_os_error(libc::EIO)));
+    lost.unwrap_err();
+    image.check_syncs().unwrap_err();
+    let synced = image.synced_file().unwrap();
+    synced.sync_with(|_| Ok(())).unwrap_err();
+    // The guest has learned of the failure.
+    image.flush_with(|_| Ok(())).unwrap();
+}
+
+/// Each of the two syncs can consume the error of the other.
+#[test]
+fn a_flush_and_a_sync_at_the_same_time_both_report_lost_data() {
+    let scratch = Scratch::new();
+    let error = || Err(io::Error::from_raw_os_error(libc::EIO));
+
+    let image = scratch.pass();
+    let synced = image.synced_file().unwrap();
+    let lost = synced.sync_with(|_| {
+        let flushed = image.check_flush().unwrap_err();
+        assert_eq!(flushed.kind(), io::ErrorKind::WouldBlock);
+        error()
+    });
+    lost.unwrap_err();
+    image.flush_with(|_| Ok(())).unwrap_err();
+    drop(image);
+
+    let image = scratch.pass();
+    let synced = image.synced_file().unwrap();
+    let synced = synced.sync_with(|_| {
+        image.note_failed_flush();
+        Ok(())
+    });
+    synced.unwrap_err();
 }
 
 #[test]
