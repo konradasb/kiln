@@ -39,6 +39,9 @@ END
 
 In your own images, `kiln exec` and `kiln cp` need the [guest agent](guest-agent.md).
 
+The recipes are independent of each other, and some use the same names and ports. Remove the VMs of
+a recipe before you start another one: `kiln ps` lists them, and `kiln rm --force NAME` removes one.
+
 ## Publish a server in a guest
 
 `ports` forwards a port of the host to the guest. This needs

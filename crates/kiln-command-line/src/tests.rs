@@ -164,6 +164,7 @@ fn the_commands_in_the_documentation_are_valid() {
         include_str!("../../../docs/hotplug.md"),
         include_str!("../../../docs/INTERFACE.md"),
         include_str!("../../../docs/jail.md"),
+        include_str!("../../../docs/macos.md"),
         include_str!("../../../docs/memory-server-protocol.md"),
         include_str!("../../../docs/memory.md"),
         include_str!("../../../docs/metadata.md"),

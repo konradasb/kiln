@@ -225,11 +225,19 @@ $ kiln run --kernel guest/vmlinux --disk path=guest/rootfs.ext4,temporary_overla
 ## Install
 
 Each [release](https://github.com/konradasb/kiln/releases) has packages with the program, its manual
-pages, shell completions, and the kernel for [container images](docs/oci-images.md):
+pages, shell completions, and the kernel for [container images](docs/oci-images.md). On Debian and
+Ubuntu:
 
 ```console
-$ sudo apt install ./kiln-$(uname -m).deb     # Debian, Ubuntu
-$ sudo dnf install ./kiln-$(uname -m).rpm     # Fedora, AlmaLinux
+$ curl -fsSLO https://github.com/konradasb/kiln/releases/latest/download/kiln-$(uname -m).deb
+$ sudo apt install ./kiln-$(uname -m).deb
+```
+
+On Fedora and AlmaLinux:
+
+```console
+$ curl -fsSLO https://github.com/konradasb/kiln/releases/latest/download/kiln-$(uname -m).rpm
+$ sudo dnf install ./kiln-$(uname -m).rpm
 ```
 
 With [Homebrew](https://brew.sh), on Linux or macOS:

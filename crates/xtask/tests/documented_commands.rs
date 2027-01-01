@@ -6,16 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-/// The documents for administrators and new users.
-const GUIDES: [&str; 6] = [
-    "README.md",
-    "docs/macos.md",
-    "docs/metrics.md",
-    "docs/oci-images.md",
-    "docs/operations.md",
-    "docs/verifying-releases.md",
-];
-
 /// The options of every command.
 const GLOBAL_OPTIONS: [&str; 4] = ["--help", "--log", "--log-format", "--version"];
 
@@ -25,6 +15,26 @@ fn read(file: &str) -> String {
         .join("../..")
         .join(file);
     fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// Returns the README, and the documents in `docs` and `docs/sdk`, except for the reference itself.
+fn guides() -> Vec<String> {
+    let mut guides = vec!["README.md".to_owned()];
+    for directory in ["docs", "docs/sdk"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(directory);
+        let entries = fs::read_dir(&path).unwrap_or_else(|error| panic!("{directory}: {error}"));
+        for entry in entries {
+            let name = entry.map(|entry| entry.file_name());
+            let name = name.unwrap_or_else(|error| panic!("{directory}: {error}"));
+            let guide = format!("{directory}/{}", name.display());
+            if guide.ends_with(".md") && guide != "docs/commands.md" {
+                guides.push(guide);
+            }
+        }
+    }
+    guides
 }
 
 /// Returns the long options in a text, without their values.
@@ -75,8 +85,8 @@ fn the_guides_use_existing_commands_and_options() {
     let document = read("docs/commands.md");
     let reference = reference(&document);
     let mut count = 0_usize;
-    for guide in GUIDES {
-        for line in code(&read(guide)) {
+    for guide in guides() {
+        for line in code(&read(&guide)) {
             for arguments in calls(&line) {
                 // The line can also name the program, the package or a directory.
                 let is_command = |word: &&str| word.chars().all(|c| c.is_ascii_lowercase());
