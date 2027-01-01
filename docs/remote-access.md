@@ -144,7 +144,7 @@ as a snapshot directory:
 
 ```sh
 curl --fail --cert client.pem --key client.key --cacert clients.pem \
-  --json '{ "stream": {} }' https://10.0.0.2:7443/v1/vms/web/snapshots |
+  --data-binary '{ "stream": {} }' https://10.0.0.2:7443/v1/vms/web/snapshots |
   kiln snapshot receive web.snapshot
 ```
 

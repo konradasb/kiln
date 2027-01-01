@@ -45,7 +45,7 @@ A change of the deadline counts from the time at which Kiln handles the request:
 Clients of the API send the same document:
 
 ```sh
-curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
+curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --data-binary '{
   "lifecycle": { "deadline": { "after_ms": 30000, "action": "pause" } }
 }'
 ```

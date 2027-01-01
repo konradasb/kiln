@@ -25,7 +25,7 @@ Example:
   mkdir -p /srv/web && cp vmlinux rootfs.ext4 /srv/web
   chown 1000:1000 /srv/web/rootfs.ext4
   kiln jail --root /srv/web --user 1000 &
-  curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --json \\
+  curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --data-binary \\
     '{\"spec\": {\"boot\": {\"kernel\": \"/vmlinux\"}, \"disks\": [{\"path\": \"/rootfs.ext4\"}]}}'
 
 The jailed process keeps its process ID. Paths in the API are paths in the jail. Kiln creates the

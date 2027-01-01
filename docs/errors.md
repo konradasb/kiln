@@ -1344,7 +1344,7 @@ support:
 - a body requires a `Content-Length`, and cannot use chunked encoding;
 - no path accepts a query string, the part after `?`.
 
-The error says which applies. With `curl`, use `--json` or `--data`, not `--upload-file -`.
+The error says which applies. With `curl`, use `--data-binary`, not `--upload-file -`.
 
 ## KILN-E0702
 

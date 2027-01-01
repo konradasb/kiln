@@ -12,7 +12,7 @@ install --owner 61001 --group 61001 --mode 600 rootfs.ext4 /srv/web/rootfs.ext4
 kiln jail --root /srv/web --user 61001 \
   --cgroup kiln/web --cgroup-limit memory.max=1088M --cgroup-limit pids.max=64 &
 
-curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --json '{
+curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --data-binary '{
   "spec": {
     "boot": { "kernel": "/vmlinux" },
     "memory": { "size": "1GiB" },

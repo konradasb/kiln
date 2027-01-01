@@ -10,7 +10,7 @@ and every field, and `kiln config openapi` prints it for the installed version.
 
 ```sh
 kiln serve --socket vm.sock &
-curl --unix-socket vm.sock http://kiln/v1/vms --json '{
+curl --unix-socket vm.sock http://kiln/v1/vms --data-binary '{
   "spec": {
     "name": "web",
     "boot": { "kernel": "/images/vmlinux" },
@@ -28,7 +28,8 @@ curl --unix-socket vm.sock http://kiln/v1/vms --json '{
 - **Paths are absolute**, and as the VM process sees them. In a [jail](jail.md), they are paths
   inside the jail. `/dev/fd/N` stands for [an open file that the client
   sends](INTERFACE.md#file-descriptors-in-place-of-paths).
-- **The host in the URL is ignored.** `kiln` is a placeholder.
+- **The host in the URL is ignored.** `kiln` is a placeholder. The header `Content-Type` of a request
+  is ignored too.
 
 VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in their
 [runtime directory](INTERFACE.md#files).
@@ -108,7 +109,7 @@ example because the kernel halted.
 the request stay as they are. An unknown ID is an invalid value (`KILN-E0205`):
 
 ```sh
-curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
+curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --data-binary '{
   "memory": { "size": "4GiB" },
   "disks": { "disk0": { "rate_limit": { "bandwidth": "50MiB" } } }
 }'

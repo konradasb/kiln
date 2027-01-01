@@ -1600,7 +1600,7 @@ kiln serve [OPTIONS]
 ```sh
 kiln serve --detach --name web
 kiln serve --socket vm.sock &
-curl --unix-socket vm.sock http://kiln/v1/vms --json \
+curl --unix-socket vm.sock http://kiln/v1/vms --data-binary \
   '{"spec": {"boot": {"kernel": "/images/vmlinux"}}, "start": true}'
 ```
 
@@ -1642,7 +1642,7 @@ kiln jail [OPTIONS] --root <DIRECTORY> --user <UID[:GID]>
 mkdir -p /srv/web && cp vmlinux rootfs.ext4 /srv/web
 chown 1000:1000 /srv/web/rootfs.ext4
 kiln jail --root /srv/web --user 1000 &
-curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --json \
+curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --data-binary \
   '{"spec": {"boot": {"kernel": "/vmlinux"}, "disks": [{"path": "/rootfs.ext4"}]}}'
 ```
 

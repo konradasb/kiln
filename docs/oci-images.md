@@ -287,7 +287,7 @@ writes the initramfs with the configuration of the program:
 kiln image spec --name web --write-initramfs web.cpio nginx >web.json
 kiln serve --socket web.sock &
 jq '{ spec: ., start: true }' web.json |
-  curl --unix-socket web.sock --json @- http://kiln/v1/vms
+  curl --unix-socket web.sock --data-binary @- http://kiln/v1/vms
 ```
 
 The options are those of `kiln run`. The spec names files in the store, so the process of the VM

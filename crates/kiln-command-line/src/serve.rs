@@ -30,7 +30,7 @@ const MAX_LAUNCH_ID: usize = 64;
 Examples:
   kiln serve --detach --name web
   kiln serve --socket vm.sock &
-  curl --unix-socket vm.sock http://kiln/v1/vms --json \\
+  curl --unix-socket vm.sock http://kiln/v1/vms --data-binary \\
     '{\"spec\": {\"boot\": {\"kernel\": \"/images/vmlinux\"}}, \"start\": true}'
 
 With --detach, a background process waits for the VM, and the command prints the name. The VM can be

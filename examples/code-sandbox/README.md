@@ -47,7 +47,7 @@ export PYTHONPATH=sdk/python/src:examples/code-sandbox
 python3 -m code_sandbox --kernel guest/vmlinux --image guest/rootfs.ext4
 ```
 
-Send programs from another terminal:
+Send programs from another terminal. The option `--json` requires curl 7.82 or later:
 
 ```bash
 curl http://127.0.0.1:8000/runs --json \
