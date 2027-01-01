@@ -25,11 +25,11 @@ fn output_of(arguments: &[&str], socket: &Path) -> String {
 }
 
 /// Checks that a command does not connect to a socket.
-fn assert_refused(socket: &Path, reason: &str) {
-    let output = run(&["inspect"], socket);
-    assert!(!output.status.success(), "{output:?}");
+fn assert_refused(arguments: &[&str], socket: &Path, reason: &str) {
+    let output = run(arguments, socket);
+    assert!(!output.status.success(), "{arguments:?}: {output:?}");
     let message = String::from_utf8(output.stderr).unwrap();
-    assert!(message.contains(reason), "{message}");
+    assert!(message.contains(reason), "{arguments:?}: {message}");
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn commands_control_a_jailed_vm_by_its_socket() {
     output_of(&["rm"], &root.api());
 
     jailed.end();
-    assert_refused(&root.api(), "KILN-E0306");
+    assert_refused(&["inspect"], &root.api(), "KILN-E0306");
 }
 
 #[test]
@@ -64,10 +64,12 @@ fn commands_connect_only_to_a_process_of_the_user_of_the_socket() {
     let socket = directory.join("socket");
     let _listener = UnixListener::bind(&socket).unwrap();
     chown(&socket, Some(USER), Some(GROUP)).unwrap();
-    assert_refused(&socket, "the user of the process is 0");
 
     let link = directory.join("link");
     symlink("socket", &link).unwrap();
     lchown(&link, Some(USER), Some(GROUP)).unwrap();
-    assert_refused(&link, "symbolic link");
+    for arguments in [&["inspect"][..], &["relay", "--socket"]] {
+        assert_refused(arguments, &socket, "the user of the process is 0");
+        assert_refused(arguments, &link, "symbolic link");
+    }
 }
