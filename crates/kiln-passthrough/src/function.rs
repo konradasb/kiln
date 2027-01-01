@@ -69,7 +69,8 @@ struct DirectPart {
     memory: Arc<DeviceMemory>,
     /// The guest address of the BAR on the bus, if it has one.
     bar_start: Option<GuestAddress>,
-    /// The guest address at which the registers are mapped, if they are.
+    /// The guest address at which the registers are mapped, if they are. They remain mapped if the
+    /// hypervisor refuses to remove them.
     mapped_at: Option<GuestAddress>,
 }
 
@@ -280,13 +281,19 @@ impl DirectRegisters {
         self.withdraw(|_| true);
     }
 
-    /// Unmaps the registers of some parts.
+    /// Unmaps the registers of some parts. After an error, the next call tries again.
     fn withdraw(&mut self, is_chosen: impl Fn(&DirectPart) -> bool) {
         for part in self.parts.iter_mut().filter(|part| is_chosen(part)) {
-            if let Some(start) = part.mapped_at.take()
-                && let Err(error) = self.controller.remove_device_memory(start)
-            {
-                log::error!("cannot unmap the registers of a device at {start}: {error}");
+            let Some(start) = part.mapped_at else {
+                continue;
+            };
+            match self.controller.remove_device_memory(start) {
+                Ok(()) => part.mapped_at = None,
+                // The mapping still exists, and a second one for the same registers could not be
+                // removed any more.
+                Err(error) => {
+                    log::error!("cannot unmap the registers of a device at {start}: {error}");
+                }
             }
         }
     }

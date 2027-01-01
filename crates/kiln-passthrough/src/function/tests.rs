@@ -1,6 +1,7 @@
 //! Tests of a function on the bus, by what the driver in a guest does.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kiln_bus::{BusDevice, BusRange};
 use kiln_hypervisor::{HypervisorError, InterruptMessage};
@@ -11,9 +12,14 @@ use super::*;
 use crate::host_function::InterruptKind;
 use crate::model::Model;
 
-/// The registers that are mapped into the guest: their sizes by address.
+/// The registers that are mapped into the guest.
 #[derive(Debug, Default)]
-struct Mapped(Mutex<BTreeMap<u64, u64>>);
+struct Mapped {
+    /// The sizes of the registers by address.
+    sizes: Mutex<BTreeMap<u64, u64>>,
+    /// Whether the hypervisor refuses to remove registers.
+    refuses_removal: AtomicBool,
+}
 
 impl DeviceMemoryController for Mapped {
     fn add_device_memory(
@@ -22,13 +28,20 @@ impl DeviceMemoryController for Mapped {
         memory: &Arc<DeviceMemory>,
     ) -> Result<(), HypervisorError> {
         let size = memory.size().as_u64();
-        let previous = self.0.lock().unwrap().insert(start.as_u64(), size);
+        let previous = self.sizes.lock().unwrap().insert(start.as_u64(), size);
         assert_eq!(previous, None);
         Ok(())
     }
 
     fn remove_device_memory(&self, start: GuestAddress) -> Result<(), HypervisorError> {
-        assert!(self.0.lock().unwrap().remove(&start.as_u64()).is_some());
+        if self.refuses_removal.load(Ordering::Relaxed) {
+            return Err(HypervisorError::Refused {
+                action: "remove memory",
+                source: std::io::ErrorKind::OutOfMemory.into(),
+            });
+        }
+        let previous = self.sizes.lock().unwrap().remove(&start.as_u64());
+        assert!(previous.is_some());
         Ok(())
     }
 }
@@ -127,7 +140,7 @@ impl Guest {
 
     /// Returns the mapped registers.
     fn mapped(&self) -> Vec<(u64, u64)> {
-        let mapped = self.mapped.0.lock().unwrap();
+        let mapped = self.mapped.sizes.lock().unwrap();
         mapped.iter().map(|(start, size)| (*start, *size)).collect()
     }
 }
@@ -159,6 +172,31 @@ fn registers_are_mapped_while_the_guest_can_access_them() {
     assert_eq!(guest.read(TABLE + 0xc00), 0x1234_5678);
     guest.bus.remove(Slot::new(3).unwrap()).unwrap();
     assert_eq!(guest.mapped(), []);
+}
+
+#[test]
+fn registers_that_cannot_be_unmapped_are_unmapped_later() {
+    let guest = Guest::new(Model::network_card());
+    guest.configure(4, &[0x06, 0x00]);
+    let all = guest.mapped();
+    let refuse = |refuses| {
+        let refuses_removal = &guest.mapped.refuses_removal;
+        refuses_removal.store(refuses, Ordering::Relaxed);
+    };
+    refuse(true);
+    guest.configure(4, &[0x04, 0x00]);
+    // The registers are not mapped a second time, neither there nor at another address.
+    guest.configure(4, &[0x06, 0x00]);
+    guest.configure(0x18, &0xd000_0000_u32.to_le_bytes());
+    assert_eq!(guest.mapped(), all);
+    refuse(false);
+    guest.configure(4, &[0x04, 0x00]);
+    assert_eq!(guest.mapped(), []);
+    guest.configure(4, &[0x06, 0x00]);
+    assert_eq!(
+        guest.mapped(),
+        [(TABLE + 0x1000, 0x3000), (0xd000_0000, 0x1_0000)]
+    );
 }
 
 #[test]

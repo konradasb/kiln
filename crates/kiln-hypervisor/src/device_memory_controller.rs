@@ -29,6 +29,7 @@ pub trait DeviceMemoryController: Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails if no range starts at this address.
+    /// Fails if no range starts at this address, or if the hypervisor refuses the removal. The
+    /// registers then remain mapped.
     fn remove_device_memory(&self, start: GuestAddress) -> Result<(), HypervisorError>;
 }
