@@ -77,8 +77,9 @@ pub enum DiskError {
     OverlayNotNew,
     /// A migration would replace an existing file with the overlay.
     #[error(
-        "the overlay {} already exists, and a migration does not replace it. Delete the file if an \
-         earlier migration was interrupted, or select another path for the overlay",
+        "the overlay {} already exists, and a migration does not replace it. Select another path \
+         for the overlay. Delete the file only if it remains from an interrupted migration, and no \
+         VM uses it",
         .0.display()
     )]
     OverlayExists(PathBuf),
