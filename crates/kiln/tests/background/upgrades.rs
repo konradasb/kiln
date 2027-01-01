@@ -142,6 +142,44 @@ fn a_vm_of_an_earlier_release_stays_manageable() {
     }
 }
 
+/// Checks the statements about downgrades in `docs/operations.md`.
+#[test]
+#[ignore = "needs a lab host"]
+fn an_earlier_release_manages_a_vm_of_this_one() {
+    let stopped = [("web".to_owned(), "stopped".to_owned())];
+    for release in earlier_releases() {
+        println!("{}", release.display());
+        let mut user = user_of(kiln_program());
+        user.program = release.join("kiln");
+        assert_eq!(user.list(), [("web".to_owned(), "running".to_owned())]);
+        expect_a_working_agent(&user, "web");
+        user.kiln(&["stop", "--force", "web"]);
+        // The new process has the earlier version.
+        user.kiln(&["start", "web"]);
+        user.wait_for_output("web", "COUNT 3\r\n");
+        expect_a_working_agent(&user, "web");
+        user.kiln(&["rm", "--force", "web"]);
+        assert_eq!(user.list(), []);
+
+        // Kiln 1.0 does not know the record on the disk.
+        user.program = kiln_program();
+        assert_eq!(user.list(), stopped);
+        user.kiln(&["rm", "web"]);
+        user.expect_no_vms();
+
+        let mut user = user_of(kiln_program());
+        user.restart_host();
+        user.program = release.join("kiln");
+        assert_eq!(user.list(), []);
+        user.program = kiln_program();
+        assert_eq!(user.list(), stopped);
+        user.kiln(&["start", "web"]);
+        user.wait_for_output("web", "COUNT 3\r\n");
+        user.kiln(&["rm", "--force", "web"]);
+        user.expect_no_vms();
+    }
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_snapshot_of_an_earlier_release_is_restored() {

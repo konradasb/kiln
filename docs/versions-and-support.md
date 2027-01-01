@@ -66,8 +66,9 @@ then say so.
 | Agent in the guest | `kiln` works with the agents of at least the two minor releases before it, because a restored guest contains an old agent. It also works with a later agent within these releases |
 | SDK | Works with every `kiln` of the same or a later version, within the major version |
 
-An older release does not read data of a newer format. It reports an error, and does not change the
-data.
+An older release does not read snapshots, overlays and disks of a newer format. It reports an error,
+and does not change them. [Downgrades](operations.md#downgrades) explains what it does with the
+background VMs of a newer release.
 
 A restored or migrated guest keeps its virtual hardware. A new version of Kiln can add devices or
 CPU features only for VMs that it starts from the beginning.

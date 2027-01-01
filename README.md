@@ -130,8 +130,8 @@ The [Go SDK](sdk/go) depends only on the standard library. The [Python SDK](sdk/
 
 ## Quick start
 
-This takes a minute or two. You need a Linux machine with an x86-64 processor and `/dev/kvm`.
-Nothing here needs root, and all files stay in the current directory.
+This takes a minute or two. You need a Linux machine with an x86-64 or aarch64
+processor and `/dev/kvm`. Nothing here needs root, and all files stay in the current directory.
 
 Download Kiln and a minimal guest (kernel and root file system):
 

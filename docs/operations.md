@@ -391,6 +391,10 @@ logs are lost, and so are the changes in temporary overlays.
 - **Running VMs keep their version.** Replace the program at any time, for example with the package
   manager. The new commands also work with the processes of earlier releases of the same major
   version. `count by(version) (kiln_vm_info)` shows the versions that still run.
+- **The packages restart no service and stop no VM.** They change only their own files, and keep
+  your specs, units and drop-in files. Run `systemctl daemon-reload` after an upgrade, so that the
+  next start of a service uses the new unit. A service that restarts after a failure already uses
+  the new program.
 - **A VM uses the new version after its process has been replaced.** There are three ways:
 
   | Way | Guest |
@@ -408,14 +412,27 @@ logs are lost, and so are the changes in temporary overlays.
 
 ### Downgrades
 
-Install the earlier package. Running VMs keep the later version until they stop.
+Install the earlier package. These rules apply to Kiln 1.0 after a later minor release:
 
-- **Snapshots:** the earlier release cannot read a newer format. `snapshot_format` in the output of
+- **Running VMs keep the later version** until they stop.
+- **`kiln start` ignores the fields of a spec that Kiln 1.0 does not know**, such as
+  `lifecycle.deadline` or the `layer_server` of a disk. The VM then starts without them. Save the
+  output of `kiln inspect` before the downgrade. Remove each VM that needs such a field, and create
+  it again with a spec for Kiln 1.0. In a spec file, Kiln 1.0 refuses these fields.
+- **After a restart of the host, `kiln ps` of Kiln 1.0 lists no background VMs**, because it does
+  not read their [records](#restart-of-the-host). The records and the data stay on the disk, and the
+  next upgrade lists the VMs again. Until then:
+  - do not run `kiln rm` with the name of such a VM, which deletes its record and its data;
+  - do not create a VM with the same name, which can replace the record;
+  - do not run `kiln image remove`, which does not know that the VMs need the images.
+- **A VM without a container image that Kiln 1.0 has removed** is listed as stopped after the next
+  upgrade, because its record remains. Remove the VM again.
+- **Container images** can be used by both versions.
+- **Snapshots:** the earlier release refuses a newer format. `snapshot_format` in the output of
   `kiln version --output json` is the format that a release writes. Keep the snapshots from before
   the upgrade until you no longer need to return.
 - **Disks and overlays** can be used if the earlier release knows their format. Otherwise it reports
   an error and does not change them.
-- **Specs** with fields of the later release are refused.
 
 ## Backups
 
@@ -467,3 +484,31 @@ remain:
 
 Before you remove the directory of a jail, unmount everything that you have mounted in it.
 Otherwise, `rm` deletes the files of the mounted directories.
+
+### Removal of Kiln
+
+The packages stop no VM and delete no data. Remove the VMs first:
+
+1. Stop and disable the services. Otherwise, systemd tries to start them without the program.
+   `systemctl list-unit-files 'kiln@*'` and `systemctl list-units 'kiln@*'` print their names:
+
+   ```sh
+   systemctl disable --now kiln@web kiln-metrics.timer
+   ```
+
+2. Remove the background VMs of each user with `kiln rm --force` and their names, which `kiln ps`
+   prints. Root can have VMs in [two runtime directories](#restart-of-the-host).
+3. Remove the package with `apt purge kiln`, `dnf remove kiln` or `brew uninstall kiln`. For an
+   installation from the archive, delete the directory `kiln`.
+
+These files remain. Delete those that you no longer need:
+
+| Files | Content |
+|---|---|
+| `/var/lib/kiln`, `~/.local/share/kiln` of each user, and each directory in `KILN_IMAGES` | Container images, and the records and data of VMs that were not removed |
+| `/run/kiln`, and `/run/user/UID/kiln` of each user | Empty directories, which disappear with the next restart of the host. On a Mac, `~/.local/state/kiln` |
+| `/srv/kiln` | The jails of the services, with the disks of their VMs. [Unmount](#removal-of-a-vm) everything in them first |
+| `/etc/systemd/system/kiln@*` | Drop-in files of `systemctl edit`, and units that you have copied. Run `systemctl daemon-reload` afterwards |
+| `/etc/sysctl.d/90-kiln.conf`, `/etc/tmpfiles.d/kiln.conf`, `/etc/udev/rules.d/10-kiln.rules` | The settings from [the preparation](#preparation) and for [networks](#capacity) |
+| `/var/lib/node_exporter/textfile/kiln.prom` | The last [metrics](metrics.md#a-timer-for-the-node-exporter) of the timer |
+| Disks, overlays and snapshots at paths of your own | [The data of VMs](#removal-of-a-vm) |
