@@ -417,7 +417,9 @@ func TestKillAlsoEndsKilnBehindAWrapper(t *testing.T) {
 	} {
 		socket := filepath.Join(scratch(t), "api.sock")
 		command := exec.Command("/bin/sh", "-c", test.script, os.Args[0])
-		command.Env = append(os.Environ(), "KILN_FAKE=serve", "KILN_FAKE_VM="+test.vm)
+		// The race detector would otherwise delay the exit by one second.
+		command.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "KILN_FAKE=serve",
+			"KILN_FAKE_VM="+test.vm)
 		process, err := Launch(t.Context(), command, socket)
 		if err != nil {
 			t.Fatal(test.script, err)
