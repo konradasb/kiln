@@ -22,6 +22,8 @@ parts=${1:?$usage}
 out=${2:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
 
+"$here/check-parts.sh" "$parts"
+
 # The packages contain manual pages and completions, which only kiln itself can write.
 native=$parts/$(uname -m)/kiln
 running=()
