@@ -1155,3 +1155,6 @@ the release page on GitHub shows this text.
 - A guest keeps its disks and its network if the host lacks a resource, such as open files or memory,
   while the VM resumes after a pause, a snapshot or a fork. The device waits and continues when the
   resource is back. Before, the guest could not use it until a reboot.
+- A disk on storage that does not respond, such as NFS or FUSE, no longer delays new disks and forks
+  of other VMs of the same family. Before, the process that prepares their disks could wait for this
+  storage.

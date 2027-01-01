@@ -26,7 +26,11 @@
 //! - Each connection has at most one pending request, and an invalid message ends only its own
 //!   connection.
 //! - A VM and its descendants cannot [use up the open files](SharedOpenFiles) of the server.
+//!
+//! Storage that does not respond must not affect the other VMs either. The server therefore never
+//! waits for the [end of a file](ClosingFiles).
 
+mod closing_files;
 pub(crate) mod socket_connection;
 
 use std::io::{self, ErrorKind};
@@ -47,6 +51,7 @@ use zerocopy::IntoBytes;
 
 use super::disk_ring;
 use crate::socket_types::SocketTypes;
+use closing_files::ClosingFiles;
 use socket_connection::SocketName;
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
@@ -140,6 +145,13 @@ struct Request {
     files: Vec<OwnedFd>,
 }
 
+impl Request {
+    /// Returns all files that the VM has sent.
+    fn into_files(self) -> impl Iterator<Item = OwnedFd> {
+        self.files.into_iter().chain([self.answer])
+    }
+}
+
 /// The connection to a VM.
 struct Client {
     /// The socket for messages.
@@ -190,6 +202,8 @@ struct Server {
     root: OwnedFd,
     /// The sockets to which the VMs can request connections.
     types: SocketTypes,
+    /// The files of earlier requests, until they are closed.
+    closing: ClosingFiles,
 }
 
 /// Starts the server in a new process. Returns the socket for messages.
@@ -227,8 +241,8 @@ fn run(socket: OwnedFd, types: SocketTypes) -> io::Result<()> {
     let open_files = SharedOpenFiles::raise_limit()?;
     let root = root_directory()?;
     fchdir(&root)?;
-    Confinement::new(ThreadKind::RingServer)?.apply()?;
     let mut server = Server::new(socket, open_files, root, types);
+    Confinement::new(ThreadKind::RingServer)?.apply()?;
     while !server.clients.is_empty() {
         server.serve_once()?;
     }
@@ -255,6 +269,7 @@ impl Server {
             listener: None,
             root,
             types,
+            closing: ClosingFiles::new(),
         }
     }
 
@@ -270,17 +285,19 @@ impl Server {
         if calls.contains(PollFlags::IN)
             && let Some(call) = self.receive_call()
         {
-            let request = self.request_of(call.first_argument())?;
+            let (request, branch) = self.request_of(call.first_argument())?.unzip();
             // A message does not replace the listener.
             let Some(listener) = &self.listener else {
                 return Ok(());
             };
-            let result = answer(listener, &call, request);
+            let result = answer(listener, &call, request.as_ref());
             // The thread may have ended in the meantime.
             if let Err(error) = result {
                 log::debug!("cannot answer a request for a ring: {error}");
                 let _ = listener.refuse(&call, &error);
             }
+            let files = request.into_iter().flat_map(Request::into_files);
+            self.closing.close(files, branch.flatten());
         }
         Ok(())
     }
@@ -296,17 +313,17 @@ impl Server {
         })
     }
 
-    /// Returns the request with this token.
+    /// Returns the request with this token, and the branch of its VM.
     ///
     /// The request precedes the call, but the server can notice the call first: `poll` checks the
     /// sockets before the listener, and both can arrive in between. All pending messages are
     /// therefore received here.
-    fn request_of(&mut self, token: u64) -> io::Result<Option<Request>> {
+    fn request_of(&mut self, token: u64) -> io::Result<Option<(Request, Option<Branch>)>> {
         for _ in 0..MAX_ROUNDS {
             for client in &mut self.clients {
                 let request = client.request.take_if(|request| request.token == token);
-                if request.is_some() {
-                    return Ok(request);
+                if let Some(request) = request {
+                    return Ok(Some((request, client.branch)));
                 }
             }
             if !self.has_message()? {
@@ -352,7 +369,11 @@ impl Server {
     fn receive_from(&mut self, index: usize) {
         match self.clients.get(index).map(Client::receive) {
             Some(ReceivedMessage::Message(message, files)) => self.handle(message, files, index),
-            Some(ReceivedMessage::End) => drop(self.clients.swap_remove(index)),
+            Some(ReceivedMessage::End) => {
+                let client = self.clients.swap_remove(index);
+                let files = client.request.into_iter().flat_map(Request::into_files);
+                self.closing.close(files, client.branch);
+            }
             Some(ReceivedMessage::WithoutFiles | ReceivedMessage::Nothing) | None => {}
         }
     }
@@ -414,12 +435,15 @@ impl Server {
             return;
         };
         // An earlier request has failed before its system call.
-        client.request = None;
+        let earlier = client.request.take();
         let branch = client.branch;
+        let files = earlier.into_iter().flat_map(Request::into_files);
+        self.closing.close(files, branch);
         // The socket for the answer is a file too.
         let count = request.files.len().saturating_add(1);
         if !self.allows(branch, count, Purpose::Request) {
             log::debug!("the ring server refuses a request, because too many files are open");
+            self.closing.close(request.into_files(), branch);
             return;
         }
         if let Some(client) = self.clients.get_mut(index) {
@@ -428,8 +452,10 @@ impl Server {
     }
 
     /// Returns whether a VM of this branch can have `additional` files.
-    fn allows(&self, branch: Option<Branch>, additional: usize, purpose: Purpose) -> bool {
+    fn allows(&mut self, branch: Option<Branch>, additional: usize, purpose: Purpose) -> bool {
+        self.closing.update();
         let usages = self.clients.iter().map(Client::usage);
+        let usages = usages.chain(self.closing.usages());
         self.open_files.allow(usages, branch, additional, purpose)
     }
 }
@@ -440,7 +466,11 @@ fn readable(client: &Client) -> PollFd<'_> {
 }
 
 /// Answers a system call with the ring that its thread has requested.
-fn answer(listener: &TrapListener, call: &TrappedCall, request: Option<Request>) -> io::Result<()> {
+fn answer(
+    listener: &TrapListener,
+    call: &TrappedCall,
+    request: Option<&Request>,
+) -> io::Result<()> {
     let request = request.ok_or(ErrorKind::InvalidInput)?;
     let files: Vec<_> = request.files.iter().map(AsFd::as_fd).collect();
     let (ring, description) = disk_ring::create(&files, request.size)?;

@@ -150,10 +150,12 @@ pub(super) const CONTROL: &[c_long] = &[
 ];
 
 /// Additional system calls of a ring server. It receives the files of a disk, and creates an
-/// `io_uring` that can access only these. It also connects to a disk server: it changes its working
-/// directory to that of the socket, connects, and sends the connection to the VM.
+/// `io_uring` that can access only these. It closes the files through a ring of its own. It also
+/// connects to a disk server: it changes its working directory to that of the socket, connects, and
+/// sends the connection to the VM.
 pub(super) const RING_SERVER: &[c_long] = &[
     libc::SYS_fchdir,
+    libc::SYS_io_uring_enter,
     libc::SYS_io_uring_register,
     libc::SYS_io_uring_setup,
     libc::SYS_recvmsg,

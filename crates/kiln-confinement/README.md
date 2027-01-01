@@ -28,7 +28,7 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `HotplugControl` | the same, for a VM with hotplug | 68 |
 | `ForkingControl` | the same, for a VM that can fork | 89 |
 | `Gateway` | forwards remote API connections; no guest in the process | 35 |
-| `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 35 |
+| `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 36 |
 | `FileServer` | serves a shared directory in a separate process | 62 |
 | `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 73 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
@@ -147,7 +147,7 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   is a worker that also passes or receives files over Unix sockets. All except the shared directory
   reconnect if the other process restarts.
 - **`RingServer`.** This process creates the rings of a confined VM. It accepts any files from the
-  VM, and restricts each ring to them. It also connects to Unix sockets for the VM, but only in a
+  VM, and restricts each ring to them. A ring of its own closes these files. It also connects to Unix sockets for the VM, but only in a
   directory that the VM process has open.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
   shared directory, and it has no access to guest memory.

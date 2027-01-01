@@ -1,9 +1,12 @@
+use std::ffi::CStr;
 use std::fs::File;
-use std::io::{Write, pipe};
+use std::io::{Read, Write, pipe};
 
 use kiln_unix_socket::send_with_files;
 
 use super::*;
+
+mod unresponsive_storage;
 
 /// Returns a server with one client, and the socket of the client.
 fn server() -> (Server, UnixStream) {
@@ -92,8 +95,8 @@ fn a_call_finds_its_request_among_unread_messages() {
     let second = connect(&client);
     request(&first, 1, 8);
     request(&second, 2, 16);
-    assert_eq!(server.request_of(2).unwrap().unwrap().size, 16);
-    assert_eq!(server.request_of(1).unwrap().unwrap().size, 8);
+    assert_eq!(server.request_of(2).unwrap().unwrap().0.size, 16);
+    assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 8);
     assert!(server.request_of(1).unwrap().is_none());
     // The search for a request replaces an earlier one of the same VM.
     request(&first, 3, 8);
@@ -110,13 +113,13 @@ fn a_vm_cannot_affect_the_requests_of_others() {
     for token in 2..100 {
         request(&client, token, 16);
     }
-    assert_eq!(server.request_of(1).unwrap().unwrap().size, 8);
+    assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 8);
     // An incomplete message ends only the connection of its sender.
     (&client).write_all(&[1]).unwrap();
     receive_all(&mut server);
     assert_eq!(server.clients.len(), 1);
     request(&victim, 1, 32);
-    assert_eq!(server.request_of(1).unwrap().unwrap().size, 32);
+    assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 32);
     drop(victim);
     assert!(server.request_of(1).unwrap().is_none());
     assert!(server.clients.is_empty());

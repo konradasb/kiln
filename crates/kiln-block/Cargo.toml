@@ -48,5 +48,8 @@ kiln-virtio = { workspace = true, features = ["driver"] }
 proptest.workspace = true
 vmm-sys-util.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["mount"] }
+
 [lints]
 workspace = true

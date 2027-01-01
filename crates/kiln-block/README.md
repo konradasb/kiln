@@ -253,6 +253,11 @@ the message and in the first argument connects a call with its request. If a con
 such a filter, the kernel refuses a second one, and new disks use synchronous system calls
 ([0214](../../docs/decisions/0214-rings-from-another-process.md)).
 
+`close` can wait for storage that does not respond: NFS writes back data, and FUSE asks its server.
+The server must meanwhile serve the other VMs, so it closes the files of a request through an
+io_uring of its own, which can do nothing else. The kernel then waits in a thread of its own
+([0273](../../docs/decisions/0273-file-ends-in-the-ring-server.md)).
+
 The server also connects to the disk server of a disk that was added to a running VM, after a
 restart of the disk server. The filter of the VM process does not allow `connect`, because it could
 not restrict the path. The VM process sends the open directory of the socket and the name of the
@@ -378,6 +383,7 @@ and polling,
 [0127](../../docs/decisions/0127-several-queues-for-disks.md) several queues,
 [0128](../../docs/decisions/0128-disk-io-without-io_uring.md) hosts without io_uring,
 [0214](../../docs/decisions/0214-rings-from-another-process.md) rings from another process,
+[0273](../../docs/decisions/0273-file-ends-in-the-ring-server.md) the end of their files,
 [0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md) its start in a program with
 several threads,
 [0129](../../docs/decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md) options of
