@@ -106,12 +106,12 @@ impl BackgroundVm {
         Ok(())
     }
 
-    /// Checks that no migration without a known outcome may have moved the guest of a stopped VM.
-    /// Its command can still wait for the outcome after the end of the process.
-    pub(super) fn check_migration_finished(&self) -> Result<(), Failure> {
+    /// Checks that no migration without a known outcome may have moved the guest of a VM that is
+    /// stopped or paused. Its command can still wait for the outcome after the end of the process.
+    pub(crate) fn check_migration_finished(&self, state: VmState) -> Result<(), Failure> {
         let unfinished = self.directory.migration_without_outcome()?;
         unfinished.map_or(Ok(()), |migration| {
-            Err(migration.failure(self.directory.name()))
+            Err(migration.failure(self.directory.name(), state))
         })
     }
 }

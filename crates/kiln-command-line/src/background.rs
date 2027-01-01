@@ -235,13 +235,14 @@ impl BackgroundVm {
         match current.state {
             VmState::Stopped => {
                 check_not_migrated(name, current.stop.as_ref())?;
-                vm.check_migration_finished()?;
+                vm.check_migration_finished(current.state)?;
                 // The end of a process in the foreground removes the VM.
                 if !vm.is_in_foreground()? {
                     vm.make_again(&change)?;
                 }
             }
             VmState::Paused => {
+                vm.check_migration_finished(current.state)?;
                 return Err(Failure {
                     code: ErrorCode::StateNotAllowed,
                     detail: format!("`{name}` is paused"),

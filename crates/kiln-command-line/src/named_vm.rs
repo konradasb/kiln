@@ -86,6 +86,7 @@ impl NamedVm {
             VmState::Stopped => Some(("has stopped", "start")),
         };
         if let Some((state, command)) = start {
+            self.check_migration_finished(vm.state)?;
             return Err(Failure {
                 code: ErrorCode::StateNotAllowed,
                 detail: format!("`{label}` {state}, but the command requires a running guest"),
@@ -109,6 +110,16 @@ impl NamedVm {
             _ => self.client().agent(),
         };
         Ok(agent.with_timeout(wait))
+    }
+
+    /// Checks that the guest of a stopped or paused VM does not run at the destination of a
+    /// migration, as far as this host knows. Advice to continue the VM would otherwise lead to two
+    /// copies.
+    pub(crate) fn check_migration_finished(&self, state: VmState) -> Result<(), Failure> {
+        match self {
+            Self::Background(vm) => vm.check_migration_finished(state),
+            Self::AtSocket(_) | Self::Remote(_) => Ok(()),
+        }
     }
 
     /// Resumes the guest.

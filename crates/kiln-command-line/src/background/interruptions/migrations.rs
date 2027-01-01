@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use kiln_api::{Stop, StopReason, VmState};
 use kiln_error_codes::ErrorCode;
@@ -10,6 +11,7 @@ use serde_json::json;
 use super::{Interrupted, run_command};
 use crate::background::kill_points::KillPoint;
 use crate::failure::Failure;
+use crate::named_vm::NamedVm;
 
 impl Interrupted {
     /// Starts a VM, migrates it, and kills the command at this point.
@@ -54,7 +56,8 @@ fn a_guest_that_may_run_elsewhere_does_not_start() {
             assert!(fix.contains(marker.to_str().unwrap()), "{fix}");
         }
         fs::remove_file(interrupted.marker()).unwrap();
-        interrupted.vm("web").check_migration_finished().unwrap();
+        let web = interrupted.vm("web");
+        web.check_migration_finished(VmState::Stopped).unwrap();
     }
 }
 
@@ -110,6 +113,12 @@ fn a_resumed_guest_belongs_to_this_host() {
     // The guest may run at the destination.
     drop(interrupted.vm("web").begin_change().unwrap());
     assert!(interrupted.marker().exists());
+    let fix = interrupted.refused_start().fix.unwrap();
+    assert!(fix.starts_with("check the destination"), "{fix}");
+    assert!(fix.ends_with("`kiln resume web`"), "{fix}");
+    let named = NamedVm::Background(interrupted.vm("web"));
+    let failure = named.agent(Duration::ZERO).unwrap_err();
+    assert_eq!(failure.fix, Some(fix));
     interrupted.vm("web").resume().unwrap();
     assert!(!interrupted.marker().exists());
 }

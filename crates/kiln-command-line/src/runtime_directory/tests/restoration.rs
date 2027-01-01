@@ -341,7 +341,8 @@ fn an_arrived_vm_keeps_its_unfinished_changes() {
         removed.remove_record().unwrap();
         assert_eq!(left.unfinished_fork().unwrap(), Some(unfinished(path)));
         let migration = left.unfinished_migration().unwrap().unwrap();
-        assert!(migration.failure("web").detail.contains(path));
+        let failure = migration.failure("web", VmState::Stopped);
+        assert!(failure.detail.contains(path));
         left.remove_record().unwrap();
         assert!(!source.record("web").parent().unwrap().exists());
     }

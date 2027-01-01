@@ -9,6 +9,7 @@ use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
+use kiln_api::VmState;
 use kiln_error_codes::ErrorCode;
 
 use super::{VmDirectory, not_usable, remove_file_if_present};
@@ -40,8 +41,9 @@ pub(crate) struct UnfinishedMigration {
 }
 
 impl UnfinishedMigration {
-    /// Returns the failure for a start of the VM, which could run a second copy of the guest.
-    pub(crate) fn failure(&self, name: &str) -> Failure {
+    /// Returns the failure for a VM in this state whose guest must not continue here, because it
+    /// could be a second copy.
+    pub(crate) fn failure(&self, name: &str, state: VmState) -> Failure {
         let destination = escape_line(&self.destination);
         if self.is_in_progress {
             return Failure {
@@ -53,6 +55,12 @@ impl UnfinishedMigration {
                 fix: Some("wait until `kiln migrate` has ended".to_owned()),
             };
         }
+        let next = if state == VmState::Paused {
+            format!("resume it here with `kiln resume {name}`")
+        } else {
+            let path = self.path.display();
+            format!("delete the file {path} and start the VM again")
+        };
         Failure {
             code: ErrorCode::StateNotAllowed,
             detail: format!(
@@ -61,8 +69,7 @@ impl UnfinishedMigration {
             ),
             fix: Some(format!(
                 "check the destination: if the guest runs there, remove the remainder with `kiln \
-                 rm {name}`; otherwise, delete the file {} and start the VM again",
-                self.path.display()
+                 rm {name}`; otherwise, {next}"
             )),
         }
     }
