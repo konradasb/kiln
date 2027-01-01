@@ -36,6 +36,8 @@ mod discarded_sectors;
 mod disk;
 #[cfg(target_os = "linux")]
 mod dumps;
+#[cfg(target_os = "linux")]
+mod exhausted_files;
 // Kiln supports firmware only on x86-64.
 #[cfg(target_arch = "x86_64")]
 #[cfg(target_os = "linux")]
