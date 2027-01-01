@@ -198,6 +198,8 @@ fn a_host_program_can_end_at_any_time() {
     let program = directory.connect(PORT);
     let ports = guest.expect(Operation::Request).ports_to_guest();
     drop(program);
+    assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports);
+    // The answer of the guest can cross the reset.
     guest.send(ports, Operation::Response);
     assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports);
 
@@ -240,6 +242,31 @@ fn programs_that_end_within_the_request_line_keep_no_place() {
     }
     let mut program = directory.connect(PORT);
     guest.accept();
+    assert_eq!(program.line(), "connected\n");
+}
+
+/// A guest that hangs does not answer, for example to the health checks of its operator.
+#[test]
+fn programs_that_end_before_the_answer_of_the_guest_keep_no_place() {
+    allow_many_files();
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    for _ in 0..=MAX_CONNECTIONS {
+        let program = directory.connect(PORT);
+        let ports = guest.expect(Operation::Request).ports_to_guest();
+        drop(program);
+        assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports);
+    }
+    // The same applies if the guest takes no packets, and thus not even the request.
+    let count = u32::try_from(ROOM_COUNT).unwrap() + MAX_CONNECTIONS;
+    for _ in 0..count {
+        drop(directory.connect(PORT));
+    }
+    let port = PORT + 1;
+    let mut program = directory.connect(port);
+    let request = iter::repeat_with(|| guest.packet().header)
+        .find(|header| header.ports_to_guest().guest == port);
+    guest.send(request.unwrap().ports_to_guest(), Operation::Response);
     assert_eq!(program.line(), "connected\n");
 }
 

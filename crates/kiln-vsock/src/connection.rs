@@ -269,8 +269,19 @@ impl Connection {
     }
 
     /// Writes buffered data to the host socket, until the buffer is empty or the socket is full.
-    /// The caller calls this function whenever the socket may accept more data.
+    /// The caller calls this function after each event of the socket.
+    ///
+    /// The connection ends if the host program is gone before the guest has answered. A guest that
+    /// hangs never answers, and such connections would otherwise use up all places.
     pub(crate) fn flush(&mut self) -> Verdict {
+        if self.guest == GuestEnd::Asked && has_hung_up(&self.stream) {
+            return if self.opening.is_some() {
+                // The guest does not know the connection.
+                Verdict::Forget
+            } else {
+                Verdict::Reset
+            };
+        }
         while !self.unwritten.is_empty() {
             let (front, _) = self.unwritten.as_slices();
             let written =

@@ -9,7 +9,7 @@ use kiln_event_loop::{Source, Sources, Token};
 use kiln_memory::{GuestMemory, IoBuffers};
 use kiln_random::fill_now;
 use kiln_units::ByteSize;
-use kiln_unix_socket::connect_now;
+use kiln_unix_socket::{connect_now, has_hung_up};
 use kiln_virtio::{Chain, QueueError};
 
 use crate::VsockSettings;
@@ -465,6 +465,10 @@ impl Connections {
             }
             Greeting::Invalid => {
                 greeting::refuse(&stream, Refusal::InvalidRequest);
+                self.remove(index);
+            }
+            // The event for its end came before this request, so no other event will follow.
+            Greeting::Port(_) if has_hung_up(&stream) => {
                 self.remove(index);
             }
             Greeting::Port(guest) => {
