@@ -96,6 +96,10 @@ struct RequestInFlight {
     remaining: usize,
     /// Whether the storage completes requests.
     storage_responds: Arc<AtomicBool>,
+    /// Whether the task is stopping, and begins no request.
+    is_stopping: bool,
+    /// Whether the driver has sent another request, which the task begins after a cancelled stop.
+    has_next: bool,
 }
 
 impl Task for RequestInFlight {
@@ -105,12 +109,20 @@ impl Task for RequestInFlight {
         if self.storage_responds.load(Ordering::Acquire) {
             self.remaining = self.remaining.saturating_sub(1);
         }
+        if self.has_next && !self.is_stopping {
+            self.has_next = false;
+            self.remaining = 1;
+        }
         Progress::Waiting
     }
 
-    fn begin_stop(&mut self) {}
+    fn begin_stop(&mut self) {
+        self.is_stopping = true;
+    }
 
-    fn cancel_stop(&mut self) {}
+    fn cancel_stop(&mut self) {
+        self.is_stopping = false;
+    }
 
     fn is_idle(&self) -> bool {
         self.remaining == 0
@@ -136,14 +148,23 @@ struct Session {
 impl Session {
     /// Starts a task for each of these numbers of runs until its request is complete.
     fn start<const COUNT: usize>(run_counts: [usize; COUNT]) -> Self {
+        Self::start_with(run_counts, None)
+    }
+
+    /// Like [`Self::start`], with another request for the task at index `next`.
+    fn start_with<const COUNT: usize>(run_counts: [usize; COUNT], next: Option<usize>) -> Self {
         let end = Arc::new(CommonEnd::default());
         let storage_responds = Arc::new(AtomicBool::new(true));
-        let tasks = run_counts.map(|remaining| {
+        let tasks = run_counts.into_iter().enumerate();
+        let tasks = tasks.map(|(index, remaining)| {
             end.add(RequestInFlight {
                 remaining,
                 storage_responds: Arc::clone(&storage_responds),
+                is_stopping: false,
+                has_next: next == Some(index),
             })
         });
+        let tasks: Vec<_> = tasks.collect();
         let workers = run_counts.map(|_| Arc::new(Commands::new()));
         let wakers = workers.iter().map(|worker| TaskWaker(Arc::clone(worker)));
         end.set_wakers(wakers.collect());
@@ -252,6 +273,28 @@ fn a_cancelled_stop_finds_all_tasks_or_none() {
 fn a_cancelled_stop_of_three_tasks_finds_all_or_none() {
     let executions = Exploration::with_preemptions(1);
     assert!(!executions.can_deadlock(|| stop_twice([0, 1, 0])));
+}
+
+/// A cancelled stop is followed by another one, maybe before a task has noticed the first. In the
+/// meantime, a task can begin a request that the storage does not complete. If the second stop
+/// cannot be cancelled, all tasks must end without this request.
+#[test]
+fn a_second_stop_does_not_count_the_idle_tasks_of_the_first() {
+    let stop_again = || {
+        let session = Session::start_with([0, 0], Some(1));
+        session.storage_responds.store(false, Ordering::Release);
+        session.stop();
+        if session.cancel_stop() {
+            session.stop();
+            if session.cancel_stop() {
+                session.storage_responds.store(true, Ordering::Release);
+                session.stop();
+            }
+        }
+        session.join();
+    };
+    let executions = Exploration::with_preemptions(2);
+    assert!(!executions.can_deadlock(stop_again));
 }
 
 #[test]

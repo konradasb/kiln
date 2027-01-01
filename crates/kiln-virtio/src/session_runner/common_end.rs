@@ -27,6 +27,8 @@ struct EndState {
     phase: EndPhase,
     /// The state of each task.
     members: Vec<MemberState>,
+    /// The number of calls of [`CommonEnd::begin`].
+    stop_count: u64,
 }
 
 /// The phase of a session.
@@ -64,6 +66,7 @@ impl CommonEnd {
             membership: Membership {
                 end: Arc::clone(self),
                 index,
+                stop_count: 0,
             },
         }
     }
@@ -77,6 +80,7 @@ impl CommonEnd {
     /// Permits the end of the session. The caller must then stop each task.
     pub(super) fn begin(&self) {
         let mut state = self.lock();
+        state.stop_count = state.stop_count.saturating_add(1);
         if state.phase == EndPhase::Serving {
             state.phase = EndPhase::Stopping;
             for member in &mut state.members {
@@ -106,9 +110,15 @@ impl CommonEnd {
         }
     }
 
-    /// Records the state of a task that is to stop. Returns whether the task must end now.
-    fn record(&self, index: usize, new: MemberState) -> bool {
+    /// Records the state of a task that is to stop. `stop_count` is the number of stops that the
+    /// task knows. Returns whether the task must end now.
+    fn record(&self, index: usize, stop_count: u64, new: MemberState) -> bool {
         let mut state = self.lock();
+        if stop_count < state.stop_count && new == MemberState::Idle {
+            // The worker executes an earlier stop, which was cancelled. The task can still begin
+            // requests before it receives the current one.
+            return false;
+        }
         if let Some(member) = state.members.get_mut(index) {
             *member = new;
         }
@@ -156,11 +166,14 @@ struct Membership {
     end: Arc<CommonEnd>,
     /// The index of the task.
     index: usize,
+    /// The number of stops that the task has received.
+    stop_count: u64,
 }
 
 impl Drop for Membership {
     fn drop(&mut self) {
-        self.end.record(self.index, MemberState::Gone);
+        self.end
+            .record(self.index, self.stop_count, MemberState::Gone);
     }
 }
 
@@ -172,6 +185,8 @@ impl<T: Task> Task for Member<T> {
     }
 
     fn begin_stop(&mut self) {
+        let stop_count = &mut self.membership.stop_count;
+        *stop_count = stop_count.saturating_add(1);
         self.task.begin_stop();
     }
 
@@ -186,8 +201,12 @@ impl<T: Task> Task for Member<T> {
         } else {
             MemberState::Busy
         };
-        let Membership { end, index } = &self.membership;
-        end.record(*index, state)
+        let Membership {
+            end,
+            index,
+            stop_count,
+        } = &self.membership;
+        end.record(*index, *stop_count, state)
     }
 
     fn finish(self) -> T::Output {
