@@ -25,6 +25,11 @@ const PAUSE: Duration = Duration::from_millis(1);
 /// 256 KiB, so the data of an input takes far fewer.
 const MAX_TURNS: usize = 2000;
 
+/// The maximum number of pieces with which a client fills the buffers between it and the VM. They
+/// contain 16 MiB, which is more than the buffers hold. After the VM has closed the connection, the
+/// gateway discards any amount of data.
+const MAX_FILL_PIECES: usize = 256;
+
 /// The actions of a client and its VM. Another client is connected at the same time.
 #[derive(Arbitrary, Debug)]
 struct Input<'data> {
@@ -52,7 +57,7 @@ enum Step<'data> {
     SendToClient(Count),
     /// The VM receives up to this number of bytes.
     ReceiveFromClient(Count),
-    /// The client sends data until the gateway reads no more.
+    /// The client sends data until the gateway reads no more, or has discarded a lot.
     FillVm,
     /// The VM sends data until the gateway reads no more.
     FillClient,
@@ -162,15 +167,17 @@ impl Host {
     /// Performs an action, and lets the gateway handle it.
     fn perform(&mut self, connection: &mut Connection, step: &Step<'_>) {
         match step {
-            Step::FillVm => loop {
-                let sent = connection.to_vm.sent;
-                connection.encrypt(PIECE_SIZE);
-                connection.transmit(usize::MAX);
-                self.serve(connection);
-                if connection.to_vm.sent == sent || !connection.encrypted.is_empty() {
-                    break;
+            Step::FillVm => {
+                for _ in 0..MAX_FILL_PIECES {
+                    let sent = connection.to_vm.sent;
+                    connection.encrypt(PIECE_SIZE);
+                    connection.transmit(usize::MAX);
+                    self.serve(connection);
+                    if connection.to_vm.sent == sent || !connection.encrypted.is_empty() {
+                        break;
+                    }
                 }
-            },
+            }
             Step::FillClient => loop {
                 let sent = connection.to_client.sent;
                 connection.send_to_client(PIECE_SIZE);
@@ -272,5 +279,23 @@ pub fn tls_gateway(data: &[u8]) {
     while gateway.serve() == VmPresence::Present {
         assert!(started.elapsed() < PATIENCE, "the gateway does not end");
         wait(&mut gateway.files().collect::<Vec<_>>(), PAUSE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Detects an action that never ends because the gateway discards all data.
+    #[test]
+    fn a_client_sends_a_limited_amount_to_a_closed_vm() {
+        let directory = TestDirectory::new("fuzz");
+        let mut host = Host::new(&directory);
+        let mut connection = Connection::new(&host.gateway, Certificate::Valid);
+        host.settle(&mut connection);
+        for step in [Step::FillClient, Step::CloseVm, Step::FillVm] {
+            host.perform(&mut connection, &step);
+        }
+        assert!(connection.client.is_some());
     }
 }
