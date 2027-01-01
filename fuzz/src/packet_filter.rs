@@ -1,10 +1,15 @@
 //! The egress filter with rules for domain names, between a guest and a name server.
 
-use std::net::Ipv4Addr;
+mod policies;
+
 use std::time::{Duration, Instant};
 
 use arbitrary::{Arbitrary, Unstructured};
-use kiln_packet_filter::{HEAD_SIZE, PacketFilter, QUESTION_SIZE, Surroundings, Verdict};
+use kiln_packet_filter::{
+    Destination, HEAD_SIZE, PacketFilter, QUESTION_SIZE, Surroundings, Verdict,
+};
+
+use policies::{HOST, Sending};
 
 /// The names in questions and records.
 const NAMES: [&[u8]; 6] = [
@@ -58,6 +63,10 @@ enum Action<'data> {
     },
     /// The guest asks for a name, and the name server responds with the address of this name.
     LookUp(u8),
+    /// The guest sends a packet while other rules apply.
+    Send(Sending<'data>),
+    /// The guest reboots.
+    Reboot,
 }
 
 /// The variable parts in the header of a message.
@@ -170,6 +179,26 @@ impl Session {
         }
     }
 
+    /// Receives a frame from the name server. Only an expected response has an effect.
+    fn receive(&self, frame: &[u8]) {
+        let is_expected = self.filter.begin_reception().awaits_response(self.now);
+        let before = (!is_expected).then(|| self.filter.resolved());
+        self.filter.note_response(frame, self.now);
+        assert!(before.is_none_or(|before| before == self.filter.resolved()));
+    }
+
+    /// Sends a packet while the rules for names are replaced by others.
+    fn send(&self, sending: &Sending<'_>) {
+        let frame = sending.frame();
+        self.filter.allow_only(sending.rules());
+        let is_sent = self.sends(&frame);
+        self.filter.allow_only(rules());
+        let is_permitted = sending.is_permitted(&frame);
+        assert!(is_permitted || !is_sent, "a packet leaves: {sending:?}");
+        let must_leave = is_permitted && sending.is_usual();
+        assert!(is_sent || !must_leave, "a packet is refused: {sending:?}");
+    }
+
     /// Looks up a name, which must permit its address if the rules permit the name.
     fn look_up(&mut self, name: usize) {
         let header = Header { port: 0, id: 0 };
@@ -186,7 +215,7 @@ impl Session {
         };
         record.append_to(&mut answer);
         let answer = frame([NAME_SERVER, GUEST], [53, 0], &answer);
-        self.filter.note_response(&answer, self.now);
+        self.receive(&answer);
         let is_reachable = self.sends(&frame([GUEST, address_of(name)], [1, 443], &[]));
         assert!(is_reachable || !is_sent, "the address of the name {name}");
     }
@@ -209,7 +238,7 @@ impl Session {
                     record.append_to(&mut content);
                 }
                 let frame = frame(to_guest, [53, u16::from(header.port % 4)], &content);
-                self.filter.note_response(&frame, self.now);
+                self.receive(&frame);
             }
             Action::Any(is_question, port, content) => {
                 let port = u16::from(port % 4);
@@ -218,7 +247,7 @@ impl Session {
                 } else {
                     self.has_only_own_addresses = false;
                     let frame = frame(to_guest, [53, port], content);
-                    self.filter.note_response(&frame, self.now);
+                    self.receive(&frame);
                 }
             }
             Action::TakeDenial => {
@@ -234,6 +263,11 @@ impl Session {
                 self.filter.restore(resolved.clone(), self.now);
                 assert_eq!(self.filter.resolved(), resolved);
                 self.end_pause(minutes);
+            }
+            Action::Send(sending) => self.send(&sending),
+            Action::Reboot => {
+                self.filter.forget_lookups();
+                assert!(self.filter.resolved().is_empty() && !self.filter.has_denial());
             }
             Action::Pause(minutes) => {
                 self.filter.begin_pause(self.now);
@@ -279,14 +313,20 @@ impl Session {
     }
 }
 
-/// Returns a filter that permits two of the names.
+/// Returns the rules that permit two of the names.
+fn rules() -> Vec<Destination> {
+    ["a.b:443", "*.b.c"]
+        .map(|rule| rule.parse().unwrap())
+        .into()
+}
+
+/// Returns a filter with these rules.
 fn filter() -> PacketFilter {
     let surroundings = Surroundings {
-        host: Ipv4Addr::new(198, 18, 0, 6),
+        host: HOST.into(),
         name_server: NAME_SERVER.into(),
     };
-    let reach = ["a.b:443", "*.b.c"].map(|rule| rule.parse().unwrap());
-    PacketFilter::new(surroundings, reach.into())
+    PacketFilter::new(surroundings, rules())
 }
 
 /// Runs arbitrary actions of a guest and of its name server on the egress filter.
@@ -303,4 +343,27 @@ pub fn packet_filter(data: &[u8]) {
         session.act(action);
     }
     session.check();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Detects packets that the filter always refuses.
+    #[test]
+    fn arbitrary_packets_follow_the_model() {
+        let session = Session {
+            filter: filter(),
+            now: Instant::now(),
+            has_only_own_addresses: true,
+        };
+        // Each byte sequence determines other rules and another packet.
+        for seed in 0..20_000_u32 {
+            let bytes: Vec<u8> = (0..8_u32)
+                .flat_map(|index| (seed + index).wrapping_mul(0x9e37_79b9).to_le_bytes())
+                .collect();
+            let sending = Sending::arbitrary(&mut Unstructured::new(&bytes)).unwrap();
+            session.send(&sending);
+        }
+    }
 }
