@@ -94,9 +94,12 @@ pub(super) fn select_image(
 /// also the manifest of each platform.
 fn without_parts(manifests: &[Descriptor], source: &impl BlobSource) -> Vec<Descriptor> {
     let indexes = manifests.iter().filter(|it| it.kind() == MediaType::Index);
+    // The same index can be listed many times, and is read once.
+    let indexes: BTreeSet<_> = indexes.map(|index| index.digest).collect();
     let parts: BTreeSet<_> = indexes
+        .iter()
         // A layout can lack the content of an index that is not selected.
-        .filter_map(|index| read_document(source, &index.digest, "index").ok())
+        .filter_map(|index| read_document(source, index, "index").ok())
         .filter_map(|content| serde_json::from_slice::<Index>(&content).ok())
         .flat_map(|index| index.manifests)
         .map(|manifest| manifest.digest)

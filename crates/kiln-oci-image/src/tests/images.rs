@@ -1,7 +1,8 @@
 //! The selection of an image, and the formats that contain one.
 
+use std::cell::Cell;
 use std::fs::{self, File};
-use std::io::Cursor;
+use std::io::{self, Cursor};
 use std::slice;
 
 use kiln_test_files::TestDirectory;
@@ -221,6 +222,41 @@ fn a_layout_can_list_an_index_and_its_manifests() {
     manifests.push(descriptor(MANIFEST, Digest::of(b"another image"), ""));
     let error = find(&manifests).unwrap_err();
     assert!(matches!(error, ImageError::SeveralImages(_)), "{error}");
+}
+
+/// A source that counts how often a part is opened.
+struct CountedParts<'store> {
+    /// The parts.
+    store: &'store MemoryImage,
+    /// The number of opened parts.
+    opened: Cell<usize>,
+}
+
+impl BlobSource for CountedParts<'_> {
+    type Reader = <MemoryImage as BlobSource>::Reader;
+
+    fn open(&self, digest: &Digest) -> io::Result<Self::Reader> {
+        self.opened.set(self.opened.get() + 1);
+        self.store.open(digest)
+    }
+}
+
+#[test]
+fn an_index_that_is_listed_many_times_is_read_once() {
+    let mut store = image("first");
+    let first = store.manifest.clone();
+    let first = store.add(&first);
+    let second = store.add(b"another manifest");
+    let nested = store.add(&index(&[]));
+    let mut manifests = vec![descriptor(INDEX, nested, ""); 1000];
+    manifests.extend([first, second].map(|digest| descriptor(MANIFEST, digest, "")));
+    let source = CountedParts {
+        store: &store,
+        opened: Cell::new(0),
+    };
+    let error = Image::from_index(&index(&manifests), &source, &Selection::default()).unwrap_err();
+    assert!(matches!(error, ImageError::SeveralImages(_)), "{error}");
+    assert_eq!(source.opened.get(), 1);
 }
 
 /// `cosign save` adds signatures and attestations, and `oras cp --recursive` other documents.
