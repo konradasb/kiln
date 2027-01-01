@@ -10,13 +10,16 @@ use kiln_block::Disk;
 use kiln_confinement::ThreadKind;
 use kiln_error_codes::ErrorCode;
 use kiln_image::ImageAccess;
-use kiln_spec::{DiskSpec, MemoryLoad, NetworkSpec, OnReboot, SerialOutput, VmSpec, VsockSpec};
+use kiln_spec::{
+    DiskSpec, MemoryLoad, NetworkBackend, NetworkSpec, OnReboot, SerialOutput, VmSpec, VsockSpec,
+};
 use kiln_vmm::{
     Action, Child, ChildNetwork, DeviceChange, DeviceKind, DiskFiles, HotplugError, OverlayFiles,
-    PlugChange, Tap, Vm, VmState,
+    PlugChange, Tap, Vm, VmState, new_host_network,
 };
 use rustix::process::getpid;
 
+use crate::automatic_network::{HOST, Outside, wait_until_nothing_is_left};
 use crate::confined_vm::{ConfinedVm, PATIENCE, wait_for};
 use crate::forks::{Console, child, confine, end, uses};
 use crate::machine::spec_with_root;
@@ -247,6 +250,37 @@ fn a_guest_uses_a_network_card_while_it_has_it() {
         wait_for(&socket, "[ -e /sys/class/net/eth0 ] || echo no", "no");
         vm.wait_until_no_networks();
     }
+}
+
+/// The VM continues to run, so the host must remove the network without the end of a process.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_removed_network_card_leaves_nothing_on_the_host() {
+    let _outside = Outside::of_new_host();
+    let files = Directory::new("hotplug-automatic-network");
+    let (spec, socket) = hotplug_spec(&files);
+    let vm = start(spec);
+    for _ in 0..2 {
+        let card = NetworkSpec {
+            id: Some("extra".to_owned()),
+            backend: NetworkBackend::Automatic,
+            ..NetworkSpec::default()
+        };
+        let network = ChildNetwork::Automatic(new_host_network(&card).unwrap());
+        vm.call(move |vm| vm.add_network(card, network)).unwrap();
+        wait_for(&socket, "[ -e /sys/class/net/eth0 ] && echo yes", "yes");
+        let connect = "busybox ip address add 198.18.0.2/30 dev eth0; \
+                       busybox ip link set eth0 up; \
+                       busybox ip route add default via 198.18.0.1; \
+                       busybox nc 10.88.0.2 5000 </dev/null";
+        let output = ask(&socket, connect);
+        assert!(output.contains(&format!("SEEN-AS {HOST}")), "{output}");
+        vm.call(|vm| vm.request_removal(DeviceKind::Network, "extra"))
+            .unwrap();
+        vm.wait_until_no_networks();
+        wait_until_nothing_is_left();
+    }
+    assert_eq!(vm.call(|vm| vm.state()), VmState::Running);
 }
 
 #[test]
