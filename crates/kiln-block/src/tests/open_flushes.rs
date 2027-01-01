@@ -326,6 +326,32 @@ fn a_flush_is_repeated_after_the_end_of_an_earlier_sync() {
     session.put_back(disk.overlay());
 }
 
+/// The flushes of the other queues would otherwise wait forever.
+#[test]
+fn another_queue_takes_over_the_commit_of_a_broken_one() {
+    let image = Image::new();
+    let mut disk = OverlaidDisk::new(&image);
+    let [broken, whole] = [disk.flush(), disk.flush()];
+    let queues = Overlaid::for_queues(disk.overlay(), 2, &[]).unwrap();
+    let [mut first, mut second] = queues.try_into().ok().unwrap();
+    assert!(first.is_idle() && second.is_idle());
+    assert!(first.wait(broken).is_none());
+    assert!(second.wait(whole).is_none());
+    assert!(!first.is_idle() && !second.is_idle());
+    assert!(matches!(first.next(), Next::Step(Step::Sync)));
+    assert!(matches!(second.next(), Next::Nothing));
+
+    first.give_up();
+    assert!(first.is_idle() && !second.is_idle());
+    assert!(matches!(second.next(), Next::Step(Step::Sync)));
+    // The end of a queue without a commit does not affect the commit of another one.
+    first.give_up();
+    assert!(matches!(first.next(), Next::Nothing));
+    second.end_step(StepOutcome::Done);
+    assert_eq!(ended(&mut second), Status::Done);
+    assert!(second.is_idle());
+}
+
 #[test]
 fn a_disk_with_a_failed_earlier_sync_has_no_durable_layer_and_no_snapshot() {
     let image = Image::new();
