@@ -111,6 +111,11 @@ test("a relay with an invalid description of its networks is stopped", async (t)
   }
 });
 
+test("a relay whose first line never ends is stopped", async () => {
+  const program = ["/bin/sh", "-c", "exec cat /dev/zero"];
+  await assert.rejects(openRelay("/unused", program, []), InvalidResponseError);
+});
+
 test("a relay ends with a response that never ends", async (t) => {
   const directory = await newDirectory(t);
   const processFile = join(directory, "process");

@@ -35,6 +35,9 @@ const FIRST_DESCRIPTOR = 3;
 
 const MAX_MESSAGE_SIZE = 4 << 10;
 
+/** The maximum size of the line that describes the new networks. */
+const MAX_LINE_SIZE = 1 << 20;
+
 /** The exit code of Kiln for an invalid command line. A few errors with an error code share it. */
 const INVALID_ARGUMENTS = 2;
 
@@ -186,8 +189,16 @@ export async function openRelay(
     throw (await end()) ?? new KilnError(`cannot start ${program}`);
   }
   const stopWatching = onAbort(signal, () => kill("SIGKILL"));
-  const line = await readLine(output);
-  stopWatching();
+  let line: string | undefined;
+  try {
+    line = await readLine(output);
+  } catch (error) {
+    await end();
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    stopWatching();
+  }
   if (line === undefined) {
     // The relay ends by itself, and its messages contain the reason.
     await ended;
@@ -251,6 +262,7 @@ function parseNetworks(line: string, count: number): NewNetwork[] {
 /** Reads the first line of a stream. Returns nothing if the stream ends before that. */
 async function readLine(input: Readable): Promise<string | undefined> {
   const pieces: Buffer[] = [];
+  let size = 0;
   for await (const piece of input.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     const end = piece.indexOf("\n");
     if (end >= 0) {
@@ -259,6 +271,10 @@ async function readLine(input: Readable): Promise<string | undefined> {
       return Buffer.concat(pieces).toString();
     }
     pieces.push(piece);
+    size += piece.length;
+    if (size > MAX_LINE_SIZE) {
+      throw new InvalidResponseError(`the first line has more than ${MAX_LINE_SIZE} bytes`);
+    }
   }
   return undefined;
 }
