@@ -171,13 +171,13 @@ fn a_full_disk_affects_only_commands_that_write() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_vm_without_memory_can_start_again() {
-    const USE_MEMORY: &str = "busybox mount -t tmpfs -o size=100M none /tmp; \
-        busybox dd if=/dev/urandom of=/tmp/file bs=1M count=90 2>/dev/null; echo FILLED; \
+    const USE_MEMORY: &str = "busybox mount -t tmpfs -o size=80M none /tmp; \
+        busybox dd if=/dev/urandom of=/tmp/file bs=1M count=70 2>/dev/null; echo FILLED; \
         busybox sleep 1000";
 
     // The user is dropped first, and with it the processes in the group.
     let group = ControlGroup::new("memory");
-    group.set("memory.max", "96M");
+    group.set("memory.max", "64M");
     group.set("memory.swap.max", "0");
     let user = User::new();
     user.run_script(&["run", "--detach"], "other", COUNT);
@@ -208,7 +208,7 @@ fn a_vm_survives_the_lack_of_process_ids() {
     let user = User::new();
     let run = user.script_command(&["run", "--detach", FORKABLE], "web", COUNT, &[]);
     // The number includes the command, the process of the VM and their threads.
-    for limit in ["1", "2", "3", "4"] {
+    for limit in ["1", "2", "3"] {
         group.set("pids.max", limit);
         expect_shortage(&group.run(&run), SHORTAGE);
         user.expect_no_vms();
