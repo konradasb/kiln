@@ -57,7 +57,7 @@ impl VmDirectory {
             return Ok(None);
         }
         let directory = Self::new(path.to_owned(), name.to_owned(), store_of_user());
-        Ok(Some((directory, Lock(lock))))
+        Ok(Some((directory, Lock::inherited(lock))))
     }
 
     /// Reserves the name without a preparation of the directory. Returns `None` if the name belongs
@@ -112,5 +112,38 @@ impl Drop for Claim {
         if let Err(failure) = self.directory.remove(&self.lock) {
             log::warn!("{}", failure.detail);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+    use crate::runtime_directory::RuntimeDirectory;
+
+    #[test]
+    fn only_a_process_that_receives_the_lock_keeps_it() {
+        let files = TestDirectory::new("claim");
+        let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+        let reserve = || directory.reserve().unwrap();
+        let mut claim = reserve().unwrap();
+        claim.is_kept = true;
+        // A new process has a copy of each open file until its program runs.
+        let copy = claim.lock.file.try_clone().unwrap();
+        drop(claim);
+        let mut claim = reserve().unwrap();
+        claim.is_kept = true;
+        drop(copy);
+        let received = claim.lock.to_file().unwrap();
+        drop(claim);
+        assert!(reserve().is_none());
+        // The process with this standard input drops its claim before it ends.
+        let inherited = Lock::inherited(File::from(received).try_clone().unwrap());
+        let input = inherited.file.try_clone().unwrap();
+        drop(inherited);
+        assert!(reserve().is_none());
+        drop(input);
+        assert!(reserve().is_some());
     }
 }

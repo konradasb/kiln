@@ -15,6 +15,7 @@ mod unfinished_merge;
 mod unfinished_migration;
 mod vm_record;
 
+use std::cell::Cell;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;
@@ -110,19 +111,53 @@ pub(crate) struct VmDirectory {
     selected_store: Option<ImageStore>,
 }
 
-/// The lock of a VM directory. The VM process inherits it.
+/// The lock of a VM directory. The VM process receives it, and then holds it until its end.
+/// Otherwise, the lock ends on drop.
 #[derive(Debug)]
-pub(crate) struct Lock(File);
+pub(crate) struct Lock {
+    /// The locked file.
+    file: File,
+    /// Whether the lock must outlast this value, because a process has it as its standard input or
+    /// has received it in a message.
+    is_shared: Cell<bool>,
+}
 
 impl Lock {
+    /// Returns the lock in a file that this process has locked.
+    fn of(file: File) -> Self {
+        Self {
+            file,
+            is_shared: Cell::new(false),
+        }
+    }
+
+    /// Returns the lock in the standard input of this process, which holds it until its end.
+    fn inherited(file: File) -> Self {
+        Self {
+            file,
+            is_shared: Cell::new(true),
+        }
+    }
+
     /// Returns the lock for the standard input of a new process.
     pub(crate) fn to_stdio(&self) -> io::Result<Stdio> {
-        self.0.try_clone().map(Stdio::from)
+        self.to_file().map(Stdio::from)
     }
 
     /// Returns the lock as a file, to send to another process.
     pub(crate) fn to_file(&self) -> io::Result<OwnedFd> {
-        self.0.try_clone().map(OwnedFd::from)
+        self.is_shared.set(true);
+        self.file.try_clone().map(OwnedFd::from)
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // A child process that starts now would keep a lock that only ends with the open file. The
+        // kernel does not refuse to release a lock.
+        if !self.is_shared.get() {
+            let _ = self.file.unlock();
+        }
     }
 }
 
@@ -311,7 +346,7 @@ impl VmDirectory {
                 Err(error) => return Err(error),
             };
             match file.try_lock() {
-                Ok(()) if is_at(&file, &path)? => return Ok(Some(Lock(file))),
+                Ok(()) if is_at(&file, &path)? => return Ok(Some(Lock::of(file))),
                 Ok(()) => {}
                 Err(TryLockError::WouldBlock) => return Ok(None),
                 Err(TryLockError::Error(error)) => return Err(error),
@@ -354,7 +389,7 @@ impl VmDirectory {
             };
             match file.try_lock() {
                 Ok(()) if is_at(&file, &path).map_err(failed)? => {
-                    return Ok(Attempt::Acquired(Lock(file)));
+                    return Ok(Attempt::Acquired(Lock::of(file)));
                 }
                 // Another process has replaced the directory in the meantime.
                 Ok(()) => {}
