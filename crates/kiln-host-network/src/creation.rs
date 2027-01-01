@@ -77,7 +77,9 @@ pub(crate) fn make(
     PacketRules::open()
         .and_then(|rules| rules.connect_guest(uplink.index, pair.host, guest, name_server))
         .map_err(failed_to("create the packet rules of the namespace"))?;
-    let rules = host_rules.let_out(uplink.peer, pair.own);
+    let rules = host_rules
+        .let_out(uplink.peer, pair.own)
+        .map_err(PacketRules::explain);
     Ok(HostNetwork {
         tap,
         rules: rules.map_err(failed_to("create the packet rules of the host"))?,

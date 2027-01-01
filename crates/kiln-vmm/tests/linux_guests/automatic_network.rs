@@ -16,6 +16,7 @@ use rustix::thread::gettid;
 
 use crate::machine::{run, spec_with_root};
 use crate::network_namespace::{enter, ip};
+use crate::scratch_file::ScratchFile;
 
 /// The address of the host on the outside network.
 pub(crate) const HOST: &str = "10.88.0.1";
@@ -347,4 +348,21 @@ fn a_host_that_masquerades_all_packets_keeps_guests_apart() {
     assert!(output.contains("\nOTHER-GUEST: END"), "{output}");
     wait_for_answer(address);
     drop(vm);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn the_error_on_a_host_with_too_many_networks_names_the_limit() {
+    let _outside = Outside::of_new_host();
+    let chain = "{ type filter hook prerouting priority 0; }";
+    let chains = (0..1020).map(|number| format!("add chain ip others c{number} {chain}\n"));
+    let rules = format!("add table ip others\n{}", chains.collect::<String>());
+    let file = ScratchFile::new("chains");
+    fs::write(file.path(), rules).unwrap();
+    let status = Command::new("nft").arg("-f").arg(file.path()).status();
+    assert!(status.unwrap().success());
+    // The other chains of this hook belong to Kiln, and to the connection tracking of the kernel.
+    let vms: Vec<_> = (0..8).map(|_| Vm::new(spec(), None)).collect();
+    let error = vms.into_iter().find_map(Result::err).unwrap();
+    assert!(error.to_string().contains("1,000 networks"), "{error}");
 }

@@ -4,7 +4,7 @@
 //! load fields of a packet into a register and compare them. If all comparisons succeed, the last
 //! expression translates or drops the packet.
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
 
@@ -363,6 +363,18 @@ impl PacketRules {
             table.rule(Hook::Outgoing, &steps),
         ])?;
         Ok(OwnedFd::from(self.0).into())
+    }
+
+    /// Explains the error of [`Self::let_out`] on a host with too many networks. The kernel accepts
+    /// at most 1,024 chains for each hook (`MAX_HOOK_COUNT`), and each network adds one.
+    pub(crate) fn explain(error: io::Error) -> io::Error {
+        match error.kind() {
+            ErrorKind::ArgumentListTooLong => io::Error::new(
+                error.kind(),
+                "Linux permits about 1,000 networks of Kiln on a host",
+            ),
+            _ => error,
+        }
     }
 
     /// Applies all messages as one transaction.

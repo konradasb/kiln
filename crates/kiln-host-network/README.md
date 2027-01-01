@@ -93,6 +93,8 @@ rules created with the program `nft` would disappear when `nft` exits.
   Kiln cannot override other rules.
 - **All addresses are in use.** The creation fails with `cannot reserve addresses for the veth
   pair`.
+- **The host has about 1,000 networks of Kiln.** Linux accepts at most 1,024 chains of packet rules
+  for each hook, and each network needs one. The creation of another network fails.
 - **Any other error** names the step that failed, such as `cannot create a veth pair`. The kernel
   removes the parts that already exist.
 
