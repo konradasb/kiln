@@ -2,20 +2,30 @@
  * A stand-in for the program `kiln` in tests.
  *
  * As `relay` it connects its standard streams to a socket, and writes `file N` to the passed file with
- * position N. As `serve` it accepts connections until a client sends something.
+ * position N. In place of a new listening socket, it takes the socket at the same path with the suffix
+ * `.child` if there is one. As `serve` it reports its version until a client requests something else.
  */
 
-import { existsSync, writeSync } from "node:fs";
+import { existsSync, renameSync, writeSync } from "node:fs";
 import { connect, createServer } from "node:net";
 
-const [command, option = "", ...rest] = process.argv.slice(2);
-const socket = option.slice("--socket=".length);
+const [command, ...rest] = process.argv.slice(2);
+const socket = optionValue("socket") ?? "";
 
 /** The longest life of the process. An aborted test leaves no process behind for long. */
 const LIFETIME_MS = 60_000;
 
+/** The longest wait of `serve` for a socket in use. Kiln also waits for a short time. */
+const SOCKET_PATIENCE_MS = 200;
+
+/** Returns the value of an option. */
+function optionValue(option: string): string | undefined {
+  const start = `--${option}=`;
+  return rest.find((argument) => argument.startsWith(start))?.slice(start.length);
+}
+
 function relay(): void {
-  const files = rest.filter((argument) => argument !== "--pass");
+  const files = rest.filter((_, position) => rest[position - 1] === "--pass");
   const connection = connect(socket);
   connection.on("error", () => {
     console.error("error: no process serves there\n  more: kiln explain KILN-E0307");
@@ -31,12 +41,13 @@ function relay(): void {
       const fd = position + count++;
       return { device: { fd }, rules: { fd: fd + 1 }, mtu: 1500, address: "10.1.2.3" };
     });
-    if (networks.length > 0) {
-      console.log(JSON.stringify(networks));
-    }
     for (const [position, file] of files.entries()) {
       if (file.startsWith("listen=")) {
         const path = file.slice("listen=".length);
+        if (existsSync(`${path}.child`)) {
+          renameSync(`${path}.child`, path);
+          continue;
+        }
         const server = createServer().on("error", () => {
           console.error(`error: cannot listen on ${path}\n  more: kiln explain KILN-E0106`);
           process.exit(1);
@@ -62,12 +73,40 @@ function relay(): void {
         }
       }
     }
+    if (rest.includes("--report-ready")) {
+      console.log(JSON.stringify(networks));
+    }
     process.once("SIGTERM", () => connection.end());
     process.stdin.pipe(connection, { end: false });
     connection.pipe(process.stdout);
     // This leaves the new sockets behind, as the real command does.
     connection.on("end", () => process.stdout.end(() => process.exit()));
   });
+}
+
+function serve(): void {
+  const launch_id = optionValue("launch-id");
+  const snapshot_format = { writes: 1, reads: [1] };
+  const version = { version: "1.2.3", api: "1.4", features: [], snapshot_format, launch_id };
+  const body = JSON.stringify(version);
+  const server = createServer((connection) => {
+    connection.on("error", () => {});
+    connection.once("data", (request) => {
+      if (!request.toString().startsWith("GET /v1/version ")) {
+        process.exit(3);
+      }
+      connection.end(`HTTP/1.1 200 X\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    });
+  });
+  const deadline = performance.now() + SOCKET_PATIENCE_MS;
+  server.on("error", (error) => {
+    if (performance.now() > deadline) {
+      console.error(`error: ${error.message}`);
+      process.exit(1);
+    }
+    setTimeout(() => server.listen(socket), 10);
+  });
+  server.listen(socket);
 }
 
 setTimeout(() => process.exit(4), LIFETIME_MS).unref();
@@ -77,7 +116,23 @@ switch (command) {
     relay();
     break;
   case "serve":
-    createServer((connection) => connection.on("data", () => process.exit(3))).listen(socket);
+    serve();
+    break;
+  case "slow":
+    // Two concurrent launches thus find the socket free.
+    setTimeout(serve, 200);
+    break;
+  case "old":
+    console.error("error: unexpected argument '--launch-id' found");
+    process.exitCode = 2;
+    break;
+  case "polite":
+    process.once("SIGTERM", () => {
+      writeSync(1, "asked to end\n");
+      process.exit();
+    });
+    writeSync(1, "ready\n");
+    setTimeout(() => {}, LIFETIME_MS);
     break;
   case "fail":
     console.error("error: no KVM");

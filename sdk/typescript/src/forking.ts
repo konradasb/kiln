@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 
 import type { Client } from "./client.js";
 import { connectOnce } from "./connection.js";
+import { CreatedSocket } from "./created-socket.js";
 import type {
   Forks as Answer,
   CreateForks,
@@ -36,6 +37,8 @@ export interface ForkPlan {
   parent: Client;
   /** A client for the parent without a time limit for its requests. */
   patientParent: Client;
+  /** Deletes the child that listens on a socket of this fork. */
+  deleteChild: (socket: CreatedSocket, name: string, signal: AbortSignal) => Promise<void>;
   /** The parent. */
   vm: Vm;
   /** The children. */
@@ -56,6 +59,8 @@ export class Forking {
   readonly #created: string[] = [];
   /** The paths at which the relay creates sockets. */
   readonly #sockets: string[] = [];
+  /** The sockets that the relay has created, by path. */
+  readonly #createdSockets = new Map<string, CreatedSocket>();
   #request: CreateForks = { children: [] };
 
   private constructor(plan: ForkPlan) {
@@ -110,7 +115,8 @@ export class Forking {
         throw new InvalidResponseError(`the child ${name} has neither a process nor an error`);
       }
       if (!process) {
-        unused.push(...socketsOf(child), ...overlayPaths(sent.disks));
+        unused.push(...overlayPaths(sent.disks));
+        this.#removeSockets(socketsOf(child));
       }
       return {
         name,
@@ -132,13 +138,14 @@ export class Forking {
     await this.#removeUnused();
   }
 
-  /** Removes the files after a fork whose request was certainly not sent. */
+  /** Removes the files after a fork whose request was not sent. */
   async undoUnsent(): Promise<void> {
     await removeAll(this.#created);
     for (const path of this.#sockets) {
-      // The relay may have failed because another fork created this socket at the same time.
+      // The relay may have been waiting because another fork had created this socket.
+      const socket = CreatedSocket.find(path);
       if (await isAbandoned(path)) {
-        await rm(path, { force: true });
+        socket?.remove();
       }
     }
   }
@@ -146,14 +153,23 @@ export class Forking {
   /**
    * Deletes the children that exist although no response has arrived.
    *
-   * Only a child still has the listening end of its socket, so no other process answers there. A
+   * Only a child still has the listening end of its socket, so no other process answers on it. A
    * request waits while the child is being created.
    */
   async #deleteChildren(): Promise<void> {
-    const { patientParent, children } = this.#plan;
-    for (const child of children) {
-      const signal = AbortSignal.timeout(PATIENCE_MS);
-      await ignoreFailure(patientParent.withSocket(child.socket).delete(child.name, { signal }));
+    for (const { name, socket } of this.#plan.children) {
+      const created = this.#createdSockets.get(resolve(socket));
+      if (created !== undefined) {
+        const signal = AbortSignal.timeout(PATIENCE_MS);
+        await ignoreFailure(this.#plan.deleteChild(created, name, signal));
+      }
+    }
+  }
+
+  /** Removes sockets that the relay has created, unless another process has replaced them. */
+  #removeSockets(paths: readonly string[]): void {
+    for (const path of paths) {
+      this.#createdSockets.get(resolve(path))?.remove();
     }
   }
 
@@ -165,7 +181,8 @@ export class Forking {
     // A VM that does not answer in time is still busy, possibly with the fork.
     const own = signal.aborted ? overlayPaths(this.#request.disks) : [];
     const used = now === undefined ? new Set(own) : overlaysOf(now);
-    for (const path of [...this.#created, ...this.#sockets]) {
+    this.#removeSockets(this.#sockets);
+    for (const path of this.#created) {
       // If the VM has ended, an overlay with content may have been in use.
       if (!used.has(path) && (now !== undefined || !(await hasContent(path)))) {
         await rm(path, { force: true });
@@ -209,7 +226,8 @@ export class Forking {
       throw new KilnError(`${path} already exists`);
     }
     this.#sockets.push(path);
-    return this.#pass({ listen: path });
+    const onListening = (socket: CreatedSocket) => this.#createdSockets.set(path, socket);
+    return this.#pass({ listen: path, onListening });
   }
 
   async #newChild(child: Child): Promise<NewChild> {

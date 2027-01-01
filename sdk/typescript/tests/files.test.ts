@@ -32,6 +32,7 @@ import {
   NOT_FOUND,
   newDirectory,
   vmDocument,
+  withEndlessRelay,
 } from "./fakes.js";
 
 /** Returns a client whose requests end after half a second. */
@@ -347,6 +348,22 @@ describe("devices", () => {
     assert.deepEqual(await names(directory), ["image"]);
     const withoutRelay = new Client("/socket", { command: ["/nothing"] });
     await assert.rejects(withoutRelay.addDisk("web", disk), /cannot start \/nothing/);
+    assert.deepEqual(await names(directory), ["image"]);
+    assert.deepEqual(requests, []);
+  });
+
+  test("a disk that is aborted before its request leaves no overlay", async (t) => {
+    const directory = await newDirectory(t);
+    const image = join(directory, "image");
+    await writeFile(image, "");
+    const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
+    const { client: waiting, untilItStarts } = await withEndlessRelay(t, client);
+    const cancellation = new AbortController();
+    const { signal } = cancellation;
+    const disk = { id: "data", path: image, overlay: join(directory, "overlay") };
+    const added = waiting.addDisk("web", disk, { signal });
+    untilItStarts().then(() => cancellation.abort());
+    await assert.rejects(added, { name: "AbortError" });
     assert.deepEqual(await names(directory), ["image"]);
     assert.deepEqual(requests, []);
   });
@@ -739,22 +756,81 @@ describe("forks", () => {
       if (requests.length !== 2) {
         return [200, vmDocument()];
       }
-      // The child takes the place of the fake relay, which listens there.
-      await rm(socket);
-      const server = createServer((connection) => {
-        connection.on("data", async () => {
-          await setTimeout(1000);
-          isDeleted = connection.writable;
-          connection.end("HTTP/1.1 204 X\r\n\r\n");
-        });
-      });
-      await new Promise<void>((resolve) => server.listen(socket, resolve));
-      t.after(() => server.close());
       return new Promise<never>(() => {});
     });
+    // The fake relay takes this socket in place of one of its own, as if it had passed it on.
+    const server = createServer((connection) => {
+      connection.on("data", async () => {
+        await setTimeout(1000);
+        isDeleted = connection.writable;
+        connection.end("HTTP/1.1 204 X\r\n\r\n");
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(`${socket}.child`, resolve));
+    t.after(() => server.close());
     const forked = impatient(client.socket).fork("web", [{ name: "a", socket }]);
     await assert.rejects(forked, { name: "TimeoutError" });
     assert.ok(isDeleted);
+  });
+
+  /** Starts another VM at a path, and returns what it receives. */
+  async function otherVm(t: TestContext, path: string): Promise<string[]> {
+    const received: string[] = [];
+    const server = createServer((connection) => {
+      connection.on("error", () => {});
+      connection.on("data", (request) => {
+        received.push(request.toString());
+        connection.end("HTTP/1.1 204 X\r\n\r\n");
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    t.after(() => server.close());
+    return received;
+  }
+
+  test("a fork without a response leaves the new VM at a socket alone", async (t) => {
+    const directory = await newDirectory(t);
+    const path = (name: string) => join(directory, name);
+    const received: string[][] = [];
+    const { client, requests } = await fakeKiln(t, async () => {
+      if (requests.length !== 2) {
+        return [200, vmDocument()];
+      }
+      // The child does not exist after the fork, so another program can start a VM at its socket
+      // before the cleanup.
+      for (const name of ["a.s", "a.v"]) {
+        await rm(path(name));
+        received.push(await otherVm(t, path(name)));
+      }
+      return "";
+    });
+    const child: Child = { name: "a", socket: path("a.s"), vsock: path("a.v") };
+    await assert.rejects(client.fork("web", [child]), ConnectionLostError);
+    assert.deepEqual(await names(directory), ["a.s", "a.v"]);
+    assert.deepEqual(received, [[], []]);
+  });
+
+  test("a fork that is aborted before its request keeps the child of a concurrent one", async (t) => {
+    const directory = await newDirectory(t);
+    const overlay = join(directory, "o");
+    const socket = join(directory, "a.s");
+    const vm = vmDocument([{ id: "disk0", path: "/root", overlay }]);
+    const { client } = await fakeKiln(t, () => [200, vm]);
+    const { client: waiting, untilItStarts } = await withEndlessRelay(t, client);
+    const cancellation = new AbortController();
+    const { signal } = cancellation;
+    const fork = waiting.fork("web", [{ name: "a", socket }], {
+      signal,
+    });
+    const received = untilItStarts().then(async () => {
+      // The other fork has created its socket after this one found the path free.
+      const requests = await otherVm(t, socket);
+      cancellation.abort();
+      return requests;
+    });
+    await assert.rejects(fork, { name: "AbortError" });
+    assert.deepEqual(await received, []);
+    assert.deepEqual(await names(directory), ["a.s"]);
   });
 
   test("a fork without a response keeps the layers of the parent", async (t) => {

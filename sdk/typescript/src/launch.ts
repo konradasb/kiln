@@ -1,6 +1,7 @@
 /** Starts Kiln processes. */
 
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { type FileHandle, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "./client.js";
 import type { ClientOptions } from "./client-options.js";
 import { connectOnce } from "./connection.js";
-import { LaunchError } from "./errors.js";
+import { ConnectionLostError, LaunchError, NotConnectedError } from "./errors.js";
 import { type Jail, jailArguments, pathInJail } from "./jail.js";
 
 const INTERVAL_MS = 1;
@@ -31,6 +32,18 @@ const RELEASE_PATIENCE_MS = 500;
  * running process has to accept.
  */
 const RELEASE_INTERVAL_MS = 20;
+
+/** The time limit for the answer of a process that listens on the socket. */
+const ANSWER_PATIENCE_MS = 1000;
+
+/**
+ * The time limit for the end of a process after SIGTERM. Kiln reacts only after its wait for a socket
+ * in use.
+ */
+const END_PATIENCE_MS = 1000;
+
+/** The exit code of Kiln for an invalid command line. */
+const INVALID_ARGUMENTS = 2;
 
 /** The options of {@link launch} and {@link launchInJail}. */
 export interface LaunchOptions extends ClientOptions {
@@ -93,6 +106,8 @@ export class Process extends Client {
  * If another process listens on the socket, this waits for up to 500 ms, because a killed process can
  * release its socket late. Then it throws a {@link LaunchError}.
  *
+ * The program must have the version of this package or a later one.
+ *
  * ```ts
  * await using vmm = await launch("/run/web.sock");
  * ```
@@ -122,13 +137,16 @@ async function start(
       `the socket path of ${size} bytes exceeds the limit of ${MAX_SOCKET_PATH}: ${socket}`,
     );
   }
-  // The existing process would be mistaken for the new process.
   await untilItIsFree(socket);
   const [program = "kiln", ...leading] = options.command ?? ["kiln"];
+  // Another process can take the socket in the meantime. The process reports this ID, which a wrapper
+  // such as sudo passes on, unlike open files and environment variables.
+  const launchId = randomBytes(8).toString("hex");
   // A pipe would break when this program ends before Kiln does.
   const messages = await openUnnamedFile();
   try {
-    const process = spawn(program, [...leading, ...commandArguments], {
+    const allArguments = [...leading, ...commandArguments, `--launch-id=${launchId}`];
+    const process = spawn(program, allArguments, {
       cwd: options.cwd,
       env: options.env,
       detached: options.detached,
@@ -137,9 +155,10 @@ async function start(
       stdio: ["inherit", options.stdout ?? "inherit", options.stderr ?? messages.fd],
     });
     try {
-      await untilItServes(process, socket, options.patienceMs ?? DEFAULT_PATIENCE_MS);
+      const patienceMs = options.patienceMs ?? DEFAULT_PATIENCE_MS;
+      await untilItServes(process, socket, launchId, patienceMs);
     } catch (error) {
-      await end(process);
+      await endGracefully(process);
       const reason = error instanceof Error ? error.message : String(error);
       const message = `${program} did not start: ${reason}${await lastWords(messages)}`;
       throw new LaunchError(message, { cause: error });
@@ -162,10 +181,11 @@ async function untilItIsFree(socket: string): Promise<void> {
   }
 }
 
-/** Waits until a process listens on a socket. */
+/** Waits until the process, which has the launch ID, serves at a socket. */
 async function untilItServes(
   process: ChildProcess,
   socket: string,
+  launchId: string,
   patienceMs: number,
 ): Promise<void> {
   let failure: Error | undefined;
@@ -173,17 +193,48 @@ async function untilItServes(
     failure = error;
   });
   const deadline = performance.now() + patienceMs;
-  while (!(await serves(socket))) {
+  let isTaken = false;
+  while (true) {
+    const served = await servedLaunch(socket, deadline);
+    if (served === launchId) {
+      return;
+    }
+    // The process waits for a socket in use for a short time, and then ends.
+    isTaken ||= served !== undefined;
     if (failure !== undefined) {
       throw failure;
     }
     if (process.exitCode !== null || process.signalCode !== null) {
-      throw new Error(`the process ended with ${process.exitCode ?? process.signalCode}`);
+      if (isTaken) {
+        throw new Error(`another process already listens on ${socket}`);
+      }
+      const advice =
+        process.exitCode === INVALID_ARGUMENTS
+          ? ", because it refused its arguments. The program must have the version of this package " +
+            "or a later one"
+          : "";
+      throw new Error(`the process ended with ${process.exitCode ?? process.signalCode}${advice}`);
     }
     if (performance.now() > deadline) {
       throw new Error(`no response within ${patienceMs} ms`);
     }
-    await sleep(INTERVAL_MS);
+    await sleep(isTaken ? RELEASE_INTERVAL_MS : INTERVAL_MS);
+  }
+}
+
+/**
+ * Returns the launch ID of the process that serves at a socket, or nothing if there is no process.
+ * The ID is empty if the process reports none or does not answer in time.
+ */
+async function servedLaunch(socket: string, deadline: number): Promise<string | undefined> {
+  const left = Math.max(1, Math.ceil(deadline - performance.now()));
+  const client = new Client(socket, { timeoutMs: Math.min(left, ANSWER_PATIENCE_MS) });
+  try {
+    return (await client.version()).launch_id ?? "";
+  } catch (error) {
+    // A process that ends closes its connections.
+    const isGone = error instanceof NotConnectedError || error instanceof ConnectionLostError;
+    return isGone ? undefined : "";
   }
 }
 
@@ -196,6 +247,26 @@ async function serves(socket: string): Promise<boolean> {
     // Only a process that listens has an accept queue, which is full.
     return (error as NodeJS.ErrnoException).code === "EAGAIN";
   }
+}
+
+/**
+ * Ends a process that is not ready. A wrapper such as sudo passes SIGTERM on to Kiln, which then
+ * removes its socket.
+ */
+async function endGracefully(process: ChildProcess): Promise<void> {
+  // Without a process ID, Node.js would send the signal to the process group of this program.
+  if (process.pid !== undefined) {
+    process.kill("SIGTERM");
+    const deadline = performance.now() + END_PATIENCE_MS;
+    while (
+      process.exitCode === null &&
+      process.signalCode === null &&
+      performance.now() < deadline
+    ) {
+      await sleep(INTERVAL_MS);
+    }
+  }
+  await end(process);
 }
 
 /** Kills a process, and waits until it has ended. */

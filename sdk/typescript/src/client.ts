@@ -639,6 +639,13 @@ export class Client {
     const forking = await Forking.prepare({
       parent: this,
       patientParent: new Client(this.#server, patient),
+      deleteChild: async (created, child, signal) => {
+        const target = { ...this.#target(), server: created.path, created };
+        await readBody(
+          await send(target, { method: "DELETE", path: pathOf(child) }, signal),
+          signal,
+        );
+      },
       vm: await withoutUnacceptedVhost(vm, () => this.version(options)),
       children,
       overlays: options.overlays ?? {},

@@ -1173,5 +1173,9 @@ the release page on GitHub shows this text.
   and the error names this requirement.
 - After a fork without a response, the SDKs no longer delete a VM that another program has started
   at the socket of a child in the meantime, and keep its socket.
+- After an aborted `fork`, the TypeScript SDK no longer deletes the child of a concurrent fork. An
+  aborted `addDisk` no longer leaves an empty overlay, and an aborted `migrate` reports an unknown
+  outcome only if the request may have been sent. The SDK uses the new option `--report-ready` of
+  `kiln relay`.
 - If two programs record the working set of the same snapshot at the same time, the earlier recording
   fails. Previously, it could add an incomplete working set to the snapshot.

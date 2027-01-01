@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type StdioOptions, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, open, readFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
@@ -36,6 +36,7 @@ import {
   refuseEarly,
   serve,
   vmDocument,
+  withEndlessRelay,
 } from "./fakes.js";
 
 function event(id: number, type: string, more: object = {}): string {
@@ -80,7 +81,6 @@ describe("Client", () => {
   test("open files are sent in ascending order", async (t) => {
     const directory = await newDirectory(t);
     const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
-    const { open, readFile } = await import("node:fs/promises");
     const kernel = await open(join(directory, "kernel"), "w+");
     const disk = await open(join(directory, "disk"), "w+");
     t.after(() => Promise.all([kernel.close(), disk.close()]));
@@ -424,6 +424,24 @@ describe("Client", () => {
     });
   });
 
+  test("a migration that is cancelled before its request is not unknown", async (t) => {
+    const destination = await serve(t, (connection) => {
+      connection.once("data", () => {
+        connection.write(
+          "HTTP/1.1 101 X\r\nConnection: Upgrade\r\nUpgrade: kiln-migration\r\n\r\n",
+        );
+      });
+    });
+    const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
+    const { client: waiting, untilItStarts } = await withEndlessRelay(t, client);
+    const cancellation = new AbortController();
+    const { signal } = cancellation;
+    const migration = waiting.migrate("web", new Client(destination), { signal });
+    untilItStarts().then(() => cancellation.abort());
+    await assert.rejects(migration, { name: "AbortError" });
+    assert.equal(requests.length, 1);
+  });
+
   test("restore sends the overrides", async (t) => {
     const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
     await client.restore("/s");
@@ -507,6 +525,37 @@ describe("launch", () => {
     await assert.rejects(launch(socket, { command: [...FAKE_PROGRAM, "fail"] }), /no KVM$/);
   });
 
+  test("one of two concurrent launches fails", async (t) => {
+    const socket = join(await newDirectory(t), "api.sock");
+    const command = [...FAKE_PROGRAM, "slow"];
+    const launches = [launch(socket, { command }), launch(socket, { command })];
+    const results = await Promise.allSettled(launches);
+    for (const result of results) {
+      if (result.status === "fulfilled") {
+        await result.value.kill();
+      }
+    }
+    assert.deepEqual(results.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+    const failed = results.find((result) => result.status === "rejected");
+    assert.match(String(failed?.reason), /another process already listens/);
+  });
+
+  test("launch fails with an old program", async (t) => {
+    const socket = join(await newDirectory(t), "api.sock");
+    const launched = launch(socket, { command: [...FAKE_PROGRAM, "old"] });
+    await assert.rejects(launched, /the version of this package or a later one: error: unexpected/);
+  });
+
+  // The process behind a wrapper, such as sudo, would otherwise remain and serve at the socket.
+  test("a failed launch asks the process to end", async (t) => {
+    const directory = await newDirectory(t);
+    const output = await open(join(directory, "output"), "w");
+    t.after(() => output.close());
+    const options = { command: [...FAKE_PROGRAM, "polite"], patienceMs: 2000, stdout: output.fd };
+    await assert.rejects(launch(join(directory, "api.sock"), options), /no response within/);
+    assert.equal(await readFile(join(directory, "output"), "utf8"), "ready\nasked to end\n");
+  });
+
   test("launch reports the error", async (t) => {
     const directory = await newDirectory(t);
     const attempt = (command: string[], options = {}) =>
@@ -530,7 +579,10 @@ describe("launch", () => {
 
   test("a socket can begin with a hyphen", async () => {
     const command = ["/bin/sh", "-c", 'echo "$@" >&2; exit 1', "sh"];
-    await assert.rejects(launch("-web.sock", { command }), /serve --socket=-web\.sock$/);
+    await assert.rejects(
+      launch("-web.sock", { command }),
+      /serve --socket=-web\.sock --launch-id=[0-9a-f]{16}$/,
+    );
   });
 });
 

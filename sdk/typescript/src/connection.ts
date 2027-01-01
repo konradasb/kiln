@@ -5,6 +5,7 @@ import { connect, type Socket } from "node:net";
 import { type Duplex, PassThrough, pipeline, type Readable } from "node:stream";
 
 import { parseDocument } from "./checked-document.js";
+import type { CreatedSocket } from "./created-socket.js";
 import type { Problem } from "./documents.js";
 import {
   AccessDeniedError,
@@ -37,6 +38,11 @@ const ENDED_BY_PEER = ["EPIPE", "ECONNRESET", "ENOTCONN"];
 export interface Target {
   /** The path of the Unix socket, or the host of a remote VM. */
   server: string | RemoteHost;
+  /**
+   * The Unix socket, if this program has created it. A connection to another socket at the same path
+   * fails.
+   */
+  created?: CreatedSocket;
   /** The `kiln` program, with arguments that precede the command. */
   command: readonly string[];
   /** The trace context of all requests, if they belong to a trace. */
@@ -275,9 +281,6 @@ async function exchange(
     connection.destroy();
     // A relay that has not ended could still pass the files on.
     const failure = await relay?.end();
-    if (relay?.hasSentNothing()) {
-      onNotSent?.();
-    }
     signal?.throwIfAborted();
     throw failure ?? connectionError(error);
   }
@@ -303,10 +306,17 @@ export function socketOf({ server }: Target): string {
   return server;
 }
 
-function connectTo({ server }: Target, signal?: AbortSignal): Promise<Socket> {
-  return typeof server === "string"
-    ? connectToSocket(server, signal)
-    : connectToHost(server, signal);
+async function connectTo({ server, created }: Target, signal?: AbortSignal): Promise<Socket> {
+  if (typeof server !== "string") {
+    return connectToHost(server, signal);
+  }
+  const socket = await connectToSocket(server, signal);
+  // The connection leads to the created socket if that is still at its path.
+  if (created?.isPresent() === false) {
+    socket.destroy();
+    throw new NotConnectedError(`another process has replaced ${server}`);
+  }
+  return socket;
 }
 
 /** Reads the document in a response. `name` is that of the type `T`. */

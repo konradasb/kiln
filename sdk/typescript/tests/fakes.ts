@@ -1,17 +1,37 @@
 /** A Kiln process and an agent for tests, whose responses a test chooses. */
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { Agent, type AgentOptions, Client } from "../src/index.js";
 import { AgentConnection, MessageKind } from "../src/messages.js";
 
 /** A stand-in for `kiln relay`. It writes `file N` to the passed file with position N. */
 export const FAKE_PROGRAM = [process.execPath, join(import.meta.dirname, "fake-program.js")];
+
+/**
+ * Returns a client for the same process whose relay never becomes ready, for example because it waits
+ * for a socket in use. The function waits until the relay has started.
+ */
+export async function withEndlessRelay(
+  t: TestContext,
+  { socket = "" }: Client,
+): Promise<{ client: Client; untilItStarts: () => Promise<void> }> {
+  const started = join(await newDirectory(t), "started");
+  const untilItStarts = async () => {
+    while (!existsSync(started)) {
+      await sleep(5);
+    }
+  };
+  const command = ["/bin/sh", "-c", `: >'${started}'; exec sleep 60`];
+  return { client: new Client(socket, { command }), untilItStarts };
+}
 
 export const NOT_FOUND = {
   type: "https://x/errors.md#kiln-e0302",

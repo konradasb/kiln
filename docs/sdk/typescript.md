@@ -3786,6 +3786,8 @@ Starts a Kiln process with an API socket, and waits until it accepts connections
 If another process listens on the socket, this waits for up to 500 ms, because a killed process can
 release its socket late. Then it throws a [LaunchError](#launcherror).
 
+The program must have the version of this package or a later one.
+
 ```ts
 await using vmm = await launch("/run/web.sock");
 ```

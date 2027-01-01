@@ -17,7 +17,7 @@ function stall(ms: number): void {
 }
 
 test("a response survives a write to a relay that has ended", async () => {
-  const program = ["/bin/sh", "-c", "read request; echo response"];
+  const program = ["/bin/sh", "-c", "echo []; read request; echo response"];
   const relay = await openRelay("/unused", program, [{ descriptor: 0 }]);
   relay.stream.write("request\n");
   stall(300);
@@ -28,7 +28,7 @@ test("a response survives a write to a relay that has ended", async () => {
 });
 
 test("the name of a tap device can contain a comma", async () => {
-  const program = ["/bin/sh", "-c", 'read request; echo "$4" "$6" "$8"', "sh"];
+  const program = ["/bin/sh", "-c", 'echo []; read request; echo "$5" "$7" "$9"', "sh"];
   const files = [
     { tap: "tap0", queues: 1 },
     { tap: "a,queues=4", queues: 1 },
@@ -42,9 +42,12 @@ test("the name of a tap device can contain a comma", async () => {
 });
 
 test("a socket can begin with a hyphen", async () => {
-  const program = ["/bin/sh", "-c", 'echo "$@"', "sh"];
+  const program = ["/bin/sh", "-c", 'echo []; echo "$@"', "sh"];
   const relay = await openRelay("-web.sock", program, []);
-  assert.equal((await relay.stream.toArray()).join(""), "relay --socket=-web.sock\n");
+  assert.equal(
+    (await relay.stream.toArray()).join(""),
+    "relay --socket=-web.sock --report-ready\n",
+  );
   assert.equal(await relay.end(), undefined);
 });
 
@@ -53,7 +56,7 @@ test("new networks are described before the response", async () => {
   const program = [
     "/bin/sh",
     "-c",
-    `echo '${line}'; read request; echo "$request" "$4" "$6"`,
+    `echo '${line}'; read request; echo "$request" "$5" "$7"`,
     "sh",
   ];
   const mtus: number[] = [];
@@ -84,6 +87,20 @@ test("a network that cannot be created is an error", async () => {
   await assert.rejects(openRelay("/unused", endless, files, controller.signal), reason);
 });
 
+test("a relay that is aborted before it is ready receives no request", async () => {
+  const waiting = ["/bin/sh", "-c", "exec sleep 60"];
+  const signal = AbortSignal.timeout(50);
+  const relay = openRelay("/unused", waiting, [{ descriptor: 0 }], signal);
+  await assert.rejects(relay, { name: "TimeoutError" });
+});
+
+test("a program without the option for the ready line is too old", async () => {
+  const message = "error: unexpected argument '--report-ready' found";
+  const program = ["/bin/sh", "-c", `echo "${message}" >&2; exit 2`];
+  const expected = /must have the version of this package or a later one: unexpected argument/;
+  await assert.rejects(openRelay("/unused", program, [{ descriptor: 0 }]), expected);
+});
+
 test("a relay with an invalid description of its networks is stopped", async (t) => {
   const processFile = join(await newDirectory(t), "process");
   const files = [{ network: { backend: "automatic" }, onCreated: () => {} }] as const;
@@ -98,7 +115,7 @@ test("a relay ends with a response that never ends", async (t) => {
   const directory = await newDirectory(t);
   const processFile = join(directory, "process");
   const answer = "HTTP/1.1 200 X\\r\\nContent-Length: 5\\r\\n\\r\\n";
-  const script = `echo $$ >'${processFile}'; read request; printf '${answer}'; exec sleep 30`;
+  const script = `echo $$ >'${processFile}'; echo []; read request; printf '${answer}'; exec sleep 30`;
   const client = new Client("/unused", { timeoutMs: 1000, command: ["/bin/sh", "-c", script] });
   const dump = client.createDump("web", join(directory, "dump"));
   await assert.rejects(dump, { name: "TimeoutError" });

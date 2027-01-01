@@ -206,3 +206,4 @@ Decision records:
 - [0267](decisions/0267-snapshots-on-macos.md): Snapshots, migration and forks on macOS
 - [0270](decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): Ownership of processes and
   sockets in the SDKs
+- [0271](decisions/0271-ready-line-of-the-relay.md): Ready line of the relay

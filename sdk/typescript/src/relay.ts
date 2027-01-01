@@ -11,6 +11,7 @@ import type { Socket } from "node:net";
 import { Duplex, type Readable, Writable } from "node:stream";
 
 import { messageOf, onAbort } from "./connection.js";
+import { CreatedSocket } from "./created-socket.js";
 import {
   type DiskSpec,
   ErrorCode,
@@ -34,8 +35,8 @@ const FIRST_DESCRIPTOR = 3;
 
 const MAX_MESSAGE_SIZE = 4 << 10;
 
-/** The errors that a relay can also report after it has sent the request. */
-const LATE_ERRORS: string[] = [ErrorCode.ProcessNotAnswering, ErrorCode.HostExhausted];
+/** The exit code of Kiln for an invalid command line. A few errors with an error code share it. */
+const INVALID_ARGUMENTS = 2;
 
 /** An open file that goes with a request. */
 export type PassedFile =
@@ -43,8 +44,11 @@ export type PassedFile =
   | { descriptor: number }
   /** A connected Unix socket of this process, from which the process has read nothing yet. */
   | { socket: Socket }
-  /** The path of a new listening Unix socket, which the relay creates. */
-  | { listen: string }
+  /**
+   * The path of a new listening Unix socket, which the relay creates. `onListening` is called
+   * while the relay still listens there.
+   */
+  | { listen: string; onListening: (socket: CreatedSocket) => void }
   /** A tap device, which the relay opens. It has a descriptor for each queue. */
   | { tap: string; queues: number }
   /**
@@ -87,8 +91,6 @@ export interface Relay {
   cancel(): void;
   /** Ends the relay. Returns why it failed, if it did so by itself. */
   end(): Promise<KilnError | undefined>;
-  /** Returns whether the relay has certainly not sent the request, after {@link end}. */
-  hasSentNothing(): boolean;
 }
 
 /** Returns the numbers of the descriptors of a file that has several, one for each queue. */
@@ -108,7 +110,12 @@ export function checkFileCount(count: number): void {
   }
 }
 
-/** Starts a relay to a socket, and waits until it has created all networks. */
+/**
+ * Starts a relay to a socket, and waits until it has opened all files and is connected.
+ *
+ * The relay has received no part of the request by then. If this fails, or if the signal is aborted
+ * before that, the process has therefore not received the request.
+ */
 export async function openRelay(
   socket: string,
   command: readonly string[],
@@ -140,7 +147,8 @@ export async function openRelay(
     return ["--pass", `tap=${file.tap}${queues}`];
   });
   const [program = "kiln", ...leading] = command;
-  const child = spawn(program, [...leading, "relay", `--socket=${socket}`, ...passed], {
+  const options = [`--socket=${socket}`, "--report-ready"];
+  const child = spawn(program, [...leading, "relay", ...options, ...passed], {
     stdio: ["pipe", "pipe", "pipe", ...descriptors],
   });
   let startError: Error | undefined;
@@ -170,34 +178,30 @@ export async function openRelay(
         cause: startError,
       });
     }
-    return child.exitCode ? relayError(message) : undefined;
+    return child.exitCode ? relayError(program, child.exitCode, message) : undefined;
   };
   const { stdin: input, stdout: output } = child;
   if (!input || !output) {
     // Node.js creates no streams if this process has too many open files.
     throw (await end()) ?? new KilnError(`cannot start ${program}`);
   }
-  const cards = files.flatMap((file) => ("network" in file ? file : []));
-  if (cards.length > 0) {
-    const stopWatching = onAbort(signal, () => kill("SIGKILL"));
-    const line = await readLine(output);
-    stopWatching();
-    if (line === undefined) {
-      // The relay ends by itself, and its messages contain the reason.
-      await ended;
-      const failure = await end();
-      signal?.throwIfAborted();
-      throw failure ?? new KilnError("the networks were not created");
-    }
-    try {
-      const networks = parseNetworks(line, cards.length);
-      for (const [index, { onCreated }] of cards.entries()) {
-        onCreated(networks[index] as NewNetwork);
-      }
-    } catch (error) {
-      await end();
-      throw error;
-    }
+  const stopWatching = onAbort(signal, () => kill("SIGKILL"));
+  const line = await readLine(output);
+  stopWatching();
+  if (line === undefined) {
+    // The relay ends by itself, and its messages contain the reason.
+    await ended;
+  }
+  if (line === undefined || signal?.aborted) {
+    const failure = await end();
+    signal?.throwIfAborted();
+    throw failure ?? new KilnError("the relay ended before it was ready");
+  }
+  try {
+    reportCreated(files, line);
+  } catch (error) {
+    await end();
+    throw error;
   }
   const stream = Duplex.from({
     readable: output,
@@ -207,8 +211,21 @@ export async function openRelay(
   stream.on("error", () => {});
   // The relay would otherwise run until the VM closes the connection.
   stream.once("close", () => kill("SIGKILL"));
-  const hasSentNothing = () => child.pid === undefined || failedEarly(message);
-  return { stream, cancel: () => kill("SIGTERM"), end, hasSentNothing };
+  return { stream, cancel: () => kill("SIGTERM"), end };
+}
+
+/** Reports the sockets and networks that a relay has created. The line describes the networks. */
+function reportCreated(files: readonly PassedFile[], line: string): void {
+  const cards = files.flatMap((file) => ("network" in file ? file : []));
+  const networks = parseNetworks(line, cards.length);
+  for (const [index, { onCreated }] of cards.entries()) {
+    onCreated(networks[index] as NewNetwork);
+  }
+  for (const file of files) {
+    if ("listen" in file) {
+      file.onListening(new CreatedSocket(file.listen));
+    }
+  }
 }
 
 /** Parses the description of this number of networks. */
@@ -269,15 +286,15 @@ function ignoringFailures(input: Writable): Writable {
   });
 }
 
-/** Returns whether a relay printed an error that is only possible before it sends the request. */
-function failedEarly(message: string): boolean {
-  const code = /^ {2}more: kiln explain (KILN-E[0-9]+)$/m.exec(message)?.[1];
-  return code !== undefined && !LATE_ERRORS.includes(code);
-}
-
 /** Returns the error for what the relay printed. */
-function relayError(message: string): KilnError {
+function relayError(program: string, exitCode: number, message: string): KilnError {
   const detail = /^error: (.*)$/m.exec(message)?.[1] ?? message.trim();
+  if (exitCode === INVALID_ARGUMENTS && !message.includes("kiln explain")) {
+    return new KilnError(
+      `${program} refused its arguments, and must have the version of this package or a later ` +
+        `one: ${detail}`,
+    );
+  }
   if (message.includes(ErrorCode.ProcessNotAnswering)) {
     return new NotConnectedError(detail);
   }
