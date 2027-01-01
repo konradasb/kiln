@@ -15,6 +15,8 @@
 mod bounce;
 mod direct_requests;
 mod operation;
+#[cfg(test)]
+mod tests;
 
 use std::collections::VecDeque;
 use std::io;

@@ -22,6 +22,7 @@ mod clearing;
 mod configuration;
 #[cfg(target_os = "linux")]
 mod direct_io;
+mod durable_writes;
 #[cfg(target_os = "linux")]
 mod failed_writes;
 mod forks;
