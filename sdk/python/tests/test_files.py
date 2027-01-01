@@ -93,6 +93,15 @@ class SnapshotTest(FakeTest):
                 self.kiln(respond).snapshot("web", self.directory / "snapshot")
             self.assertEqual(self.names(), [])
 
+    def test_a_disk_id_that_is_no_file_name_is_refused(self) -> None:
+        disks: list[dict[str, str]] = []
+        client = self.kiln(lambda _: (200, vm_document(disks)))
+        for disk_id in ("", "/../../other", "a/b", "a\0b", "a" * 201, "\ud800"):
+            disks[:] = [{"id": disk_id, "path": "/a", "temporary_overlay": "/tmp"}]
+            # The directory cannot be created, so an attempt would fail with another error.
+            with self.subTest(disk_id), self.assertRaises(kiln.InvalidResponseError):
+                client.snapshot("web", "/nothing/snapshot")
+
     def test_too_many_disks_are_refused_before_their_files_are_created(self) -> None:
         disk = {"id": "disk0", "path": "/root", "temporary_overlay": "/nothing"}
         client = self.kiln(lambda _: (200, vm_document([disk] * 253)))

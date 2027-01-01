@@ -21,6 +21,9 @@ const (
 	diskFilePrefix   = "disk-"
 )
 
+// maxSavedDiskID is the maximum length of the ID of a saved disk, in bytes.
+const maxSavedDiskID = 200
+
 // Snapshot describes a snapshot.
 type Snapshot struct {
 	// ID is the unique ID of the snapshot.
@@ -200,15 +203,19 @@ func (c *Client) snapshotContent(
 	}
 	for _, disk := range vm.Spec.Disks {
 		if disk.TemporaryOverlay != "" || chosen.withDisks && disk.hasOverlay() {
-			// The ID comes from the process of the VM, which a guest may have
-			// compromised.
-			if strings.ContainsRune(disk.ID, '/') {
+			if !isUsableDiskID(disk.ID) {
 				return "", nil, fmt.Errorf("%w: invalid disk ID %q", ErrInvalidResponse, disk.ID)
 			}
 			disks = append(disks, disk.ID)
 		}
 	}
 	return chosen.parent, disks, nil
+}
+
+// isUsableDiskID returns whether a disk ID can be a part of a file name. It comes
+// from the process of the VM, which a guest may have compromised, or from a stream.
+func isUsableDiskID(id string) bool {
+	return id != "" && len(id) <= maxSavedDiskID && !strings.ContainsAny(id, "/\x00")
 }
 
 // WorkingSet is the memory that a VM has accessed since it was restored.

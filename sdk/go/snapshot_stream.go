@@ -10,7 +10,6 @@ import (
 	"hash/crc32"
 	"io"
 	"slices"
-	"strings"
 )
 
 const (
@@ -237,7 +236,7 @@ func (h *snapshotHeader) filesInStream() ([]string, error) {
 	}
 	names = append(names, memoryFile)
 	for _, disk := range h.Disks {
-		if disk.ID == "" || strings.ContainsAny(disk.ID, "/\x00") {
+		if !isUsableDiskID(disk.ID) {
 			return nil, damaged(fmt.Sprintf("a disk has the ID %q", disk.ID))
 		}
 		name := diskFilePrefix + disk.ID

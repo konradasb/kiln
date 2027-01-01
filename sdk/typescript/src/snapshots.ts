@@ -10,18 +10,28 @@ import type { PassedFile } from "./relay.js";
 
 const MAX_LINE_SIZE = 1 << 20;
 
+/** The maximum length of the ID of a saved disk, in bytes. */
+const MAX_ID_SIZE = 200;
+
 /** Returns the IDs of the disks whose content belongs to a snapshot. */
 export function disksToSave(vm: Vm, withDisks: boolean): string[] {
   const disks = (vm.spec.disks ?? []).filter(
     (disk) => disk.temporary_overlay || (withDisks && disk.overlay),
   );
   return disks.map(({ id }) => {
-    // The ID comes from the process of the VM, which may be under the control of the guest.
-    if (!id || /[/\0]/.test(id)) {
+    if (!isUsableId(id)) {
       throw new InvalidResponseError(`a disk has the ID ${JSON.stringify(id)}`);
     }
     return id;
   });
+}
+
+/**
+ * Returns whether a disk ID can be a part of a file name. It comes from the process of the VM, which
+ * may be under the control of the guest, or from a stream.
+ */
+export function isUsableId(id: string | null | undefined): id is string {
+  return !!id && Buffer.byteLength(id) <= MAX_ID_SIZE && !/[/\0]/.test(id);
 }
 
 /** A new directory with empty files for a snapshot. */

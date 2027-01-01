@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from ._connection import Deadline
 from ._documents import from_plain
 from ._models import Snapshot
-from ._snapshots import NewSnapshot
+from ._snapshots import NewSnapshot, is_usable_id
 from .errors import ConnectionLostError, InvalidResponseError
 from .sizes import format_size
 
@@ -224,8 +224,8 @@ def _snapshot_in(state: bytes) -> Snapshot:
     if len(set(disks)) < len(disks):
         raise _damaged("it has a disk twice")
     for disk in disks:
-        if not disk or "/" in disk or "\0" in disk:
-            raise _damaged(f"a disk has the ID {disk!r}")
+        if not is_usable_id(disk):
+            raise _damaged(f"a disk has the ID {disk!r:.80}")
     return snapshot
 
 

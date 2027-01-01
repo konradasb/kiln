@@ -106,6 +106,15 @@ describe("snapshots", () => {
     await assert.rejects(client.fork("web", []), /at most 253 fit/);
   });
 
+  test("a disk ID that is no file name is refused", async (t) => {
+    for (const id of ["", "/../../other", "a/b", "a\0b", "a".repeat(201)]) {
+      const disk = { id, path: "/a", temporary_overlay: "/tmp" };
+      const { client } = await fakeKiln(t, () => [200, vmDocument([disk])]);
+      // The directory cannot be created, so an attempt would fail with another error.
+      await assert.rejects(client.snapshot("web", "/nothing/snapshot"), InvalidResponseError);
+    }
+  });
+
   test("a failed snapshot leaves no files", async (t) => {
     const directory = await newDirectory(t);
     const astray = [{ id: "a/../../b", path: "/a", temporary_overlay: "/tmp" }];

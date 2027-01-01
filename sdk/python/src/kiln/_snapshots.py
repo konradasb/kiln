@@ -11,6 +11,9 @@ from .errors import InvalidResponseError, KilnError
 
 _MAX_LINE_SIZE = 1 << 20
 
+_MAX_ID_SIZE = 200
+"""The maximum length of the ID of a saved disk, in bytes."""
+
 
 def disks_to_save(vm: Vm, *, with_disks: bool) -> list[str]:
     """Returns the IDs of the disks to include in a snapshot."""
@@ -20,10 +23,21 @@ def disks_to_save(vm: Vm, *, with_disks: bool) -> list[str]:
         if disk.temporary_overlay or (with_disks and disk.overlay)
     ]
     for disk in disks:
-        # The ID comes from the process of the VM, which a guest may have compromised.
-        if not disk or "/" in disk or "\0" in disk:
-            raise InvalidResponseError(f"invalid disk ID {disk!r}")
+        if not is_usable_id(disk):
+            raise InvalidResponseError(f"invalid disk ID {disk!r:.80}")
     return disks
+
+
+def is_usable_id(disk: str) -> bool:
+    """Returns whether a disk ID can be a part of a file name.
+
+    It comes from the process of the VM, which a guest may have compromised, or from a stream.
+    """
+    try:
+        size = len(disk.encode())
+    except UnicodeEncodeError:
+        return False
+    return 1 <= size <= _MAX_ID_SIZE and "/" not in disk and "\0" not in disk
 
 
 class NewSnapshot:

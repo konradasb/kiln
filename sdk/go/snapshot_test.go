@@ -91,6 +91,21 @@ func TestASnapshotStreamGoesToAPipe(t *testing.T) {
 	}
 }
 
+func TestADiskIDThatIsNoFileNameIsRefused(t *testing.T) {
+	for _, id := range []string{"", "/../../other", "a/b", "a\\u0000b", strings.Repeat("a", 201)} {
+		disks := `[{"id":"` + id + `","path":"/a","temporary_overlay":"/tmp"}]`
+		client, requests := fakeKiln(t, func(fakeRequest) (int, string) { return 200, vmDocument(disks) })
+		// The directory cannot be created, so an attempt would fail with another error.
+		_, err := client.Snapshot(t.Context(), "web", "/nothing/snapshot")
+		if !errors.Is(err, ErrInvalidResponse) {
+			t.Errorf("%.20q: got %v", id, err)
+		}
+		if sent := len(requests()); sent != 1 {
+			t.Errorf("%.20q: %d requests", id, sent)
+		}
+	}
+}
+
 func TestNothingIsLeftOfASnapshotThatFailed(t *testing.T) {
 	for want, disks := range map[error]string{
 		ErrVMNotFound:      `[]`,

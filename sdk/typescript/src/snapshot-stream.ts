@@ -11,7 +11,7 @@ import { connectionError } from "./connection.js";
 import type { Snapshot } from "./documents.js";
 import { ConnectionLostError, InvalidResponseError } from "./errors.js";
 import { formatSize } from "./sizes.js";
-import { NewSnapshot } from "./snapshots.js";
+import { isUsableId, NewSnapshot } from "./snapshots.js";
 
 const STREAM_FORMAT = 1;
 const MAX_LINE_SIZE = 4 << 10;
@@ -104,7 +104,7 @@ function parseState(content: Buffer): Omit<State, "content"> {
     expected.unshift({ name: "changed-pages" });
   }
   for (const disk of disks) {
-    if (!disk || /[/\0]/.test(disk)) {
+    if (!isUsableId(disk)) {
       throw damaged(`a disk has the ID ${JSON.stringify(disk)}`);
     }
     expected.push({ name: `disk-${disk}` });
