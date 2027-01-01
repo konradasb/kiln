@@ -279,6 +279,33 @@ fn an_overlay_in_use_is_not_removed() {
 }
 
 #[test]
+fn a_kept_overlay_remains_without_a_user() {
+    let migration = Migration::new();
+    let mut received = migration.receive().unwrap();
+    received.complete().unwrap();
+    received.keep();
+    migration.open_copy().unwrap();
+}
+
+#[test]
+fn a_commit_writes_the_map_of_an_incomplete_copy() {
+    let migration = Migration::new();
+    let mut received = migration.receive().unwrap();
+    received.write(1..2, &[0xaa; SECTOR]).unwrap();
+    // The last sector is as valid as the others.
+    received.write(COUNT - 1..COUNT, &[0xaa; SECTOR]).unwrap();
+    received.clear(COUNT - 2..COUNT - 1).unwrap();
+    received.commit().unwrap();
+    // See `docs/overlay-format.md`: bit `n % 8` of byte `n / 8` is for sector `n`.
+    let mut map = [0; 32];
+    let file = File::open(migration.copy()).unwrap();
+    file.read_exact_at(&mut map, 4096).unwrap();
+    let mut expected = [0; 32];
+    (expected[0], expected[31]) = (0b10, 0b1100_0000);
+    assert_eq!(map, expected);
+}
+
+#[test]
 fn an_overlay_that_cannot_be_removed_is_unusable_and_reported() {
     let migration = Migration::new();
     let mut received = migration.receive().unwrap();

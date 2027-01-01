@@ -164,6 +164,8 @@ fn layers_without_a_path_can_be_merged() {
     let queues = guest.stop();
     let refused = guest.device.freeze_overlay(directory.new_overlay());
     assert!(matches!(refused, Err(DiskError::Overlay(_))));
+    let layers = guest.device.unlisted_layers().unwrap();
+    assert_eq!((layers.listed_count(), layers.count()), (0, 16));
     guest.resume(queues);
 
     let first = directory.file("first");

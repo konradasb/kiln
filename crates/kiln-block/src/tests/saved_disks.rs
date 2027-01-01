@@ -23,8 +23,14 @@ impl Image {
 pub(super) fn save(guest: &mut Guest, path: &Path, basis: SnapshotBasis) -> SavedPart {
     let queues = guest.stop();
     let copy = guest.device.disk_copy(basis).unwrap();
-    let written = write_copies(&[(&copy, &File::create_new(path).unwrap())], |_| true);
+    let mut counted = 0;
+    let written = write_copies(&[(&copy, &File::create_new(path).unwrap())], |size| {
+        counted += size;
+        true
+    });
     assert!(written.unwrap().is_continue());
+    // The progress of a snapshot ends at 100 %.
+    assert_eq!(copy.size(), counted);
     let mut streamed = vec![0; usize::try_from(copy.file_size()).unwrap()];
     let mut end = 0;
     let read = copy.read(
@@ -89,6 +95,32 @@ fn a_restored_disk_contains_the_writes_of_the_guest() {
         let mut restored = start(image.restore(&directory, &saved), FEATURE_FLUSH);
         assert!(read_all(&mut restored) == content_with(&[1, 2, 3, 5], 0xaa));
     }
+}
+
+/// A stream contains at most 1 MiB in each part.
+#[test]
+fn a_stream_contains_long_runs_of_sectors() {
+    const SIZE: u64 = 3 << 19;
+
+    let image = Image::new();
+    let directory = Directory::new(&image);
+    let disk = image.open(ImageAccess::ReadOnly).unwrap();
+    let disk = disk.with_min_size(ByteSize::from_mib(4)).unwrap();
+    let disk = disk.with_new_overlay(directory.new_overlay(), &[], &[]);
+    let mut guest = start(disk.unwrap(), FEATURE_FLUSH);
+    let numbers = (0..u32::try_from(SIZE / 4).unwrap()).flat_map(u32::to_le_bytes);
+    let data: Vec<_> = numbers.collect();
+    guest.write(DATA + 0x1000, &data);
+    assert_eq!(ask(&mut guest, WRITE, 8, SIZE, 0), (DONE, 1));
+    let path = directory.file("saved");
+    save(&mut guest, &path, SnapshotBasis::ListedLayers);
+    let saved = fs::read(&path).unwrap();
+    assert!(
+        saved
+            .windows(data.len())
+            .step_by(SECTOR)
+            .any(|part| part == data)
+    );
 }
 
 #[test]
