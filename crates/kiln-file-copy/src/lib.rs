@@ -19,8 +19,8 @@ use thiserror::Error;
 pub use destination::Destination;
 pub use source::{Piece, send};
 
-/// Error while copying files. The message contains no control characters from file names, because the
-/// sender must not control the terminal in which a program prints the error.
+/// Error while copying files. The message contains no control characters from file names, because
+/// the sender must not control the terminal in which a program prints the error.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CopyError {
