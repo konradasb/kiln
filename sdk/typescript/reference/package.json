@@ -7,7 +7,7 @@
     "@types/node": "22.20.8",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
-    "typescript": "5.9.3"
+    "typescript": "6.0.3"
   },
   "overrides": {
     "minimatch": "11.0.22"
