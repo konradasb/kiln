@@ -62,6 +62,16 @@ fn a_guest_that_may_run_elsewhere_does_not_start() {
 }
 
 #[test]
+fn another_command_that_reads_the_file_is_no_migration() {
+    let interrupted = Interrupted::migrated(KillPoint::MigrationBegun);
+    interrupted.processes.end();
+    let reader = fs::File::open(interrupted.marker()).unwrap();
+    reader.try_lock_shared().unwrap();
+    let failure = interrupted.refused_start();
+    assert!(failure.detail.contains("was interrupted"), "{failure:?}");
+}
+
+#[test]
 fn the_process_of_the_vm_knows_the_outcome() {
     let interrupted = Interrupted::migrated(KillPoint::Migrated);
     interrupted.processes.change(|vm| {

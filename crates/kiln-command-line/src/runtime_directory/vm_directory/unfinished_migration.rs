@@ -111,7 +111,8 @@ impl VmDirectory {
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(error) => return Err(failed(error)),
             };
-            let is_in_progress = match file.try_lock() {
+            // A shared lock, because several commands can read the file at the same time.
+            let is_in_progress = match file.try_lock_shared() {
                 Ok(()) => false,
                 Err(TryLockError::WouldBlock) => true,
                 Err(TryLockError::Error(error)) => return Err(failed(error)),
