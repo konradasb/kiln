@@ -125,14 +125,20 @@ impl ReceivedOverlay {
         storage.sync()
     }
 
-    /// Makes a complete overlay unusable, because the VM stays on the other host. No VM may use the
-    /// file.
+    /// Makes a complete overlay unusable, because the VM stays on the other host. This is durable
+    /// on return. No VM may use the file.
     ///
     /// # Errors
     ///
-    /// Fails if the file cannot be written.
+    /// Fails if the file cannot be written or synced.
     pub fn revoke(&self, file: &File) -> io::Result<()> {
-        self.0.size.write_header(file, State::Incomplete)
+        self.revoke_in(file)
+    }
+
+    /// Implements [`Self::revoke`] for any storage.
+    pub(super) fn revoke_in(&self, storage: &impl Storage) -> io::Result<()> {
+        self.0.size.write_header(storage, State::Incomplete)?;
+        storage.sync()
     }
 }
 

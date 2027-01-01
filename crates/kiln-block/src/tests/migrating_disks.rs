@@ -261,8 +261,13 @@ fn a_failed_migration_leaves_no_file() {
     let mut received = migration.receive().unwrap();
     received.complete().unwrap();
     drop(migration.open_copy().unwrap());
+    // A crash of the host after the removal can restore the name.
+    let restored = migration.copy().with_extension("restored");
+    fs::hard_link(migration.copy(), &restored).unwrap();
     drop(received);
     assert!(!migration.copy().exists());
+    fs::rename(&restored, migration.copy()).unwrap();
+    migration.open_copy().unwrap_err();
 }
 
 #[test]

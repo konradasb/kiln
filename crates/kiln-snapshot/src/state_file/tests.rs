@@ -187,6 +187,25 @@ proptest! {
         let _ = read_state::<Value>(&bytes[..]);
     }
 
+    /// The file consists of zeros before the state is written. A crash can prevent the write of any
+    /// of its sectors.
+    #[test]
+    fn a_crash_during_the_write_of_the_state_is_detected(
+        values in prop::collection::vec(any::<u64>(), 1..200),
+        written in prop::collection::vec(any::<bool>(), 16),
+    ) {
+        let mut file = Vec::new();
+        write_state(&mut file, &description(), &json!({ "registers": values })).unwrap();
+        let sectors = file.chunks_mut(512);
+        let is_whole = written[..sectors.len()].iter().all(|is_written| *is_written);
+        for (sector, is_written) in sectors.zip(written) {
+            if !is_written {
+                sector.fill(0);
+            }
+        }
+        prop_assert_eq!(read_state::<Value>(&file[..]).is_ok(), is_whole);
+    }
+
     #[test]
     fn every_changed_byte_in_the_state_is_detected(
         position in 0_usize..15,

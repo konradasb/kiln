@@ -40,6 +40,8 @@ pub struct ReceivedOverlayFile {
     overlay: ReceivedOverlay,
     /// The number of bytes that were written since the last sync.
     unsynced: u64,
+    /// Whether a VM could use the file after a crash of the host.
+    is_usable: bool,
     /// Whether the VM continues on this host.
     is_kept: bool,
 }
@@ -76,6 +78,7 @@ impl ReceivedOverlayFile {
                 file,
                 overlay,
                 unsynced: 0,
+                is_usable: false,
                 is_kept: false,
             }),
             Err(error) => {
@@ -142,6 +145,7 @@ impl ReceivedOverlayFile {
     ///
     /// Fails if the file cannot be written, synced or unlocked.
     pub fn complete(&mut self) -> io::Result<()> {
+        self.is_usable = true;
         self.overlay.complete(&self.file)?;
         self.file.unlock()
     }
@@ -167,13 +171,14 @@ impl ReceivedOverlayFile {
         // Without the lock, another VM uses the file. This does not wait, because a confined thread
         // may not sleep.
         lock(&self.file, ImageAccess::ReadWrite).map_err(io::Error::other)?;
-        // A confined thread may not remove the file, but it can make it unusable.
-        fs::remove_file(&self.path).inspect_err(|_| {
-            if let Err(error) = self.overlay.revoke(&self.file) {
-                let path = self.path.display();
-                log::warn!("a VM could use the outdated overlay {path}: {error}");
-            }
-        })
+        // A confined thread may not remove the file, and a crash of the host can restore it.
+        if self.is_usable
+            && let Err(error) = self.overlay.revoke(&self.file)
+        {
+            let path = self.path.display();
+            log::warn!("a VM could use the outdated overlay {path}: {error}");
+        }
+        fs::remove_file(&self.path)
     }
 
     /// Returns the position of sectors in the file.

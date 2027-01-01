@@ -365,12 +365,13 @@ proptest! {
 
 proptest! {
     /// After a crash at any point of the arrival of an overlay, the overlay is either refused, or
-    /// it contains everything.
+    /// it contains everything. A revoked overlay is always refused.
     #[test]
     fn a_crash_during_a_migration_leaves_no_partial_overlay(
         first in ranges_of_layer(),
         second in ranges_of_layer(),
-        left in 0..8_usize,
+        left in 0..10_usize,
+        is_outdated in any::<bool>(),
         kept in prop::collection::vec(any::<bool>(), 64),
     ) {
         let file = unlinked_file(b"");
@@ -385,16 +386,54 @@ proptest! {
             received.insert(sectors.clone());
         }
         let is_complete = received.complete_in(&storage).is_ok();
+        let revoked = (is_complete && is_outdated).then(|| received.revoke_in(&storage).is_ok());
         storage.storage.borrow_mut().crash(&mut kept.into_iter().cycle());
 
         match open(&file) {
             Ok(overlay) => {
+                prop_assert!(revoked != Some(true));
                 for sector in first.clone().chain(second.clone()) {
                     let place = overlay.run(sector..sector + 1).place;
                     prop_assert_eq!(place, Place::Overlay);
                     let mut byte = [0];
                     file.read_exact_at(&mut byte, position_in(&overlay, place, sector))?;
                     prop_assert_eq!(byte[0], if second.contains(&sector) { 2 } else { 1 });
+                }
+            }
+            Err(OverlayError::Incomplete) => prop_assert!(!is_complete || revoked.is_some()),
+            Err(error) => return Err(TestCaseError::fail(error.to_string())),
+        }
+    }
+}
+
+proptest! {
+    /// After a crash at any point of a merge, the new layer is either refused, or it contains
+    /// everything.
+    #[test]
+    fn a_crash_during_a_merge_leaves_no_partial_layer(
+        sectors in ranges_of_layer(),
+        left in 0..8_usize,
+        kept in prop::collection::vec(any::<bool>(), 64),
+    ) {
+        let [layer, file] = [(); 2].map(|()| unlinked_file(b""));
+        create(&layer).finish_freeze(&layer)?;
+        let layers = Layers::open([&layer], COUNT)?;
+        // The crash can also remove this header, and then the file is no layer.
+        let mut merged = Overlay::for_merged(&file, &layers)?;
+        let storage = FailingStorage::new(file.try_clone()?, left);
+        fill(&mut merged, &storage, sectors.clone(), 1);
+        let is_complete = merged.freeze_in(&storage).is_ok();
+        storage.storage.borrow_mut().crash(&mut kept.into_iter().cycle());
+
+        match Layers::open([&file], COUNT) {
+            Ok(layers) => {
+                let overlay = Overlay::open(&unlinked_file(b""), COUNT, layers, WhenNew::Create)?;
+                for sector in sectors {
+                    let place = overlay.run(sector..sector + 1).place;
+                    prop_assert_ne!(place, Place::Base);
+                    let mut byte = [0];
+                    file.read_exact_at(&mut byte, position_in(&overlay, place, sector))?;
+                    prop_assert_eq!(byte, [1]);
                 }
             }
             Err(OverlayError::Incomplete) => prop_assert!(!is_complete),
