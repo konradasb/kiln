@@ -1062,6 +1062,8 @@ the release page on GitHub shows this text.
   the last event. Previously, the events ended as if the VM had been deleted, or with an error. The
   SDKs also repeat the request for a short time if a VM already has 40 event streams. See [decision
   0287](https://github.com/konradasb/kiln/blob/main/docs/decisions/0287-resumption-of-event-streams.md).
+- Python and TypeScript SDKs: The memory for a response no longer depends on the number of pieces in
+  which it arrives. In the TypeScript SDK, the same applies to the output of `Agent.run`.
 - In the Python SDK, the `timeout` of the client also applies to `events` and `wait`, until the
   server responds.
 - In the SDKs for Go, Python and TypeScript, a disk with `direct_io` no longer leaves an empty
