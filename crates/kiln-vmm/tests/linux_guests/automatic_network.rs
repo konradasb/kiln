@@ -331,7 +331,7 @@ fn a_guest_does_not_receive_addresses_that_are_in_use() {
 #[ignore = "needs a lab host"]
 fn a_host_that_masquerades_all_packets_keeps_guests_apart() {
     let _outside = Outside::of_new_host();
-    let chain = "{ type nat hook postrouting priority 90; masquerade; }";
+    let chain = "{ type nat hook postrouting priority 90; masquerade; };";
     let rules = format!("table ip administrator {{ chain hide {chain} }}");
     let status = Command::new("nft").arg(rules).status().unwrap();
     assert!(status.success());
