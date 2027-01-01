@@ -207,10 +207,11 @@ or Elasticsearch:
 - **A line is always one message.** Control characters in a message are escaped in both formats, and
   a message has at most 2 KiB. A guest can therefore not forge an entry.
 - **A rate limit applies to each place in the code** that logs messages, because a guest can cause
-  warnings. Each place can log 10 messages at once, and then one per minute. Kiln then logs a
+  warnings. Each place can log 10 messages at once, and then one per minute. After 1,000
+  messages, it can log one per hour, so that the log stays small over months. Kiln then logs a
   summary such as `37 similar messages of kiln_block::task::served_queue suppressed`, with an
-  example. The summary comes with the next warning after a minute, or at the end of the process. The
-  limit does not apply to the levels `info`, `debug` and `trace`.
+  example. The summary comes with the next warning after this interval, or at the end of the
+  process. The limit does not apply to the levels `info`, `debug` and `trace`.
 - **A crash of Kiln itself** is reported as text in both formats.
 
 ## Internals

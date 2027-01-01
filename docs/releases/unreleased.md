@@ -420,7 +420,16 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - `kiln dump` with the URL of a remote VM always failed.
 - `kiln cp` and the SDKs refuse a symbolic link in place of a copied file, copy only files of the
   copied directory, and report data that a network file system could not store.
-- Text from a guest, a VM process or a snapshot is printed without control characters.
+- Text from a guest, a VM process or a snapshot is printed without control characters. Errors of the
+  SDKs contain none either.
+- `kiln fork --count` refuses more than 10,000 children before it creates the first one.
+- `kiln snapshot inspect` showed a memory size above the maximum for a VM with a `memory.max`.
+- `kiln logs --follow` printed nothing more after a truncation of the log, for example by
+  `logrotate` with `copytruncate`.
+- A guest that caused warnings for months could fill the file system of Kiln's own log. Each place in
+  the code now logs at most one message per hour after the first 1,000.
+- At a shutdown, the host could stop its network before the VMs of `kiln@.service`. Files that the
+  service creates are now readable only by its user.
 - `kiln jail --root .` failed with `KILN-E0802`. A jail refused to start with device nodes from
   before a reboot.
 - An empty path, such as in `--disk "$DISK"` without a value of the variable, meant the current

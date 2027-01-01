@@ -14,6 +14,13 @@ const MESSAGES_AT_ONCE: u32 = 10;
 /// messages is reported.
 const INTERVAL: Duration = Duration::from_mins(1);
 
+/// The number of messages after which [`LONG_INTERVAL`] applies. A VM can run for months, and its
+/// log is often in the memory of the host.
+const MESSAGES_BEFORE_LONG_INTERVAL: u32 = 1000;
+
+/// The interval for a place that has logged many messages since the start of the process.
+const LONG_INTERVAL: Duration = Duration::from_hours(1);
+
 /// The maximum length of the example of a suppressed message, in bytes.
 const MAX_EXAMPLE_LENGTH: usize = 256;
 
@@ -60,6 +67,8 @@ pub(super) struct CallSites(BTreeMap<CallSite, Allowance>);
 struct Allowance {
     /// The number of messages that are permitted now.
     count: u32,
+    /// The number of messages that were printed since the start of the process.
+    printed: u32,
     /// The time of the last increase of `count`.
     since: Instant,
     /// The messages that were suppressed, and the time of the first one.
@@ -76,6 +85,7 @@ impl CallSites {
     pub(super) fn admit(&mut self, site: &CallSite, record: &Record<'_>, now: Instant) -> bool {
         let allowance = self.0.entry(*site).or_insert_with(|| Allowance {
             count: MESSAGES_AT_ONCE,
+            printed: 0,
             since: now,
             suppressed: None,
         });
@@ -98,20 +108,22 @@ impl CallSites {
     /// Returns the suppressed messages of all places that suppress messages for at least the
     /// interval. The next call does not return them again.
     pub(super) fn take_due(&mut self, now: Instant) -> Vec<Suppressed> {
-        self.take_if(|since| now.saturating_duration_since(since) >= INTERVAL)
+        self.take_if(|since, interval| now.saturating_duration_since(since) >= interval)
     }
 
     /// Returns all suppressed messages. The next call does not return them again.
     pub(super) fn take_all(&mut self) -> Vec<Suppressed> {
-        self.take_if(|_| true)
+        self.take_if(|_, _| true)
     }
 
     /// Returns the suppressed messages of each place that has started to suppress them at a
-    /// suitable time.
-    fn take_if(&mut self, is_due: impl Fn(Instant) -> bool) -> Vec<Suppressed> {
+    /// suitable time. The arguments of `is_due` are this time and the interval of the place.
+    fn take_if(&mut self, is_due: impl Fn(Instant, Duration) -> bool) -> Vec<Suppressed> {
         let allowances = self.0.values_mut();
         let due = allowances.filter_map(|allowance| {
-            let suppressed = allowance.suppressed.take_if(|(since, _)| is_due(*since));
+            let interval = allowance.interval();
+            let is_due = |(since, _): &mut (Instant, _)| is_due(*since, interval);
+            let suppressed = allowance.suppressed.take_if(is_due);
             suppressed.map(|(_, suppressed)| suppressed)
         });
         due.collect()
@@ -122,7 +134,7 @@ impl Allowance {
     /// Returns whether a message may be printed.
     fn admit(&mut self, now: Instant) -> bool {
         let elapsed = now.saturating_duration_since(self.since);
-        let earned = elapsed.as_secs() / INTERVAL.as_secs();
+        let earned = elapsed.as_secs() / self.interval().as_secs();
         if earned > 0 {
             let earned = u32::try_from(earned).unwrap_or(u32::MAX);
             self.count = self.count.saturating_add(earned).min(MESSAGES_AT_ONCE);
@@ -130,7 +142,17 @@ impl Allowance {
         }
         let is_admitted = self.count > 0;
         self.count = self.count.saturating_sub(1);
+        self.printed = self.printed.saturating_add(is_admitted.into());
         is_admitted
+    }
+
+    /// Returns the interval after which another message is permitted.
+    fn interval(&self) -> Duration {
+        if self.printed < MESSAGES_BEFORE_LONG_INTERVAL {
+            INTERVAL
+        } else {
+            LONG_INTERVAL
+        }
     }
 }
 
@@ -168,6 +190,19 @@ mod tests {
         assert_eq!(admitted(sites, 1, start + INTERVAL, 5), 1);
         // After a day without messages, the burst is as large as at the start.
         assert_eq!(admitted(sites, 1, start + INTERVAL * 1440, 1000), 10);
+    }
+
+    #[test]
+    fn a_year_of_messages_fills_no_disk() {
+        let start = Instant::now();
+        let sites = &mut CallSites::new();
+        let mut lines = 0;
+        for minute in 0..365 * 1440 {
+            let now = start + Duration::from_mins(minute);
+            lines += sites.take_due(now).len() + admitted(sites, 1, now, 20);
+        }
+        // Without the second interval, there would be a million.
+        assert!((10_000..25_000).contains(&lines), "{lines}");
     }
 
     #[test]

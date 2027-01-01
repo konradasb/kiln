@@ -174,7 +174,7 @@ $ echo $?
 | Another command changes the VM | The command waits for up to 60 s, and then exits with code 5 |
 | A command fails for one of several VMs | The command continues with the others, and exits with the code of the first failure |
 | The guest does not react to the power button | The VM is killed after 10 s, or after the limit in its spec |
-| The guest causes many warnings | At most 100 at once and one per minute afterwards, with the number of dropped ones |
+| The guest causes many warnings | From each place in the code, at most 10 at once and one per minute afterwards, with the number of dropped ones. After 1,000 messages, one per hour |
 | The terminal is closed | The VM shuts down |
 | An API client does not read the last responses of an ended VM | The process exits after 5 s |
 
