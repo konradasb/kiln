@@ -12,8 +12,8 @@ description: |-
   Kiln runs microVMs from the command line or through an API, without a daemon.
   It starts VMs from container images. It can snapshot and restore a running VM,
   and fork it into clones that resume from the same instant.
-# It provides networks for VMs that run without root privileges.
-recommends: [passt]
+# passt provides networks for VMs that run without root privileges. kiln@.service runs curl.
+recommends: [passt, curl]
 rpm:
   group: System Environment/Base
   buildhost: localhost
@@ -27,6 +27,11 @@ contents:
   - { src: "${PARTS}/config", dst: /usr/share/doc/kiln/kernel-config }
   - { src: "${WORK}/kernel-copyright", dst: /usr/share/doc/kiln/kernel-copyright }
   - { src: "${HERE}/packages/10-kiln.rules", dst: /usr/lib/udev/rules.d/10-kiln.rules }
+  # No unit is enabled: the administrator decides which VMs run as services.
+  - { src: "${HERE}/packages/kiln@.service", dst: /usr/lib/systemd/system/kiln@.service }
+  - { src: "${HERE}/packages/kiln-metrics", dst: /usr/lib/kiln/kiln-metrics, file_info: { mode: 0755 } }
+  - { src: "${HERE}/packages/kiln-metrics.service", dst: /usr/lib/systemd/system/kiln-metrics.service }
+  - { src: "${HERE}/packages/kiln-metrics.timer", dst: /usr/lib/systemd/system/kiln-metrics.timer }
   - { src: "${WORK}/man/", dst: /usr/share/man/man1/, type: tree }
   - { src: "${WORK}/completions/bash", dst: /usr/share/bash-completion/completions/kiln }
   - { src: "${WORK}/completions/fish", dst: /usr/share/fish/vendor_completions.d/kiln.fish }

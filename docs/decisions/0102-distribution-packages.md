@@ -9,7 +9,8 @@ Service.
 
 - **`kiln-ARCH.deb` and `kiln-ARCH.rpm`** for x86_64 and aarch64, 3.5 MB each: `kiln`,
   its manual pages, and completions for bash, zsh and fish. The packages have no dependencies,
-  because `kiln` is static. They recommend passt, which networks without root privileges need.
+  because `kiln` is static. They recommend passt, which networks without root privileges need, and curl for the template of
+  a service.
 - **`kiln-agent-ARCH.deb` and `kiln-agent-ARCH.rpm`** for guest images: the agent and its systemd
   unit. The package enables the unit with a symbolic link instead of a script, so it can be
   installed while an image is built. The unit starts only inside a VM, because the agent executes
@@ -35,7 +36,9 @@ reached it.
   instead of packing the programs that were tested.
 - *A package repository for `apt` and `dnf`.* It needs a host and a signing key. This can follow
   once the repository is public.
-- *A systemd unit for `kiln`.* There is no daemon.
+- *An enabled systemd unit for `kiln`.* There is no daemon. The packages contain a template for
+  services with one VM each and a timer for [metrics](../metrics.md#a-timer-for-the-node-exporter),
+  both disabled. The administrator enables them for the VMs and the host that need them.
 - *Scripts in the packages* that create a user or change `/dev/kvm`. `kiln doctor` explains what is
   missing.
 

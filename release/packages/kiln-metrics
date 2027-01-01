@@ -1,0 +1,13 @@
+#!/bin/sh
+# Writes the metrics of the background VMs of this user, and of all VMs of kiln@.service, for the
+# textfile collector of the node exporter.
+set -eu
+directory=${TEXTFILE_DIRECTORY:-/var/lib/node_exporter/textfile}
+set --
+for socket in /srv/kiln/*/run/api.sock; do
+  [ -S "$socket" ] || continue
+  name=${socket#/srv/kiln/}
+  set -- "$@" --socket "${name%%/*}=$socket"
+done
+kiln metrics "$@" >"$directory/kiln.prom.new"
+mv "$directory/kiln.prom.new" "$directory/kiln.prom"

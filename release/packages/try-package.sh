@@ -26,6 +26,10 @@ files=(
   /usr/share/doc/kiln/kernel-config
   /usr/share/doc/kiln/kernel-copyright
   /usr/lib/udev/rules.d/10-kiln.rules
+  /usr/lib/systemd/system/kiln@.service
+  /usr/lib/systemd/system/kiln-metrics.service
+  /usr/lib/systemd/system/kiln-metrics.timer
+  /usr/lib/kiln/kiln-metrics
   /usr/share/man/man1/kiln.1.gz
   /usr/share/man/man1/kiln-fork.1.gz
   /usr/share/bash-completion/completions/kiln
@@ -42,6 +46,10 @@ kiln explain KILN-E0102 >/dev/null
 # The container has no KVM, which is another finding.
 kiln doctor >/tmp/findings || [[ $? == 3 ]]
 grep "^ok  *containers " /tmp/findings
+# Only the unit of the agent is enabled.
+[[ -z $(find /etc/systemd /usr/lib/systemd -path '*.wants/kiln*' ! -name kiln-agent.service) ]]
+TEXTFILE_DIRECTORY=/tmp /usr/lib/kiln/kiln-metrics
+[[ -f /tmp/kiln.prom ]]
 gzip --test /usr/share/man/man1/kiln*.gz
 bash -n /usr/share/bash-completion/completions/kiln
 

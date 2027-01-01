@@ -33,15 +33,35 @@ path, whichever VM the URL names.
 
 `kiln metrics` finds the background VMs of the user who runs it. It does not find a [jailed
 VM](jail.md), or another VM of `kiln serve --socket`: the option `--socket NAME=PATH` adds the VM at
-an API socket. `NAME` must be the `name` in the spec of the VM. This script collects the background
+an API socket. `NAME` must be the `name` in the spec of the VM.
+
+The packages install a script and a timer, which are disabled. The script collects the background
 VMs of root, and all VMs of the [systemd template](operations.md#systemd), whose jails are in
 `/srv/kiln`:
 
 ```sh
+systemctl enable --now kiln-metrics.timer
+```
+
+The script writes to `/var/lib/node_exporter/textfile`. This must be the directory in the option
+`--collector.textfile.directory` of the node exporter, and must exist. For another one, set
+`TEXTFILE_DIRECTORY` with `systemctl edit kiln-metrics.service`, for example to
+`/var/lib/prometheus/node-exporter` for the package of Debian:
+
+```ini
+[Service]
+Environment=TEXTFILE_DIRECTORY=/var/lib/prometheus/node-exporter
+```
+
+Without a package, create these files. The script is `/usr/lib/kiln/kiln-metrics`, and must be
+executable:
+
+```sh
 #!/bin/sh
-# /usr/local/sbin/kiln-metrics
+# Writes the metrics of the background VMs of this user, and of all VMs of kiln@.service, for the
+# textfile collector of the node exporter.
 set -eu
-directory=/var/lib/node_exporter/textfile
+directory=${TEXTFILE_DIRECTORY:-/var/lib/node_exporter/textfile}
 set --
 for socket in /srv/kiln/*/run/api.sock; do
   [ -S "$socket" ] || continue
@@ -52,20 +72,23 @@ kiln metrics "$@" >"$directory/kiln.prom.new"
 mv "$directory/kiln.prom.new" "$directory/kiln.prom"
 ```
 
+The units are `/etc/systemd/system/kiln-metrics.service` and `kiln-metrics.timer`:
+
 ```ini
-# /etc/systemd/system/kiln-metrics.service
 [Unit]
 Description=Metrics of Kiln VMs
+Documentation=https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/kiln-metrics
+Environment=TEXTFILE_DIRECTORY=/var/lib/node_exporter/textfile
+ExecStart=/usr/lib/kiln/kiln-metrics
 ```
 
 ```ini
-# /etc/systemd/system/kiln-metrics.timer
 [Unit]
 Description=Metrics of Kiln VMs every 15 s
+Documentation=https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter
 
 [Timer]
 OnBootSec=15
@@ -74,11 +97,6 @@ AccuracySec=1
 
 [Install]
 WantedBy=timers.target
-```
-
-```sh
-chmod +x /usr/local/sbin/kiln-metrics
-systemctl enable --now kiln-metrics.timer
 ```
 
 - **Do not join the answers of `GET /v1/metrics` yourself.** Prometheus refuses a file that contains

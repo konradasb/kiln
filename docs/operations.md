@@ -36,7 +36,8 @@ Kiln is one static program without a configuration file, a database or a daemon.
 ### Preparation
 
 1. [Verify](verifying-releases.md) and install the package. It contains the program, the kernel and
-   the agent for container images, and the udev rule for [networks](#capacity).
+   the agent for container images, the udev rule for [networks](#capacity), and disabled units for
+   [VMs](#systemd) and [metrics](metrics.md#a-timer-for-the-node-exporter).
 2. **Make the settings of the kernel permanent.** The first one is for networks that Kiln creates,
    and the second one for hosts that forbid [`io_uring`](#hosts-without-io_uring):
 
@@ -86,14 +87,14 @@ In a container, use a seccomp profile that allows `io_uring_setup`, `io_uring_en
 
 ## systemd
 
-A VM is an ordinary process, so a service manager can supervise it. This template runs one jailed VM
-per instance. The jail directory of the instance `web` is `/srv/kiln/web`, and contains `vm.json`,
-the body of the request that creates the VM:
+A VM is an ordinary process, so a service manager can supervise it. The packages install this
+template, which runs one jailed VM per instance. Without a package, copy it to
+`/etc/systemd/system/kiln@.service`:
 
 ```ini
-# /etc/systemd/system/kiln@.service
 [Unit]
 Description=Kiln VM %i
+Documentation=https://github.com/konradasb/kiln/blob/main/docs/operations.md#systemd
 StartLimitIntervalSec=10min
 StartLimitBurst=5
 
@@ -102,7 +103,7 @@ EnvironmentFile=/srv/kiln/%i.env
 ExecStart=/usr/bin/kiln jail --root /srv/kiln/%i --user ${JAIL_USER}
 ExecStartPost=/usr/bin/curl --silent --show-error --fail-with-body --retry 5 --retry-connrefused \
   --retry-delay 1 --retry-all-errors --output /dev/null \
-  --unix-socket /srv/kiln/%i/run/api.sock --json @/srv/kiln/%i/vm.json http://kiln/v1/vms
+  --unix-socket /srv/kiln/%i/run/api.sock --data-binary @/srv/kiln/%i/vm.json http://kiln/v1/vms
 Restart=on-failure
 RestartSec=1
 MemoryMax=1088M
@@ -113,6 +114,9 @@ CPUQuota=200%
 [Install]
 WantedBy=multi-user.target
 ```
+
+The jail directory of the instance `web` is `/srv/kiln/web`, and contains `vm.json`, the body of the
+request that creates the VM:
 
 ```json
 {
@@ -137,6 +141,8 @@ WantedBy=multi-user.target
   systemctl enable --now kiln@web
   ```
 
+- **Limits for one VM** go to a drop-in file. `systemctl edit kiln@web` creates it, for example with
+  `[Service]` and `MemoryMax=4160M` for a guest of 4 GiB. Updates of the package keep this file.
 - **`on_stop = "exit"`** ends the service with the VM. The exit code is 0 if the guest powered off,
   and not 0 if it crashed, so `Restart=on-failure` restarts only a VM that failed.
 - **`on_reboot = "restart"`** lets the guest reboot within the service. With the default, `"stop"`,

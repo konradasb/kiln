@@ -1,0 +1,8 @@
+[Unit]
+Description=Metrics of Kiln VMs
+Documentation=https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter
+
+[Service]
+Type=oneshot
+Environment=TEXTFILE_DIRECTORY=/var/lib/node_exporter/textfile
+ExecStart=/usr/lib/kiln/kiln-metrics

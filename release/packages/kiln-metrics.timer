@@ -1,0 +1,11 @@
+[Unit]
+Description=Metrics of Kiln VMs every 15 s
+Documentation=https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter
+
+[Timer]
+OnBootSec=15
+OnUnitActiveSec=15
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target

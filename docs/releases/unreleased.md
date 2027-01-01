@@ -369,6 +369,11 @@ the release page on GitHub shows this text.
   socket, unless this is root or the current user. They follow a symbolic link in the path only if
   root or the current user controls the link. See [decision
   0275](https://github.com/konradasb/kiln/blob/main/docs/decisions/0275-commands-for-vms-at-an-api-socket.md).
+- The packages install the systemd template `kiln@.service` for jailed VMs, and `kiln-metrics.timer`,
+  which writes the metrics for the node exporter. Both are disabled. See
+  [systemd](https://github.com/konradasb/kiln/blob/main/docs/operations.md#systemd) and [a timer for
+  the node
+  exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).
 - `kiln metrics --socket NAME=PATH` adds the metrics of a jailed VM, or of another VM of `kiln serve
   --socket`. See [a timer for the node
   exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).
