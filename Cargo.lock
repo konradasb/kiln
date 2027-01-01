@@ -1251,6 +1251,7 @@ dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
  "libc",
+ "log",
  "rustix",
  "serde_json",
  "vmm-sys-util",

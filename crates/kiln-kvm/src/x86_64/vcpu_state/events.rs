@@ -29,7 +29,7 @@ pub(super) fn signal_init(vcpu: &VcpuFd) -> Result<(), HypervisorError> {
 
 /// Reads the events of a vCPU. The caller should do this last, because other requests can
 /// change the events.
-pub(super) fn read(vcpu: &VcpuFd) -> Result<PendingEvents, HypervisorError> {
+pub(crate) fn read(vcpu: &VcpuFd) -> Result<PendingEvents, HypervisorError> {
     let events = vcpu
         .get_vcpu_events()
         .map_err(refused("read the events of a vCPU"))?;

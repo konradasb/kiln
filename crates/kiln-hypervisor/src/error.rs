@@ -100,10 +100,14 @@ pub enum HypervisorError {
         count: usize,
     },
     /// The processor rejected the state of a vCPU.
-    #[error("the processor cannot enter the guest (hardware reason {reason:#x})")]
+    #[error(
+        "the processor cannot enter the guest (hardware reason {reason:#x}, host CPU {processor})"
+    )]
     EntryRefused {
         /// The reason code of the processor.
         reason: u64,
+        /// The number of the host CPU. Linux before 5.9 does not report it, and the number is 0.
+        processor: u32,
     },
     /// The hypervisor could not emulate an operation of the guest.
     #[error("the hypervisor cannot emulate an operation of the guest (internal error {code})")]

@@ -2,6 +2,7 @@
 
 mod debugging;
 mod hyper_v;
+mod refused_entry;
 mod registers;
 mod vcpu;
 mod vcpu_clock;
@@ -24,6 +25,7 @@ use kvm_ioctls::{Cap, VcpuFd, VmFd};
 use super::vm::KvmVm;
 use super::{Kvm, refused};
 pub(super) use debugging::{set_debugging, trap};
+pub(super) use refused_entry::describe as describe_refused_entry;
 pub(super) use vcpu::{VcpuDetails, report_pause};
 
 /// The KVM capabilities that only x86-64 requires, with their names for error messages.

@@ -235,8 +235,8 @@ impl User {
         });
     }
 
-    /// Prints the state of a VM, its use of the CPUs, and the end of its log, which show why a test
-    /// failed.
+    /// Prints the state of a VM, its use of the CPUs, and the ends of its logs, which show why a
+    /// test failed.
     fn describe(&self, name: &str) {
         const LINES: usize = 25;
         let vm = self.try_kiln(&["inspect", name]).output;
@@ -246,10 +246,13 @@ impl User {
         for line in metrics.lines().filter(|line| line.starts_with("kiln_vcpu")) {
             eprintln!("  {line}");
         }
-        let log = self.try_kiln(&["logs", name]).output;
-        let lines: Vec<_> = log.lines().collect();
-        for line in &lines[lines.len().saturating_sub(LINES)..] {
-            eprintln!("  {line}");
+        // The messages of Kiln, and the output of the guest.
+        for arguments in [&["logs", "--kiln", name][..], &["logs", name]] {
+            let log = self.try_kiln(arguments).output;
+            let lines: Vec<_> = log.lines().collect();
+            for line in &lines[lines.len().saturating_sub(LINES)..] {
+                eprintln!("  {line}");
+            }
         }
     }
 

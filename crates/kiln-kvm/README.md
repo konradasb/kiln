@@ -199,6 +199,7 @@ meantime. Without a debugger, KVM does not intercept any debug exception.
 | `x86_64.rs` | `cpuid`, model-specific registers and the preparation of a VM |
 | `x86_64/vcpu.rs`, `x86_64/registers.rs` | the registers of a vCPU |
 | `x86_64/vcpu_state.rs`, `x86_64/vcpu_state/` | access to the complete state of a vCPU |
+| `x86_64/refused_entry.rs` | the log entry about a vCPU whose guest the processor refused to enter |
 | `x86_64/hyper_v.rs` | the Hyper-V interface, for Windows |
 | `x86_64/vcpu_clock.rs`, `x86_64/vm_clock.rs` | the clocks |
 | `aarch64.rs` | the preparation of a VM: processor type, features and address size |

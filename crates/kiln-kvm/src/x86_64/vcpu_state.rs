@@ -14,6 +14,7 @@ use super::refused;
 use super::registers::{
     general_registers, set_general_registers, set_system_registers, system_registers,
 };
+pub(super) use events::read as read_events;
 
 /// The run states with their numbers in KVM.
 const RUN_STATES: [(RunState, u32); 5] = [

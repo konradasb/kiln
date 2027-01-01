@@ -119,8 +119,13 @@ impl KvmVcpu {
                 return Ok(Next::Stop(VcpuStop::Trap(architecture::trap(&exit))));
             }
             VcpuExit::Shutdown => return Ok(Next::Stop(VcpuStop::TripleFault)),
-            VcpuExit::FailEntry(reason, _) => {
-                return Err(HypervisorError::EntryRefused { reason });
+            VcpuExit::FailEntry(reason, processor) => {
+                #[cfg(target_arch = "x86_64")]
+                log::error!(
+                    "the state of the vCPU that the processor refused: {}",
+                    architecture::describe_refused_entry(&self.file)
+                );
+                return Err(HypervisorError::EntryRefused { reason, processor });
             }
             VcpuExit::InternalError => return Ok(Next::InternalError),
             #[cfg(target_arch = "aarch64")]
