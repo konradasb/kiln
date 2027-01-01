@@ -29,7 +29,8 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `ForkingControl` | the same, for a VM that can fork | 89 |
 | `Gateway` | forwards remote API connections; no guest in the process | 35 |
 | `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 36 |
-| `FileServer` | serves a shared directory in a separate process | 62 |
+| `FileServer` | serves a shared directory in a separate process | 58 |
+| `ForkingFileServer` | the same, for a VM that can fork | 62 |
 | `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 73 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 33 |
@@ -132,7 +133,7 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
 [ring server](../kiln-block/README.md#the-ring-server), which answers with a restricted ring.
 `Confinement::apply_with_trapped_rings` returns the listener for these calls.
 
-**Nine special kinds** need more:
+**Ten special kinds** need more:
 
 - **`HotplugControl`.** The control thread of a VM with `lifecycle.hotplug` creates the devices that
   a client adds. It may therefore start threads, and it has the permissions of a worker, because a
@@ -151,10 +152,11 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   directory that the VM process has open.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
   shared directory, and it has no access to guest memory.
+- **`ForkingFileServer`.** The server of a forkable VM also forks itself for each child of the VM.
 - **`FileServerStarter`.** This process of a VM with `lifecycle.hotplug` forks a file server for
   each shared directory that a client adds. The file servers inherit its filter, and Landlock rules
-  would apply to them too, so it has the permissions of a file server, no Landlock rules, and
-  `CAP_SYS_CHROOT`. It has no access to guest memory, and serves only directories that a client has
+  would apply to them too, so it has the permissions of a forking file server, no Landlock rules,
+  and `CAP_SYS_CHROOT`. It has no access to guest memory, and serves only directories that a client has
   opened. It also calls `pidfd_open`, to count the file servers that run ([the
   starter](../kiln-file-server/README.md#directories-for-a-running-vm)).
 - **`TraceExporter`.** This process receives spans from the VM process and connects to a collector

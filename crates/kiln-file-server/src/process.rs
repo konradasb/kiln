@@ -9,6 +9,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
+use kiln_confinement::ThreadKind;
 use kiln_fork::SharedOpenFiles;
 use rustix::fs::Mode;
 use rustix::io::Errno;
@@ -57,7 +58,7 @@ pub(crate) fn start(
                 Origin::Starter(privileges) => privileges,
             };
             replace_input_and_output(&directory)?;
-            system::confine(&directory, access)?;
+            system::confine(&directory, access, kind_of(privileges.forks))?;
             let mut server = Server::new(directory, access, extended_attributes, privileges);
             server.serve(socket, fork_of(privileges.forks))
         };
@@ -100,6 +101,14 @@ pub(crate) fn start_starter(
     // also allocates memory and writes to the log, which is possible after the check above.
     unsafe { kiln_fork::fork(&kept, main) }?;
     Ok(())
+}
+
+/// Returns the kind of the only thread of a server.
+fn kind_of(forks: ServerForks) -> ThreadKind {
+    match forks {
+        ServerForks::Allowed => ThreadKind::ForkingFileServer,
+        ServerForks::Refused => ThreadKind::FileServer,
+    }
 }
 
 /// Returns the function that forks a server.

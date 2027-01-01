@@ -176,18 +176,15 @@ pub(super) const GATEWAY: &[c_long] = &[
     libc::SYS_shutdown,
 ];
 
-/// Additional system calls of a file server. It performs the file operations of a guest,
-/// communicates with its VM over a socket, and forks together with the VM.
+/// Additional system calls of a file server. It performs the file operations of a guest, and
+/// communicates with its VM over a socket.
 pub(super) const FILE_SERVER: &[c_long] = &[
-    libc::SYS_close_range,
     libc::SYS_fallocate,
     libc::SYS_fchmod,
     libc::SYS_fchownat,
     libc::SYS_fdatasync,
     libc::SYS_fgetxattr,
     libc::SYS_flistxattr,
-    #[cfg(target_arch = "x86_64")]
-    libc::SYS_fork,
     libc::SYS_fremovexattr,
     libc::SYS_fsetxattr,
     libc::SYS_fstat,
@@ -209,12 +206,20 @@ pub(super) const FILE_SERVER: &[c_long] = &[
     libc::SYS_renameat2,
     libc::SYS_sendmsg,
     libc::SYS_sendto,
-    libc::SYS_set_tid_address,
     libc::SYS_statx,
     libc::SYS_symlinkat,
     libc::SYS_syncfs,
     libc::SYS_unlinkat,
     libc::SYS_utimensat,
+];
+
+/// Additional system calls of a file server that forks together with its VM. The new process closes
+/// the files of the other one.
+pub(super) const FORKING_FILE_SERVER: &[c_long] = &[
+    libc::SYS_close_range,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_fork,
+    libc::SYS_set_tid_address,
 ];
 
 /// Additional system calls of a file server starter. It waits for requests, and for the exit of the

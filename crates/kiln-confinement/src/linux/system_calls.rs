@@ -20,8 +20,8 @@ use super::{HostSockets, NewRings};
 use crate::{ConfinementError, ThreadKind};
 use allowed::{
     CONTROL, DEVICE_CLIENT, EVERY_THREAD, FILE_SERVER, FILE_SERVER_STARTER, FORKED_MACHINE,
-    GATEWAY, IMAGE_CONVERTER, IMAGE_DOWNLOADER, LOADER, NEW_DEVICE, PAGER, PASSTHROUGH,
-    RING_SERVER, TRACE_EXPORTER, VCPU, WORKER,
+    FORKING_FILE_SERVER, GATEWAY, IMAGE_CONVERTER, IMAGE_DOWNLOADER, LOADER, NEW_DEVICE, PAGER,
+    PASSTHROUGH, RING_SERVER, TRACE_EXPORTER, VCPU, WORKER,
 };
 
 /// The flags of `clone` with which musl starts a thread. They permit only a thread of the same
@@ -121,7 +121,9 @@ fn of(kind: ThreadKind) -> Rules {
         ThreadKind::Pager => PAGER,
         ThreadKind::RingServer => RING_SERVER,
         ThreadKind::Gateway => GATEWAY,
-        ThreadKind::FileServer | ThreadKind::FileServerStarter => FILE_SERVER,
+        ThreadKind::FileServer | ThreadKind::ForkingFileServer | ThreadKind::FileServerStarter => {
+            FILE_SERVER
+        }
         ThreadKind::TraceExporter => TRACE_EXPORTER,
         ThreadKind::ImageConverter => IMAGE_CONVERTER,
         ThreadKind::ImageDownloader => IMAGE_DOWNLOADER,
@@ -187,7 +189,9 @@ fn of(kind: ThreadKind) -> Rules {
         // For the answers of file servers. With hotplug, also for those of the ring server.
         rules.insert(libc::SYS_socketpair, vec![connected_pair()]);
     }
-    if kind == ThreadKind::FileServer {
+    if kind == ThreadKind::ForkingFileServer {
+        let calls = FORKING_FILE_SERVER.iter().map(|call| (*call, Vec::new()));
+        allow_also(&mut rules, calls.collect());
         // For `fork`, but not for threads.
         let fork = one_of(Argument::First, &[libc::SIGCHLD.cast_unsigned()]);
         rules.insert(libc::SYS_clone, fork);
@@ -238,7 +242,7 @@ fn of_device_client() -> Rules {
 /// Returns the rules of a file server starter: those of the file servers that it forks, and those
 /// for their confinement.
 fn of_file_server_starter() -> Rules {
-    let mut rules = of(ThreadKind::FileServer);
+    let mut rules = of(ThreadKind::ForkingFileServer);
     let calls = FILE_SERVER_STARTER.iter().map(|call| (*call, Vec::new()));
     allow_also(&mut rules, calls.collect());
     let privileges = [libc::PR_SET_NO_NEW_PRIVS.cast_unsigned()];

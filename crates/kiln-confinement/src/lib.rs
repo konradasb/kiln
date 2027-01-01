@@ -61,8 +61,10 @@ pub enum ThreadKind {
     /// Forwards data between remote clients and a VM, in a process without a guest.
     Gateway,
     /// The only thread of a process that serves a shared directory. It opens, changes and removes
-    /// files. It can also fork, to serve the child of a forked VM.
+    /// files.
     FileServer,
+    /// A file server of a forkable VM. It can also fork, to serve the child of a forked VM.
+    ForkingFileServer,
     /// The only thread of a process that starts the file servers of the shared directories that are
     /// added to a running VM. It serves only directories that a client has opened. It has no path
     /// rules, because its file servers would inherit them, and could not extend them.

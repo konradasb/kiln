@@ -40,6 +40,12 @@ const KINDS: [(&str, ThreadKind); 13] = [
     ("downloader", ThreadKind::ImageDownloader),
 ];
 
+/// The file servers, by name. Unlike the other kinds, they open files.
+const FILE_SERVERS: [(&str, ThreadKind); 2] = [
+    ("file-server", ThreadKind::FileServer),
+    ("forking-file-server", ThreadKind::ForkingFileServer),
+];
+
 /// Runs an action in a confined thread of another process. Returns the exit status of the process.
 fn try_in_thread(kind: &str, action: &str) -> ExitStatus {
     let mut process = Command::new(env::current_exe().unwrap())
@@ -59,7 +65,8 @@ fn the_action_of_another_process() {
         return;
     };
     let (kind, action) = action.split_once(' ').unwrap();
-    let (_, kind) = KINDS.into_iter().find(|(name, _)| *name == kind).unwrap();
+    let mut kinds = KINDS.into_iter().chain(FILE_SERVERS);
+    let (_, kind) = kinds.find(|(name, _)| *name == kind).unwrap();
     let new: fn(ThreadKind) -> _ = match action {
         "use a permitted socket" => Confinement::with_host_sockets,
         "remove a permitted file" => |kind| {
@@ -78,6 +85,14 @@ fn the_action_of_another_process() {
         },
         "open a file" => || drop(File::open("/dev/null")),
         "start a program" => || drop(Command::new("/bin/true").status()),
+        "create a process" => || {
+            // SAFETY: the child calls only a function that is safe after a fork.
+            match unsafe { libc::fork() } {
+                // SAFETY: the call has no requirements.
+                0 => unsafe { libc::_exit(0) },
+                child => assert!(child > 0),
+            }
+        },
         "start a thread" => || drop(thread::Builder::new().spawn(|| {})),
         "make a ring" => || drop(IoUring::new(8)),
         "use the network" => || drop(TcpListener::bind("127.0.0.1:0")),
@@ -254,6 +269,19 @@ fn anything_else_ends_the_process() {
                 Some(libc::SIGSYS),
                 "{kind}: {action}: {status}"
             );
+        }
+    }
+}
+
+/// A VM that is not forkable could otherwise create processes through its file server.
+#[test]
+fn only_the_processes_of_a_forkable_vm_create_processes() {
+    for (kind, _) in KINDS.into_iter().chain(FILE_SERVERS) {
+        let status = try_in_thread(kind, "create a process");
+        if ["forking", "forking-file-server"].contains(&kind) {
+            assert!(status.success(), "{kind}: {status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
         }
     }
 }

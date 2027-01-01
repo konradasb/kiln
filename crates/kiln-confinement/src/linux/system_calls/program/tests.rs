@@ -7,7 +7,7 @@ use super::*;
 use crate::ThreadKind;
 
 /// All kinds of threads.
-const KINDS: [ThreadKind; 16] = [
+const KINDS: [ThreadKind; 17] = [
     ThreadKind::Vcpu,
     ThreadKind::PassthroughVcpu,
     ThreadKind::Worker,
@@ -20,6 +20,7 @@ const KINDS: [ThreadKind; 16] = [
     ThreadKind::RingServer,
     ThreadKind::Gateway,
     ThreadKind::FileServer,
+    ThreadKind::ForkingFileServer,
     ThreadKind::FileServerStarter,
     ThreadKind::TraceExporter,
     ThreadKind::ImageConverter,
@@ -196,6 +197,32 @@ fn only_the_trapped_call_is_passed_on() {
 }
 
 #[test]
+fn only_processes_of_forkable_vms_and_the_starter_fork() {
+    let flags = libc::SIGCHLD.cast_unsigned();
+    let calls = [
+        #[cfg(target_arch = "x86_64")]
+        libc::SYS_fork,
+        libc::SYS_clone,
+    ];
+    for kind in KINDS {
+        let program = compile(&of(kind), None).unwrap();
+        let forks = [
+            ThreadKind::ForkingControl,
+            ThreadKind::ForkingFileServer,
+            ThreadKind::FileServerStarter,
+        ];
+        for number in calls {
+            let call = Call {
+                architecture: ARCHITECTURE,
+                number: u32::try_from(number).unwrap(),
+                arguments: [flags, 0, 0, 0, 0, 0],
+            };
+            assert_eq!(run(&program, &call).0, forks.contains(&kind), "{kind:?}");
+        }
+    }
+}
+
+#[test]
 fn a_trace_exporter_creates_only_stream_sockets() {
     let program = compile(&of(ThreadKind::TraceExporter), None).unwrap();
     let flags = libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
@@ -223,7 +250,8 @@ fn a_trace_exporter_creates_only_stream_sockets() {
 #[test]
 fn a_file_server_starter_can_do_all_that_a_file_server_can() {
     let starter = of(ThreadKind::FileServerStarter);
-    for (call, conditions) in of(ThreadKind::FileServer) {
+    let servers = [ThreadKind::FileServer, ThreadKind::ForkingFileServer];
+    for (call, conditions) in servers.into_iter().flat_map(of) {
         let of_starter = starter.get(&call).unwrap();
         let is_included = of_starter.is_empty()
             || !conditions.is_empty()

@@ -56,13 +56,13 @@ pub(crate) fn confine_starter() -> io::Result<()> {
     Ok(())
 }
 
-/// Confines this process to the shared directory.
-pub(crate) fn confine(directory: &OwnedFd, access: Access) -> io::Result<()> {
+/// Confines this process to the shared directory. `kind` is that of its only thread.
+pub(crate) fn confine(directory: &OwnedFd, access: Access, kind: ThreadKind) -> io::Result<()> {
     let access = match access {
         Access::ReadOnly => FileAccess::ReadOnly,
         Access::ReadWrite => FileAccess::ReadWrite,
     };
-    let confinement = Confinement::new(ThreadKind::FileServer)?;
+    let confinement = Confinement::new(kind)?;
     confinement
         .allow_files(access, directory.as_fd())?
         .apply()?;
