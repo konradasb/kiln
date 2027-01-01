@@ -1527,6 +1527,7 @@ dependencies = [
  "kiln-error-codes",
  "kiln-file-copy",
  "kiln-lab-files",
+ "kiln-overlay",
  "kiln-snapshot",
  "kiln-spec",
  "kiln-tap",

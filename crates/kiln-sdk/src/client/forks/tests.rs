@@ -5,10 +5,13 @@ use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
+use std::path::Path;
+use std::process::Command;
 use std::{fs, io, thread};
 
 use kiln_api::{CreateVm, NewChild, NewNetwork, SnapshotFormats, Version, VmOrigin};
 use kiln_error_codes::ErrorCode;
+use kiln_overlay::{Layers, Overlay, WhenNew};
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec};
 use kiln_test_files::TestDirectory;
 use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files};
@@ -39,9 +42,10 @@ impl Directory {
         names
     }
 
-    /// Returns the request for a VM with an overlay in this directory, a temporary overlay, and a
-    /// disk without any.
+    /// Creates an overlay, and returns the request for a VM with this one, a temporary overlay, and
+    /// a disk without any.
     fn request(&self) -> CreateVm {
+        create_overlay(&self.path("o.2"));
         let mut request = request("/vmlinux").started();
         let VmOrigin::Spec(spec) = &mut request.origin else {
             unreachable!("it is a new VM");
@@ -71,15 +75,46 @@ impl Directory {
     }
 }
 
+/// Creates an overlay for a disk of one page, as the process of a VM does.
+fn create_overlay(path: &Path) {
+    let mut options = File::options();
+    let file = options.read(true).write(true).create_new(true).open(path);
+    let file = file.unwrap();
+    Overlay::open(&file, 8, Layers::none(8), WhenNew::Create).unwrap();
+}
+
+#[test]
+fn a_fork_creates_no_file_beside_one_that_is_no_overlay() {
+    let server = Served::start();
+    let directory = Directory::new();
+    let mut vm = server.client.create(&directory.request()).unwrap();
+    fs::write(directory.path("text"), "[Unit]\n".repeat(1000)).unwrap();
+    let made = Command::new("mkfifo").arg(directory.path("pipe")).status();
+    assert!(made.unwrap().success());
+    let files = directory.names();
+    for path in ["text", "pipe", "missing", "."].map(|name| directory.path(name)) {
+        vm.spec.disks[0].overlay = Some(path.clone());
+        let api = socket();
+        let listener = UnixListener::bind(&api).unwrap();
+        let vm = vm.clone();
+        let answering = thread::spawn(move || serve_without_forks(&listener, [&vm]));
+        let child = vec![directory.child("a")];
+        let error = Client::new(&api).fork("web", child, &ForkOptions::default());
+        let code = error.unwrap_err().code();
+        assert_eq!(code, Some(ErrorCode::OverlayNotUsable), "{path:?}");
+        answering.join().unwrap();
+        fs::remove_file(api).unwrap();
+        assert_eq!(directory.names(), files);
+    }
+}
+
 #[test]
 fn a_fork_creates_the_files_of_its_children() {
     let served = Served::start();
     let client = &served.client;
     let directory = Directory::new();
     client.create(&directory.request()).unwrap();
-    for (name, content) in [("o.1", "of another VM"), ("o.2", "of the parent")] {
-        fs::write(directory.path(name), content).unwrap();
-    }
+    fs::write(directory.path("o.1"), "of another VM").unwrap();
     let network = NewNetwork {
         device: File::open("/dev/null").unwrap().into(),
         other_queues: Vec::new(),
@@ -158,14 +193,17 @@ fn a_failed_fork_leaves_no_files() {
 
     let error = fork(Child::new("a", "/nowhere/a.s")).unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::ApiSocketNotMade));
-    assert!(directory.names().is_empty(), "{:?}", directory.names());
+    assert_eq!(directory.names(), ["o.2"]);
 }
 
-/// Responds to each `GET` request with `document`, and closes the connection of a fork without a
-/// response.
-fn serve_without_forks(listener: &UnixListener, document: &impl Serialize, requests: usize) {
-    let document = serde_json::to_string(document).unwrap();
-    for _ in 0..requests {
+/// Receives a request for each document. Responds to a `GET` request with the document, and closes
+/// the connection of a fork without a response.
+fn serve_without_forks<'document, Document: Serialize + 'document>(
+    listener: &UnixListener,
+    documents: impl IntoIterator<Item = &'document Document>,
+) {
+    for document in documents {
+        let document = serde_json::to_string(document).unwrap();
         let (mut stream, _) = listener.accept().unwrap();
         let mut bytes = [0; 4096];
         // This closes the received files.
@@ -185,16 +223,20 @@ fn serve_without_forks(listener: &UnixListener, document: &impl Serialize, reque
 fn a_fork_without_a_response_keeps_the_overlays_of_the_parent() {
     let served = Served::start();
     let directory = Directory::new();
-    let mut vm = served.client.create(&directory.request()).unwrap();
-    // The first fork of this overlay assigns the number 1 to the new overlay of the parent.
-    vm.spec.disks[0].overlay = Some(directory.path("o.1"));
-    for (requests, kept) in [(3, vec!["o.1"]), (2, vec![])] {
+    let before = served.client.create(&directory.request()).unwrap();
+    // The first fork assigns the number 1 to the new overlay of the parent.
+    let mut after = before.clone();
+    after.spec.disks[0].overlay = Some(directory.path("o.1"));
+    for (documents, kept) in [
+        (vec![&before, &before, &after], vec!["o.1", "o.2"]),
+        (vec![&before; 2], vec!["o.2"]),
+    ] {
         let path = socket();
         let listener = UnixListener::bind(&path).unwrap();
-        let vm = vm.clone();
+        let documents: Vec<_> = documents.into_iter().cloned().collect();
         // The last request asks for the overlays of the parent. In the second round it gets no
         // response, and the overlay is empty.
-        let answering = thread::spawn(move || serve_without_forks(&listener, &vm, requests));
+        let answering = thread::spawn(move || serve_without_forks(&listener, &documents));
         let child = vec![directory.child("a")];
         let client = Client::new(&path);
         let error = client.fork("web", child, &ForkOptions::default());
@@ -202,9 +244,7 @@ fn a_fork_without_a_response_keeps_the_overlays_of_the_parent() {
         answering.join().unwrap();
         fs::remove_file(path).unwrap();
         assert_eq!(directory.names(), kept);
-        for name in kept {
-            fs::remove_file(directory.path(name)).unwrap();
-        }
+        let _ = fs::remove_file(directory.path("o.1"));
     }
 }
 
@@ -219,7 +259,7 @@ fn a_fork_without_a_response_leaves_the_new_vm_at_a_socket_alone() {
     let listener = UnixListener::bind(&path).unwrap();
     let sockets = ["a.s", "a.v"].map(|name| directory.path(name));
     let answering = thread::spawn(move || {
-        serve_without_forks(&listener, &vm, 1);
+        serve_without_forks(&listener, [&vm]);
         let (stream, _) = listener.accept().unwrap();
         receive_with_files(&stream, &mut [0; 4096], &mut Vec::new()).unwrap();
         let replaced = sockets.map(|socket| {
@@ -227,7 +267,7 @@ fn a_fork_without_a_response_leaves_the_new_vm_at_a_socket_alone() {
             UnixListener::bind(socket).unwrap()
         });
         drop(stream);
-        serve_without_forks(&listener, &vm, 1);
+        serve_without_forks(&listener, [&vm]);
         replaced
     });
     let child = vec![directory.child("a")];
@@ -242,7 +282,7 @@ fn a_fork_without_a_response_leaves_the_new_vm_at_a_socket_alone() {
         }
     }
     fs::remove_file(path).unwrap();
-    assert_eq!(directory.names(), ["a.s", "a.v"]);
+    assert_eq!(directory.names(), ["a.s", "a.v", "o.2"]);
 }
 
 /// Another client has forked the parent between the lost response and the question for overlays.
@@ -256,13 +296,13 @@ fn a_fork_without_a_response_keeps_the_layers_of_the_parent() {
     disk.overlay = Some(directory.path("o.2"));
     let path = socket();
     let listener = UnixListener::bind(&path).unwrap();
-    let answering = thread::spawn(move || serve_without_forks(&listener, &vm, 3));
+    let answering = thread::spawn(move || serve_without_forks(&listener, [&vm; 3]));
     let child = vec![directory.child("a")];
     let error = Client::new(&path).fork("web", child, &ForkOptions::default());
     assert!(matches!(error, Err(Error::Interrupted(_))), "{error:?}");
     answering.join().unwrap();
     fs::remove_file(path).unwrap();
-    assert_eq!(directory.names(), ["o.1"]);
+    assert_eq!(directory.names(), ["o.1", "o.2"]);
 }
 
 #[test]
@@ -274,7 +314,7 @@ fn a_fork_by_a_busy_parent_keeps_the_empty_overlays() {
     let listener = UnixListener::bind(&path).unwrap();
     let (cancellation, trigger) = io::pipe().unwrap();
     let answering = thread::spawn(move || {
-        serve_without_forks(&listener, &vm, 1);
+        serve_without_forks(&listener, [&vm]);
         // The parent accepts the request for the fork, which the client then cancels, and that for
         // its overlays, but responds to neither.
         let mut trigger = Some(trigger);
@@ -296,7 +336,7 @@ fn a_fork_by_a_busy_parent_keeps_the_empty_overlays() {
     answering.join().unwrap();
     fs::remove_file(path).unwrap();
     // The parent may continue with this overlay.
-    assert_eq!(directory.names(), ["o.1"]);
+    assert_eq!(directory.names(), ["o.1", "o.2"]);
 }
 
 #[test]
@@ -311,7 +351,7 @@ fn an_old_process_gets_no_files_of_vhost_net() {
         let mut version = Version::new("1.0.1", &[], SnapshotFormats::default());
         api.clone_into(&mut version.api);
         // The server answers only one request, that for the version.
-        let answering = thread::spawn(move || serve_without_forks(&listener, &version, 1));
+        let answering = thread::spawn(move || serve_without_forks(&listener, [&version]));
         let client = Client::new(&path);
         for (vhost, expected) in [(false, false), (true, accepts)] {
             let parent = VmSpec {
@@ -337,7 +377,7 @@ fn a_fork_asks_for_the_version_if_a_card_has_vhost() {
     }];
     let path = socket();
     let listener = UnixListener::bind(&path).unwrap();
-    let answering = thread::spawn(move || serve_without_forks(&listener, &vm, 2));
+    let answering = thread::spawn(move || serve_without_forks(&listener, [&vm; 2]));
     let children = vec![directory.child("a")];
     let error = Client::new(&path).fork("web", children, &ForkOptions::default());
     // The answer to the second request is a VM instead of a version.

@@ -20,6 +20,7 @@ kiln-direct-io.workspace = true
 kiln-error-codes.workspace = true
 kiln-spec.workspace = true
 kiln-file-copy.workspace = true
+kiln-overlay.workspace = true
 kiln-core-file.workspace = true
 kiln-snapshot.workspace = true
 kiln-tls = { workspace = true, optional = true }

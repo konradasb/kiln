@@ -1,14 +1,18 @@
 //! The files that a fork creates for one VM, and their removal if the VM does not use them.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::ErrorKind;
+use std::fmt::Display;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf, absolute};
 
 use kiln_api::{NewChild, NewNetwork, NewOverlay, NewVsock};
+use kiln_overlay::Layers;
 use kiln_spec::{DiskSpec, VmSpec, descriptor_in};
 use kiln_unix_socket::ListenError;
+use rustix::fs::OFlags;
 
 use crate::created_socket::CreatedSocket;
 use crate::fork_files::{OverlayNames, create_overlay_for, listen, open_tap, open_vhost_of_child};
@@ -122,7 +126,13 @@ impl CreatedFiles {
                 (None, Some(directory), _) => {
                     create_overlay_for(disk, &OverlayLocation::Temporary(directory.clone()))?
                 }
-                (None, None, Some(path)) => names.create_beside_for(disk, path)?,
+                (None, None, Some(path)) => {
+                    check_overlay(path).map_err(|source| Error::Overlay {
+                        path: path.clone(),
+                        source,
+                    })?;
+                    names.create_beside_for(disk, path)?
+                }
                 (None, None, None) => {
                     return Err(Error::InvalidRequest(format!(
                         "the overlay of the disk `{id}` was passed as a file descriptor, so the \
@@ -159,6 +169,26 @@ impl CreatedFiles {
         self.overlays.clear();
         self.sockets.clear();
     }
+}
+
+/// Checks that a file is an overlay of Kiln. The path comes from the process of the VM, and decides
+/// where this program creates a file to which that process can write.
+fn check_overlay(path: &Path) -> io::Result<()> {
+    let refused = |problem: &dyn Display| {
+        let hint = "specify the location of the new overlay";
+        io::Error::new(ErrorKind::InvalidInput, format!("{problem}; {hint}"))
+    };
+    // Opening another kind of file can block or have an effect on a device.
+    if !fs::metadata(path)?.is_file() {
+        return Err(refused(&"it is not a regular file"));
+    }
+    let non_blocking = OFlags::NONBLOCK.bits().cast_signed();
+    let file = File::options()
+        .read(true)
+        .custom_flags(non_blocking)
+        .open(path)?;
+    let header = Layers::metadata_size(&file);
+    header.map(drop).map_err(|error| refused(&error))
 }
 
 impl Drop for CreatedFiles {

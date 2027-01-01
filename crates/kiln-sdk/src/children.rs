@@ -29,9 +29,9 @@ pub struct Child {
     /// The overlays of the child, keyed by disk ID.
     ///
     /// By default an overlay has the same kind as that of the parent: a temporary one in the same
-    /// directory, or a file beside the old one, such as `web.overlay.1`. The process of the parent
-    /// reports the location of the old one. If you do not trust its guest, specify the locations
-    /// yourself.
+    /// directory, or a file beside the old one, such as `web.overlay.1`. This program must be able
+    /// to read the old one, and checks that the file is an overlay, because the process of the
+    /// parent reports the location. If you do not trust its guest, specify the locations yourself.
     pub disks: BTreeMap<String, OverlayLocation>,
     /// The metadata document of the child. The default is that of the parent.
     pub metadata: Option<Metadata>,
