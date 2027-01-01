@@ -27,5 +27,6 @@ and the stream until the connection closes.
 
 - After status 200, a failure can only be reported by a stream without its `end` record. The reason
   is in the log of the VM process.
-- A client that stays connected but does not read keeps the VM paused. A resume request does not end
-  the snapshot, but closing the connection or stopping the VM does.
+- A client that stays connected but does not read keeps the VM paused for up to 5 minutes
+  ([0282](0282-time-limit-for-readers-of-streams.md)). A resume request does not end the snapshot,
+  but closing the connection or stopping the VM does.

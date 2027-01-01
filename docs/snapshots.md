@@ -301,8 +301,8 @@ $ zstd -dc web.zst | kiln snapshot restore -
 ```
 
 - **The VM is paused until the output has accepted the whole stream**, including the disks, so a
-  slow reader extends the pause. The end of the command does not mean that the reader has stored the
-  snapshot.
+  slow reader extends the pause. If the reader accepts no data for 5 minutes, the snapshot fails and
+  the VM resumes. The end of the command does not mean that the reader has stored the snapshot.
 - **A stream that is cut off or damaged is refused**, with `KILN-E0506`.
 - **A restore directly from a stream** reads all memory before the VM exists. It requires a full
   snapshot in which each disk has a `temporary_overlay`, or it fails with `KILN-E0515`.

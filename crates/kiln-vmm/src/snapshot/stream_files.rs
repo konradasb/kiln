@@ -2,13 +2,15 @@
 //!
 //! The client chooses the open file, which may be in blocking or non-blocking mode. A blocking
 //! write to a pipe without a reader would never return, and the VM could never resume. The output
-//! is therefore in non-blocking mode during the write, and Kiln waits with `poll`.
+//! is therefore in non-blocking mode during the write, and Kiln waits with `poll`. The VM is paused
+//! during this time, so the wait is limited.
 
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::iter;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, fcntl_getfl, open};
@@ -23,7 +25,12 @@ const CHECK_INTERVAL: Timespec = Timespec {
     tv_nsec: 50_000_000,
 };
 
-/// An output that fails after the cancellation of the snapshot.
+/// The time after which the write fails if the output accepts no data. The reader can be a program
+/// that waits for a person, for example for a passphrase.
+const STALL_TIMEOUT: Duration = Duration::from_mins(5);
+
+/// An output that fails after the cancellation of the snapshot, or if it accepts no data for
+/// [`STALL_TIMEOUT`].
 pub(super) struct StreamOutput<'job, F> {
     /// The open file.
     file: &'job File,
@@ -31,6 +38,8 @@ pub(super) struct StreamOutput<'job, F> {
     was_blocking: bool,
     /// Returns whether the snapshot is still wanted.
     is_wanted: F,
+    /// The time after which the write fails if the output accepts no data.
+    stall_timeout: Duration,
 }
 
 impl<'job, F: Fn() -> bool> StreamOutput<'job, F> {
@@ -45,14 +54,21 @@ impl<'job, F: Fn() -> bool> StreamOutput<'job, F> {
             file,
             was_blocking,
             is_wanted,
+            stall_timeout: STALL_TIMEOUT,
         })
     }
 
     /// Waits until the file accepts more data.
     fn wait(&self) -> io::Result<()> {
+        let begin = Instant::now();
         loop {
             if !(self.is_wanted)() {
                 return Err(io::Error::other("the snapshot was cancelled"));
+            }
+            if begin.elapsed() >= self.stall_timeout {
+                let seconds = self.stall_timeout.as_secs();
+                let message = format!("the reader has accepted no data for {seconds} s");
+                return Err(io::Error::new(io::ErrorKind::TimedOut, message));
             }
             let mut files = [PollFd::new(self.file, PollFlags::OUT)];
             match poll(&mut files, Some(&CHECK_INTERVAL)) {
@@ -139,7 +155,6 @@ impl Read for StreamInput {
 mod tests {
     use std::io::pipe;
     use std::thread;
-    use std::time::Duration;
 
     use super::*;
 
@@ -153,6 +168,34 @@ mod tests {
         assert!(fcntl_getfl(&file).unwrap().contains(OFlags::NONBLOCK));
         drop(output);
         assert!(!fcntl_getfl(&file).unwrap().contains(OFlags::NONBLOCK));
+    }
+
+    #[test]
+    fn a_reader_that_accepts_nothing_ends_the_write() {
+        let (mut reader, writer) = pipe().unwrap();
+        let file = File::from(OwnedFd::from(writer));
+        // The caller would wait forever without the time limit.
+        let begin = Instant::now();
+        let is_in_time = || begin.elapsed() < Duration::from_secs(20);
+        let mut output = StreamOutput::new(&file, is_in_time).unwrap();
+        output.stall_timeout = Duration::from_millis(10);
+        let error = output.write_all(&vec![1; 4 << 20]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+
+        // The time applies to each wait, and not to the whole stream.
+        output.stall_timeout = Duration::from_millis(400);
+        let begin = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut piece = vec![0; 1 << 20];
+                for _ in 0..5 {
+                    thread::sleep(Duration::from_millis(100));
+                    reader.read_exact(&mut piece).unwrap();
+                }
+            });
+            output.write_all(&vec![1; 5 << 20]).unwrap();
+        });
+        assert!(begin.elapsed() > output.stall_timeout);
     }
 
     #[test]

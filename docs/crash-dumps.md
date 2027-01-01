@@ -30,7 +30,8 @@ tested with the kernel 6.12 of Debian 13 in the guest.
   the dump.
 
 With `-` as the file, the command writes the dump to standard output, without the unused memory. The
-VM is then paused until the reader has consumed the dump:
+VM is then paused until the reader has consumed the dump. If the reader accepts no data for 5
+minutes, the command fails and the VM resumes:
 
 ```bash
 kiln dump web - | zstd > web.core.zst

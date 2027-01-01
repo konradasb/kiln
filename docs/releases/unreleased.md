@@ -1219,3 +1219,6 @@ the release page on GitHub shows this text.
   access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#limits).
 - Programs on the host that connect to the vsock socket of a VM and send no request no longer block
   further connections. At the limit of 1024 connections, a new one replaces the oldest of them.
+- A snapshot or crash dump to a stream fails if the reader accepts no data for 5 minutes, and the VM
+  resumes. Before, a suspended or stopped reader kept the VM paused without a limit. See
+  [streams](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#streams).
