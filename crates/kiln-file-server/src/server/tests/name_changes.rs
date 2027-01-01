@@ -236,8 +236,8 @@ fn removed_files_have_a_limit_of_references() {
     assert_eq!(first.unwrap_err(), Errno::STALE);
 }
 
-/// The host can use the inode number of a removed file again. Here, a hard link that the server does
-/// not know stands for the new file, because it has the same inode number on every file system.
+/// The host can use the inode number of a removed file again. Here, a hard link that the server
+/// does not know stands for the new file, because it has the same number on every file system.
 #[test]
 fn a_lost_file_does_not_become_another_one_with_its_inode_number() {
     let mut share = share_with_few_references();
