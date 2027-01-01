@@ -122,6 +122,14 @@ pub enum MachineError {
     /// The boot files cannot be loaded.
     #[error(transparent)]
     Boot(#[from] BootError),
+    /// The kernel or the firmware cannot be read, or is not supported.
+    #[error("{}: {source}", path.display())]
+    FirstProgram {
+        /// The path of the file.
+        path: PathBuf,
+        /// The cause.
+        source: BootError,
+    },
     /// The ACPI tables cannot be created.
     #[error(transparent)]
     Acpi(#[from] AcpiError),

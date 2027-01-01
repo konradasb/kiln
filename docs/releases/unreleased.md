@@ -1270,3 +1270,5 @@ the release page on GitHub shows this text.
 - Errors in a spec file name the file, and a syntax error in TOML is one readable line, such as
   `vm.toml: invalid syntax: key with no value, expected '=' at line 2 column 6`. If a field such as
   `name` follows a table header, the error says that it belongs before the first one.
+- Errors of a kernel, firmware or initramfs name the file, also if the file is a directory or has an
+  unsupported format. Previously, an initramfs that was a directory stopped the VM after its start.

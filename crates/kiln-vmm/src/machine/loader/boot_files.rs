@@ -2,9 +2,11 @@
 
 use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use kiln_boot::{BootPlan, BootSources, EmbeddedParts, GuestImages, PreparedGuest, WithheldImages};
+use kiln_boot::{
+    BootError, BootPlan, BootSources, EmbeddedParts, GuestImages, PreparedGuest, WithheldImages,
+};
 use kiln_hypervisor::Hypervisor;
 use kiln_memory::GuestMemory;
 use kiln_spec::{BootSpec, EmbeddedBoot, VmSpec};
@@ -20,6 +22,8 @@ use crate::regular_files::open_with_positions;
 pub(in crate::machine) struct BootFiles {
     /// The program that the first vCPU starts.
     first_program: FirstProgram,
+    /// The path of this program in the spec, for errors.
+    path: PathBuf,
     /// The initramfs of the spec. The kernel file can contain another one.
     initramfs: Option<File>,
     /// The kernel command line.
@@ -43,17 +47,23 @@ enum FirstProgram {
 impl FirstProgram {
     /// Opens the kernel or the firmware of a spec.
     fn open(spec: &BootSpec, passed: &PassedFiles) -> Result<Self, MachineError> {
-        if let Some(firmware) = &spec.firmware {
-            return open(firmware, passed).map(Self::Firmware);
-        }
-        // A valid spec without firmware contains a kernel.
-        let kernel = spec.kernel.as_deref().unwrap_or(Path::new(""));
-        open(kernel, passed).map(Self::Kernel)
+        let file = open(Self::path(spec), passed)?;
+        Ok(match spec.firmware {
+            Some(_) => Self::Firmware(file),
+            None => Self::Kernel(file),
+        })
+    }
+
+    /// Returns the path of the kernel or the firmware of a spec.
+    fn path(spec: &BootSpec) -> &Path {
+        let path = spec.firmware.as_deref().or(spec.kernel.as_deref());
+        // A valid spec contains one of them.
+        path.unwrap_or(Path::new(""))
     }
 
     /// Returns the kernel command line. A unified kernel image can contain a part of it. Firmware
     /// ignores the result.
-    fn arguments(&self, spec: &VmSpec) -> Result<String, MachineError> {
+    fn arguments(&self, spec: &VmSpec) -> Result<String, BootError> {
         let Self::Kernel(kernel) = self else {
             return Ok(spec.kernel_arguments());
         };
@@ -152,10 +162,13 @@ impl BootFiles {
         large_bars: Option<LargeBarWindow>,
         hypervisor: &dyn Hypervisor,
     ) -> Result<Self, MachineError> {
+        let path = FirstProgram::path(&spec.boot);
+        let arguments = first_program.arguments(spec);
         Ok(Self {
             initramfs,
-            arguments: first_program.arguments(spec)?,
+            arguments: arguments.map_err(|error| with_path(error, path))?,
             first_program,
+            path: path.to_owned(),
             firmware: Firmware::new(spec, large_bars.map(LargeBarWindow::addresses), hypervisor),
             vcpu_count: spec.cpu.count,
             allocation: Allocation::of(spec),
@@ -167,7 +180,8 @@ impl BootFiles {
         let kernel = match &self.first_program {
             FirstProgram::Kernel(kernel) => kernel,
             FirstProgram::Firmware(firmware) => {
-                return Ok(kiln_boot::plan_firmware(memory, firmware)?);
+                let plan = kiln_boot::plan_firmware(memory, firmware);
+                return plan.map_err(|error| with_path(error, &self.path));
             }
         };
         let sources = BootSources {
@@ -175,7 +189,7 @@ impl BootFiles {
             initramfs: self.initramfs.as_ref(),
             arguments: &self.arguments,
         };
-        Ok(kiln_boot::plan(memory, &sources)?)
+        kiln_boot::plan(memory, &sources).map_err(|error| with_path(error, &self.path))
     }
 
     /// Returns the number of vCPUs in the spec of these files. The number can change later.
@@ -227,6 +241,22 @@ pub(super) fn withhold<'file>(
     Ok(None)
 }
 
+/// Adds the path of the kernel or the firmware to an error that this file causes.
+fn with_path(error: BootError, path: &Path) -> MachineError {
+    match error {
+        BootError::ReadKernel { .. }
+        | BootError::UnknownFormat
+        | BootError::UnknownFirmwareFormat
+        | BootError::InvalidKernel { .. }
+        | BootError::UnsupportedKernel { .. }
+        | BootError::UnsupportedCompression { .. } => MachineError::FirstProgram {
+            path: path.to_owned(),
+            source: error,
+        },
+        _ => MachineError::Boot(error),
+    }
+}
+
 /// Opens the kernel, the firmware or the initramfs.
 fn open(path: &Path, passed: &PassedFiles) -> Result<File, MachineError> {
     let file = passed.duplicate(path).and_then(|file| match file {
@@ -237,4 +267,41 @@ fn open(path: &Path, passed: &PassedFiles) -> Result<File, MachineError> {
         path: path.to_owned(),
         source,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn errors_of_the_kernel_contain_its_path() {
+        let directory = TestDirectory::new("kernel-errors");
+        let path = directory.join("vmlinux");
+        fs::write(&path, [0; 4096]).unwrap();
+        let spec = BootSpec {
+            kernel: Some(path.clone()),
+            ..BootSpec::default()
+        };
+        assert_eq!(FirstProgram::path(&spec), path);
+        let error = with_path(BootError::UnknownFormat, &path);
+        let expected = format!("{}: {}", path.display(), BootError::UnknownFormat);
+        assert_eq!(error.to_string(), expected);
+        // The path of the kernel does not explain an error of the arguments.
+        let error = with_path(BootError::ZeroInArguments, &path);
+        assert_eq!(error.to_string(), BootError::ZeroInArguments.to_string());
+
+        let kernel = directory.join("");
+        let spec = BootSpec {
+            kernel: Some(kernel.clone()),
+            ..BootSpec::default()
+        };
+        let error = FirstProgram::open(&spec, &PassedFiles::default());
+        let error = error.err().unwrap().to_string();
+        let expected = format!("cannot open {}: ", kernel.display());
+        assert!(error.starts_with(&expected), "{error}");
+    }
 }

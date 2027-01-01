@@ -35,14 +35,19 @@ pub(crate) fn open_regular(path: &Path, page_cache: PageCache) -> io::Result<Fil
 ///
 /// # Errors
 ///
-/// Fails if the file cannot be opened, or is a FIFO.
+/// Fails if the file cannot be opened, or is a FIFO or a directory.
 pub(crate) fn open_with_positions(path: &Path) -> io::Result<File> {
     let file = open(path, FLAGS, Mode::empty())?;
-    if file_type(&file)? == FileType::Fifo {
-        return Err(io::Error::new(
-            ErrorKind::InvalidInput,
-            "the file is a FIFO",
-        ));
+    match file_type(&file)? {
+        FileType::Fifo => {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "the file is a FIFO",
+            ));
+        }
+        // Otherwise only the first read would fail, where the path is unknown.
+        FileType::Directory => return Err(Errno::ISDIR.into()),
+        _ => {}
     }
     fcntl_setfl(&file, OFlags::empty())?;
     Ok(File::from(file))
@@ -159,6 +164,13 @@ mod tests {
         let mut read = String::new();
         reader.read_to_string(&mut read).unwrap();
         assert_eq!(read, "output");
+    }
+
+    #[test]
+    fn a_directory_is_not_a_file_with_positions() {
+        let directory = TestDirectory::new("directory");
+        let error = open_with_positions(&directory.join("")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::IsADirectory);
     }
 
     #[test]

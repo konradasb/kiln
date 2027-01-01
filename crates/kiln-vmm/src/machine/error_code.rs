@@ -74,7 +74,7 @@ impl MachineError {
             }
             Self::Memory(MemoryError::Lost { cause }) if is_of_image(cause) => ErrorCode::ImageLost,
             Self::Memory(MemoryError::Lost { .. }) => ErrorCode::SnapshotNotRead,
-            Self::Boot(error) => of_boot(error),
+            Self::Boot(error) | Self::FirstProgram { source: error, .. } => of_boot(error),
             Self::Acpi(_) => ErrorCode::GuestMemoryTooSmall,
             #[cfg(target_arch = "aarch64")]
             Self::Efi(_) => ErrorCode::GuestMemoryTooSmall,
