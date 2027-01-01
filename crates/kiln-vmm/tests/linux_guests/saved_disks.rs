@@ -252,6 +252,36 @@ fn a_restored_disk_can_have_a_persistent_overlay() {
     assert_eq!(content(&at("other")), "changed");
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn a_damaged_layer_of_a_snapshot_is_named() {
+    let base = empty_disk("damaged-layer-base");
+    let directory = Directory::new("damaged-layer");
+    let socket = directory.0.join("socket");
+    let mut vm = start(temporary(base.path(), &directory.0, &socket));
+    change(&socket, "earlier");
+    let (full, id, _) = save(&mut vm, "damaged-layer-full", None);
+    change(&socket, "goes_on");
+    let (newest, ..) = save(&mut vm, "damaged-layer-newest", Some(id));
+    vm.kill();
+    drop(vm);
+    for damaged in [&full, &newest] {
+        let complete = fs::read(damaged.disk()).unwrap();
+        fs::write(damaged.disk(), &complete[..complete.len() / 2]).unwrap();
+        let error = restore(&newest, &[&full], json!({})).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::OverlayNotUsable, "{error}");
+        let path = damaged.disk();
+        assert!(
+            error.to_string().contains(path.to_str().unwrap()),
+            "{error}"
+        );
+        fs::write(path, complete).unwrap();
+    }
+    let _ = fs::remove_file(&socket);
+    let _vm = restore(&newest, &[&full], json!({})).unwrap();
+    assert_eq!(content(&socket), "goes_on");
+}
+
 /// Returns the number of dirty pages of a file in the page cache.
 fn unwritten_pages(path: &Path) -> u64 {
     let mut fincore = Command::new("fincore");
