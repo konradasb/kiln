@@ -71,7 +71,8 @@ pub(crate) fn make(
     let name_server = host_name_server();
     if name_server.is_none() {
         log::warn!(
-            "the guest has no name server: the host uses only one on its loopback interface"
+            "the guest has no name server: the host has no IPv4 name server outside its loopback \
+             interface"
         );
     }
     PacketRules::open()
