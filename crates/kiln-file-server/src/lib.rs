@@ -26,6 +26,7 @@ mod process;
 mod saved;
 mod server;
 mod starter;
+mod vm_socket;
 
 #[cfg(target_os = "linux")]
 use linux as system;

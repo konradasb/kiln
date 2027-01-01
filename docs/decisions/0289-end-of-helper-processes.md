@@ -14,8 +14,9 @@ files.
 - **The ring server uses its seccomp listener.** All forks of a VM inherit the filter of its control
   thread. The kernel reports `POLLHUP` on the listener when no thread has the filter any more. The
   VMs can neither release the filter earlier nor replace the listener.
-- **The starter uses a pidfd of the ring server.** The VM process creates it before the guest runs.
-  Every VM with a starter also has a ring server.
+- **The starter of a forkable VM uses a pidfd of the ring server.** The VM process creates it before
+  the guest runs. Without forks, a pidfd of the VM process itself is sufficient
+  ([0293](0293-end-of-file-servers.md)).
 - **The ring server also receives the listener on a host that forbids `io_uring`.** The VM processes
   then request no rings, but the server still needs to know when they have ended.
 
@@ -35,5 +36,6 @@ Closed connections still end both processes. This is usually the first event.
 
 - A process can have only one filter with a listener. In a container that already has one, both
   processes rely on the connections.
-- If the ring server fails, the starter ends too, and no directory can be added to the VMs any more.
+- If the ring server of a forkable VM fails, the starter ends too, and no directory can be added to
+  the VMs any more.
 - macOS has no listener, so the starter relies on the connections.

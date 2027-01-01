@@ -7,7 +7,7 @@
 //! that is added to a running machine is a fork of another process, the starter.
 
 use std::io::{self, ErrorKind};
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
@@ -32,7 +32,8 @@ const MAX_NODES_SIZE: ByteSize = ByteSize::from_mib(128);
 const MAX_NODES_SIZE_OF_ONE: ByteSize = ByteSize::from_mib(64);
 
 /// Starts a file server for each shared directory, in the order of the spec. The servers are ready
-/// only after [`restore_files`].
+/// only after [`restore_files`]. `end_of_vms` becomes readable when the processes of this VM and of
+/// all its forks have ended.
 ///
 /// # Errors
 ///
@@ -40,13 +41,15 @@ const MAX_NODES_SIZE_OF_ONE: ByteSize = ByteSize::from_mib(64);
 pub(super) fn start_servers(
     spec: &VmSpec,
     passed: &PassedFiles,
+    end_of_vms: Option<BorrowedFd<'_>>,
 ) -> Result<Vec<Connection>, MachineError> {
+    let forks = forks_of_servers(spec);
     let servers = spec.shares.iter().map(|share| {
         let directory = open_directory(share, passed);
         let (access, attributes) = permissions(share);
         directory
             .and_then(|directory| {
-                Connection::start_server(&directory, access, attributes, forks_of_servers(spec))
+                Connection::start_server(&directory, access, attributes, forks, end_of_vms)
             })
             .map_err(|source| error_of(share, source))
     });

@@ -24,7 +24,7 @@
 //!
 //! The end of the connections alone is not a reliable sign for the end of the VMs: the far end of
 //! a connection can itself be in a message to the starter. The starter therefore also exits when
-//! [another file](ServerStarter::start) reports the end of the VMs.
+//! [another file](ServerStarter::start) reports the end of the VMs. Its file servers do the same.
 //!
 //! A forked VM cannot use up the resources of the starter. Each connection is an open file, and so
 //! is the descriptor that reports the end of each file server that the starter has forked. The VM
@@ -34,6 +34,7 @@
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::rc::Rc;
 use std::time::Duration;
 
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage, end_of};
@@ -279,7 +280,7 @@ struct Starter<S> {
     /// The connections to the VMs.
     clients: Vec<Client>,
     /// Becomes readable when all VMs have ended, if the host can report this.
-    end_of_vms: Option<OwnedFd>,
+    end_of_vms: Option<Rc<OwnedFd>>,
     /// The file servers that have not exited.
     servers: Vec<RunningServer>,
     /// The open files that the VMs share. Each connection is one, and so is each file server, so
@@ -302,7 +303,10 @@ pub(crate) fn serve(
     privileges: Privileges,
     open_files: SharedOpenFiles,
 ) -> io::Result<()> {
-    let start = |request: &Request| start_server(request, barrier, privileges);
+    let end_of_vms = end_of_vms.map(Rc::new);
+    let end = end_of_vms.clone();
+    let end = end.as_deref().map(AsFd::as_fd);
+    let start = |request: &Request| start_server(request, end, barrier, privileges);
     let mut starter = Starter::new(socket, end_of_vms, open_files, start);
     while !starter.clients.is_empty() {
         starter.serve_once()?;
@@ -314,6 +318,7 @@ pub(crate) fn serve(
 /// exited already.
 fn start_server(
     request: &Request,
+    end_of_vms: Option<BorrowedFd<'_>>,
     barrier: Barrier,
     privileges: Privileges,
 ) -> io::Result<Option<OwnedFd>> {
@@ -324,6 +329,7 @@ fn start_server(
         request.access,
         request.extended_attributes,
         &request.socket,
+        end_of_vms,
         Origin::Starter(privileges),
     )?;
     match end_of(process) {
@@ -340,7 +346,7 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
     /// Creates a starter for the first VM with the connection `socket`.
     fn new(
         socket: UnixStream,
-        end_of_vms: Option<OwnedFd>,
+        end_of_vms: Option<Rc<OwnedFd>>,
         open_files: SharedOpenFiles,
         start: S,
     ) -> Self {
@@ -364,7 +370,7 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
         let processes = self.servers.iter().map(|server| server.process.as_fd());
         let mut files: Vec<_> = sockets
             .chain(processes)
-            .chain(self.end_of_vms.iter().map(AsFd::as_fd))
+            .chain(self.end_of_vms.as_deref().map(AsFd::as_fd))
             .map(|file| PollFd::from_borrowed_fd(file, PollFlags::IN))
             .collect();
         retry_on_intr(|| poll(&mut files, timeout))?;

@@ -17,8 +17,8 @@ mod nodes;
 mod reply;
 
 use std::collections::BTreeSet;
-use std::io::{self, Write};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+use std::io::{self, ErrorKind, Write};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 
@@ -32,6 +32,7 @@ use crate::fuse::{self, Operation, RequestHeader, capabilities};
 use crate::open_file::{FileGrant, FileUse};
 use crate::saved::SavedFiles;
 use crate::system::{FileReference, Listings, rename_flags_from_guest};
+use crate::vm_socket::VmSocket;
 use crate::{Access, ExtendedAttributes, ServerForks};
 use arguments::Arguments;
 use directories::Detail;
@@ -79,8 +80,11 @@ pub fn serve_unconfined(
     extended_attributes: ExtendedAttributes,
     socket: &UnixStream,
 ) -> io::Result<()> {
-    Server::new(directory, access, extended_attributes, TEST_PRIVILEGES)
-        .serve(socket, |_, _| Err(io::ErrorKind::Unsupported.into()))
+    Server::new(directory, access, extended_attributes, TEST_PRIVILEGES).serve(
+        socket,
+        None,
+        |_, _, _| Err(io::ErrorKind::Unsupported.into()),
+    )
 }
 
 /// A server of a shared directory for one guest.
@@ -102,8 +106,9 @@ pub(crate) struct Server {
     reply: Reply,
 }
 
-/// Creates a child process that serves another socket with a copy of the server.
-pub(crate) type Fork = fn(&mut Server, &UnixStream) -> io::Result<()>;
+/// Creates a child process that serves another socket with a copy of the server, also until the end
+/// of the VMs.
+pub(crate) type Fork = fn(&mut Server, &UnixStream, Option<BorrowedFd<'_>>) -> io::Result<()>;
 
 impl Server {
     /// Returns a server for this directory, in a process with these privileges.
@@ -127,12 +132,20 @@ impl Server {
         }
     }
 
-    /// Handles requests until the other end of the socket is closed.
+    /// Handles requests until the other end of the socket is closed. `end_of_vms` becomes readable
+    /// when all VMs that can use this server have ended.
     ///
     /// # Errors
     ///
-    /// Fails if the other end violates the protocol, or the socket fails.
-    pub(crate) fn serve(&mut self, mut socket: &UnixStream, fork: Fork) -> io::Result<()> {
+    /// Fails if the other end violates the protocol, if the socket fails, or if the VMs have ended
+    /// without closing the other end.
+    pub(crate) fn serve(
+        &mut self,
+        socket: &UnixStream,
+        end_of_vms: Option<BorrowedFd<'_>>,
+        fork: Fork,
+    ) -> io::Result<()> {
+        let mut socket = VmSocket::new(socket, end_of_vms)?;
         let mut payload = Vec::new();
         let mut reader = FrameReader::new();
         while let Some(frame) = reader.next(socket, &mut payload)? {
@@ -145,7 +158,8 @@ impl Server {
                     let grant = shared.as_ref().map(|(_, grant)| *grant);
                     let frame = self.answer(&payload, capacity, grant);
                     if let Some((file, _)) = shared {
-                        let sent = send_with_files(socket, frame, &[file.as_fd()])?;
+                        let files = [file.as_fd()];
+                        let sent = socket.send(|socket| send_with_files(socket, frame, &files))?;
                         frame.get(sent..).unwrap_or_default()
                     } else {
                         frame
@@ -163,7 +177,8 @@ impl Server {
                         continue;
                     };
                     let state = serde_json::to_vec(&self.save(capacity))?;
-                    reply_to(&client, &frame_for_vmm(&state)?);
+                    let client = VmSocket::new(&client, end_of_vms)?;
+                    reply_to(client, &frame_for_vmm(&state)?)?;
                     continue;
                 }
                 FrameKind::Fork => {
@@ -172,10 +187,11 @@ impl Server {
                     };
                     let socket_of_child = sockets.next();
                     let socket_of_child = socket_of_child.ok_or_else(|| Errno::MFILE.into());
-                    let result = socket_of_child.and_then(|socket| fork(self, &socket));
+                    let result = socket_of_child.and_then(|socket| fork(self, &socket, end_of_vms));
                     let result = result.map_err(|error| Errno::from_io_error(&error));
                     let result = result.map_err(|error| error.unwrap_or(Errno::IO));
-                    reply_to(&client, &frame_for_vmm(&status_of(result))?);
+                    let client = VmSocket::new(&client, end_of_vms)?;
+                    reply_to(client, &frame_for_vmm(&status_of(result))?)?;
                     continue;
                 }
             };
@@ -408,10 +424,16 @@ impl Server {
 }
 
 /// Sends a reply over a socket of its own. The VM closes this socket if it no longer waits, for
-/// example because the file system is slow. The server then continues with the next frame.
-fn reply_to(mut client: &UnixStream, frame: &[u8]) {
-    if let Err(error) = client.write_all(frame) {
-        log::warn!("the VM has not waited for the file server of a shared directory: {error}");
+/// example because the file system is slow. The server then continues with the next frame. It fails
+/// only if the VMs have ended.
+fn reply_to(mut client: VmSocket<'_>, frame: &[u8]) -> io::Result<()> {
+    match client.write_all(frame) {
+        Err(error) if error.kind() == ErrorKind::ConnectionAborted => Err(error),
+        Err(error) => {
+            log::warn!("the VM has not waited for the file server of a shared directory: {error}");
+            Ok(())
+        }
+        Ok(()) => Ok(()),
     }
 }
 

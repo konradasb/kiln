@@ -7,12 +7,12 @@
 use std::io::{self, ErrorKind, Read};
 use std::mem;
 use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 
 use kiln_unix_socket::receive_with_available_files;
 use zerocopy::FromBytes;
 
 use crate::frame::{FrameHeader, FrameKind};
+use crate::vm_socket::VmSocket;
 
 /// The maximum number of bytes that the reader receives in advance.
 const SIZE: usize = 4096;
@@ -62,10 +62,11 @@ impl FrameReader {
     ///
     /// # Errors
     ///
-    /// Fails if the socket fails, or the other end violates the protocol.
+    /// Fails if the socket fails, if the other end violates the protocol, or if the VMs have ended
+    /// without closing it.
     pub(crate) fn next(
         &mut self,
-        mut socket: &UnixStream,
+        mut socket: VmSocket<'_>,
         payload: &mut Vec<u8>,
     ) -> io::Result<Option<Frame>> {
         let header = loop {
@@ -110,14 +111,15 @@ impl FrameReader {
     }
 
     /// Waits for more bytes. Returns their number, which is zero once the other end is closed.
-    fn receive(&mut self, socket: &UnixStream) -> io::Result<usize> {
+    fn receive(&mut self, socket: VmSocket<'_>) -> io::Result<usize> {
         // Less than a header is left.
         self.buffer.copy_within(self.start..self.end, 0);
         self.end = self.end.saturating_sub(self.start);
         self.start = 0;
         let room = self.buffer.get_mut(self.end..).unwrap_or_default();
         loop {
-            match receive_with_available_files(socket, room, &mut self.files) {
+            let files = &mut self.files;
+            match socket.receive(|socket| receive_with_available_files(socket, room, files)) {
                 Ok(count) => {
                     // A compromised VM process can attach files to every frame.
                     self.files.truncate(MAX_FILES);
@@ -136,12 +138,18 @@ mod tests {
     use std::fs::File;
     use std::io::Write;
     use std::os::fd::AsFd;
+    use std::os::unix::net::UnixStream;
 
     use kiln_unix_socket::send_with_files;
     use zerocopy::IntoBytes;
 
     use super::*;
     use crate::system;
+
+    /// Returns the socket of a server that relies on the end of the connection.
+    fn vm_socket(socket: &UnixStream) -> VmSocket<'_> {
+        VmSocket::new(socket, None).unwrap()
+    }
 
     #[test]
     fn requests_that_arrive_together_are_separate_frames() {
@@ -156,11 +164,19 @@ mod tests {
         drop(client);
         let (mut reader, mut payload) = (FrameReader::new(), Vec::new());
         for expected in payloads {
-            let frame = reader.next(&server, &mut payload).unwrap().unwrap();
+            let frame = reader
+                .next(vm_socket(&server), &mut payload)
+                .unwrap()
+                .unwrap();
             assert_eq!((frame.kind, frame.capacity), (FrameKind::Request, 80));
             assert_eq!(payload, expected);
         }
-        assert!(reader.next(&server, &mut payload).unwrap().is_none());
+        assert!(
+            reader
+                .next(vm_socket(&server), &mut payload)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -175,9 +191,15 @@ mod tests {
         }
         let (mut reader, mut payload) = (FrameReader::new(), Vec::new());
         for _ in 0..2 {
-            let request = reader.next(&server, &mut payload).unwrap().unwrap();
+            let request = reader
+                .next(vm_socket(&server), &mut payload)
+                .unwrap()
+                .unwrap();
             assert_eq!((request.kind, request.files.len()), (FrameKind::Request, 0));
-            let save = reader.next(&server, &mut payload).unwrap().unwrap();
+            let save = reader
+                .next(vm_socket(&server), &mut payload)
+                .unwrap()
+                .unwrap();
             assert_eq!((save.kind, save.files.len()), (FrameKind::Save, 1));
         }
     }
@@ -189,7 +211,10 @@ mod tests {
         let request = FrameHeader::request(0, 80);
         send_with_files(&client, request.as_bytes(), &[file.as_fd()]).unwrap();
         let mut reader = FrameReader::new();
-        reader.next(&server, &mut Vec::new()).unwrap().unwrap();
+        reader
+            .next(vm_socket(&server), &mut Vec::new())
+            .unwrap()
+            .unwrap();
         assert!(reader.files.is_empty());
     }
 
@@ -198,7 +223,7 @@ mod tests {
         let (mut client, server) = system::connection().unwrap();
         client.write_all(&[1, 0, 0]).unwrap();
         drop(client);
-        let error = FrameReader::new().next(&server, &mut Vec::new());
+        let error = FrameReader::new().next(vm_socket(&server), &mut Vec::new());
         assert_eq!(error.unwrap_err().kind(), ErrorKind::UnexpectedEof);
     }
 }

@@ -132,7 +132,7 @@ fn a_server_of_a_vm_without_forks_refuses_to_fork() {
         let directory = shared.open(OFlags::empty());
         let attributes = ExtendedAttributes::Unsupported;
         let forks = ServerForks::Refused;
-        let first = Connection::start_server(&directory, Access::ReadOnly, attributes, forks);
+        let first = Connection::start_server(&directory, Access::ReadOnly, attributes, forks, None);
         (first.unwrap(), directory)
     };
     when_confined(ServerForks::Refused, open, |starter, (first, directory)| {
@@ -232,14 +232,55 @@ fn a_starter_with_both_ends_of_a_connection_exits_after_the_vm() {
     let (end_of_vms, vms) = pipe().unwrap();
     let starter = ServerStarter::start(ServerForks::Allowed, Some(end_of_vms.into())).unwrap();
     send_with_files(&starter, &CONNECTION, &[starter.as_fd()]).unwrap();
+    let connection = watch(&starter);
     drop(vms);
-    // The exit of the starter closes the other end. On macOS, a confirmation can precede this.
-    let mut socket = UnixStream::from(starter.as_fd().try_clone_to_owned().unwrap());
+    // On macOS, a confirmation can precede the end.
+    wait_for_exit(&connection);
+}
+
+/// Returns another descriptor of a connection, with a time limit for [`wait_for_exit`]. macOS
+/// refuses the limit after the exit.
+fn watch(connection: &impl AsFd) -> UnixStream {
+    let socket = UnixStream::from(connection.as_fd().try_clone_to_owned().unwrap());
+    socket.set_nonblocking(false).unwrap();
     let timeout = Duration::from_secs(10);
     socket.set_read_timeout(Some(timeout)).unwrap();
-    match socket.read_to_end(&mut Vec::new()) {
-        // Linux reports this if the starter has exited before it received the message.
+    socket
+}
+
+/// Waits until the process at the other end of a connection has exited, which closes that end.
+#[track_caller]
+fn wait_for_exit(mut connection: &UnixStream) {
+    match connection.read_to_end(&mut Vec::new()) {
+        // Linux reports this if the process has exited before it received a message.
         Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
         end => assert!(end.is_ok(), "{end:?}"),
     }
+}
+
+/// A message to a server can contain the other end of its connection. The server then cannot notice
+/// that the VM has closed it. This test keeps the connections open instead.
+#[test]
+fn servers_with_an_open_connection_exit_after_the_vm() {
+    // SAFETY: the tests use an allocator that supports forks, and no logger.
+    unsafe { kiln_fork::allow_forks_with_threads() };
+    let shared = Directory::new("end");
+    let directory = shared.open(OFlags::empty());
+    let (end_of_vms, vms) = pipe().unwrap();
+    let (access, attributes) = (Access::ReadOnly, ExtendedAttributes::Unsupported);
+    let (forks, end) = (ServerForks::Allowed, Some(end_of_vms.as_fd()));
+    let first = Connection::start_server(&directory, access, attributes, forks, end).unwrap();
+    let end_for_starter = end_of_vms.try_clone().unwrap();
+    let starter = ServerStarter::start(forks, Some(end_for_starter.into())).unwrap();
+    let added = start(&starter, &directory, access).unwrap();
+    for server in [&first, &added] {
+        server.restore(None).unwrap();
+    }
+    let of_children = [&first, &added].map(|server| server.fork_server().unwrap());
+    // An incomplete frame, which the server waits for.
+    send_with_files(&first, &[0; 3], &[first.as_fd()]).unwrap();
+    let servers = [&first, &added].into_iter().chain(&of_children);
+    let connections: Vec<_> = servers.map(watch).collect();
+    drop(vms);
+    connections.iter().for_each(wait_for_exit);
 }

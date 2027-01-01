@@ -8,13 +8,16 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::net::Ipv4Addr;
 #[cfg(target_os = "linux")]
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::BorrowedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 use std::sync::Arc;
 
 use kiln_block::{Disk, RingSupply, SocketTypes};
 use kiln_dhcp::Lease;
-use kiln_file_server::{Connection, ServerStarter};
+use kiln_file_server::{Connection, ServerForks, ServerStarter};
+#[cfg(target_os = "linux")]
+use kiln_fork::end_of;
 use kiln_host_network::{HostNetwork, HostRules};
 use kiln_image::Image;
 use kiln_net::{FrameStream, Link, Tap};
@@ -24,6 +27,8 @@ use kiln_spec::{NetworkSpec, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
 use kiln_vhost::{VhostError, VhostFile, VhostNet};
 use kiln_vsock::{UnboundSocket, VsockSocket};
+#[cfg(target_os = "linux")]
+use rustix::process::getpid;
 
 use super::connected_console::{console_worker, open_console};
 use super::disk_files::open_disk;
@@ -104,9 +109,7 @@ impl Servers {
     ///
     /// Fails if a shared directory cannot be opened, or if the host cannot create a process.
     pub(super) fn start(spec: &VmSpec, passed: &PassedFiles) -> Result<Self, MachineError> {
-        // The ring server ends after the processes of this VM and of all its forks. Every VM with a
-        // starter has one.
-        let (rings, end_of_vms) = if Self::need_rings(spec) {
+        let (rings, end_of_ring_server) = if Self::need_rings(spec) {
             // A client can then add vhost-user devices, whose back ends have streams.
             let types = if spec.lifecycle.hotplug && spec.has_shared_memory() {
                 SocketTypes::MessagesAndStreams
@@ -117,12 +120,21 @@ impl Servers {
         } else {
             (RingSupply::until_confinement(), None)
         };
+        let end_of_vms = match shares::forks_of_servers(spec) {
+            // The ring server ends after the processes of this VM and of all its forks.
+            ServerForks::Allowed => end_of_ring_server,
+            ServerForks::Refused if spec.lifecycle.hotplug || !spec.shares.is_empty() => {
+                end_of_this_process()
+            }
+            ServerForks::Refused => None,
+        };
+        let files = shares::start_servers(spec, passed, end_of_vms.as_ref().map(AsFd::as_fd))?;
         let forks = shares::forks_of_servers(spec);
         let starter = spec.lifecycle.hotplug;
         let starter = starter.then(|| ServerStarter::start(forks, end_of_vms));
         let starter = starter.transpose();
         Ok(Self {
-            files: shares::start_servers(spec, passed)?,
+            files,
             starter: starter.map_err(MachineError::exhausted("to start a process"))?,
             rings: Arc::new(rings),
         })
@@ -138,6 +150,22 @@ impl Servers {
     fn need_rings(spec: &VmSpec) -> bool {
         spec.lifecycle.forkable || spec.lifecycle.hotplug
     }
+}
+
+/// Returns a file that becomes readable when this process ends. Without it, the file servers rely
+/// on the end of their connections.
+#[cfg(target_os = "linux")]
+fn end_of_this_process() -> Option<OwnedFd> {
+    end_of(getpid()).unwrap_or_else(|error| {
+        log::debug!("the host does not report the end of this process: {error}");
+        None
+    })
+}
+
+/// Returns nothing, because a forked process does not inherit such a file on macOS.
+#[cfg(target_os = "macos")]
+fn end_of_this_process() -> Option<OwnedFd> {
+    None
 }
 
 /// The open network of a network card.

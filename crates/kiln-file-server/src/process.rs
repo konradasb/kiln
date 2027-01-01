@@ -6,7 +6,7 @@
 //! privileges before it handles the first request.
 
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_confinement::ThreadKind;
@@ -34,7 +34,7 @@ pub(crate) enum Origin {
 }
 
 /// Starts a server for a directory in a new process, which exits when the other end of the socket
-/// is closed. Returns the ID of the process.
+/// is closed, or when `end_of_vms` is readable. Returns the ID of the process.
 ///
 /// The caller must check that a [`Barrier`] exists, and that the process can be forked with
 /// [`kiln_fork::check_threads`].
@@ -47,9 +47,12 @@ pub(crate) fn start(
     access: Access,
     extended_attributes: ExtendedAttributes,
     socket: &UnixStream,
+    end_of_vms: Option<BorrowedFd<'_>>,
     origin: Origin,
 ) -> io::Result<Pid> {
+    let end = end_of_vms.as_ref().map(AsRawFd::as_raw_fd);
     let kept = [directory.as_raw_fd(), socket.as_raw_fd()];
+    let kept: Vec<_> = kept.into_iter().chain(end).collect();
     let main = || {
         let serve = || -> io::Result<()> {
             let directory = directory.try_clone()?;
@@ -60,11 +63,11 @@ pub(crate) fn start(
             replace_input_and_output(&directory)?;
             system::confine(&directory, access, kind_of(privileges.forks))?;
             let mut server = Server::new(directory, access, extended_attributes, privileges);
-            server.serve(socket, fork_of(privileges.forks))
+            server.serve(socket, end_of_vms, fork_of(privileges.forks))
         };
         exit_code(serve())
     };
-    // SAFETY: the child uses only the two descriptors in `kept`, and no value of another thread. It
+    // SAFETY: the child uses only the descriptors in `kept`, and no value of another thread. It
     // also allocates memory and writes to the log, which is possible after the check of the caller.
     unsafe { kiln_fork::fork(&kept, main) }
 }
@@ -115,17 +118,22 @@ fn kind_of(forks: ServerForks) -> ThreadKind {
 fn fork_of(forks: ServerForks) -> Fork {
     match forks {
         ServerForks::Allowed => fork,
-        ServerForks::Refused => |_, _| Err(Errno::PERM.into()),
+        ServerForks::Refused => |_, _, _| Err(Errno::PERM.into()),
     }
 }
 
 /// Forks a server for the child of a VM. The new process serves `socket`.
-fn fork(server: &mut Server, socket: &UnixStream) -> io::Result<()> {
+fn fork(
+    server: &mut Server,
+    socket: &UnixStream,
+    end_of_vms: Option<BorrowedFd<'_>>,
+) -> io::Result<()> {
     let mut kept: Vec<_> = server.descriptors().into_iter().collect();
     kept.push(socket.as_raw_fd());
+    kept.extend(end_of_vms.as_ref().map(AsRawFd::as_raw_fd));
     let main = || {
         server.separate();
-        exit_code(server.serve(socket, fork))
+        exit_code(server.serve(socket, end_of_vms, fork))
     };
     // SAFETY: `kept` contains every descriptor of the server except its socket and that for the
     // reply, which the child does not use. A server has only one thread.

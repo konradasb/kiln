@@ -67,7 +67,8 @@ flowchart LR
    no Landlock, the start fails before the fork;
 3. keeps at most the capabilities `CAP_CHOWN`, `CAP_DAC_OVERRIDE` and `CAP_FOWNER`;
 4. applies Landlock rules that allow only this directory, and a system call filter;
-5. handles requests until the socket is closed, and exits.
+5. handles requests until the socket is closed or the VM has [ended](#end-of-the-processes), and
+   exits.
 
 A fork is used instead of a separate program because a jail contains no programs. The child
 allocates memory and writes to the log. In a program with several threads, the start therefore fails
@@ -169,16 +170,28 @@ The starter and its servers inherit nothing from the guest, because the starter 
 guest memory. The starter has no Landlock rules: a server would inherit them, and could not allow
 itself more. Its [system call filter](../kiln-confinement/README.md) is that of a file server plus
 the calls that confine one, and `pidfd_open`. As root, it also keeps `CAP_SYS_CHROOT`. A forked VM
-shares the starter of its parent, over a connection of its own. The starter ends when all
-connections are closed. On Linux, it also ends with the
-[ring server](../kiln-block/README.md#the-ring-server), which ends after the last VM of the family
-([0289](../../docs/decisions/0289-end-of-helper-processes.md)).
+shares the starter of its parent, over a connection of its own.
 
 A forked VM cannot use up the starter for the others. Each connection is an open file, and so is a
 *pidfd*, the descriptor with which the starter notices the exit of a file server. The starter
 [divides these files](../kiln-fork/README.md#servers-for-a-family-of-vms) among the VMs, and thereby
 also the file servers that it starts. Only the first VM can use all files that remain. The copies
 that file servers make of themselves for [forks](#forks-of-a-vm) do not count.
+
+### End of the processes
+
+A file server ends when its connection is closed, and the starter when all connections are closed.
+This is the usual case. However, the VM process can send any open file to a server, including the
+other end of a connection, and then the connection stays open.
+
+On Linux, all these processes therefore also end with a pidfd, a descriptor that reports the end of
+a process. For a VM that cannot be forked, it refers to the VM process. For a forkable VM, it refers
+to the [ring server](../kiln-block/README.md#the-ring-server), which ends after the last VM of the
+family.
+
+A file server must not wait for both files before each request, because this needs an additional
+system call. Instead, the kernel interrupts a wait for the socket after 1 s. Only then does the
+server wait for both files ([0293](../../docs/decisions/0293-end-of-file-servers.md)).
 
 ### Extended attributes
 
@@ -297,6 +310,7 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 | `starter/simulation.rs` | the same without processes, for tests |
 | `frame.rs` | frame and reply headers, and size limits |
 | `frame_reader.rs` | `FrameReader`, which receives the requests with few system calls |
+| `vm_socket.rs` | `VmSocket`, whose operations end with the VMs |
 | `open_file.rs` | the interface for transfers without the server: `FileUse`, `FileGrant` and the replies |
 | `linux.rs`, `linux/` | the system calls on Linux: references to files, listings, error numbers and the confinement of the process |
 | `macos.rs`, `macos/` | the same on macOS, and the allocation of space |
@@ -322,7 +336,7 @@ cargo test -p kiln-file-server     # on Linux or macOS
 - Unit tests send FUSE requests to a server in the same process, including hostile names, links and
   states.
 - `tests/starter.rs` starts servers from a confined thread, and with directories that the starter
-  must refuse. `tests/limited_files.rs` uses up the share of a VM under a low limit of open files.
+  must refuse. It also checks that all processes end with the VM. `tests/limited_files.rs` uses up the share of a VM under a low limit of open files.
 - A property test changes names between restores, and compares each open file with a model.
 - The fuzz target `fuzz/src/file_server.rs` sends arbitrary requests, moves the state between
   servers, and checks that no file outside the directory changes.
@@ -334,6 +348,8 @@ cargo test -p kiln-file-server     # on Linux or macOS
 
 ## Design decisions
 
+- [0293](../../docs/decisions/0293-end-of-file-servers.md): the end of the file servers, and
+  [0289](../../docs/decisions/0289-end-of-helper-processes.md): that of their starter
 - [0237](../../docs/decisions/0237-hotplug-of-shared-directories.md): servers for directories that
   are added to a running VM
 - [0265](../../docs/decisions/0265-shared-directories-on-macos.md): shared directories on macOS

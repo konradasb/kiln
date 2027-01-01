@@ -20,6 +20,7 @@ fn a_file_server_does_not_start_beside_other_threads_without_a_permission() {
             Access::ReadOnly,
             ExtendedAttributes::Unsupported,
             ServerForks::Refused,
+            None,
         )
     };
     let error = start().unwrap_err();

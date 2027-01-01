@@ -23,7 +23,7 @@ use crate::{Access, ExtendedAttributes, ServerForks, process};
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The connection to the server of a shared directory. The server exits when the connection is
-/// closed.
+/// closed, or when the VMs have ended.
 ///
 /// The device itself sends the requests of the guest, and receives the replies in the same order.
 /// The other methods require a stopped device. [`Self::save`] and [`Self::fork_server`] receive the
@@ -44,6 +44,10 @@ impl Connection {
     ///
     /// With [`ServerForks::Refused`], [`Self::fork_server`] fails.
     ///
+    /// `end_of_vms` becomes readable when the processes of this VM and of all its forks have ended.
+    /// The VMs must not be able to influence this file. Without it, the server relies on the
+    /// connection.
+    ///
     /// The process is a fork of the current one, so this function must be called before the guest
     /// memory exists. Afterwards, a [`ServerStarter`](crate::ServerStarter) can start a server.
     ///
@@ -57,6 +61,7 @@ impl Connection {
         access: Access,
         extended_attributes: ExtendedAttributes,
         forks: ServerForks,
+        end_of_vms: Option<BorrowedFd<'_>>,
     ) -> io::Result<Self> {
         Barrier::of_this_process()?.require()?;
         kiln_fork::check_threads()?;
@@ -66,6 +71,7 @@ impl Connection {
             access,
             extended_attributes,
             &far,
+            end_of_vms,
             Origin::Vm(forks),
         )?;
         Self::new(near)
