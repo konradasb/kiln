@@ -440,8 +440,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   before a reboot.
 - An empty path, such as in `--disk "$DISK"` without a value of the variable, meant the current
   directory. It is an error that names the field.
-- `kiln disk merge --vm` stopped waiting after 30 s, and the record of a slow VM kept the original
-  layers.
+- The record of a VM kept the original layers after a kill of `kiln disk merge --vm`, or if the VM
+  took more than 30 s to replace them. Without these files, the VM could not start again.
 - `kiln rm` of the last child of a fork could remove the files of a new VM with the name of the
   parent. `kiln device add` left the overlay of a disk for which the VM had no free PCI slot.
 - Ctrl-C had no effect while `kiln fork --count N` created the names. `kiln relay` could wait
