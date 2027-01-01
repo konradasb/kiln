@@ -87,6 +87,8 @@ impl PlannedMachine {
             prepare_open_files();
             Groundwork::at_once(spec)?
         };
+        let most_vcpus = groundwork.hypervisor.max_vcpus();
+        spec.cpu.check_hypervisor_limit(most_vcpus)?;
         require_helper(spec)?;
         let (sender, events) = groundwork.take_events()?;
         // This forks the process, which must happen before the allocation of the guest memory.

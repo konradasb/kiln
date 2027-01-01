@@ -215,6 +215,8 @@ macOS](threat-model.md#vms-on-macos).
   meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because
   it only corrects the clock after a jump of the counter. To set the clock from the real-time clock
   of the VM, run `kiln exec one -- hwclock -s -u`.
+- **A VM can have at most 64 vCPUs,** including those of `cpu.max` (Apple M4). The limit depends on
+  the processor, and the error for a larger number contains it.
 - **The host has pages of 16 KiB.** The balloon and [`kiln reclaim`](memory.md) return memory only
   if all four guest pages of a host page are free. In a VM restored with `--load lazy`, they cannot
   return the pages of the snapshot that the guest has changed, but the next snapshot omits them.

@@ -106,6 +106,8 @@ impl RestingMachine {
             networks,
         } = provisions.into();
         let mut groundwork = groundwork.map_or_else(|| Groundwork::at_once(&state.spec), Ok)?;
+        let most_vcpus = groundwork.hypervisor.max_vcpus();
+        state.spec.cpu.check_hypervisor_limit(most_vcpus)?;
         require_helper(&state.spec)?;
         let host = groundwork.take_host_processor()?;
         architecture::check_saved(&mut state.vcpus, &host)?;

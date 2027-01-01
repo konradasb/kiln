@@ -339,5 +339,8 @@ fn a_missing_feature_is_named() {
         let expected = format!("{feature} require Linux");
         assert!(message.contains(&expected), "{arguments:?}: {message}");
     }
+    let message = refusal(&run_program(&mut host.run(&["--cpus=255"])).unwrap());
+    let expected = "`cpu.count`: 255 is invalid: the hypervisor of this host supports at most";
+    assert!(message.contains(expected), "{message}");
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
 }

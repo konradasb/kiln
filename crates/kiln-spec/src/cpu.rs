@@ -92,6 +92,24 @@ impl CpuSpec {
         Err(error.within_field("count").within_field("cpu"))
     }
 
+    /// Checks that a hypervisor supports the maximum number of vCPUs. `limit` is its limit for a
+    /// VM, which can be lower than that of the spec.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM has more vCPUs.
+    pub fn check_hypervisor_limit(&self, limit: usize) -> Result<(), SpecError> {
+        let count = self.possible();
+        if usize::try_from(count).is_ok_and(|count| count <= limit) {
+            return Ok(());
+        }
+        let field = if self.max.is_some() { "max" } else { "count" };
+        let message =
+            format!("{count} is invalid: the hypervisor of this host supports at most {limit}");
+        let error = SpecError::invalid(message);
+        Err(error.within_field(field).within_field("cpu"))
+    }
+
     /// Checks the vCPUs of a VM with this memory.
     pub(crate) fn check(&self, memory: &MemorySpec) -> Result<(), SpecError> {
         check_count(self.count, MAX_VCPUS).map_err(|error| error.within_field("count"))?;
@@ -277,6 +295,26 @@ mod tests {
             let cpu = json!({ "profile": { "address_bits": 36 } });
             let spec = vm(&json!({ "memory": memory, "cpu": cpu }));
             assert_eq!(spec.is_ok(), is_valid, "{maximum}");
+        }
+    }
+
+    #[test]
+    fn a_hypervisor_can_support_fewer_vcpus_than_a_spec() {
+        let check = |count, max| {
+            let cpu = CpuSpec {
+                count,
+                max,
+                ..CpuSpec::default()
+            };
+            let checked = cpu.check_hypervisor_limit(64);
+            checked.map_err(|error| error.to_string())
+        };
+        assert_eq!(check(64, None), Ok(()));
+        assert_eq!(check(1, Some(64)), Ok(()));
+        for (count, max, field) in [(65, None, "count"), (1, Some(65), "max")] {
+            let error = check(count, max).unwrap_err();
+            let expected = "65 is invalid: the hypervisor of this host supports at most 64";
+            assert_eq!(error, format!("`cpu.{field}`: {expected}"));
         }
     }
 
