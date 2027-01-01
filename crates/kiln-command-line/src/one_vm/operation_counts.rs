@@ -244,6 +244,7 @@ mod tests {
             expected.map(|(name, count)| (name.to_owned(), count))
         );
     }
+
     #[test]
     fn panics_are_counted_if_the_spec_requires_a_file() {
         let saves = PanicSaves {
