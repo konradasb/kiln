@@ -2,6 +2,7 @@ use std::ffi::CStr;
 use std::fs::File;
 use std::io::{Read, Write, pipe};
 
+use kiln_test_process::in_own_process;
 use kiln_unix_socket::send_with_files;
 
 use super::*;
@@ -104,24 +105,27 @@ fn a_call_finds_its_request_among_unread_messages() {
     assert!(server.request_of(3).unwrap().is_none());
 }
 
+/// The ring server of another test could keep the connection of the victim open for a moment.
 #[test]
 fn a_vm_cannot_affect_the_requests_of_others() {
-    let (mut server, client) = server();
-    let victim = connect(&client);
-    request(&victim, 1, 8);
-    for token in 2..100 {
-        request(&client, token, 16);
-    }
-    assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 8);
-    // An incomplete message ends only the connection of its sender.
-    (&client).write_all(&[1]).unwrap();
-    receive_all(&mut server);
-    assert_eq!(server.clients.len(), 1);
-    request(&victim, 1, 32);
-    assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 32);
-    drop(victim);
-    assert!(server.request_of(1).unwrap().is_none());
-    assert!(server.clients.is_empty());
+    in_own_process(|| {
+        let (mut server, client) = server();
+        let victim = connect(&client);
+        request(&victim, 1, 8);
+        for token in 2..100 {
+            request(&client, token, 16);
+        }
+        assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 8);
+        // An incomplete message ends only the connection of its sender.
+        (&client).write_all(&[1]).unwrap();
+        receive_all(&mut server);
+        assert_eq!(server.clients.len(), 1);
+        request(&victim, 1, 32);
+        assert_eq!(server.request_of(1).unwrap().unwrap().0.size, 32);
+        drop(victim);
+        assert!(server.request_of(1).unwrap().is_none());
+        assert!(server.clients.is_empty());
+    });
 }
 
 #[test]

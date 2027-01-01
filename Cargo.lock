@@ -663,6 +663,7 @@ dependencies = [
  "kiln-rate-limit",
  "kiln-served-image",
  "kiln-test-files",
+ "kiln-test-process",
  "kiln-units",
  "kiln-unix-socket",
  "kiln-virtio",
@@ -1670,6 +1671,10 @@ dependencies = [
  "thiserror",
  "vsock",
 ]
+
+[[package]]
+name = "kiln-test-process"
+version = "1.0.1"
 
 [[package]]
 name = "kiln-thread"

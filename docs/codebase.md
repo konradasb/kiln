@@ -328,7 +328,7 @@ Single host facilities and basic types. These crates know nothing about VMs.
 ### Tools and tests
 
 `kiln-bench`, `kiln-lab-files`, `kiln-model-checking`, `kiln-test-files`, `kiln-test-guest`,
-`kiln-fuzz` and `xtask` are not shipped.
+`kiln-test-process`, `kiln-fuzz` and `xtask` are not shipped.
 
 - **Unit tests** are next to the code. The tests that boot guests are in
   `kiln-vmm/tests/linux_guests` for the machine, and in `kiln/tests` for the program. Both have one

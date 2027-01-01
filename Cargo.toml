@@ -93,6 +93,7 @@ kiln-spec = { path = "crates/kiln-spec" }
 kiln-unix-socket = { path = "crates/kiln-unix-socket" }
 kiln-tap = { path = "crates/kiln-tap" }
 kiln-test-files = { path = "crates/kiln-test-files" }
+kiln-test-process = { path = "crates/kiln-test-process" }
 kiln-thread = { path = "crates/kiln-thread" }
 kiln-tls = { path = "crates/kiln-tls" }
 kiln-tls-gateway = { path = "crates/kiln-tls-gateway" }

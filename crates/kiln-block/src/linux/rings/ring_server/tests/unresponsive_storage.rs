@@ -1,7 +1,8 @@
 //! A file on storage that does not respond to its end.
 //!
 //! The storage is a FUSE file system that consists of a single file. The thread of the test that
-//! serves it withholds the answer to `FUSE_FLUSH`, for which every `close` waits.
+//! serves it withholds the answer to `FUSE_FLUSH`, for which every `close` waits. Each test has its
+//! own process, because the ring servers of other tests would inherit the file and wait too.
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -12,6 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use std::{env, process};
 
+use kiln_test_process::in_own_process;
 use rustix::mount::{MountFlags, UnmountFlags, mount, unmount};
 
 use super::*;
@@ -129,55 +131,59 @@ fn serve(mut connection: &File, released: &Receiver<()>) -> bool {
 #[test]
 #[ignore = "needs root"]
 fn unresponsive_storage_of_a_vm_does_not_block_others() {
-    let storage = Storage::new("unresponsive");
-    let file = storage.open();
-    let (mut server, client) = server();
-    let (other, ended) = (connect(&client), connect(&client));
-    // The next message of a VM replaces its request, and the end of a VM cancels it.
-    for client in [&client, &ended] {
-        let message = Message::Ring { token: 1, size: 8 }.to_bytes();
-        for count in [1, 3] {
-            send_with_files(client, &message, &vec![file.as_fd(); count]).unwrap();
+    in_own_process(|| {
+        let storage = Storage::new("unresponsive");
+        let file = storage.open();
+        let (mut server, client) = server();
+        let (other, ended) = (connect(&client), connect(&client));
+        // The next message of a VM replaces its request, and the end of a VM cancels it.
+        for client in [&client, &ended] {
+            let message = Message::Ring { token: 1, size: 8 }.to_bytes();
+            for count in [1, 3] {
+                send_with_files(client, &message, &vec![file.as_fd(); count]).unwrap();
+            }
         }
-    }
-    receive_all(&mut server);
-    request(&client, 2, 8);
-    drop(ended);
-    receive_all(&mut server);
-    assert!(is_served(&mut server, &other, 1));
-    server.closing.update();
-    // The files still count for the VMs that have sent them.
-    assert_eq!(server.closing.usages().count(), 8);
+        receive_all(&mut server);
+        request(&client, 2, 8);
+        drop(ended);
+        receive_all(&mut server);
+        assert!(is_served(&mut server, &other, 1));
+        server.closing.update();
+        // The files still count for the VMs that have sent them.
+        assert_eq!(server.closing.usages().count(), 8);
 
-    storage.release_files_of(&mut server, file);
+        storage.release_files_of(&mut server, file);
+    });
 }
 
 /// The server does not use these files, or not for their purpose.
 #[test]
 #[ignore = "needs root"]
 fn unresponsive_storage_in_invalid_messages_does_not_block_others() {
-    let storage = Storage::new("unused");
-    let file = storage.open();
-    let (mut server, client) = server();
-    let [other, invalid, short] = [(); 3].map(|()| connect(&client));
-    receive_all(&mut server);
-    let (socket, _end) = UnixStream::pair().unwrap();
-    let name = SocketName::new(OsStr::new("socket")).unwrap();
-    let message = |message: Message, files: &[BorrowedFd<'_>]| {
-        send_with_files(&client, &message.to_bytes(), files).unwrap();
-    };
-    message(Message::Listener, &[file.as_fd()]);
-    message(Message::Connection, &[file.as_fd()]);
-    message(Message::Connection, &[socket.as_fd(), file.as_fd()]);
-    message(Message::Socket(name), &[file.as_fd(), file.as_fd()]);
-    // The server does not accept this message from a VM without such devices.
-    message(Message::StreamSocket(name), &[file.as_fd(), file.as_fd()]);
-    let bytes = [u8::MAX; MESSAGE_SIZE];
-    send_with_files(&invalid, &bytes, &[file.as_fd()]).unwrap();
-    send_with_files(&short, &bytes[1..], &[file.as_fd()]).unwrap();
-    receive_all(&mut server);
-    assert!(is_served(&mut server, &other, 1));
-    server.closing.update();
-    assert_eq!(server.closing.usages().count(), 9);
-    storage.release_files_of(&mut server, file);
+    in_own_process(|| {
+        let storage = Storage::new("unused");
+        let file = storage.open();
+        let (mut server, client) = server();
+        let [other, invalid, short] = [(); 3].map(|()| connect(&client));
+        receive_all(&mut server);
+        let (socket, _end) = UnixStream::pair().unwrap();
+        let name = SocketName::new(OsStr::new("socket")).unwrap();
+        let message = |message: Message, files: &[BorrowedFd<'_>]| {
+            send_with_files(&client, &message.to_bytes(), files).unwrap();
+        };
+        message(Message::Listener, &[file.as_fd()]);
+        message(Message::Connection, &[file.as_fd()]);
+        message(Message::Connection, &[socket.as_fd(), file.as_fd()]);
+        message(Message::Socket(name), &[file.as_fd(), file.as_fd()]);
+        // The server does not accept this message from a VM without such devices.
+        message(Message::StreamSocket(name), &[file.as_fd(), file.as_fd()]);
+        let bytes = [u8::MAX; MESSAGE_SIZE];
+        send_with_files(&invalid, &bytes, &[file.as_fd()]).unwrap();
+        send_with_files(&short, &bytes[1..], &[file.as_fd()]).unwrap();
+        receive_all(&mut server);
+        assert!(is_served(&mut server, &other, 1));
+        server.closing.update();
+        assert_eq!(server.closing.usages().count(), 9);
+        storage.release_files_of(&mut server, file);
+    });
 }
