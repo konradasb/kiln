@@ -7,37 +7,46 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process;
 
-use kiln_file_sync::move_to_free_path;
 use rustix::io::Errno;
 
-use crate::DiskError;
-use crate::overlay_file::MODE;
+use crate::{move_to_free_path, sync_all};
 
 /// The maximum number of temporary names that are tried after the first.
 const MAX_NAMES: u32 = 1000;
 
-/// Creates a file, and passes it to `write`, which makes the content durable. The name is durable
-/// too, unless the file system cannot sync directories, or this process may not open the directory.
-/// No new file remains after an error.
+/// Error of [`write_new_file`].
+#[derive(Debug)]
+pub enum NewFileError<E> {
+    /// The file exists, cannot be created, or its name cannot be made durable.
+    Create(io::Error),
+    /// The content cannot be written.
+    Write(E),
+}
+
+/// Creates a file with the permissions `mode`, and passes it to `write`, which makes the content
+/// durable. The name is durable too, unless the file system cannot sync directories, or this process
+/// may not open the directory.
 ///
 /// The file has a temporary name in the same directory until its content is durable. If this
 /// process is killed or the host crashes, a partial file never has the final name.
-pub(crate) fn write_new_file(
+///
+/// # Errors
+///
+/// Fails if the file exists, if it cannot be created, or if `write` fails. No new file remains.
+pub fn write_new_file<E>(
     path: &Path,
-    write: impl FnOnce(&File) -> Result<(), DiskError>,
-) -> Result<(), DiskError> {
-    let not_created = |source| DiskError::Create {
-        path: path.to_owned(),
-        source,
-    };
+    mode: u32,
+    write: impl FnOnce(&File) -> Result<(), E>,
+) -> Result<(), NewFileError<E>> {
+    let not_created = NewFileError::Create;
     // The write can take minutes, so an existing file and an error of the directory precede it.
     if path.symlink_metadata().is_ok() {
         return Err(not_created(ErrorKind::AlreadyExists.into()));
     }
-    let (file, unfinished) = create_beside(path).map_err(not_created)?;
+    let (file, unfinished) = create_beside(path, mode).map_err(not_created)?;
     let finish = || {
         sync_directory_if_possible(path).map_err(not_created)?;
-        write(&file)?;
+        write(&file).map_err(NewFileError::Write)?;
         move_to_free_path(&unfinished, path).map_err(not_created)
     };
     finish().inspect_err(|_| {
@@ -51,13 +60,13 @@ pub(crate) fn write_new_file(
 }
 
 /// Creates a file with a temporary name beside this path. Returns the file and the name.
-fn create_beside(path: &Path) -> io::Result<(File, PathBuf)> {
+fn create_beside(path: &Path, mode: u32) -> io::Result<(File, PathBuf)> {
     let mut number = 0_u32;
     loop {
         // A killed process with the same ID, which is common in containers, can have left a file.
         let unfinished = path.with_added_extension(format!("{}-{number}.partial", process::id()));
         let mut options = OpenOptions::new();
-        let options = options.write(true).create_new(true).mode(MODE);
+        let options = options.write(true).create_new(true).mode(mode);
         match options.open(&unfinished) {
             Err(error) if error.kind() == ErrorKind::AlreadyExists && number < MAX_NAMES => {
                 number = number.saturating_add(1);
@@ -73,17 +82,21 @@ fn create_beside(path: &Path) -> io::Result<(File, PathBuf)> {
 ///
 /// Fails if this process cannot read the directory, if the sync fails, or if the file system does
 /// not support the sync of a directory.
-pub(crate) fn sync_directory_of(path: &Path) -> io::Result<()> {
+pub fn sync_directory_of(path: &Path) -> io::Result<()> {
     let directory = match path.parent() {
         Some(directory) if directory != Path::new("") => directory,
         _ => Path::new("."),
     };
-    kiln_file_sync::sync_all(&File::open(directory)?)
+    sync_all(&File::open(directory)?)
 }
 
 /// Like [`sync_directory_of`], but succeeds if the file system cannot sync directories, or if this
 /// process may not open the directory. A user can still have the right to create files in it.
-fn sync_directory_if_possible(path: &Path) -> io::Result<()> {
+///
+/// # Errors
+///
+/// Fails if the directory does not exist, or if the sync fails.
+pub fn sync_directory_if_possible(path: &Path) -> io::Result<()> {
     match sync_directory_of(path) {
         Err(error) if is_unsupported(&error) || error.kind() == ErrorKind::PermissionDenied => {
             Ok(())
@@ -116,14 +129,14 @@ mod tests {
             let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
             names.collect::<Vec<_>>()
         };
-        let lost = || DiskError::Event(ErrorKind::Other.into());
-        write_new_file(&path, |_| Err(lost())).unwrap_err();
+        let lost = write_new_file(&path, 0o600, |_| Err("lost"));
+        assert!(matches!(lost, Err(NewFileError::Write("lost"))));
         assert_eq!(names(), [""; 0]);
 
         // A killed process with the same ID has left a file.
         let abandoned = format!("new.{}-0.partial", process::id());
         fs::write(directory.join(&abandoned), "").unwrap();
-        write_new_file(&path, |_| {
+        write_new_file::<()>(&path, 0o600, |_| {
             assert!(!path.exists());
             Ok(())
         })
@@ -132,14 +145,14 @@ mod tests {
         assert_eq!(names(), ["new"]);
 
         // An existing file is refused before the write, and a later one is not replaced.
-        write_new_file(&path, |_| unreachable!()).unwrap_err();
+        write_new_file::<()>(&path, 0o600, |_| unreachable!()).unwrap_err();
         fs::remove_file(&path).unwrap();
-        let replaced = write_new_file(&path, |_| {
+        let replaced = write_new_file::<()>(&path, 0o600, |_| {
             fs::write(&path, "other").unwrap();
             Ok(())
         });
         assert!(
-            matches!(&replaced, Err(DiskError::Create { source, .. }) if source.kind() == ErrorKind::AlreadyExists),
+            matches!(&replaced, Err(NewFileError::Create(source)) if source.kind() == ErrorKind::AlreadyExists),
             "{replaced:?}"
         );
         assert_eq!(names(), ["new"]);

@@ -32,6 +32,9 @@ cache of the drive.
 writes a new file under a temporary name first, so that a crash leaves no partial file under the
 final name.
 
+`write_new_file` does all of this for a new file, and makes its name durable with a sync of the
+directory. `sync_directory_of` is this last step alone.
+
 `clippy.toml` forbids the methods of the standard library in the whole workspace.
 
 ## How it fails

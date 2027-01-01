@@ -6,6 +6,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{self, Path};
 
 use kiln_api::{LayerCounts, MergeUnlistedLayers, PassedFile, UseMergedLayer, Vm};
+use kiln_file_sync::sync_directory_if_possible;
 
 use super::Client;
 use super::devices::device_path;
@@ -46,11 +47,18 @@ impl Client {
             .create_new(true)
             .mode(0o600)
             .open(merged);
-        let file = file.map_err(|source| Error::Overlay {
+        let not_written = |source| Error::Overlay {
             path: merged.to_owned(),
             source,
-        })?;
+        };
+        let file = file.map_err(not_written)?;
         let counts = self.request_layer_merge(name, id, &file);
+        // The VM has made the content durable, but not the name. The caller can remove the original
+        // layers after this method.
+        let counts = counts.and_then(|counts| {
+            let synced = sync_directory_if_possible(merged).map_err(not_written);
+            synced.map(|()| counts)
+        });
         if !matches!(&counts, Ok(counts) if counts.unlisted > 0)
             && let Err(error) = fs::remove_file(merged)
         {

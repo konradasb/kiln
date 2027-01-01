@@ -16,8 +16,8 @@ use kiln_image::PageCache;
 use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
-use crate::directory_sync::write_new_file;
 use crate::layer_files::{LayerFile, open_complete_layers};
+use crate::new_file::write_new_file;
 use crate::{Block, DiskError};
 
 /// The maximum number of sectors between two checks for an interruption, which is 64 MiB.

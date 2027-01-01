@@ -1529,6 +1529,7 @@ dependencies = [
  "kiln-disk-protocol",
  "kiln-error-codes",
  "kiln-file-copy",
+ "kiln-file-sync",
  "kiln-lab-files",
  "kiln-overlay",
  "kiln-snapshot",

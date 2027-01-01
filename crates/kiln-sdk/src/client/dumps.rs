@@ -8,6 +8,7 @@ use std::path::Path;
 
 use kiln_api::{CreateDump, Dump, PassedFile, StreamedDump};
 use kiln_core_file::{ReceivedSize, kernel_release};
+use kiln_file_sync::{sync_all, sync_directory_if_possible};
 
 use super::Client;
 use super::output_stream::OutputStream;
@@ -60,6 +61,15 @@ impl Client {
         } else {
             self.stream_dump(name, &file)
         };
+        // The VM makes the content durable, except that of a dump from another host.
+        let dump = dump.and_then(|dump| {
+            let synced = sync_all(&file).and_then(|()| sync_directory_if_possible(path));
+            let synced = synced.map_err(|source| Error::SnapshotFile {
+                path: path.to_owned(),
+                source,
+            });
+            synced.map(|()| dump)
+        });
         dump.inspect_err(|_| {
             // The file was created above, and the first error is the more important one.
             let _ = fs::remove_file(path);

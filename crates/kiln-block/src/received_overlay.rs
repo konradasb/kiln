@@ -15,7 +15,6 @@ use kiln_overlay::{Layers, OverlayOutline, ReceivedOverlay};
 use kiln_units::ByteSize;
 use rustix::io::Errno;
 
-use crate::directory_sync::sync_directory_of;
 use crate::disk_source::size_of;
 use crate::overlay_file::MODE;
 use crate::ring::Clearing;
@@ -69,7 +68,7 @@ impl ReceivedOverlayFile {
             .map_err(DiskError::from)
             .and_then(|()| Ok(ReceivedOverlay::create(&file, outline, layers)?))
             .and_then(|overlay| {
-                sync_directory_of(path).map_err(ImageError::Open)?;
+                kiln_file_sync::sync_directory_of(path).map_err(ImageError::Open)?;
                 Ok(overlay)
             });
         match created {

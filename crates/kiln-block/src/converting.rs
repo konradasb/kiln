@@ -6,8 +6,8 @@ use kiln_image::{Image, ImageAccess};
 use kiln_image_formats::{ImageFormat, convert_to_raw};
 
 use crate::DiskError;
-use crate::directory_sync::write_new_file;
 use crate::formatted_image::FormattedImage;
+use crate::new_file::write_new_file;
 
 /// Writes the content of an image to a new raw file, in which zeros are holes. `referenced`
 /// contains the files that the image may refer to. The new file has a temporary name until it is

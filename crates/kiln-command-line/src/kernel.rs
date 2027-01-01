@@ -1,12 +1,13 @@
 //! `kiln kernel`: operations on the files of guest kernels.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use kiln_compressed_kernel::{DecodeError, find};
 use kiln_error_codes::ErrorCode;
+use kiln_file_sync::{NewFileError, write_new_file};
 use kiln_units::ByteSize;
 
 use crate::Error;
@@ -107,25 +108,24 @@ impl Decompress {
 /// Writes a new file, which is durable when this function returns. Fails if the file exists, or
 /// once `is_wanted` returns false. No new file remains after a failure.
 fn write_new(path: &Path, content: &[u8], is_wanted: impl Fn() -> bool) -> io::Result<()> {
-    let mut file = File::create_new(path)?;
-    let written = file
-        .write_all(content)
-        .and_then(|()| kiln_file_sync::sync_all(&file));
-    let written = written.and_then(|()| {
+    let written = write_new_file(path, 0o666, |mut file| {
+        file.write_all(content)?;
+        kiln_file_sync::sync_all(file)?;
         if is_wanted() {
             Ok(())
         } else {
             Err(io::ErrorKind::Interrupted.into())
         }
     });
-    written.inspect_err(|_| {
-        // The file was created above, and the first error is the more important one.
-        let _ = fs::remove_file(path);
+    written.map_err(|error| match error {
+        NewFileError::Create(error) | NewFileError::Write(error) => error,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use kiln_compressed_kernel::files::{gzip, image, unified_kernel_image, zboot, zstandard};
     use kiln_test_files::TestDirectory;
 
@@ -210,7 +210,12 @@ mod tests {
     #[test]
     fn an_interrupted_command_leaves_no_file() {
         let directory = Directory::new("interrupted");
-        let error = write_new(&directory.image(), b"kernel", || false).unwrap_err();
+        let error = write_new(&directory.image(), b"kernel", || {
+            // A crash at this point leaves no partial kernel under the final name.
+            assert!(!directory.image().exists());
+            false
+        });
+        let error = error.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
         assert!(!directory.image().exists());
     }

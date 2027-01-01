@@ -10,6 +10,7 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod new_file;
 
 use std::os::fd::AsFd;
 use std::path::Path;
@@ -17,6 +18,8 @@ use std::{fs, io};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::{Errno, retry_on_intr};
+
+pub use new_file::{NewFileError, sync_directory_if_possible, sync_directory_of, write_new_file};
 
 #[cfg(target_os = "linux")]
 use linux as system;

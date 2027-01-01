@@ -359,7 +359,7 @@ failed sync of the snapshot is recorded, and the flush reports it. The settler u
 | `disk/parts.rs`, `overlay_file/shared_file.rs` | On macOS, a disk for the child of a fork, which does not inherit it |
 | `saving.rs`, `copy_guard.rs`, `copying.rs` | Copies for snapshots |
 | `disk_transfer.rs`, `received_overlay.rs` | The source and the destination of an overlay that a migration copies |
-| `directory_sync.rs` | Durability of the name of a new file |
+| `new_file.rs` | Creation of merged and converted files |
 | `disk_source.rs` | Reads of the files of a disk for both kinds of copies |
 | `disk_writer.rs` | Durability of a disk before a snapshot |
 | `merging.rs` | Merge of several layers into one |
