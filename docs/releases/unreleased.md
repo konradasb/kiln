@@ -405,7 +405,8 @@ the release page on GitHub shows this text.
   VMs whose process does not respond, failed systemd services of VMs, and failed syncs of pmem
   devices.
 - `kiln metrics` leaves out invalid lines, repeated samples, and samples with the name of another VM.
-  Previously, one such line could make Prometheus refuse the metrics of all VMs.
+  Previously, one such line could make Prometheus refuse the metrics of all VMs. The types and
+  descriptions of the metrics no longer depend on the VMs, and a VM can have at most 65,536 samples.
 - A program on the host that connects to the vsock socket of a VM at its limit of open files is
   accepted as soon as a file is available. Previously, it could wait for the next program.
 - The process of a VM raises its limit of open files to the hard limit of the host. Previously, it

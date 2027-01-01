@@ -47,7 +47,8 @@ flowchart LR
 - **`merge`** combines the documents of several VMs. The format requires that all samples of a
   metric are together, so the documents cannot be concatenated. A guest may have compromised the
   process that wrote a document. `merge` therefore leaves out invalid lines and samples of other
-  VMs, which could make Prometheus refuse the metrics of all VMs.
+  VMs, which could make Prometheus refuse the metrics of all VMs. The types and descriptions come
+  from a list in this crate, so that no VM determines them for the others.
 
 Reading metrics does not involve the device threads. A slow monitoring system therefore has no
 effect on a VM.
@@ -57,10 +58,13 @@ effect on a VM.
 - **A counter overflows** after 2^64. It starts at zero again, which Prometheus treats as a reset.
 - **Two threads update one counter at the same time,** contrary to the design. An update can be
   lost. Nothing else happens.
-- **Documents of different Kiln versions are merged.** If they describe a metric differently, the
-  first description is used. If they disagree on its type, the metric becomes `untyped`, and keeps
-  the samples of all documents.
-- **A document contains invalid lines.** They are left out, without a message.
+- **Documents of different Kiln versions are merged.** A metric that is not in the list has the first
+  description. If the documents disagree on its type, the metric becomes `untyped`, and keeps the
+  samples of all documents.
+- **A document declares another type for a metric in the list.** Its samples of this metric are left
+  out, without a message.
+- **A document contains invalid lines, or more than 65,536 samples of one VM.** The invalid lines and
+  the further samples are left out, without a message.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -77,6 +81,7 @@ effect on a VM.
 | `counter.rs` | counters and gauges |
 | `exposition.rs` | the writer for the text format |
 | `merging.rs` | merging of several documents |
+| `merging/known.rs` | the list of metrics with their types and descriptions |
 | `merging/line.rs` | validation of their lines |
 
 The metrics themselves are counted by the devices, and collected in `kiln-command-line`.
@@ -96,3 +101,5 @@ also with documents of a hostile process.
 - [0088](../../docs/decisions/0088-metrics.md): the format, the counters, and their measured cost
 - [0195](../../docs/decisions/0195-stop-reasons-as-metrics.md): stop reasons, and VMs whose process was
   killed
+- [0290](../../docs/decisions/0290-types-of-merged-metrics.md): types and descriptions in the merged
+  document, and the limits of a VM

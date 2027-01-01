@@ -101,7 +101,7 @@ WantedBy=timers.target
 
 - **Do not join the answers of `GET /v1/metrics` yourself.** Prometheus refuses a file that contains
   a metric twice. `kiln metrics` merges the answers, and removes everything that the process of one
-  VM says about another VM.
+  VM says about another VM. The output has at most 65,536 samples of each VM.
 - **A socket without a VM adds nothing.** The script therefore does not fail while a service starts
   or stops.
 - **A failed run keeps the last file,** and [an alert](monitoring.md#kilnmetricsstale) reports its

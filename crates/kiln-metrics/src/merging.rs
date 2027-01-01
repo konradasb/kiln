@@ -5,13 +5,23 @@
 //!
 //! A guest may have compromised the process that wrote a document. Such a document must neither
 //! change the samples of other VMs nor make the merged document invalid, because Prometheus would
-//! then lose the metrics of all VMs. Invalid lines are therefore left out.
+//! then lose the metrics of all VMs. Invalid lines are therefore left out, and the type and the
+//! description of a metric come from a [list](known) where possible.
 
+mod known;
 mod line;
 
 use std::collections::{HashMap, HashSet};
 
 use line::{Kind, Series};
+
+/// The maximum number of samples of a VM. A VM with 255 vCPUs, the maximum, has about 23,000.
+/// Further samples are left out, because a monitoring system stores each one as a time series.
+const MAX_SAMPLES: usize = 1 << 16;
+
+/// The maximum length of a line in bytes. Kiln writes only names and numbers, so its lines are much
+/// shorter.
+const MAX_LINE_LENGTH: usize = 1024;
 
 /// A metrics document to merge.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +36,7 @@ pub struct Document<'text> {
 struct MergedFamily<'text> {
     /// The name.
     name: &'text str,
-    /// The description, from the first document that has one.
+    /// The description, from this version of Kiln or from the first document that has one.
     description: Option<&'text str>,
     /// The type, or `None` if the documents disagree.
     kind: Option<Kind>,
@@ -46,12 +56,27 @@ struct MergedFamilies<'text> {
     series: HashSet<Series<'text>>,
 }
 
+/// The metric that the following samples of a document belong to.
+struct CurrentFamily<'text> {
+    /// The name.
+    name: &'text str,
+    /// The type.
+    kind: Kind,
+    /// The description.
+    description: Option<&'text str>,
+    /// The index in the merged metrics, once the document has a valid sample.
+    index: Option<usize>,
+}
+
 /// Merges documents, possibly from different versions of Kiln.
 ///
 /// Lines that Kiln would not write are left out, as are samples of other VMs than that of the
-/// document and further samples of a time series. If the descriptions of a metric differ, the first
-/// one is used. If its types differ, the metric has the type `untyped`, which permits the samples
-/// of all documents.
+/// document, further samples of a time series, and samples of a VM beyond the first 65,536.
+///
+/// This version of Kiln determines the types and descriptions of the metrics that it knows. Samples
+/// of a document that declares another type are left out. For a metric of another version, the
+/// first description is used. If its types differ, the metric has the type `untyped`, which permits
+/// the samples of all documents.
 #[must_use]
 pub fn merge<'text>(documents: impl IntoIterator<Item = Document<'text>>) -> String {
     let mut merged = MergedFamilies::default();
@@ -70,40 +95,43 @@ impl<'text> MergedFamilies<'text> {
     fn add(&mut self, document: Document<'text>) {
         let mut description = None;
         let mut current = None;
-        for line in document.text.lines() {
+        let mut samples_left = document.vm.map_or(usize::MAX, |_| MAX_SAMPLES);
+        let lines = document.text.lines();
+        for line in lines.filter(|line| line.len() <= MAX_LINE_LENGTH) {
+            if samples_left == 0 {
+                return;
+            }
             if line.starts_with("# HELP ") {
                 description = line::description(line);
                 current = None;
             } else if line.starts_with("# TYPE ") {
-                current = line::kind(line).map(|(name, kind)| {
-                    let description = description.filter(|(described, _)| *described == name);
-                    (
-                        self.declare(name, kind, description.map(|(_, text)| text)),
-                        kind,
-                    )
-                });
-            } else if let Some((index, kind)) = current
-                && let Some(family) = self.families.get_mut(index)
-                && let Some(series) = Series::of_sample(line, family.name, kind)
+                current = CurrentFamily::declared_by(line, description);
+            } else if let Some(family) = &mut current
+                && let Some(series) = Series::of_sample(line, family.name, family.kind)
                 && document.vm.is_none_or(|vm| series.label("vm") == Some(vm))
                 && self.series.insert(series)
             {
-                family.samples.push(line);
+                let index = family.index.unwrap_or_else(|| self.declare(family));
+                family.index = Some(index);
+                if let Some(family) = self.families.get_mut(index) {
+                    family.samples.push(line);
+                }
+                samples_left = samples_left.saturating_sub(1);
             }
         }
     }
 
     /// Adds a metric, or compares it with that of an earlier document. Returns its index.
-    fn declare(&mut self, name: &'text str, kind: Kind, description: Option<&'text str>) -> usize {
-        let index = *self.indices.entry(name).or_insert(self.families.len());
+    fn declare(&mut self, new: &CurrentFamily<'text>) -> usize {
+        let index = *self.indices.entry(new.name).or_insert(self.families.len());
         if let Some(family) = self.families.get_mut(index) {
-            family.kind = family.kind.filter(|earlier| *earlier == kind);
-            family.description = family.description.or(description);
+            family.kind = family.kind.filter(|earlier| *earlier == new.kind);
+            family.description = family.description.or(new.description);
         } else {
             self.families.push(MergedFamily {
-                name,
-                description,
-                kind: Some(kind),
+                name: new.name,
+                description: new.description,
+                kind: Some(new.kind),
                 samples: Vec::new(),
             });
         }
@@ -111,12 +139,31 @@ impl<'text> MergedFamilies<'text> {
     }
 }
 
+impl<'text> CurrentFamily<'text> {
+    /// Returns the metric whose type is in this line. `description` is the name and the text of the
+    /// previous description. Returns `None` if the line is invalid, or if the metric has another
+    /// type in this version of Kiln.
+    fn declared_by(line: &'text str, description: Option<(&str, &'text str)>) -> Option<Self> {
+        let (name, kind) = line::kind(line)?;
+        let description = match known::find(name) {
+            Some((known, _)) if known != kind => return None,
+            Some((_, text)) => Some(text),
+            None => description
+                .filter(|(described, _)| *described == name)
+                .map(|(_, text)| text),
+        };
+        Some(Self {
+            name,
+            kind,
+            description,
+            index: None,
+        })
+    }
+}
+
 impl MergedFamily<'_> {
-    /// Writes the metric, unless it has no samples.
+    /// Writes the metric.
     fn write(&self, text: &mut String) {
-        if self.samples.is_empty() {
-            return;
-        }
         if let Some(description) = self.description {
             text.extend(["# HELP ", self.name, " ", description, "\n"]);
         }
@@ -150,18 +197,15 @@ mod tests {
         document.into_text()
     }
 
+    /// Merges the documents of two VMs, each with its name, in both orders.
+    fn merge_documents(documents: [(&str, &str); 2]) -> [String; 2] {
+        let [first, second] = documents.map(|(vm, text)| Document { text, vm: Some(vm) });
+        [merge([first, second]), merge([second, first])]
+    }
+
     /// Merges a document of the VM `bad` with that of the VM `web`, in both orders.
     fn merge_with_web(hostile: &str) -> [String; 2] {
-        let web = document("web", true);
-        let hostile = Document {
-            text: hostile,
-            vm: Some("bad"),
-        };
-        let web = Document {
-            text: &web,
-            vm: Some("web"),
-        };
-        [merge([hostile, web]), merge([web, hostile])]
+        merge_documents([("bad", hostile), ("web", &document("web", true))])
     }
 
     #[test]
@@ -251,7 +295,7 @@ kiln_memory_bytes{vm=\"bad\",x=\"\"} 11
     }
 
     #[test]
-    fn a_wrong_type_removes_no_samples_of_others() {
+    fn a_wrong_type_of_an_unknown_metric_removes_no_samples_of_others() {
         let hostile = "\
 # TYPE kiln_memory_bytes histogram
 kiln_memory_bytes_count{vm=\"bad\"} 1
@@ -268,6 +312,74 @@ kiln_halt_seconds{vm=\"bad\"} 1
             }
             assert_eq!(merged.matches("# TYPE ").count(), 3, "{merged}");
         }
+    }
+
+    /// The type of a metric determines the functions that a monitoring system applies to it.
+    #[test]
+    fn a_document_does_not_change_known_metrics_of_others() {
+        let mut document = Exposition::default();
+        let mut reboots = document.counter("kiln_vm_reboots_total", "Reboots of the guest.");
+        reboots.sample(&[("vm", "web")], 2_u64);
+        let web = document.into_text();
+        for hostile in [
+            "# TYPE kiln_vm_reboots_total gauge\nkiln_vm_reboots_total{vm=\"bad\"} 1\n",
+            "# TYPE kiln_vm_reboots_total histogram\nkiln_vm_reboots_total_sum{vm=\"bad\"} 1\n",
+        ] {
+            for merged in merge_documents([("bad", hostile), ("web", &web)]) {
+                assert_eq!(merged, web);
+            }
+        }
+        // Another description has no effect, nor does a missing one.
+        for description in ["# HELP kiln_vm_reboots_total Other.\n", ""] {
+            let sample = "kiln_vm_reboots_total{vm=\"bad\"} 1\n";
+            let hostile = format!("{description}# TYPE kiln_vm_reboots_total counter\n{sample}");
+            for merged in merge_documents([("bad", &hostile), ("web", &web)]) {
+                assert_eq!(merged.replace(sample, ""), web);
+                assert!(merged.contains(sample));
+            }
+        }
+    }
+
+    #[test]
+    fn a_metric_without_samples_has_no_effect() {
+        let web = document("web", true);
+        let hostile = "# HELP kiln_memory_bytes Other.\n# TYPE kiln_memory_bytes counter\n";
+        for merged in merge_with_web(hostile) {
+            assert_eq!(merged, web);
+        }
+    }
+
+    #[test]
+    fn a_vm_has_a_limited_number_of_samples() {
+        let mut text = "# TYPE kiln_new gauge\n".to_owned();
+        for number in 0..=MAX_SAMPLES {
+            writeln!(text, "kiln_new{{vm=\"bad\",x=\"{number}\"}} 1").unwrap();
+        }
+        let web = document("web", true);
+        for merged in merge_with_web(&text) {
+            assert_eq!(merged.matches("vm=\"bad\"").count(), MAX_SAMPLES);
+            assert_eq!(
+                merged.matches("vm=\"web\"").count(),
+                web.matches("vm=").count()
+            );
+        }
+        // A gateway returns the metrics of several VMs.
+        let text = &*text;
+        assert_eq!(merge([Document { text, vm: None }]), text);
+    }
+
+    #[test]
+    fn a_long_line_is_left_out() {
+        let sample = |length: usize| {
+            let (start, end) = ("kiln_new{vm=\"bad\",x=\"", "\"} 1");
+            let value = "x".repeat(length - start.len() - end.len());
+            format!("{start}{value}{end}\n")
+        };
+        let header = "# TYPE kiln_new gauge\n";
+        let (longest, too_long) = (sample(MAX_LINE_LENGTH), sample(MAX_LINE_LENGTH + 1));
+        let text = &*format!("{header}{too_long}{longest}");
+        let vm = Some("bad");
+        assert_eq!(merge([Document { text, vm }]), header.to_owned() + &longest);
     }
 
     /// The metrics of all VMs would otherwise wait for a process with such a document.
