@@ -133,6 +133,7 @@ as the refill takes.
 |---|---|
 | `lib.rs` | `Rate`, `RateLimit`, `RateLimiter`, and `RateLimits` for one queue |
 | `budget.rs` | the usage of one rate |
+| `synchronization.rs` | the primitives for shared state, which the concurrency models replace |
 | `throttled_time.rs` | the total time of all pauses |
 
 `crates/kiln-vmm/src/machine/rate_limits.rs` creates the limiters from the spec of a VM. The tasks
@@ -142,11 +143,14 @@ of `kiln-block` and `kiln-net` apply them.
 
 ```bash
 cargo test -p kiln-rate-limit
+RUSTFLAGS="--cfg loom" cargo test -p kiln-rate-limit --test budget_model
 ```
 
 - A property test performs operations of arbitrary sizes at arbitrary rates for 4 s of simulated
   time, with wake-ups up to 4 ms late. The total never exceeds the rate and the burst, and is at
   most 2% and two operations below the rate.
+- `tests/budget_model.rs` checks with [loom](https://github.com/tokio-rs/loom) that no queue keeps a
+  charge at the previous rate when the rate changes during the charge.
 - Other tests cover shared limiters, changes of a limit, and overflow.
 - `crates/kiln-vmm/tests/linux_guests/rate_limits.rs` limits the disks and networks of a real guest.
 

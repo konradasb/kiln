@@ -1,10 +1,11 @@
 //! The usage of one rate.
 
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use crate::Rate;
+use crate::synchronization::AtomicU64;
 
 /// The nanoseconds in a second.
 const NANOSECONDS: u64 = 1_000_000_000;
@@ -85,7 +86,9 @@ impl Budget {
         // If the rate changed in between, the cost was computed at the old rate and may have been
         // added after `change` cleared the usage.
         if self.per_second.load(Ordering::Relaxed) != per_second {
-            self.paid_until.store(0, Ordering::Relaxed);
+            // Another thread can add its usage to this zero instead of that of `change`, and must
+            // then observe the new rate too.
+            self.paid_until.store(0, Ordering::Release);
         }
     }
 
@@ -103,6 +106,7 @@ fn time_for(amount: u64, per_second: NonZeroU64) -> u64 {
 }
 
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use proptest::prelude::*;
 

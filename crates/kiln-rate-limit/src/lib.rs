@@ -12,6 +12,7 @@
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod budget;
+mod synchronization;
 mod throttled_time;
 
 use std::iter;
