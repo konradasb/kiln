@@ -116,7 +116,7 @@ impl FromGuest {
             OUTPUT => Self::Output(frame.content),
             ERROR_OUTPUT => Self::ErrorOutput(frame.content),
             ENDED => Self::Ended(parse(&frame)?),
-            REFUSED => Self::Refused(parse(&frame)?),
+            REFUSED => Self::Refused(parse::<Refusal>(&frame)?.without_control_characters()),
             // Later versions can add fields, so the content is not checked.
             CONNECTED => Self::Connected,
             ATTACHED => Self::Attached(parse(&frame)?),
@@ -313,8 +313,19 @@ pub enum Ending {
 pub struct Refusal {
     /// The category of the error.
     pub reason: Reason,
-    /// The error message for the user.
+    /// The error message for the user. [`FromGuest::read`] replaces its control characters, because
+    /// the guest must not control the terminal in which a program prints the error.
     pub message: String,
+}
+
+impl Refusal {
+    /// Returns the error with a replacement character for each control character.
+    fn without_control_characters(self) -> Self {
+        Self {
+            message: self.message.replace(char::is_control, "\u{fffd}"),
+            ..self
+        }
+    }
 }
 
 /// The categories of errors, for programs.

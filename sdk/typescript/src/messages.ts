@@ -143,7 +143,9 @@ export function refusal({ kind, content }: Message): KilnError {
     return new AgentError(`unexpected message of kind ${kind} from the guest agent`);
   }
   const { reason, message } = readObject(content);
-  const text = `the guest agent refused the request: ${message}`;
+  // The guest must not control the terminal in which a program prints the error.
+  const printable = String(message).replace(/\p{Cc}/gu, "\ufffd");
+  const text = `the guest agent refused the request: ${printable}`;
   switch (reason) {
     case "not-found":
       return new GuestFileNotFoundError(text);

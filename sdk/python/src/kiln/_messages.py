@@ -1,6 +1,7 @@
 """Messages of the guest agent, described in ``docs/guest-agent.md`` of the Kiln repository."""
 
 import json
+import re
 import struct
 from enum import IntEnum
 from typing import Any, NoReturn
@@ -20,6 +21,9 @@ MAX_CONTENT_SIZE = 64 << 10
 
 HEADER = struct.Struct("<BI")
 """The kind of a message and the size of its content."""
+
+CONTROL_CHARACTER = re.compile("[\x00-\x1f\x7f-\x9f]")
+"""A character with which a guest could control the terminal in which a program prints an error."""
 
 
 class Kind(IntEnum):
@@ -94,7 +98,8 @@ def fail(kind: int, content: bytes) -> NoReturn:
     if kind != Kind.REFUSED:
         raise AgentError(f"unexpected message of kind {kind} from the guest agent")
     refusal = read_document(content)
-    message = f"the guest agent refused the request: {refusal.get('message')}"
+    reason = CONTROL_CHARACTER.sub("\ufffd", str(refusal.get("message")))
+    message = f"the guest agent refused the request: {reason}"
     match refusal.get("reason"):
         case "not-found":
             raise GuestFileNotFoundError(message)

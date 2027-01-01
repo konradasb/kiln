@@ -309,6 +309,17 @@ func TestARefusalIsAnErrorOfFiles(t *testing.T) {
 	}
 }
 
+func TestARefusalCannotControlATerminal(t *testing.T) {
+	agent := fakeAgent(t, func(guest fakeGuest) {
+		readMessage(guest.conn)
+		guest.say(messageRefused, `{"reason":"failed","message":"a\u001b[2J\u009b\nė"}`)
+	})
+	err := agent.Command("nothing").Run(t.Context())
+	if err == nil || !strings.HasSuffix(err.Error(), ": a\ufffd[2J\ufffd\ufffdė") {
+		t.Errorf("%q", err)
+	}
+}
+
 func TestATreeIsCopiedIn(t *testing.T) {
 	directory := filepath.Join(scratch(t), "site")
 	os.MkdirAll(filepath.Join(directory, "a"), 0o750)

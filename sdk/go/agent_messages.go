@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"unicode"
 )
 
 // maxContentSize is the maximum size of the content of a message.
@@ -144,12 +146,19 @@ func readDocument(content []byte, document any) error {
 	return nil
 }
 
-// refusalOf returns the error in a refusal.
+// refusalOf returns the error in a refusal. The guest must not control the
+// terminal in which a program prints the error.
 func refusalOf(content []byte) error {
 	refusal := new(AgentError)
 	if err := readDocument(content, refusal); err != nil {
 		return err
 	}
+	refusal.Message = strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) {
+			return unicode.ReplacementChar
+		}
+		return character
+	}, refusal.Message)
 	return refusal
 }
 

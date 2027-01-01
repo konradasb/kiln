@@ -173,6 +173,23 @@ fn each_side_has_messages_of_its_own() {
 }
 
 #[test]
+fn a_refusal_cannot_control_a_terminal() {
+    let refusal = FromGuest::Refused(Refusal {
+        reason: Reason::Failed,
+        message: "a\u{1b}[2J\u{9b}\nė".to_owned(),
+    });
+    let mut bytes = Vec::new();
+    refusal.write(&mut bytes).unwrap();
+    let received = FromGuest::read(&mut bytes.as_slice()).unwrap();
+    let message = "a\u{fffd}[2J\u{fffd}\u{fffd}ė".to_owned();
+    let reason = Reason::Failed;
+    assert_eq!(
+        received,
+        Some(FromGuest::Refused(Refusal { reason, message }))
+    );
+}
+
+#[test]
 fn a_reason_of_a_newer_agent_is_another_one() {
     let refusal = r#"{"reason":"tired","message":"later"}"#;
     let refusal: Refusal = serde_json::from_str(refusal).unwrap();

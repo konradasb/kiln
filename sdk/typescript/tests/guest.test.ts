@@ -466,6 +466,18 @@ describe("commands", () => {
     }
   });
 
+  test("a refusal cannot control a terminal", async (t) => {
+    const agent = await fakeAgent(t, async (guest) => {
+      await guest.say(Refused, { reason: "failed", message: "a\u001b[2J\u009b\nė" });
+      await guest.untilItLeaves();
+    });
+    await assert.rejects(agent.run(["nothing"]), (error) => {
+      assert(error instanceof AgentError);
+      assert(error.message.endsWith(": a\ufffd[2J\ufffd\ufffdė"), error.message);
+      return true;
+    });
+  });
+
   test("a refusal has a reason", async (t) => {
     const agent = await fakeAgent(t, async (guest) => {
       await guest.say(Refused, { reason: "not-found", message: "no such program" });

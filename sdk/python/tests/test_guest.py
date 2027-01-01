@@ -347,6 +347,15 @@ class CommandTest(FakeTest):
         with self.assertRaises(kiln.AgentError):
             agent.copy_out("/nothing", self.directory / "copy")
 
+    def test_a_refusal_cannot_control_a_terminal(self) -> None:
+        def converse(guest: FakeGuest) -> None:
+            guest.say(Kind.REFUSED, {"reason": "failed", "message": "a\x1b[2J\x9b\nė"})
+            guest.wait_for_end()
+
+        with self.assertRaises(kiln.AgentError) as raised:
+            self.agent(converse).run(["nothing"])
+        self.assertTrue(str(raised.exception).endswith(": a\ufffd[2J\ufffd\ufffdė"))
+
     def test_a_failure_of_the_input_is_reported(self) -> None:
         class BrokenFile(io.BytesIO):
             def read(self, _size: int | None = -1, /) -> bytes:
