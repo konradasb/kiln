@@ -411,7 +411,7 @@ impl Mapping {
         // SAFETY: the range is the mapping of this value, which remains mapped. The guest may also
         // change the content at any time, so no code relies on it.
         match unsafe { advise(self.start.as_ptr().cast(), self.mapped_length(), advice) } {
-            // macOS cannot free the pages while a frozen copy shares them.
+            // macOS cannot free pages that a file contains or a frozen copy shares.
             Err(Errno::NOTSUP) if !GUEST_SEES_REPLACED_MEMORY => self.zero_used_pages(),
             cleared => Ok(cleared?),
         }

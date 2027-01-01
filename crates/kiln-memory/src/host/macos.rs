@@ -59,10 +59,11 @@ pub(super) unsafe fn advise(
         PageAdvice::IncludeInForks => of_forks(libc::VM_INHERIT_COPY),
         // macOS cannot exclude a part of a process. Its default limit for core dumps is zero.
         PageAdvice::ExcludeFromCoreDumps => Ok(()),
-        PageAdvice::RemoveFromFile
-        | PageAdvice::PreferHugePages
-        | PageAdvice::RequireSmallPages
-        | PageAdvice::Allocate => Err(Errno::INVAL),
+        // macOS cannot free pages of a shared memory object that remains in use.
+        PageAdvice::RemoveFromFile => Err(Errno::NOTSUP),
+        PageAdvice::PreferHugePages | PageAdvice::RequireSmallPages | PageAdvice::Allocate => {
+            Err(Errno::INVAL)
+        }
     }
 }
 
@@ -162,14 +163,16 @@ mod tests {
 
     #[test]
     fn cleared_memory_is_zero_and_reusable() {
-        let (memory, range) = memory(Backing::Private);
-        memory.write_bytes(range.start, &[7; 10_000]).unwrap();
-        memory.clear().unwrap();
-        let mut content = [1; 10_000];
-        memory.read_bytes(range.start, &mut content).unwrap();
-        assert!(content.iter().all(|byte| *byte == 0));
-        memory.write(range.start, &5_u64).unwrap();
-        assert_eq!(memory.read::<u64>(range.start).unwrap(), 5);
+        for backing in [Backing::Private, Backing::Memfd] {
+            let (memory, range) = memory(backing);
+            memory.write_bytes(range.start, &[7; 10_000]).unwrap();
+            memory.clear().unwrap();
+            let mut content = [1; 10_000];
+            memory.read_bytes(range.start, &mut content).unwrap();
+            assert!(content.iter().all(|byte| *byte == 0));
+            memory.write(range.start, &5_u64).unwrap();
+            assert_eq!(memory.read::<u64>(range.start).unwrap(), 5);
+        }
     }
 
     #[test]
