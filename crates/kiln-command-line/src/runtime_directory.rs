@@ -75,11 +75,6 @@ impl RuntimeDirectory {
         self.directories_with(VmDirectory::has_vm)
     }
 
-    /// Returns the directories of all processes that wait for a VM, sorted by name.
-    pub(crate) fn waiting(&self) -> Result<Vec<VmDirectory>, Failure> {
-        self.directories_with(VmDirectory::is_waiting)
-    }
-
     /// Returns the directories of all existing and expected VMs, sorted by name.
     pub(crate) fn existing_and_expected(&self) -> Result<Vec<VmDirectory>, Failure> {
         self.directories_with(VmDirectory::is_existing_or_expected)

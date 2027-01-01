@@ -28,13 +28,9 @@ pub(crate) struct List {
 impl List {
     /// Prints the VMs of the current user.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        // In the opposite order, a VM that arrives meanwhile would be missing.
-        let mut waiting = BackgroundVm::all_waiting()?;
-        let vms = BackgroundVm::all_with_states()?
-            .into_iter()
-            .map(|(_, vm)| vm)
-            .collect::<Vec<_>>();
-        waiting.retain(|process| vms.iter().all(|vm| vm.name != process.name));
+        let (vms, waiting) = BackgroundVm::all_and_waiting()?;
+        let vms = BackgroundVm::with_states(vms).into_iter();
+        let vms: Vec<_> = vms.map(|(_, vm)| vm).collect();
         match self.output {
             Format::Table => write_table(output, &vms, &waiting)?,
             Format::Json => write_document(output, &VmList { vms })?,

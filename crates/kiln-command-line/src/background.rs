@@ -90,12 +90,18 @@ impl BackgroundVm {
     /// Returns all VMs of the current user. A VM from before a restart of the host whose record
     /// Kiln cannot use is skipped with a warning.
     pub(crate) fn all() -> Result<Vec<Self>, Failure> {
-        let runtime_directory = RuntimeDirectory::of_user();
-        for LostVm { name, failure } in runtime_directory.restore_all().unwrap_or_default() {
-            tell(format_args!("warning: `{name}`: {}", failure.detail));
-        }
-        let directories = runtime_directory.vms()?;
+        let directories = restored_directory().vms()?;
         Ok(directories.into_iter().map(Self::new).collect())
+    }
+
+    /// Returns all VMs of the current user, like [`Self::all`], and the processes that wait for a
+    /// VM. Reads the directories once, so that a VM that arrives meanwhile is in one of the lists.
+    pub(crate) fn all_and_waiting() -> Result<(Vec<Self>, Vec<WaitingProcess>), Failure> {
+        let directories = restored_directory().existing_and_expected()?;
+        let all = directories.into_iter().map(Self::new);
+        let (waiting, vms): (Vec<_>, Vec<_>) = all.partition(Self::is_waiting);
+        let waiting = waiting.iter().filter_map(Self::waiting_process);
+        Ok((vms, waiting.collect()))
     }
 
     /// Fails if the spec of any VM of the current user is unknown, because Kiln cannot use its
@@ -109,8 +115,13 @@ impl BackgroundVm {
     /// Returns all VMs of the current user with their states. A VM without a response in time is
     /// skipped with a warning.
     pub(crate) fn all_with_states() -> Result<Vec<(Self, Vm)>, Failure> {
-        let vms = Self::all()?;
-        Ok(Self::with_answers(vms, |vm| vm.vm_within(SHORT_PATIENCE)))
+        Ok(Self::with_states(Self::all()?))
+    }
+
+    /// Returns these VMs with their states. A VM without a response in time is skipped with a
+    /// warning.
+    pub(crate) fn with_states(vms: Vec<Self>) -> Vec<(Self, Vm)> {
+        Self::with_answers(vms, |vm| vm.vm_within(SHORT_PATIENCE))
     }
 
     /// Sends a request to each VM, all at the same time, and returns the VMs with the answers. A VM
@@ -321,6 +332,16 @@ impl BackgroundVm {
             }
         }
     }
+}
+
+/// Returns the runtime directory of the current user, with the VMs from before a restart of the
+/// host. Warns about each VM whose record Kiln cannot use.
+fn restored_directory() -> RuntimeDirectory {
+    let directory = RuntimeDirectory::of_user();
+    for LostVm { name, failure } in directory.restore_all().unwrap_or_default() {
+        tell(format_args!("warning: `{name}`: {}", failure.detail));
+    }
+    directory
 }
 
 #[cfg(test)]

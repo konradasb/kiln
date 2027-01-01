@@ -45,20 +45,15 @@ impl BackgroundVm {
         Ok(Self::new(claim.keep()))
     }
 
-    /// Returns the processes of the current user that wait for a VM. A process that accepts no
-    /// connection is skipped with a warning.
-    pub(crate) fn all_waiting() -> Result<Vec<WaitingProcess>, Failure> {
-        let directories = RuntimeDirectory::of_user().waiting()?;
-        let vms = directories.into_iter().map(Self::new);
-        let processes = vms.filter_map(|vm| {
-            let id = vm.process().unwrap_or_else(|failure| {
-                tell(format_args!("warning: {}", failure.detail));
-                None
-            })?;
-            let name = vm.directory.name().to_owned();
-            Some(WaitingProcess { name, id })
-        });
-        Ok(processes.collect())
+    /// Returns the process that waits for this VM. Returns `None` if it has ended, and with a
+    /// warning if it accepts no connection.
+    pub(super) fn waiting_process(&self) -> Option<WaitingProcess> {
+        let id = self.process().unwrap_or_else(|failure| {
+            tell(format_args!("warning: {}", failure.detail));
+            None
+        })?;
+        let name = self.directory.name().to_owned();
+        Some(WaitingProcess { name, id })
     }
 
     /// Returns whether the VM has not arrived yet.
