@@ -43,6 +43,7 @@ fn privileges() -> Privileges {
         max_descriptors: 16 << 10,
         max_open_files: usize::MAX,
         can_change_owners: geteuid().is_root(),
+        forks: ServerForks::Refused,
     }
 }
 

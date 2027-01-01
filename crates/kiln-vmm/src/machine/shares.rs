@@ -11,7 +11,9 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
-use kiln_file_server::{Access, Connection, ExtendedAttributes, SavedFiles, ServerStarter};
+use kiln_file_server::{
+    Access, Connection, ExtendedAttributes, SavedFiles, ServerForks, ServerStarter,
+};
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{ShareSpec, VmSpec};
 use kiln_units::ByteSize;
@@ -43,10 +45,21 @@ pub(super) fn start_servers(
         let directory = open_directory(share, passed);
         let (access, attributes) = permissions(share);
         directory
-            .and_then(|directory| Connection::start_server(&directory, access, attributes))
+            .and_then(|directory| {
+                Connection::start_server(&directory, access, attributes, forks_of_servers(spec))
+            })
             .map_err(|source| error_of(share, source))
     });
     servers.collect()
+}
+
+/// Returns whether the file servers of a VM can fork themselves. Only the fork of a VM needs this.
+pub(super) fn forks_of_servers(spec: &VmSpec) -> ServerForks {
+    if spec.lifecycle.forkable {
+        ServerForks::Allowed
+    } else {
+        ServerForks::Refused
+    }
 }
 
 /// Starts a file server for a directory that a client has opened, and waits until the server is

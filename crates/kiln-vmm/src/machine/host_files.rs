@@ -115,7 +115,9 @@ impl Servers {
         } else {
             RingSupply::until_confinement()
         };
-        let starter = spec.lifecycle.hotplug.then(ServerStarter::start);
+        let forks = shares::forks_of_servers(spec);
+        let starter = spec.lifecycle.hotplug;
+        let starter = starter.then(|| ServerStarter::start(forks));
         let starter = starter.transpose();
         Ok(Self {
             files: shares::start_servers(spec, passed)?,

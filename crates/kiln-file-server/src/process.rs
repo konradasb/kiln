@@ -11,20 +11,29 @@ use std::os::unix::net::UnixStream;
 
 use kiln_fork::SharedOpenFiles;
 use rustix::fs::Mode;
+use rustix::io::Errno;
 use rustix::process::{Pid, geteuid, setsid, umask};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 
-use crate::server::{Privileges, Server};
+use crate::server::{Fork, Privileges, Server};
 use crate::system::{self, Barrier};
-use crate::{Access, ExtendedAttributes, starter};
+use crate::{Access, ExtendedAttributes, ServerForks, starter};
 
 /// The number of descriptors that neither names nor open files of the guest use. A server needs a
 /// few for each request, for the sockets of a snapshot or a fork, and for the listings.
 const RESERVED_DESCRIPTORS: usize = 16 + system::MAX_LISTING_DESCRIPTORS;
 
+/// The process that forks a new server.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Origin {
+    /// The process of the VM, whose servers fork themselves or not.
+    Vm(ServerForks),
+    /// The starter, which is already detached from the VM, and whose servers have these privileges.
+    Starter(Privileges),
+}
+
 /// Starts a server for a directory in a new process, which exits when the other end of the socket
-/// is closed. `detached` contains the privileges of this process if it is already detached from the
-/// VM. Returns the ID of the process.
+/// is closed. Returns the ID of the process.
 ///
 /// The caller must check that a [`Barrier`] exists, and that the process can be forked with
 /// [`kiln_fork::check_threads`].
@@ -37,17 +46,20 @@ pub(crate) fn start(
     access: Access,
     extended_attributes: ExtendedAttributes,
     socket: &UnixStream,
-    detached: Option<Privileges>,
+    origin: Origin,
 ) -> io::Result<Pid> {
     let kept = [directory.as_raw_fd(), socket.as_raw_fd()];
     let main = || {
         let serve = || -> io::Result<()> {
             let directory = directory.try_clone()?;
-            let privileges = detached.map_or_else(detach, Ok)?;
+            let privileges = match origin {
+                Origin::Vm(forks) => detach(forks)?,
+                Origin::Starter(privileges) => privileges,
+            };
             replace_input_and_output(&directory)?;
             system::confine(&directory, access)?;
             let mut server = Server::new(directory, access, extended_attributes, privileges);
-            server.serve(socket, fork)
+            server.serve(socket, fork_of(privileges.forks))
         };
         exit_code(serve())
     };
@@ -62,13 +74,17 @@ pub(crate) fn start(
 ///
 /// Fails if the host refuses to fork, or if the program has not [allowed
 /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-pub(crate) fn start_starter(socket: UnixStream, barrier: Barrier) -> io::Result<()> {
+pub(crate) fn start_starter(
+    socket: UnixStream,
+    barrier: Barrier,
+    forks: ServerForks,
+) -> io::Result<()> {
     kiln_fork::check_threads()?;
     let kept = [socket.as_raw_fd()];
     // The child must own the only copy of the socket, or the VM could not detect that it is closed.
     let main = move || {
         let serve = || -> io::Result<()> {
-            let privileges = detach()?;
+            let privileges = detach(forks)?;
             let open_files = SharedOpenFiles::raise_limit()?;
             let (unconnected, _) = UnixStream::pair()?;
             replace_input_and_output(&unconnected)?;
@@ -81,6 +97,14 @@ pub(crate) fn start_starter(socket: UnixStream, barrier: Barrier) -> io::Result<
     // allocates memory and writes to the log, which is possible after the check above.
     unsafe { kiln_fork::fork(&kept, main) }?;
     Ok(())
+}
+
+/// Returns the function that forks a server.
+fn fork_of(forks: ServerForks) -> Fork {
+    match forks {
+        ServerForks::Allowed => fork,
+        ServerForks::Refused => |_, _| Err(Errno::PERM.into()),
+    }
 }
 
 /// Forks a server for the child of a VM. The new process serves `socket`.
@@ -110,7 +134,7 @@ fn exit_code(result: io::Result<()>) -> u8 {
 
 /// Detaches this process from that of the VM. Returns the privileges of the server, which a
 /// confined process can no longer determine.
-fn detach() -> io::Result<Privileges> {
+fn detach(forks: ServerForks) -> io::Result<Privileges> {
     // Signals from the terminal are for the VM. The server still handles its last requests.
     setsid()?;
     // The servers of forked VMs have no parent that waits for them.
@@ -125,6 +149,7 @@ fn detach() -> io::Result<Privileges> {
         max_descriptors,
         max_open_files: limit.saturating_sub(others),
         can_change_owners: geteuid().is_root(),
+        forks,
     })
 }
 

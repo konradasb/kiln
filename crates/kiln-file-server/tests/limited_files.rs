@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerStarter};
+use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerForks, ServerStarter};
 use kiln_unix_socket::send_with_files;
 use rustix::process::{Resource, Rlimit, setrlimit};
 
@@ -37,7 +37,7 @@ fn starter() -> ServerStarter {
         maximum: Some(LIMIT),
     };
     setrlimit(Resource::Nofile, limit).unwrap();
-    ServerStarter::start().unwrap()
+    ServerStarter::start(ServerForks::Refused).unwrap()
 }
 
 /// Starts a server for a directory, and waits until it is ready.

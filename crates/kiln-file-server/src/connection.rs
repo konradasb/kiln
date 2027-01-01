@@ -14,9 +14,10 @@ use rustix::io::{Errno, retry_on_intr};
 use zerocopy::{FromZeros, IntoBytes};
 
 use crate::frame::{FrameHeader, FrameKind, MAX_STATE, ReplyHeader};
+use crate::process::Origin;
 use crate::saved::SavedFiles;
 use crate::system::{self, Barrier};
-use crate::{Access, ExtendedAttributes, process};
+use crate::{Access, ExtendedAttributes, ServerForks, process};
 
 /// The timeout for all exchanges except the requests of the guest.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -41,6 +42,8 @@ impl Connection {
     /// Starts a server for a directory in a new process. The caller must then call
     /// [`Self::restore`], also without a saved state.
     ///
+    /// With [`ServerForks::Refused`], [`Self::fork_server`] fails.
+    ///
     /// The process is a fork of the current one, so this function must be called before the guest
     /// memory exists. Afterwards, a [`ServerStarter`](crate::ServerStarter) can start a server.
     ///
@@ -53,11 +56,18 @@ impl Connection {
         directory: &OwnedFd,
         access: Access,
         extended_attributes: ExtendedAttributes,
+        forks: ServerForks,
     ) -> io::Result<Self> {
         Barrier::of_this_process()?.require()?;
         kiln_fork::check_threads()?;
         let (near, far) = system::connection()?;
-        process::start(directory, access, extended_attributes, &far, None)?;
+        process::start(
+            directory,
+            access,
+            extended_attributes,
+            &far,
+            Origin::Vm(forks),
+        )?;
         Self::new(near)
     }
 
@@ -126,7 +136,8 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// Fails if the server has exited or does not respond in time, or the host refuses the fork.
+    /// Fails if the server has exited or does not respond in time, or if the server or the host
+    /// refuses the fork.
     pub fn fork_server(&self) -> io::Result<Self> {
         let (near, far) = system::connection()?;
         status_in(&self.ask(

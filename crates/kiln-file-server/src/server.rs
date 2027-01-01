@@ -32,7 +32,7 @@ use crate::fuse::{self, Operation, RequestHeader, capabilities};
 use crate::open_file::{FileGrant, FileUse};
 use crate::saved::SavedFiles;
 use crate::system::{FileReference, Listings, rename_flags_from_guest};
-use crate::{Access, ExtendedAttributes};
+use crate::{Access, ExtendedAttributes, ServerForks};
 use arguments::Arguments;
 use directories::Detail;
 use handles::Handles;
@@ -54,6 +54,8 @@ pub(crate) struct Privileges {
     pub(crate) max_open_files: usize,
     /// Whether the server can assign new files to the user who creates them in the guest.
     pub(crate) can_change_owners: bool,
+    /// Whether the server forks itself on request.
+    pub(crate) forks: ServerForks,
 }
 
 /// The privileges of a server in tests. It keeps few descriptors, so that it often reopens files.
@@ -61,6 +63,7 @@ const TEST_PRIVILEGES: Privileges = Privileges {
     max_descriptors: 4,
     max_open_files: usize::MAX,
     can_change_owners: true,
+    forks: ServerForks::Refused,
 };
 
 /// Serves a directory in the calling thread without confinement, until the other end of the socket

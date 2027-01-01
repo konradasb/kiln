@@ -8,7 +8,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind};
-use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerStarter};
+use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerForks, ServerStarter};
 use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 use kiln_unix_socket::send_with_files;
@@ -41,12 +41,13 @@ const REFERENCE: Option<OFlags> = None;
 /// Runs a test with a starter and open files, in a thread with the filter of a VM with hotplug.
 #[cfg(target_os = "linux")]
 fn when_confined<T: Send + 'static>(
+    forks: ServerForks,
     open: impl FnOnce() -> T,
     test: impl FnOnce(&ServerStarter, T) + Send + 'static,
 ) {
     // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
     unsafe { kiln_fork::allow_forks_with_threads() };
-    let starter = ServerStarter::start().unwrap();
+    let starter = ServerStarter::start(forks).unwrap();
     let files = open();
     let thread = std::thread::spawn(move || {
         let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
@@ -59,14 +60,18 @@ fn when_confined<T: Send + 'static>(
 /// Runs a test with a starter and open files, in a process with the profile of a VM with hotplug.
 /// The profile applies to the whole process, so this is a fork of the test program.
 #[cfg(target_os = "macos")]
-fn when_confined<T>(open: impl FnOnce() -> T, test: impl FnOnce(&ServerStarter, T)) {
+fn when_confined<T>(
+    forks: ServerForks,
+    open: impl FnOnce() -> T,
+    test: impl FnOnce(&ServerStarter, T),
+) {
     use rustix::process::{WaitOptions, WaitStatus, waitpid};
 
     // SAFETY: the allocator of macOS supports forks, there is no logger, and the child uses no
     // value of another thread.
     unsafe { kiln_fork::allow_forks_with_threads() };
     let main = || {
-        let starter = ServerStarter::start().unwrap();
+        let starter = ServerStarter::start(forks).unwrap();
         let files = open();
         let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
         confinement.apply().unwrap();
@@ -102,10 +107,38 @@ fn check(connection: &Connection) {
 fn a_confined_thread_starts_servers() {
     let shared = Directory::new("servers");
     let open = || (shared.open(OFlags::empty()), shared.open(OFlags::APPEND));
-    when_confined(open, |starter, (readable, writable)| {
-        for _ in 0..3 {
-            check(&start(starter, &readable, Access::ReadOnly).unwrap());
-            check(&start(starter, &writable, Access::ReadWrite).unwrap());
+    when_confined(
+        ServerForks::Allowed,
+        open,
+        |starter, (readable, writable)| {
+            for _ in 0..3 {
+                check(&start(starter, &readable, Access::ReadOnly).unwrap());
+                check(&start(starter, &writable, Access::ReadWrite).unwrap());
+            }
+        },
+    );
+}
+
+/// A confined thread could otherwise create processes through a server, which its own filter
+/// prevents.
+#[test]
+fn a_server_of_a_vm_without_forks_refuses_to_fork() {
+    let shared = Directory::new("without-forks");
+    let open = || {
+        let directory = shared.open(OFlags::empty());
+        let attributes = ExtendedAttributes::Unsupported;
+        let forks = ServerForks::Refused;
+        let first = Connection::start_server(&directory, Access::ReadOnly, attributes, forks);
+        (first.unwrap(), directory)
+    };
+    when_confined(ServerForks::Refused, open, |starter, (first, directory)| {
+        let added = start(starter, &directory, Access::ReadOnly).unwrap();
+        for server in [first, added] {
+            server.restore(None).unwrap();
+            let error = server.fork_server().unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
+            // The server still handles requests.
+            server.save(ByteSize::ZERO).unwrap();
         }
     });
 }
@@ -122,7 +155,7 @@ fn the_flags_of_the_directory_determine_the_access() {
         files.extend(REFERENCE.map(|flags| (shared.open(flags), Access::ReadOnly)));
         files
     };
-    when_confined(open, |starter, files| {
+    when_confined(ServerForks::Allowed, open, |starter, files| {
         for (file, access) in files {
             let error = start(starter, &file, access).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::InvalidInput, "{error}");
@@ -139,21 +172,26 @@ fn the_starter_checks_the_flags_too() {
         let refused: Vec<_> = refused.map(|flags| shared.open(flags)).collect();
         (refused, shared.open(OFlags::APPEND))
     };
-    when_confined(open, |starter, (refused, writable)| {
-        for directory in refused {
-            let (mut near, far) = UnixStream::pair().unwrap();
-            let files = [directory.as_fd(), far.as_fd()];
-            send_with_files(starter, &WRITABLE, &files).unwrap();
-            // A sender must wait for the starter to acknowledge the message before it closes the
-            // passed socket, or macOS can lose the socket. This also keeps the acknowledgements in
-            // step with the requests, as every method of a `ServerStarter` does.
-            wait_for_acknowledgement(starter);
-            drop(far);
-            // The starter closes the socket, and no server has it.
-            assert_eq!(near.read(&mut [0]).unwrap(), 0);
-        }
-        check(&start(starter, &writable, Access::ReadWrite).unwrap());
-    });
+    when_confined(
+        ServerForks::Allowed,
+        open,
+        |starter, (refused, writable)| {
+            for directory in refused {
+                let (mut near, far) = UnixStream::pair().unwrap();
+                let files = [directory.as_fd(), far.as_fd()];
+                send_with_files(starter, &WRITABLE, &files).unwrap();
+                // A sender must wait for the starter to acknowledge the message before it closes
+                // the passed socket, or macOS can lose the socket. This also keeps the
+                // acknowledgements in step with the requests, as every method of a `ServerStarter`
+                // does.
+                wait_for_acknowledgement(starter);
+                drop(far);
+                // The starter closes the socket, and no server has it.
+                assert_eq!(near.read(&mut [0]).unwrap(), 0);
+            }
+            check(&start(starter, &writable, Access::ReadWrite).unwrap());
+        },
+    );
 }
 
 /// Waits for the starter to acknowledge a message, as a `ServerStarter` does before it closes a
@@ -169,7 +207,7 @@ fn wait_for_acknowledgement(starter: &ServerStarter) {
 fn a_child_uses_the_starter_after_an_invalid_message_of_its_parent() {
     let shared = Directory::new("child");
     let open = || shared.open(OFlags::empty());
-    when_confined(open, |starter, readable| {
+    when_confined(ServerForks::Allowed, open, |starter, readable| {
         let child = starter.for_child().unwrap();
         // A message without files has no effect, and an unknown one ends the connection.
         send_with_files(starter, &WRITABLE, &[]).unwrap();

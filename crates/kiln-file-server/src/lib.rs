@@ -60,3 +60,15 @@ pub enum ExtendedAttributes {
     /// additional request.
     Supported,
 }
+
+/// Whether a file server forks itself when the VM process requests it.
+///
+/// Only a fork of the VM needs this. The VM process of any other VM cannot create processes, and a
+/// guest that has taken it over must not create them through the server either.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ServerForks {
+    /// The VM cannot be forked, so the server refuses each request.
+    Refused,
+    /// The VM can be forked.
+    Allowed,
+}

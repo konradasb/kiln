@@ -39,9 +39,10 @@ use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
 use rustix::io::retry_on_intr;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 
+use crate::process::Origin;
 use crate::server::Privileges;
 use crate::system::{self, Barrier};
-use crate::{Access, Connection, ExtendedAttributes, process};
+use crate::{Access, Connection, ExtendedAttributes, ServerForks, process};
 
 /// The timeout for the confirmation of a message.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -104,16 +105,17 @@ pub struct ServerStarter {
 
 impl ServerStarter {
     /// Starts the process. It is a fork of the current one, so this function must be called before
-    /// the allocation of the guest memory, or while the memory is excluded from forks.
+    /// the allocation of the guest memory, or while the memory is excluded from forks. `forks`
+    /// applies to all servers that it starts.
     ///
     /// # Errors
     ///
     /// Fails if the host cannot create a process, or if the program has not [allowed
     /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-    pub fn start() -> io::Result<Self> {
+    pub fn start(forks: ServerForks) -> io::Result<Self> {
         let barrier = Barrier::of_this_process()?;
         let (near, far) = UnixStream::pair()?;
-        process::start_starter(far, barrier)?;
+        process::start_starter(far, barrier, forks)?;
         Ok(Self {
             socket: near,
             barrier,
@@ -308,7 +310,7 @@ fn start_server(
         request.access,
         request.extended_attributes,
         &request.socket,
-        Some(privileges),
+        Origin::Starter(privileges),
     )?;
     match end_of(process) {
         Ok(end) => Ok(end),

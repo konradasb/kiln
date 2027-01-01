@@ -7,7 +7,7 @@ use std::os::fd::OwnedFd;
 use std::sync::mpsc::channel;
 use std::{env, thread};
 
-use kiln_file_server::{Access, Connection, ExtendedAttributes};
+use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerForks};
 
 #[test]
 fn a_file_server_does_not_start_beside_other_threads_without_a_permission() {
@@ -19,6 +19,7 @@ fn a_file_server_does_not_start_beside_other_threads_without_a_permission() {
             &directory,
             Access::ReadOnly,
             ExtendedAttributes::Unsupported,
+            ServerForks::Refused,
         )
     };
     let error = start().unwrap_err();

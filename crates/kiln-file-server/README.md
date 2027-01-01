@@ -211,6 +211,10 @@ sequenceDiagram
 The server has one thread and handles one frame at a time, so the copy is always consistent. Parent
 and child have the same files open and use the same directory.
 
+Only the server of a VM with `lifecycle.forkable = true` forks itself. Any other server answers with
+`EPERM`, because a VM process that cannot create processes must not do so through its servers. The
+VM process chooses at the start of a server or of the starter, before the guest runs.
+
 ## macOS
 
 The server, its messages and its nodes are the same as on Linux. The modules `linux` and `macos`
