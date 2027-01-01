@@ -72,8 +72,14 @@ enum StepOrder {
     RecordFirst,
 }
 
-/// Returns the sectors of a disk, none of which are copied.
+/// Returns the sectors of a disk, none of which are copied. A thread of the system creates the
+/// overlay, because this needs half of the stack of a thread of loom.
 fn uncopied() -> UncopiedSectors {
+    std::thread::spawn(uncopied_of_new_overlay).join().unwrap()
+}
+
+/// Creates an overlay that contains all sectors, and returns them.
+fn uncopied_of_new_overlay() -> UncopiedSectors {
     let file = unlinked_file(b"");
     let layers = Layers::open(iter::empty(), COUNT).unwrap();
     let mut overlay = Overlay::open(&file, COUNT, layers, WhenNew::Create).unwrap();
