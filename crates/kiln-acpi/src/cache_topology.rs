@@ -111,15 +111,20 @@ impl Tree {
 
 /// Returns the entry of a cache.
 fn entry_of(cache: &Cache, next: Reference) -> Vec<u8> {
-    /// Flags: the size, the number of sets, the type and the line size are valid.
-    const HAS_PROPERTIES: u32 = 1 << 0 | 1 << 1 | 1 << 4 | 1 << 6;
+    /// Flags: the size, the type and the line size are valid.
+    const HAS_PROPERTIES: u32 = 1 << 0 | 1 << 4 | 1 << 6;
+    /// Flag: the number of sets is valid.
+    const HAS_SETS: u32 = 1 << 1;
     /// Flag: the associativity is valid.
     const HAS_ASSOCIATIVITY: u32 = 1 << 2;
     let associativity = associativity_of(cache);
-    let flags = match associativity {
-        Some(_) => HAS_PROPERTIES | HAS_ASSOCIATIVITY,
-        None => HAS_PROPERTIES,
-    };
+    let mut flags = HAS_PROPERTIES;
+    if cache.sets.is_some() {
+        flags |= HAS_SETS;
+    }
+    if associativity.is_some() {
+        flags |= HAS_ASSOCIATIVITY;
+    }
     let kind = match cache.kind {
         CacheKind::Data => 0,
         CacheKind::Instructions => 1 << 2,
@@ -129,7 +134,7 @@ fn entry_of(cache: &Cache, next: Reference) -> Vec<u8> {
     let size = u32::try_from(cache.size.as_u64()).unwrap_or(u32::MAX);
     let line_size = u16::try_from(cache.line_size.as_u64()).unwrap_or(u16::MAX);
     let mut entry = vec![1, CACHE_SIZE, 0, 0];
-    for number in [flags, next, size, cache.sets] {
+    for number in [flags, next, size, cache.sets.unwrap_or_default()] {
         entry.extend(number.to_le_bytes());
     }
     entry.extend([associativity.unwrap_or_default(), kind]);
@@ -137,9 +142,9 @@ fn entry_of(cache: &Cache, next: Reference) -> Vec<u8> {
     entry
 }
 
-/// Returns the number of lines in a set, or `None` if it does not fit in its field.
+/// Returns the number of lines in a set, or `None` if it is unknown or does not fit in its field.
 fn associativity_of(cache: &Cache) -> Option<u8> {
-    let bytes_per_way = cache.line_size.as_u64().checked_mul(cache.sets.into())?;
+    let bytes_per_way = cache.line_size.as_u64().checked_mul(cache.sets?.into())?;
     let ways = cache.size.as_u64().checked_div(bytes_per_way)?;
     u8::try_from(ways).ok()
 }

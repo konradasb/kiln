@@ -121,11 +121,12 @@ fn caches() -> Vec<CacheLevel> {
     };
     let level = |caches, sharing| CacheLevel { caches, sharing };
     let first = vec![
-        cache(CacheKind::Data, 64, 256),
-        cache(CacheKind::Instructions, 32, 128),
+        cache(CacheKind::Data, 64, Some(256)),
+        cache(CacheKind::Instructions, 32, Some(128)),
     ];
-    let second = vec![cache(CacheKind::Unified, 1024, 2048)];
-    let third = vec![cache(CacheKind::Unified, 8192, 8192)];
+    // macOS does not describe the sets.
+    let second = vec![cache(CacheKind::Unified, 1024, None)];
+    let third = vec![cache(CacheKind::Unified, 8192, Some(8192))];
     vec![
         level(first, CacheSharing::Private),
         level(second, CacheSharing::Private),
@@ -192,6 +193,11 @@ fn tree(arguments: &str, initramfs: Option<RamRange>) -> Node {
 
 /// Returns the value of a property. The path consists of the names of the nodes and the property.
 fn value<'a>(root: &'a Node, path: &str) -> &'a [u8] {
+    find(root, path).unwrap()
+}
+
+/// Returns the value of a property, if its node has it.
+fn find<'a>(root: &'a Node, path: &str) -> Option<&'a [u8]> {
     let (nodes, property) = path.rsplit_once('/').unwrap_or(("", path));
     let node = nodes
         .split('/')
@@ -202,7 +208,7 @@ fn value<'a>(root: &'a Node, path: &str) -> &'a [u8] {
         });
     let mut properties = node.properties.iter();
     let property = properties.find(|found| found.name == property);
-    &property.unwrap().value
+    property.map(|property| property.value.as_slice())
 }
 
 /// Returns the 64-bit numbers of a property.
@@ -362,6 +368,7 @@ fn a_vcpu_refers_to_its_own_and_to_the_shared_cache() {
     let cell = |path: &str| u32::from_be_bytes(value(&root, path).try_into().unwrap());
     assert_eq!(cell("cpus/cpu@1/d-cache-size"), 64 << 10);
     assert_eq!(cell("cpus/cpu@1/i-cache-sets"), 128);
+    assert_eq!(find(&root, "cpus/cpu@1/l2-cache/cache-sets"), None);
     let own = ["cpu@0", "cpu@1", "cpu@100"].map(|vcpu| {
         let own = cell(&format!("cpus/{vcpu}/l2-cache/phandle"));
         assert_eq!(cell(&format!("cpus/{vcpu}/next-level-cache")), own);

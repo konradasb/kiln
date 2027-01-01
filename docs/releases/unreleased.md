@@ -193,6 +193,8 @@ the process of Kiln 1.0, and the new commands work with them.
   images](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#unified-kernel-images).
   On both architectures, Kiln uses the initramfs and the command line in the file.
 - `kiln kernel decompress` decompresses an aarch64 kernel once, for a faster boot.
+- An aarch64 kernel whose page size the processor does not support is refused with `KILN-E0409`.
+  Before, it stopped without a message.
 - PCI devices of the host can have 64-bit BARs above the RAM in a VM with UEFI firmware.
 - The rate limit of a pmem device can change while the VM runs.
 - A vhost-user network card can have up to 32 queue pairs.

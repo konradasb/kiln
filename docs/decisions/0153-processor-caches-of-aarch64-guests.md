@@ -27,10 +27,15 @@ all vCPUs share, both without a size.
 - **The fields for cache maintenance remain those of KVM.** Only the types change.
 - **An incomplete description is ignored.** If the host kernel does not know a size, as in a Linux
   VM on a Mac, the guest sees the same caches as before.
+- *Update:* **on a Mac, the sizes are the values of `sysctl` without the name of a kind of cores,**
+  such as `hw.l1dcachesize`. They are those of the efficient cores (64 KiB of 128 KiB on an Apple
+  M4). A vCPU can run on both kinds, and a program whose blocks are too large for its cache loses
+  more than one whose blocks are too small. macOS does not describe the numbers of sets, so the
+  guest does not know them either.
 
 **Tests.** `crates/kiln-vmm/tests/linux_guests/caches.rs` mounts the description of a simulated host
 with three levels over that of the real host, and compares it with the caches in the guest, with a
-device tree and with ACPI.
+device tree and with ACPI. `a_guest_knows_the_caches_of_the_mac` compares them with those of a Mac.
 
 **Known limits.**
 

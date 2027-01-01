@@ -1,8 +1,8 @@
 //! Description of the CPU caches of the host, for the firmware tables of a guest.
 //!
 //! An aarch64 guest cannot measure its caches with an instruction, so the device tree or an ACPI
-//! table describes them. The guest runs on the CPUs of the host, whose description is in `sysfs`.
-#![forbid(unsafe_code)]
+//! table describes them. The guest runs on the CPUs of the host, which the host kernel describes.
+#![deny(unsafe_code)]
 
 mod host;
 
@@ -29,8 +29,8 @@ pub struct Cache {
     pub size: ByteSize,
     /// The size of a cache line.
     pub line_size: ByteSize,
-    /// The number of sets.
-    pub sets: u32,
+    /// The number of sets, if the host kernel knows it.
+    pub sets: Option<u32>,
 }
 
 /// The contents of a cache.

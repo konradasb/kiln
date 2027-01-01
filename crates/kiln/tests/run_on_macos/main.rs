@@ -358,6 +358,41 @@ fn a_missing_feature_is_named() {
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
 }
 
+/// A guest with hotplug finds the caches in an ACPI table, and others in the device tree.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_guest_knows_the_caches_of_the_mac() {
+    let size = |name: &str| {
+        let output = run_program(Command::new("sysctl").args(["-n", name])).unwrap();
+        let size: u32 = String::from_utf8(output.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        format!("{}K", size >> 10)
+    };
+    let expected = [
+        ("1 Data", "hw.l1dcachesize"),
+        ("1 Instruction", "hw.l1icachesize"),
+        ("2 Unified", "hw.l2cachesize"),
+    ];
+    let script = "cd /sys/devices/system/cpu/cpu1/cache; for cache in index*; do \
+        echo CACHE $(busybox cat $cache/level $cache/type $cache/size); done";
+    let host = Host::new();
+    for arguments in [&[][..], &["--set=lifecycle.hotplug=true"]] {
+        let shell = ["--cpus=2", "--extra-arguments=init=/bin/sh"];
+        let mut vm = Foreground::start(host.run(&[&shell, arguments].concat()));
+        vm.wait_for("Run /bin/sh as init process");
+        vm.enter("busybox mount -t sysfs none /sys");
+        vm.enter(script);
+        for (cache, name) in expected {
+            vm.wait_for(&format!("CACHE {cache} {}", size(name)));
+        }
+        vm.enter("busybox poweroff -f");
+        assert_eq!(vm.end().0, Some(0));
+    }
+}
+
 /// The processors of Macs do not support pages of 64 KiB. The kernel would stop without a message.
 #[test]
 #[ignore = "needs a Mac with the guest of the lab"]

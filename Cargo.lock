@@ -839,6 +839,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-test-files",
  "kiln-units",
+ "libc",
 ]
 
 [[package]]

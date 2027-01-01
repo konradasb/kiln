@@ -64,7 +64,7 @@ mod tests {
                     kind: *kind,
                     size: ByteSize::from_kib(64),
                     line_size: ByteSize::from_bytes(64),
-                    sets: 256,
+                    sets: Some(256),
                 })
                 .collect(),
             sharing: CacheSharing::Private,

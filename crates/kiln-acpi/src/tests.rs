@@ -457,12 +457,13 @@ fn caches() -> Vec<CacheLevel> {
     };
     let level = |caches, sharing| CacheLevel { caches, sharing };
     let first = vec![
-        cache(CacheKind::Data, 64, 256),
-        cache(CacheKind::Instructions, 32, 128),
+        cache(CacheKind::Data, 64, Some(256)),
+        cache(CacheKind::Instructions, 32, Some(128)),
     ];
-    let second = vec![cache(CacheKind::Unified, 1024, 2048)];
+    // macOS does not describe the sets.
+    let second = vec![cache(CacheKind::Unified, 1024, None)];
     // 1,024 ways, which do not fit in the field of the table.
-    let last = vec![cache(CacheKind::Unified, 8192, 128)];
+    let last = vec![cache(CacheKind::Unified, 8192, Some(128))];
     vec![
         level(first, CacheSharing::Private),
         level(second, CacheSharing::Private),
@@ -495,15 +496,16 @@ fn an_arm_guest_knows_the_caches_of_its_vcpus() {
         let numbers = numbers(start);
         let ways = (numbers[0] & 1 << 2 != 0).then_some(table[start + 20]);
         let next = positions(&numbers[1..2])[0];
-        assert_eq!(numbers[0] & !(1 << 2), 0b101_0011);
+        let sets = (numbers[0] & 1 << 1 != 0).then_some(numbers[3]);
+        assert_eq!(numbers[0] & !0b110, 0b101_0001);
         assert_eq!(table[start + 22..start + 24], [64, 0]);
         let kind = table[start + 21] >> 2;
-        ((kind, numbers[2] >> 10, numbers[3], ways), next)
+        ((kind, numbers[2] >> 10, sets, ways), next)
     };
 
     // The shared cache is the first entry, and the package the second one.
     let package = 36 + 24;
-    assert_eq!(cache(36), ((2, 8192, 128, None), 0));
+    assert_eq!(cache(36), ((2, 8192, Some(128), None), 0));
     assert_eq!(numbers(package), [0b1_0001, 0, 0, 1, 36]);
     let mut vcpu = package + 24 + 3 * 24;
     for index in 0..2 {
@@ -511,9 +513,9 @@ fn an_arm_guest_knows_the_caches_of_its_vcpus() {
         assert_eq!(numbers[..4], [0b1010, 60, index, 2]);
         let own = positions(&numbers[4..]);
         let (data, second) = cache(own[0]);
-        assert_eq!(data, (0, 64, 256, Some(4)));
-        assert_eq!(cache(own[1]), ((1, 32, 128, Some(4)), second));
-        assert_eq!(cache(second), ((2, 1024, 2048, Some(8)), 0));
+        assert_eq!(data, (0, 64, Some(256), Some(4)));
+        assert_eq!(cache(own[1]), ((1, 32, Some(128), Some(4)), second));
+        assert_eq!(cache(second), ((2, 1024, None, None), 0));
         vcpu += 28;
     }
     assert_eq!(table.len(), vcpu);

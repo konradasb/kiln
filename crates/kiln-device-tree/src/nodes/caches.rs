@@ -94,9 +94,13 @@ fn describe(node: Node, level: &CacheLevel) -> Node {
             CacheKind::Data => (node, "d-"),
             CacheKind::Unified => (node.flag("cache-unified"), ""),
         };
-        node.cells(&format!("{prefix}cache-size"), &[cell(size)])
-            .cells(&format!("{prefix}cache-line-size"), &[cell(line_size)])
-            .cells(&format!("{prefix}cache-sets"), &[sets])
+        let node = node
+            .cells(&format!("{prefix}cache-size"), &[cell(size)])
+            .cells(&format!("{prefix}cache-line-size"), &[cell(line_size)]);
+        match sets {
+            Some(sets) => node.cells(&format!("{prefix}cache-sets"), &[sets]),
+            None => node,
+        }
     })
 }
 
