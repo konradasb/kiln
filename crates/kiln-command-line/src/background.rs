@@ -27,7 +27,7 @@ use crate::failure::Failure;
 use crate::inherited_files::check_inherited;
 use crate::remote_vm;
 use crate::runtime_directory::{LostVm, RuntimeDirectory, VmDirectory};
-use crate::state_metrics::document_without_process;
+use crate::state_metrics::{document_without_process, with_response};
 use crate::vm_client::{VmClient, is_gone};
 use change::Change;
 pub(crate) use created::CreatedVm;
@@ -177,11 +177,14 @@ impl BackgroundVm {
     /// these are only its state and the reason, because the counters were in the memory of the
     /// process.
     pub(crate) fn metrics(&self) -> Result<String, Failure> {
+        let name = self.directory.name();
         match self.client.metrics() {
             Err(failure) if failure.code == ErrorCode::ProcessGone => {
-                self.vm().map(|vm| document_without_process(&vm))
+                let vm = self.vm()?;
+                let stop_reason = vm.stop.map(|stop| stop.reason);
+                Ok(document_without_process(name, vm.state, stop_reason))
             }
-            result => result,
+            result => result.map(|text| with_response(name, &text)),
         }
     }
 

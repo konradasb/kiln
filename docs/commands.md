@@ -724,9 +724,14 @@ kiln metrics [OPTIONS] [VM]...
 |---|---|
 | `[VM]...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs [default: all VMs of the current user]. |
 
+| Option | Description |
+|---|---|
+| `--socket <NAME=PATH>` | API socket of `kiln serve` or `kiln jail`, and the name of its VM. The output contains this VM in addition to the others. Can be repeated. |
+
 ```sh
 kiln metrics
 kiln metrics web | grep kiln_disk_bytes_total
+kiln metrics --socket web=/srv/kiln/web/run/api.sock
 ```
 
 Prometheus cannot scrape Unix sockets. Write the output to a file for the textfile collector of the

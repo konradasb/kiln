@@ -20,13 +20,7 @@ Prometheus scrapes only HTTP servers, and a VM's API is on a Unix socket. There 
 
 - **One file for all VMs on a host.** The
   [node exporter](https://github.com/prometheus/node_exporter#textfile-collector) reads metrics from
-  files. Run this from a timer, for example every 15 seconds, as the user who owns the VMs:
-
-  ```sh
-  directory=/var/lib/node_exporter/textfile
-  kiln metrics >"$directory/kiln.prom.new" && mv "$directory/kiln.prom.new" "$directory/kiln.prom"
-  ```
-
+  files, and [a timer](#a-timer-for-the-node-exporter) writes the file.
 - **Over the network, from each VM.** [`kiln expose`](remote-access.md) serves the API over mutual
   TLS. Set `metrics_path: /v1/metrics` and `scheme: https`, and give Prometheus a certificate in
   `tls_config`. Anyone who holds such a certificate can also stop the VM.
@@ -34,6 +28,68 @@ Prometheus scrapes only HTTP servers, and a VM's API is on a Unix socket. There 
 `kiln metrics` also accepts the URL of a remote VM. If a [gateway](remote-access.md#access-tokens)
 serves several VMs at one path, the output contains all metrics that the gateway returns for this
 path, whichever VM the URL names.
+
+### A timer for the node exporter
+
+`kiln metrics` finds the background VMs of the user who runs it. It does not find a [jailed
+VM](jail.md), or another VM of `kiln serve --socket`: the option `--socket NAME=PATH` adds the VM at
+an API socket. `NAME` must be the `name` in the spec of the VM. This script collects the background
+VMs of root, and all VMs of the [systemd template](operations.md#systemd), whose jails are in
+`/srv/kiln`:
+
+```sh
+#!/bin/sh
+# /usr/local/sbin/kiln-metrics
+set -eu
+directory=/var/lib/node_exporter/textfile
+set --
+for socket in /srv/kiln/*/run/api.sock; do
+  [ -S "$socket" ] || continue
+  name=${socket#/srv/kiln/}
+  set -- "$@" --socket "${name%%/*}=$socket"
+done
+kiln metrics "$@" >"$directory/kiln.prom.new"
+mv "$directory/kiln.prom.new" "$directory/kiln.prom"
+```
+
+```ini
+# /etc/systemd/system/kiln-metrics.service
+[Unit]
+Description=Metrics of Kiln VMs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kiln-metrics
+```
+
+```ini
+# /etc/systemd/system/kiln-metrics.timer
+[Unit]
+Description=Metrics of Kiln VMs every 15 s
+
+[Timer]
+OnBootSec=15
+OnUnitActiveSec=15
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+chmod +x /usr/local/sbin/kiln-metrics
+systemctl enable --now kiln-metrics.timer
+```
+
+- **Do not join the answers of `GET /v1/metrics` yourself.** Prometheus refuses a file that contains
+  a metric twice. `kiln metrics` merges the answers, and removes everything that the process of one
+  VM says about another VM.
+- **A socket without a VM adds nothing.** The script therefore does not fail while a service starts
+  or stops.
+- **A failed run keeps the last file,** and [an alert](monitoring.md#kilnmetricsstale) reports its
+  age.
+- **For VMs of another user,** set `User=` in the service, and `XDG_RUNTIME_DIR=/run/user/UID` in
+  its environment.
 
 ## Metric reference
 
@@ -43,6 +99,7 @@ not reset when the guest reboots. `rate()` handles all of these cases.
 
 | Metric | Other labels | Description |
 |---|---|---|
+| `kiln_vm_process_responding` | | Written by `kiln metrics` only: 1 if the process of the VM has answered, and 0 if it exists but has not answered within 30 s. A VM whose process was killed has no such metric, but the [reason `failed`](#state-and-stop-reason) |
 | `kiln_vm_info` | `version` | Always 1. The label holds the Kiln version |
 | `kiln_vm_state` | `state` | 1 for the current state of the VM, and 0 for each other state among `created`, `running`, `paused` and `stopped` |
 | `kiln_vm_stop_reason` | `reason` | 1 for the reason why the VM has stopped, and 0 for each other [reason](#state-and-stop-reason). All are 0 if the VM has not stopped |
@@ -108,6 +165,7 @@ not trust the guest. Kiln queries the guest on each request, and the guest has 1
   metrics. `kiln metrics` then writes `kiln_vm_state` and `kiln_vm_stop_reason` in its place, with
   the reason `failed`, and no other metrics. `GET /v1/metrics` and `kiln expose` cannot do this, so
   use `up` in Prometheus.
+- **A VM whose process does not respond** has only `kiln_vm_process_responding`, with the value 0.
 - **A VM that panics and continues** has no stop reason, but `kiln_vm_panics_total` increases.
 
 ### Statistics of KVM
@@ -152,3 +210,6 @@ Decision records:
 
 - [0088](decisions/0088-metrics.md): Metrics
 - [0187](decisions/0187-kvm-statistics-as-metrics.md): KVM statistics as metrics
+- [0195](decisions/0195-stop-reasons-as-metrics.md): Stop reasons as metrics
+- [0274](decisions/0274-metrics-of-jailed-and-unresponsive-vms.md): Metrics of jailed and
+  unresponsive VMs

@@ -120,6 +120,27 @@ fn the_metrics_contain_the_reason_of_a_stop() {
     assert!(number(&document, r#"kiln_vm_state{vm="killed",state="running"}"#) > 0.5);
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn the_metrics_show_a_process_that_does_not_respond() {
+    let user = User::new();
+    for vm in ["web", "other"] {
+        user.run_script(&["run", "--detach"], vm, COUNT);
+    }
+    let process = user.inspect("web")["process"]["id"].as_i64().unwrap();
+    let process = Pid::from_raw(process.try_into().unwrap());
+    kill(process, Signal::SIGSTOP).unwrap();
+    // This takes as long as the time limit of a request.
+    let stopped = user.kiln(&["metrics"]);
+    kill(process, Signal::SIGCONT).unwrap();
+    let responding = |vm| format!("kiln_vm_process_responding{{vm=\"{vm}\"}}");
+    assert!(number(&stopped, &responding("web")) < 0.5);
+    assert!(!stopped.contains("kiln_vm_state{vm=\"web\""), "{stopped}");
+    assert!(number(&stopped, &responding("other")) > 0.5);
+    let continued = user.kiln(&["metrics"]);
+    assert!(number(&continued, &responding("web")) > 0.5);
+}
+
 /// Returns the file server of a shared directory, which is the process with this current
 /// directory.
 fn file_server_of(directory: &Path) -> Option<Pid> {

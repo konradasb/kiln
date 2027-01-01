@@ -1,9 +1,10 @@
 //! The metrics of the state of a VM.
 //!
-//! The process of a VM exports them together with its other metrics. A killed process cannot export
-//! anything, so `kiln metrics` writes these metrics in its place.
+//! The process of a VM exports its state together with its other metrics. A killed process cannot
+//! export anything, so `kiln metrics` writes the state in its place. It also writes whether the
+//! process has responded, which the process itself cannot report.
 
-use kiln_api::{StopReason, Vm, VmState};
+use kiln_api::{StopReason, VmState};
 use kiln_metrics::Exposition;
 
 /// All states.
@@ -53,11 +54,43 @@ pub(crate) fn write_state(
 
 /// Returns the metrics of a VM whose process was killed: only its state, and the reason for the
 /// stop.
-pub(crate) fn document_without_process(vm: &Vm) -> String {
+pub(crate) fn document_without_process(
+    name: &str,
+    state: VmState,
+    stop_reason: Option<StopReason>,
+) -> String {
     let mut document = Exposition::default();
-    let stop_reason = vm.stop.as_ref().map(|stop| stop.reason);
-    write_state(&mut document, &vm.name, vm.state, stop_reason);
+    write_state(&mut document, name, state, stop_reason);
     document.into_text()
+}
+
+/// Returns the metrics of a VM whose process exists but does not respond.
+pub(crate) fn document_of_unresponsive(name: &str) -> String {
+    let mut document = Exposition::default();
+    write_response(&mut document, name, false);
+    document.into_text()
+}
+
+/// Adds the information that the process of a VM has responded to the metrics that it has returned.
+/// A process without a VM has no metrics.
+pub(crate) fn with_response(name: &str, text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let mut document = Exposition::default();
+    write_response(&mut document, name, true);
+    // The first sample of a time series counts, and a guest may have compromised the process.
+    document.into_text() + text
+}
+
+/// Writes whether the process of a VM has responded.
+fn write_response(document: &mut Exposition, name: &str, has_responded: bool) {
+    document
+        .gauge(
+            "kiln_vm_process_responding",
+            "1 if the VM process has answered kiln metrics, 0 if it exists but has not.",
+        )
+        .sample(&[("vm", name)], u64::from(has_responded));
 }
 
 #[cfg(test)]

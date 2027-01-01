@@ -361,6 +361,11 @@ the release page on GitHub shows this text.
   read as wrong data.
 - A restore or a live migration of an x86-64 guest with `cpu.performance_counters` fails with
   `KILN-E0501` if the host has fewer performance counters. Previously, Kiln did not check this.
+- `kiln metrics --socket NAME=PATH` adds the metrics of a jailed VM, or of another VM of `kiln serve
+  --socket`. See [a timer for the node
+  exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).
+- The new metric `kiln_vm_process_responding` is 0 for a VM whose process does not respond to
+  `kiln metrics`. Before, such a VM was missing in the output.
 - `kiln metrics` leaves out invalid lines, repeated samples, and samples with the name of another VM.
   Previously, one such line could make Prometheus refuse the metrics of all VMs.
 - A program on the host that connects to the vsock socket of a VM at its limit of open files is

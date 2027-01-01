@@ -7,6 +7,7 @@ use kiln_vmm::{
 };
 
 use super::*;
+use crate::state_metrics::with_response;
 
 /// Returns the activity of a vCPU that has halted three times: for 1 µs, for 3 µs and for 5 s.
 fn busy_vcpu() -> VcpuActivity {
@@ -112,7 +113,11 @@ fn the_documented_metrics_are_complete() {
     let documented: Vec<_> = rows
         .map(|row| format!("kiln_{}", row.split_once('`').unwrap().0))
         .collect();
-    assert_eq!(names(&numbers().to_text()), documented);
+    // `kiln metrics` adds its own metric to those of the process.
+    assert_eq!(
+        names(&with_response("web", &numbers().to_text())),
+        documented
+    );
 }
 
 /// `kiln metrics` leaves out lines that no Kiln process would write.
