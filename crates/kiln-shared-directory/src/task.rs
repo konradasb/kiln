@@ -13,7 +13,7 @@ use kiln_virtio::{
 };
 
 use crate::activity::ShareCounters;
-use crate::exchange::{Exchange, Reply, Request, Transfer, fail};
+use crate::exchange::{Exchange, Reply, Request, Transfer, WantedFile, fail};
 use crate::open_files::{OpenFiles, Route};
 
 /// The number of requests that are sent or handled before other tasks run.
@@ -223,7 +223,14 @@ impl ShareTask {
                     return Ok(Next::Completed);
                 }
                 Route::Server => None,
-                Route::ServerWithFile(handle) => Some(handle),
+                Route::ServerWithFile(handle) => Some(WantedFile {
+                    handle,
+                    is_closed: false,
+                }),
+                Route::ServerCloses(closed) => {
+                    self.exchange.close_files(closed);
+                    None
+                }
             };
             let request = Request {
                 queue: index,
@@ -280,8 +287,10 @@ impl ShareTask {
                         size,
                         file,
                     } = reply;
-                    if let Some((handle, file)) = request.wanted_file.zip(file) {
-                        self.files.add(handle, file);
+                    if let Some((wanted, file)) = request.wanted_file.zip(file)
+                        && !wanted.is_closed
+                    {
+                        self.files.add(wanted.handle, file);
                     }
                     self.counters.count(&request.chain, size);
                     self.complete(request, size)?;

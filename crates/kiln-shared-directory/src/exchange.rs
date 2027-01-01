@@ -18,7 +18,7 @@ use kiln_unix_socket::receive_with_available_files;
 use kiln_virtio::{Buffers, Chain, QueueError};
 use zerocopy::{FromZeros, IntoBytes};
 
-use crate::open_files::GrantedFile;
+use crate::open_files::{Closed, GrantedFile};
 
 /// The progress of a transfer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,7 +37,16 @@ pub(crate) struct Request {
     /// The buffers of the request and of the reply.
     pub(crate) chain: Chain,
     /// The handle of the file that the server is asked to pass, if any.
-    pub(crate) wanted_file: Option<u64>,
+    pub(crate) wanted_file: Option<WantedFile>,
+}
+
+/// A file that the server is asked to pass.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WantedFile {
+    /// The handle.
+    pub(crate) handle: u64,
+    /// Whether a later request closes the file. The handle can then belong to another file.
+    pub(crate) is_closed: bool,
 }
 
 /// A reply, whose payload is in the buffers of its request.
@@ -97,6 +106,14 @@ impl Exchange {
     /// Returns whether a request is partially sent. Another one cannot begin then.
     pub(crate) fn is_sending(&self) -> bool {
         self.outgoing.is_some()
+    }
+
+    /// Records that a request closes files, which earlier requests in flight may still receive.
+    pub(crate) fn close_files(&mut self, closed: Closed) {
+        let requests = self.in_flight.iter_mut();
+        for wanted in requests.filter_map(|request| request.wanted_file.as_mut()) {
+            wanted.is_closed |= closed.includes(wanted.handle);
+        }
     }
 
     /// Starts to send a request.

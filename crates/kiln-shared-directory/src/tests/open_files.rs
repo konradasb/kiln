@@ -66,6 +66,10 @@ impl Sharing {
 
     /// Returns a guest without open files, with this device and this file server.
     fn with_device((guest, server): (DeviceUnderTest<SharedDirectory>, UnixStream)) -> Self {
+        // A request that the device handles itself does not arrive.
+        server
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
         Self {
             guest,
             server,
@@ -108,6 +112,11 @@ impl Sharing {
     /// Receives the request for a file, and replies with this file.
     fn attach(&mut self, file: &OwnedFd, grant: u32) {
         assert_eq!(self.kind_of_next_frame(), KINDS[1]);
+        self.reply_with_file(file, grant);
+    }
+
+    /// Replies to a request with this file.
+    fn reply_with_file(&mut self, file: &OwnedFd, grant: u32) {
         let header = [16_u32.to_ne_bytes(), grant.to_ne_bytes()].concat();
         let sent = send_with_files(&self.server, &header, &[file.as_fd()]);
         assert_eq!(sent.unwrap(), 8);
@@ -285,6 +294,26 @@ fn a_closed_file_is_requested_again() {
         sharing.pass(&file(b"4567").into(), READS);
         sharing.send(READ, 0, 4, &[]);
         assert_eq!(sharing.result(), (0, b"4567".to_vec()));
+    }
+}
+
+/// The server can give the handle to another file after these requests.
+#[test]
+fn a_file_that_arrives_after_its_end_is_not_used() {
+    for end in [RELEASE, INITIALIZE] {
+        let mut sharing = Sharing::new();
+        sharing.send(READ, 0, 4096, &[]);
+        assert_eq!(sharing.kind_of_next_frame(), KINDS[1]);
+        // The device sends the second request before the reply to the first one.
+        sharing.send(end, 0, 0, &[]);
+        assert_eq!(sharing.kind_of_next_frame(), KINDS[0]);
+        sharing.reply_with_file(&file(b"old").into(), READS);
+        reply(&mut sharing.server, &[0; 16]);
+        sharing.guest.answers(REQUESTS, 2);
+        sharing.send(READ, 0, 4096, &[]);
+        sharing.pass(&file(b"new").into(), READS);
+        sharing.send(READ, 0, 4096, &[]);
+        assert_eq!(sharing.result(), (0, b"new".to_vec()));
     }
 }
 

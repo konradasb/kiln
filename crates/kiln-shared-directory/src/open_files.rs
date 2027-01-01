@@ -63,6 +63,27 @@ pub(crate) enum Route {
     Server,
     /// The file server handles the request, and passes the file with this handle.
     ServerWithFile(u64),
+    /// The file server handles the request, which closes these files.
+    ServerCloses(Closed),
+}
+
+/// The files that a request closes. The file server can use their handles for other files then.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Closed {
+    /// The file with this handle.
+    One(u64),
+    /// All files.
+    All,
+}
+
+impl Closed {
+    /// Returns whether the file with this handle is closed.
+    pub(crate) fn includes(self, handle: u64) -> bool {
+        match self {
+            Self::One(closed) => closed == handle,
+            Self::All => true,
+        }
+    }
 }
 
 impl OpenFiles {
@@ -118,11 +139,11 @@ impl OpenFiles {
             FileUse::Transfer(transfer) => transfer,
             FileUse::Release(handle) => {
                 self.files.remove(&handle);
-                return Ok(Route::Server);
+                return Ok(Route::ServerCloses(Closed::One(handle)));
             }
             FileUse::ReleaseAll => {
                 self.clear();
-                return Ok(Route::Server);
+                return Ok(Route::ServerCloses(Closed::All));
             }
             FileUse::None => return Ok(Route::Server),
         };
