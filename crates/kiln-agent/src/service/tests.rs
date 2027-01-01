@@ -1,5 +1,6 @@
 //! Tests with a simulated host.
 
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -33,6 +34,25 @@ fn reason(answers: &[FromGuest]) -> Reason {
     match answers {
         [FromGuest::Refused(refusal)] => refusal.reason,
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_host_without_a_request_does_not_keep_its_connection() {
+    for beginning in [&b""[..], b"\x01\x10"] {
+        let (host, guest) = UnixStream::pair().unwrap();
+        let agent = thread::spawn(move || {
+            let connection = File::from(OwnedFd::from(guest));
+            serve_within(Duration::from_millis(50), &connection, &Services::default())
+        });
+        let mut host = &host;
+        host.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        host.write_all(beginning).unwrap();
+        let answer = FromGuest::read(&mut host).unwrap().unwrap();
+        assert_eq!(reason(&[answer]), Reason::InvalidRequest);
+        host.shutdown(std::net::Shutdown::Both).unwrap();
+        agent.join().unwrap().unwrap();
     }
 }
 

@@ -17,6 +17,9 @@ use crate::{command, files, tunnel};
 /// The time for the host to close a connection after the last message.
 pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The time for the host to send a complete request after it has connected.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Error while processing a request.
 #[derive(Debug, Error)]
 pub(crate) enum ServiceError {
@@ -59,7 +62,16 @@ pub(crate) fn reason_of(error: &io::Error) -> Reason {
 ///
 /// Fails if the result cannot be sent to the host.
 pub(crate) fn serve(connection: &File, services: &Services) -> io::Result<()> {
-    let result = match FromHost::read(&mut &*connection) {
+    serve_within(REQUEST_TIMEOUT, connection, services)
+}
+
+/// Does the same with this time limit for the arrival of the request.
+fn serve_within(timeout: Duration, connection: &File, services: &Services) -> io::Result<()> {
+    let mut source = TimedInput {
+        connection,
+        deadline: Instant::now() + timeout,
+    };
+    let result = match FromHost::read(&mut source) {
         Ok(Some(FromHost::Request(request))) => match fulfil(&request, connection, services) {
             // The supervisor continues with the connection, and sends the result.
             Ok(None) => return Ok(()),
@@ -73,6 +85,9 @@ pub(crate) fn serve(connection: &File, services: &Services) -> io::Result<()> {
             "the first message must be a request",
         )),
         Err(error @ (ProtocolError::Unreadable { .. } | ProtocolError::UnknownKind { .. })) => {
+            Err(ServiceError::new(Reason::InvalidRequest, error.to_string()))
+        }
+        Err(ProtocolError::Interrupted(error)) if error.kind() == ErrorKind::TimedOut => {
             Err(ServiceError::new(Reason::InvalidRequest, error.to_string()))
         }
         Err(error) => Err(error.into()),
@@ -114,16 +129,7 @@ fn close(mut connection: &File, timeout: Duration) -> io::Result<()> {
     }
     let deadline = Instant::now() + timeout;
     let mut discarded = [0; 4096];
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let left = Timespec::try_from(left).map_err(io::Error::other)?;
-        let mut sources = [PollFd::new(connection, PollFlags::IN)];
-        match poll(&mut sources, Some(&left)) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {}
-            Err(Errno::INTR) => continue,
-            Err(error) => return Err(error.into()),
-        }
+    while has_input_before(connection, deadline)? {
         match connection.read(&mut discarded) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
@@ -139,6 +145,42 @@ fn close(mut connection: &File, timeout: Duration) -> io::Result<()> {
                 return Ok(());
             }
             Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Waits until a connection has data or has ended. Returns `false` if neither happens before the
+/// deadline.
+fn has_input_before(connection: &File, deadline: Instant) -> io::Result<bool> {
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let left = Timespec::try_from(left).map_err(io::Error::other)?;
+        let mut sources = [PollFd::new(connection, PollFlags::IN)];
+        match poll(&mut sources, Some(&left)) {
+            Ok(count) => return Ok(count > 0),
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+/// The data of a connection until a deadline. A host that sends single bytes does not gain time.
+struct TimedInput<'connection> {
+    /// The connection.
+    connection: &'connection File,
+    /// The deadline.
+    deadline: Instant,
+}
+
+impl Read for TimedInput<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // Data that has arrived is still read after the deadline: the guest may have been paused.
+        if has_input_before(self.connection, self.deadline)? {
+            self.connection.read(buffer)
+        } else {
+            let message = "the host has not sent a complete request in time";
+            Err(io::Error::new(ErrorKind::TimedOut, message))
         }
     }
 }

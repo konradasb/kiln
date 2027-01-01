@@ -112,7 +112,8 @@ separate arguments, and never to a shell.
   decides whether to try again.
 - **The server reads no more data after the host has ended the connection:** the agent waits 10 s, and
   then resets the connection.
-- **More than 256 connections:** the agent closes additional connections immediately.
+- **More than 256 connections:** the agent refuses additional connections immediately.
+- **The host connects, and sends no request:** the agent closes the connection after 10 s.
 - **The VM is restored or forked:** connections do not survive this, so running commands end in the
   new VM.
 - **The program of an image cannot start, or the kernel lacks a driver:** the console contains the

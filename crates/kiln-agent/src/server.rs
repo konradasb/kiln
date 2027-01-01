@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use kiln_agent_protocol::PORT;
+use kiln_agent_protocol::{FromGuest, PORT, Reason, Refusal};
 use vsock::{VMADDR_CID_ANY, VMADDR_CID_HOST, VsockListener, VsockStream};
 
 use crate::init::clients::Entrance;
@@ -57,7 +57,7 @@ pub(crate) fn serve(listener: &VsockListener, services: Services) -> ! {
         match listener.accept() {
             // Guest programs can connect too, and must not gain root privileges through the agent.
             Ok((_, address)) if address.cid() != VMADDR_CID_HOST => {}
-            Ok(_) if Arc::strong_count(&services) > MAX_CONNECTIONS => {}
+            Ok((stream, _)) if Arc::strong_count(&services) > MAX_CONNECTIONS => refuse(&stream),
             Ok((stream, _)) => {
                 let services = Arc::clone(&services);
                 let started = thread::Builder::new().spawn(move || {
@@ -75,6 +75,20 @@ pub(crate) fn serve(listener: &VsockListener, services: Services) -> ! {
                 thread::sleep(PAUSE);
             }
         }
+    }
+}
+
+/// Tells the host that there are too many connections, and closes this one.
+fn refuse(stream: &VsockStream) {
+    let message = format!("the guest agent already serves {MAX_CONNECTIONS} connections");
+    let refusal = FromGuest::Refused(Refusal {
+        reason: Reason::Failed,
+        message,
+    });
+    // The write cannot block, because nothing was sent before.
+    let sent = into_file(stream).map(|file| refusal.write(&mut &file));
+    if let Ok(Err(error)) | Err(error) = sent.map(|sent| sent.map_err(io::Error::other)) {
+        eprintln!("kiln-agent: cannot refuse a connection: {error}");
     }
 }
 
