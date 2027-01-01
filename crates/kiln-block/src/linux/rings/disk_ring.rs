@@ -91,7 +91,7 @@ fn register<T>(ring: &OwnedFd, operation: c_uint, values: &[T]) -> io::Result<()
 }
 
 /// Returns the result of a system call, or its error.
-fn check(result: c_long) -> io::Result<c_long> {
+pub(super) fn check(result: c_long) -> io::Result<c_long> {
     if result < 0 {
         return Err(io::Error::last_os_error());
     }

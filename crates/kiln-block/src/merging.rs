@@ -7,9 +7,8 @@
 //! Another process can therefore merge such layers only after the VM has written their content to a
 //! file: see [`UnlistedLayers`].
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,9 +16,8 @@ use kiln_image::PageCache;
 use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
-use crate::directory_sync::sync_directory_if_possible;
+use crate::directory_sync::write_new_file;
 use crate::layer_files::{LayerFile, open_complete_layers};
-use crate::overlay_file::MODE;
 use crate::{Block, DiskError};
 
 /// The maximum number of sectors between two checks for an interruption, which is 64 MiB.
@@ -37,20 +35,10 @@ pub fn merge_layers(
     merged: &Path,
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), DiskError> {
-    let mut options = OpenOptions::new();
-    let options = options.write(true).create_new(true).mode(MODE);
-    let not_created = |source| DiskError::Create {
-        path: merged.to_owned(),
-        source,
-    };
-    let file = options.open(merged).map_err(not_created)?;
-    // The spec of a VM can name the file after this function has returned, and its user can then
-    // remove the original layers. The merge can take minutes, so an error of the directory precedes
-    // it.
-    let synced = sync_directory_if_possible(merged).map_err(not_created);
-    let written = synced.and_then(|()| write_merged_layers(layers, &file, is_wanted));
-    written.inspect_err(|_| {
-        let _ = fs::remove_file(merged);
+    // The name has to be durable: the spec of a VM can contain the file after this function has
+    // returned, and its user can then remove the original layers.
+    write_new_file(merged, |merged| {
+        write_merged_layers(layers, merged, is_wanted)
     })
 }
 

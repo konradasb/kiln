@@ -1,16 +1,13 @@
 //! Conversion of an image to a raw file, which requires no VM.
 
-use std::fs::{self, OpenOptions};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use kiln_image::{Image, ImageAccess};
 use kiln_image_formats::{ImageFormat, convert_to_raw};
 
 use crate::DiskError;
-use crate::directory_sync::sync_directory_if_possible;
+use crate::directory_sync::write_new_file;
 use crate::formatted_image::FormattedImage;
-use crate::overlay_file::MODE;
 
 /// Writes the content of an image to a new raw file, in which zeros are holes. `referenced`
 /// contains the files that the image may refer to. The new file and its name are durable when this
@@ -31,19 +28,8 @@ pub fn convert_image(
 ) -> Result<(), DiskError> {
     let image = Image::open(image, ImageAccess::ReadOnly)?;
     let formatted = FormattedImage::read(&image, format, referenced)?;
-    let mut options = OpenOptions::new();
-    let options = options.write(true).create_new(true).mode(MODE);
-    let not_created = |source| DiskError::Create {
-        path: raw.to_owned(),
-        source,
-    };
-    let file = options.open(raw).map_err(not_created)?;
-    // The conversion can take minutes, so an error of the directory precedes it.
-    let synced = sync_directory_if_possible(raw).map_err(not_created);
     let files = formatted.files(&image);
-    let converted =
-        synced.and_then(|()| Ok(convert_to_raw(formatted.map(), &files, &file, is_wanted)?));
-    converted.inspect_err(|_| {
-        let _ = fs::remove_file(raw);
+    write_new_file(raw, |raw| {
+        Ok(convert_to_raw(formatted.map(), &files, raw, is_wanted)?)
     })
 }

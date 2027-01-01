@@ -16,9 +16,10 @@ use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use io_uring::{opcode, squeue};
-use libc::{c_long, c_void, off_t};
+use libc::{c_void, off_t};
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
+use super::disk_ring::check;
 use super::entry::{Entry, registered};
 use crate::disk_file::DiskFile;
 
@@ -410,14 +411,6 @@ fn end_of_array(start: u32, count: u32, size: usize) -> Option<usize> {
     position(count)
         .checked_mul(size)?
         .checked_add(position(start))
-}
-
-/// Returns the result of a system call, or its error.
-fn check(result: c_long) -> io::Result<c_long> {
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(result)
 }
 
 #[cfg(test)]
