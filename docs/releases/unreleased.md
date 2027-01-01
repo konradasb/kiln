@@ -8,7 +8,7 @@ This release runs VMs on Macs with Apple silicon, keeps background VMs across re
 and adds deadlines, direct I/O, hotplug of more devices and migration with local overlays. It also
 fixes many errors, some of which could lose data of a guest: in overlays, snapshots, forks and
 migrations. All users should upgrade. Specs, snapshots, overlays and API clients of Kiln 1.0 continue
-to work, except for the cases in [Upgrade](#upgrade).
+to work, except for the cases in the section "Upgrade".
 
 ## Highlights
 

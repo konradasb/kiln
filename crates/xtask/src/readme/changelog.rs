@@ -69,6 +69,22 @@ mod tests {
         }
     }
 
+    /// The release page of GitHub has no anchors for the headings, and no files of the repository.
+    #[test]
+    fn links_of_release_notes_are_absolute() {
+        let directory = process::workspace_root().join("docs/releases");
+        for file in fs::read_dir(directory).unwrap() {
+            let path = file.unwrap().path();
+            let notes = fs::read_to_string(&path).unwrap();
+            let links = notes.split("](").skip(1);
+            let relative: Vec<_> = links
+                .filter(|link| !link.starts_with("https://"))
+                .filter_map(|link| link.split(')').next())
+                .collect();
+            assert!(relative.is_empty(), "{}: {relative:?}", path.display());
+        }
+    }
+
     #[test]
     fn each_release_has_a_section() {
         let read = |path: &str| Ok::<_, Infallible>(format!("Notes of {path}.\n\n## Fixes\n"));
