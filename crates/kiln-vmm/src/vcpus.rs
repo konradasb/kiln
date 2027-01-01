@@ -211,7 +211,7 @@ impl PausedVcpus {
     /// # Errors
     ///
     /// Fails if the host refuses a clock. All threads have ended in this case.
-    pub fn set_clocks(
+    pub(crate) fn set_clocks(
         self,
         clocks: Vec<VcpuClock>,
         at: ClockReading,
