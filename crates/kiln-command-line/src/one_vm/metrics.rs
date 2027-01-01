@@ -13,7 +13,7 @@ use kiln_units::ByteSize;
 use kiln_vmm::{BalloonState, Vm, VmActivity};
 
 use super::documents::{reason_document, state_document};
-use super::operation_counts::OperationCounts;
+use super::operation_counts::{OperationCount, OperationCounts, counts_at_panics};
 use crate::state_metrics::write_state;
 
 /// The measurements of a VM.
@@ -31,6 +31,8 @@ struct Numbers<'vm> {
     panic_count: u64,
     /// The results of snapshots, forks and migrations.
     operations: &'vm OperationCounts,
+    /// The results of the crash dumps or snapshots at panics, if the spec requires them.
+    panic_operations: Vec<OperationCount>,
     /// The number of vCPUs.
     vcpu_count: u32,
     /// The size of the guest memory.
@@ -55,6 +57,7 @@ pub(super) fn document(vm: &Vm, operations: &OperationCounts) -> String {
         reboot_count: vm.reboot_count(),
         panic_count: vm.panic_count(),
         operations,
+        panic_operations: counts_at_panics(&vm.spec().lifecycle, vm.panic_saves()),
         vcpu_count: vm.vcpu_count(),
         memory_size: vm.memory_size(),
         process_time: processor_time_of_process(),
@@ -101,9 +104,10 @@ impl Numbers<'_> {
             .sample(&[vm], self.panic_count);
         let mut operations = document.counter(
             "kiln_vm_operations_total",
-            "Snapshots, forks and migrations of the VM.",
+            "Snapshots, forks and migrations of the VM, and crash dumps and snapshots at a panic.",
         );
-        for (operation, result, count) in self.operations.all() {
+        let at_panics = self.panic_operations.iter().copied();
+        for (operation, result, count) in self.operations.all().chain(at_panics) {
             let labels = [
                 vm,
                 ("operation", &operation.to_string()),

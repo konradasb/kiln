@@ -37,7 +37,45 @@ pub(super) enum PanicReaction {
     },
 }
 
+/// The results of the crash dumps or snapshots at panics of the guest kernel.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PanicSaves {
+    /// The number of complete dumps or snapshots.
+    pub completed: u64,
+    /// The number of dumps or snapshots that Kiln could not write.
+    pub failed: u64,
+    /// The number of dumps or snapshots that the end of the VM has interrupted.
+    pub cancelled: u64,
+}
+
+impl PanicSaves {
+    /// Counts a dump or a snapshot that has ended, and logs its error.
+    fn record(&mut self, error: Option<&SnapshotError>) {
+        let count = match error {
+            None => &mut self.completed,
+            Some(error) => {
+                log::warn!("cannot save the panicked guest: {error}");
+                &mut self.failed
+            }
+        };
+        *count = count.saturating_add(1);
+    }
+}
+
 impl Vm {
+    /// Returns the results of the crash dumps or snapshots at panics of the guest kernel. A panic
+    /// without files for it is not included.
+    #[must_use]
+    pub fn panic_saves(&self) -> PanicSaves {
+        self.panic_saves
+    }
+
+    /// Counts the interruption of the crash dump or the snapshot, and completes the reaction.
+    pub(super) fn cancel_panic_snapshot(&mut self) {
+        self.panic_saves.cancelled = self.panic_saves.cancelled.saturating_add(1);
+        self.panic_reaction = PanicReaction::Complete;
+    }
+
     /// Records the panic of the guest kernel, and starts the reaction that the spec requires.
     pub(super) fn react_to_panic(&mut self) {
         self.is_panic_unreported = true;
@@ -100,7 +138,7 @@ impl Vm {
         match self.begin_panic_snapshot(afterwards) {
             Ok(snapshot) => self.panic_reaction = PanicReaction::Saving { snapshot, ending },
             Err(error) => {
-                warn_of_failure(&error);
+                self.panic_saves.record(Some(&error));
                 self.end_panic_reaction(ending, afterwards);
             }
         }
@@ -172,13 +210,11 @@ impl Vm {
                 return Some(result);
             }
         };
-        match result {
-            Ok(_) => {
-                if let Some(parts) = self.parts_mut() {
-                    parts.close_panic_snapshot();
-                }
-            }
-            Err(error) => warn_of_failure(&error),
+        self.panic_saves.record(result.as_ref().err());
+        if result.is_ok()
+            && let Some(parts) = self.parts_mut()
+        {
+            parts.close_panic_snapshot();
         }
         let afterwards = match self.take_phase() {
             Phase::Saving(saving) => {
@@ -217,7 +253,21 @@ impl Vm {
     }
 }
 
-/// Logs the reason why there is no crash dump or snapshot.
-fn warn_of_failure(error: &SnapshotError) {
-    log::warn!("cannot save the panicked guest: {error}");
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_result_is_counted() {
+        let mut saves = PanicSaves::default();
+        saves.record(None);
+        saves.record(Some(&SnapshotError::Interrupted));
+        saves.record(Some(&SnapshotError::Interrupted));
+        let expected = PanicSaves {
+            completed: 1,
+            failed: 2,
+            cancelled: 0,
+        };
+        assert_eq!(saves, expected);
+    }
 }

@@ -60,8 +60,8 @@ These rules apply to the file:
 - **Kiln creates the file with the VM**, because a confined process cannot open files. The file is
   empty until the first panic.
 - **The file contains the dump of the last panic.** A dump replaces the previous one, even after a
-  reboot. If a dump fails, for example because the disk is full, the file is empty, and Kiln's log
-  contains the reason.
+  reboot. If a dump fails, for example because the disk is full, the file is empty. Kiln's log
+  contains the reason, and a [metric](metrics.md#results-of-operations) counts the failure.
 - **Each VM needs its own file.** Kiln locks it, and refuses a second VM with
   [KILN-E0424](errors.md#kiln-e0424). A VM that is restored next to the original one needs a new
   path. Children of a [fork](forks.md) have no file, and write no dump.

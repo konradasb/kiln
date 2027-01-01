@@ -9,7 +9,7 @@ use kiln_spec::{SavedClock, VmSpec};
 use kiln_trace::try_in_span;
 
 use super::deadline::Deadline;
-use super::panic_reaction::PanicReaction;
+use super::panic_reaction::{PanicReaction, PanicSaves};
 use super::{Phase, Vm};
 use crate::{
     MachineError, MachineState, PausedMachine, PlannedMachine, Provisions, RestingMachine,
@@ -77,6 +77,7 @@ impl Vm {
             phase,
             reboot_count: 0,
             panic_count: 0,
+            panic_saves: PanicSaves::default(),
             is_memory_restored: false,
             is_panic_unreported: false,
             files_checked: Instant::now(),

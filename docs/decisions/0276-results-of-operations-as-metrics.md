@@ -20,6 +20,10 @@ Hypervisor 55.0 has counters only for devices.
 - **A fork with one failed child has failed.** The metric counts requests, not children.
 - **All combinations exist from the start**, with the value 0. Without them, `increase()` would miss
   the first failure.
+- **The crash dump or snapshot at a panic is an operation of its own**, `panic_dump` or
+  `panic_snapshot`, like the setting in `lifecycle`. No client waits for it, so its failure would
+  otherwise only be in the log. The operation `snapshot` does not include it: a saved panic is no
+  successful backup. A VM without the setting has no such time series.
 - **The process logs the error of each failure**, so an operator can find the cause after the alert.
 
 **Rejected.**
@@ -33,5 +37,7 @@ Hypervisor 55.0 has counters only for devices.
 - A completed migration is rarely visible: the source stops, and `kiln migrate` removes it. Its stop
   has the reason `migrated`.
 - A migration that fails at a destination counts only on the source.
-- Snapshots and crash dumps at a panic of the guest do not count, because no client requests them.
-  Their failures are in the log.
+- Crash dumps that a client requests do not count. Such a dump is a part of an investigation, whose
+  client sees the error.
+- A panic after a complete snapshot of an earlier panic does not count, because Kiln intentionally
+  keeps the first one.

@@ -115,8 +115,8 @@ groups:
           summary: >-
             Failed {{ $labels.operation }} of the VM {{ $labels.vm }} on {{ $labels.instance }}
           description: >-
-            The VM continues, but its snapshot, fork or migration has failed in the last 15 minutes.
-            The log of the VM shows the error.
+            A snapshot, a fork, a migration, or the crash dump or snapshot of a panic has failed in
+            the last 15 minutes. The log of the VM shows the error.
           runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnoperationfailed
 
       - alert: KilnShareServerDown

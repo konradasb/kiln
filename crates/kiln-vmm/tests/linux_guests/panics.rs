@@ -7,7 +7,7 @@ use std::{fs, thread};
 
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{MemoryLoad, OnPanic, OnReboot, SerialOutput, VmSpec};
-use kiln_vmm::{Action, StopReason, Vm, VmState};
+use kiln_vmm::{Action, PanicSaves, StopReason, Vm, VmState};
 
 use crate::dumps::CoreFile;
 use crate::machine::spec_with_root;
@@ -93,6 +93,7 @@ fn a_vm_can_stop_at_a_panic() {
     wait_for_panic(&mut vm);
     assert_eq!(vm.state(), VmState::Stopped);
     assert_eq!(vm.panic_count(), 2);
+    assert_eq!(vm.panic_saves(), PanicSaves::default());
 }
 
 /// Checks that this file has the complete dump of a kernel after its panic, and empties the file.
@@ -200,6 +201,9 @@ fn a_kill_cancels_the_crash_dump() {
     wait_for_panic(&mut vm);
     vm.kill();
     assert_eq!(vm.stop_cause().unwrap().reason, StopReason::Killed);
+    // On a fast host, the dump can be complete before the kill.
+    let saves = vm.panic_saves();
+    assert_eq!((saves.completed + saves.cancelled, saves.failed), (1, 0));
     drop(vm);
     let content = fs::read(dump.path()).unwrap();
     assert!(content.is_empty() || content.starts_with(b"\x7fELF"));

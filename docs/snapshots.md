@@ -340,8 +340,8 @@ $ kiln dump web-panic web.core
   causes the next ones. To save another panic, move the directory away and create a new process for
   the VM with `kiln stop` and `kiln start`.
 - **After an error, all files are empty**, for example because the disk is full. Kiln's log contains
-  the reason, `on_panic` takes effect, and the next panic is saved. A kill of the VM also cancels
-  the snapshot.
+  the reason, and a [metric](metrics.md#results-of-operations) counts the failure. `on_panic` takes
+  effect, and the next panic is saved. A kill of the VM also cancels the snapshot.
 - **A snapshot of a client** that is still copying the memory is cancelled by the panic. If it is
   already copying the disks, it is completed first. The next incremental snapshot has the same
   parent as without the panic.

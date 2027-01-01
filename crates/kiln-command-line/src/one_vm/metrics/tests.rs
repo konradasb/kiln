@@ -8,7 +8,7 @@ use kiln_vmm::{
     StatisticValue, VcpuActivity, VsockActivity,
 };
 
-use super::super::operation_counts::Operation;
+use super::super::operation_counts::{Operation, OperationResult};
 use super::*;
 use crate::state_metrics::with_response;
 
@@ -45,6 +45,7 @@ fn numbers(operations: &OperationCounts) -> Numbers<'_> {
         reboot_count: 2,
         panic_count: 3,
         operations,
+        panic_operations: vec![(Operation::PanicDump, OperationResult::Failed, 1)],
         vcpu_count: 2,
         memory_size: ByteSize::from_mib(256),
         process_time: Some(Duration::from_millis(1500)),
@@ -149,6 +150,7 @@ fn every_measurement_is_in_its_metric() {
         "kiln_vm_panics_total{vm=\"web\"} 3",
         "kiln_vm_operations_total{vm=\"web\",operation=\"fork\",result=\"failed\"} 1",
         "kiln_vm_operations_total{vm=\"web\",operation=\"snapshot\",result=\"completed\"} 0",
+        "kiln_vm_operations_total{vm=\"web\",operation=\"panic_dump\",result=\"failed\"} 1",
         "kiln_vm_memory_bytes{vm=\"web\"} 268435456",
         "kiln_vm_cpu_seconds_total{vm=\"web\"} 1.500000000",
         "kiln_vcpu_cpu_seconds_total{vm=\"web\",vcpu=\"0\"} 1.000000000",

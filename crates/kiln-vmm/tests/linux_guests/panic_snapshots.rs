@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::DiskContents;
 use kiln_spec::{DiskSpec, MemoryLoad, OnPanic, OnReboot, VmSpec};
-use kiln_vmm::{Action, SavedVm, StopReason, Vm, VmState};
+use kiln_vmm::{Action, PanicSaves, SavedVm, StopReason, Vm, VmState};
 use rustix::process::getpid;
 
 use crate::dumps::dump as write_dump;
@@ -182,6 +182,11 @@ fn a_snapshot_that_fills_the_disk_is_removed() {
     for file in fs::read_dir(&directory.0).unwrap() {
         assert_eq!(file.unwrap().metadata().unwrap().len(), 0);
     }
+    let mut saves = PanicSaves {
+        failed: 1,
+        ..PanicSaves::default()
+    };
+    assert_eq!(vm.panic_saves(), saves);
 
     // The next panic is saved.
     full.resize("512m");
@@ -189,6 +194,8 @@ fn a_snapshot_that_fills_the_disk_is_removed() {
     wait_for_panic(&mut vm);
     wait_for_state(&mut vm, VmState::Stopped);
     state_of(&directory);
+    saves.completed = 1;
+    assert_eq!(vm.panic_saves(), saves);
 }
 
 #[test]

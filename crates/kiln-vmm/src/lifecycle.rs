@@ -61,6 +61,7 @@ pub(crate) use merged_layers::replace_lowest_layers;
 pub use merged_layers::{MergedLayer, MergedLayerError};
 pub use metadata::MetadataError;
 use panic_reaction::PanicReaction;
+pub use panic_reaction::PanicSaves;
 pub use reach::ReachError;
 use saving::{Saving, UnfinishedSnapshot};
 pub use state::{Action, ActionError, Stop, StopReason, VmState};
@@ -78,6 +79,8 @@ pub struct Vm {
     reboot_count: u64,
     /// The number of panics of the guest kernel.
     panic_count: u64,
+    /// The results of the crash dumps or snapshots at these panics.
+    panic_saves: PanicSaves,
     /// Whether the VM was restored with missing memory, and all of it has been loaded since then.
     is_memory_restored: bool,
     /// Whether the guest kernel has panicked, and this was not reported yet.

@@ -9,7 +9,6 @@ use std::sync::Arc;
 use kiln_snapshot::SnapshotId;
 use kiln_trace::{Span, enter};
 
-use super::panic_reaction::PanicReaction;
 use super::rest::{Released, Restless};
 use super::{Action, ActionError, Phase, Vm};
 use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, SavingMachine};
@@ -280,7 +279,7 @@ impl Vm {
                 self.phase = Phase::Paused(Box::new(saving.machine.wake()));
                 if self.is_saving_after_panic() {
                     // No client expects a result.
-                    self.panic_reaction = PanicReaction::Complete;
+                    self.cancel_panic_snapshot();
                 } else {
                     self.snapshot_outcome = Some(Err(SnapshotError::Interrupted));
                 }

@@ -396,8 +396,9 @@ the release page on GitHub shows this text.
   that the host would lose at its next restart. See
   [preparation](https://github.com/konradasb/kiln/blob/main/docs/operations.md#preparation).
 - The new metric `kiln_vm_operations_total` counts completed, failed and cancelled snapshots, forks
-  and migrations, and the new alert `KilnOperationFailed` reports failures. The process of the VM logs
-  the error. See [results of
+  and migrations, and also crash dumps and snapshots at a panic of the guest. The new alert
+  `KilnOperationFailed` reports failures, and the dashboard shows all results. The process of the VM
+  logs the error. See [results of
   operations](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#results-of-operations).
 - The new metric `kiln_vm_process_responding` is 0 for a VM whose process does not respond to
   `kiln metrics`. Before, such a VM was missing in the output.

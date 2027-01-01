@@ -78,6 +78,10 @@ fn a_panic_of_a_background_vm_leaves_a_crash_dump() {
     assert!(fs::read(&dump).unwrap().starts_with(ELF));
     let mode = fs::metadata(&dump).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+    let metrics = user.kiln(&["metrics", "web"]);
+    let labels = r#"vm="web",operation="panic_dump",result="completed""#;
+    let sample = format!("kiln_vm_operations_total{{{labels}}} 1");
+    assert!(metrics.lines().any(|line| line == sample), "{metrics}");
     user.kiln(&["rm", "web"]);
 }
 

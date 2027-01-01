@@ -123,7 +123,7 @@ not reset when the guest reboots. `rate()` handles all of these cases.
 | `kiln_vm_stop_reason` | `reason` | 1 for the reason why the VM has stopped, and 0 for each other [reason](#state-and-stop-reason). All are 0 if the VM has not stopped |
 | `kiln_vm_reboots_total` | | Number of guest reboots |
 | `kiln_vm_panics_total` | | Number of panics that the guest kernel has [reported](INTERFACE.md#states) |
-| `kiln_vm_operations_total` | `operation`, `result` | Number of operations `snapshot`, `fork` and `migration` with the [result](#results-of-operations) `completed`, `failed` or `cancelled` |
+| `kiln_vm_operations_total` | `operation`, `result` | Number of operations `snapshot`, `fork`, `migration`, and `panic_dump` or `panic_snapshot`, with the [result](#results-of-operations) `completed`, `failed` or `cancelled` |
 | `kiln_vm_vcpus` | | Number of vCPUs |
 | `kiln_vm_memory_bytes` | | Guest memory size. It changes if memory is added to the running guest |
 | `kiln_vm_cpu_seconds_total` | | CPU time of the whole process. Subtract the vCPU time to get what Kiln uses for devices and itself |
@@ -200,8 +200,16 @@ that a client has requested:
 
 - **A completed migration** is counted on the source, which then stops. `kiln migrate` removes the
   source, so the sample is usually never stored. On the destination, the counters start at zero.
-- **Requests with invalid values** are not counted, nor are snapshots and crash dumps [at a
-  panic](snapshots.md#snapshots-at-a-panic).
+- **Requests with invalid values** are not counted, nor are crash dumps that a client requests.
+
+Two more operations exist only for a VM whose spec has the setting with the same name in
+`lifecycle`. No client requests them, so only this metric and the log show a failure:
+
+- **`panic_dump`** is the [crash dump](crash-dumps.md#on-a-panic-of-the-guest) at a panic.
+- **`panic_snapshot`** is the [snapshot](snapshots.md#snapshots-at-a-panic) at a panic. Once one is
+  complete, later panics are not saved and not counted.
+
+Their result is `cancelled` if the VM was stopped before the files were complete.
 
 ### Statistics of KVM
 

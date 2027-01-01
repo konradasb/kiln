@@ -188,10 +188,10 @@ duration have the reasons of [KilnDiskFailures](#kilndiskfailures), and Kiln's l
 
 ### KilnOperationFailed
 
-**Condition:** a snapshot, a fork or a migration of a VM has failed in the last 15 minutes.
-**Severity:** warning.
+**Condition:** a snapshot, a fork or a migration of a VM, or the crash dump or snapshot [at a
+panic](snapshots.md#snapshots-at-a-panic), has failed in the last 15 minutes. **Severity:** warning.
 
-The VM continues, and a failed snapshot leaves no directory. Only the client has received the error,
+The VM continues after an operation of a client, and a failed snapshot leaves no directory. Only the client has received the error,
 and it may be a job that nobody watches. The threshold is zero, because each failure can be a missing
 backup. Cancelled operations do not count.
 
@@ -200,6 +200,9 @@ VM](operations.md#commands-for-jailed-vms). Repair the cause, such as a full fil
 destination that does not answer, or a snapshot that is [still in
 progress](errors.md#kiln-e0502). Then repeat the operation. A snapshot of a stopped VM also fails,
 so exclude such VMs from the job.
+
+The label `operation` is `panic_dump` or `panic_snapshot` if Kiln could not save a panicked guest.
+The state of the guest is then lost. Repair the cause, so that the next panic is saved.
 
 ### KilnShareServerDown
 

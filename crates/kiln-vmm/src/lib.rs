@@ -50,7 +50,7 @@ pub use kiln_vsock::{GuestCid, VsockActivity};
 pub use lifecycle::{
     Action, ActionError, BalloonState, DebuggerClient, DebuggerError, DeviceChange, ForkError,
     Forked, GuestConnectionError, GuestResourceError, HotplugError, LimitError, Limited,
-    MergedLayer, MergedLayerError, MetadataError, NewSizes, PlugChange, ReachError,
+    MergedLayer, MergedLayerError, MetadataError, NewSizes, PanicSaves, PlugChange, ReachError,
     ResizeDiskError, Stop, StopReason, Vm, VmActivity, VmState, random_name,
 };
 pub use machine::{
