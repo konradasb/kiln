@@ -9,7 +9,7 @@ use crate::descriptors::{PassedPath, descriptor_in};
 use crate::error::{Problem, Step};
 use crate::{
     BootSpec, DeviceKind, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec,
-    SpecError, VmSpec, VsockSpec, metadata,
+    SpecError, VmSpec, VsockSpec, metadata, paths,
 };
 
 /// The page size of the guest.
@@ -127,7 +127,8 @@ impl VmSpec {
         }
         self.serial
             .check()
-            .map_err(|error| error.within_field("serial"))
+            .map_err(|error| error.within_field("serial"))?;
+        paths::require_content(self.clone().paths_mut())
     }
 
     /// Checks the boot settings.

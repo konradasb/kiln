@@ -114,3 +114,23 @@ fn the_error_for_a_relative_path_contains_its_location() {
         spec.absolute_descriptors().unwrap();
     }
 }
+
+#[test]
+fn an_empty_path_is_not_the_current_directory() {
+    for (toml, pointer) in [
+        ("boot.kernel = ''", "/boot/kernel"),
+        ("disks = [{ path = '' }]", "/disks/0/path"),
+        ("vsock.socket = ''", "/vsock/socket"),
+    ] {
+        let kernel = if toml.starts_with("boot") {
+            ""
+        } else {
+            "boot.kernel = '/kernel'"
+        };
+        let mut spec = VmSpec::from_toml(&format!("{kernel}\n{toml}")).unwrap();
+        spec.resolve_paths(Path::new("/vms"));
+        let error = spec.validate().unwrap_err();
+        assert_eq!(error.pointer(), pointer);
+        assert!(error.to_string().ends_with("the path is empty"), "{error}");
+    }
+}

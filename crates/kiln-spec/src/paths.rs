@@ -67,15 +67,31 @@ pub(crate) fn list<'document>(
     })
 }
 
-/// Resolves relative paths against a directory.
+/// Resolves relative paths against a directory. An empty path stays empty, because it is not the
+/// directory itself: a shell variable of the user has no value. [`require_content`] refuses it.
 pub(crate) fn resolve<'document>(
     fields: impl IntoIterator<Item = PathField<'document>>,
     directory: &Path,
 ) {
     for (_, path) in fields {
-        // `join` does not change an absolute path.
-        *path = directory.join(&*path);
+        if !path.as_os_str().is_empty() {
+            // `join` does not change an absolute path.
+            *path = directory.join(&*path);
+        }
     }
+}
+
+/// Checks that no path is empty.
+pub(crate) fn require_content<'document>(
+    fields: impl IntoIterator<Item = PathField<'document>>,
+) -> Result<(), SpecError> {
+    for (steps, path) in fields {
+        if path.as_os_str().is_empty() {
+            let error = SpecError::invalid("the path is empty");
+            return Err(steps.into_iter().rev().fold(error, SpecError::within));
+        }
+    }
+    Ok(())
 }
 
 /// Checks that all paths are absolute.
