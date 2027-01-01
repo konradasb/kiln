@@ -31,7 +31,9 @@ pub use disk_images::{ImageFileError, convert_image, inspect_image};
 pub use disk_layers::{MergeError, merge_layers};
 pub use events::{MachineEvent, MachineEvents};
 pub use kiln_balloon::GuestStatistics;
-pub use kiln_block::{DiskActivity, DiskError, ImageFormat, NewOverlay, OverlayLocation};
+pub use kiln_block::{
+    DiskActivity, DiskError, ImageFormat, NewOverlay, OverlayLocation, OverlayPosition,
+};
 pub use kiln_fork::{allow_forks_with_threads, forget_children, remember_children};
 pub use kiln_host_network::{HostNetwork, HostNetworkError};
 pub use kiln_hypervisor::{Statistic, StatisticValue};

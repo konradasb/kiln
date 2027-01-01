@@ -21,6 +21,7 @@ mod header;
 mod layers;
 mod layout;
 mod overlay;
+mod position;
 mod sector_map;
 
 pub use commit::{CommitOutcome, MAX_STEPS, Step, StepOutcome, SyncFailed};
@@ -34,4 +35,5 @@ pub use overlay::size::OverlaySize;
 pub use overlay::transfer::SectorTransfer;
 pub use overlay::uncopied::UncopiedSectors;
 pub use overlay::{Overlay, Place, Run, WhenNew};
+pub use position::OverlayPosition;
 pub use sector_map::MapPage;
