@@ -73,7 +73,7 @@ impl BackgroundVm {
         let mut recorded = self.recorded()?;
         let size = children_at_once(&recorded.spec)?;
         raise_open_file_limit();
-        let claims = self.claim_children(&options.names)?;
+        let claims = self.claim_children(&options.names, &change)?;
         check_networks(&options.networks, &recorded.spec, claims.len())?;
         // All children continue from the same moment, even if several requests are necessary.
         let has_to_pause = claims.len() > size && self.vm()?.state == VmState::Running;
@@ -245,8 +245,9 @@ impl BackgroundVm {
         self.settle_overlays(recorded, new_overlays, &now, of_answered)
     }
 
-    /// Creates the directories of the children.
-    fn claim_children(&self, names: &ChildNames) -> Result<Vec<Claim>, Failure> {
+    /// Creates the directories of the children. A signal cancels this, for example after a wrong
+    /// number of children.
+    fn claim_children(&self, names: &ChildNames, change: &Change) -> Result<Vec<Claim>, Failure> {
         // The new overlays of the children are next to those of the parent.
         let store = self.directory.store()?;
         let directories = RuntimeDirectory::of_user().with_store(store);
@@ -263,6 +264,9 @@ impl BackgroundVm {
                 let mut claims = Vec::new();
                 let mut numbers = 1_u32..;
                 while claims.len() < usize::try_from(count.get()).unwrap_or(usize::MAX) {
+                    if !change.signals.are_absent() {
+                        return Err(ClientError::Cancelled.into());
+                    }
                     let number = numbers.next().unwrap_or(u32::MAX);
                     let name = format!("{}-{number}", self.directory.name());
                     kiln_spec::check_name(&name)?;
