@@ -2,8 +2,9 @@
 
 Each directory here holds the files written by one Kiln release, and the test
 [`released_snapshots.rs`](../linux_guests/released_snapshots.rs) restores from them. This enforces
-the guarantee in [the snapshot format](../../../../docs/snapshot-format.md): a release reads the
-snapshots of the two minor releases before it.
+the guarantee in [the snapshot
+format](../../../../docs/snapshot-format.md#version-compatibility): the snapshots of a major version
+are readable by every release of that major version and of the next.
 
 - `full` and `incremental` form a snapshot chain of a VM with one device of each type.
 - `queues` holds the guest memory pages that contain the device queues, as of the end of the chain.
