@@ -235,7 +235,8 @@ the process of Kiln 1.0, and the new commands work with them.
 - Traces show the parts of a request that adds or removes a device.
 - The log of a VM contains a warning if the host has no Landlock.
 - `kiln doctor` also checks the swap space, the vulnerabilities of KVM and the kernel features for
-  memory servers and working sets. It prints the permanent setting for each fix.
+  memory servers and working sets. It prints the permanent setting for each fix, and has the short
+  option `-o`.
 
 ## Fixes
 
@@ -462,6 +463,11 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   forever for its connection.
 - After a migration with an unknown outcome, the advice of `kiln start` and `kiln stop` could lead
   to a second copy of the guest. They now say to check the destination first.
+- `kiln rm` failed for a VM with a damaged record in the runtime directory. It now removes the VM, and
+  other commands name the damaged file and the fix.
+- `kiln fork` did not report a VM that stayed paused after the failure of a child. Of two flags
+  `--net` for the same network card, it ignored the first. They are now an error.
+- `kiln create` could fail if another command removed a VM with the same name at the same time.
 - The errors for existing outputs, missing disks, refused disk sizes, invalid device IDs and
   processes without a VM name the cause and a fix.
 
