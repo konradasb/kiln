@@ -7,9 +7,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kiln_bus::{BusDevice, BusRange};
+use kiln_units::DateTime;
+use serde::{Deserialize, Serialize};
 
 use crate::registers::{self, ByteRegisters};
-use kiln_units::DateTime;
 
 /// The bits of the index register. The highest bit once masked non-maskable interrupts.
 const INDEX_MASK: u8 = 0x7f;
@@ -41,14 +42,41 @@ pub struct Clock {
     state: Mutex<State>,
 }
 
-/// The state that the guest changes. It is not saved in a snapshot, because guests write the index
-/// before each read.
+/// The state of the clock in a snapshot. The guest can be between the write of the index and the
+/// read of the register, or between the reads of two fields of the time.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClockState {
+    /// The index of the next register to read.
+    index: u8,
+    /// The time that the guest is reading, in seconds since 1970-01-01.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    held_unix_seconds: Option<u64>,
+}
+
+/// The state that the guest changes.
 #[derive(Debug, Default)]
 struct State {
     /// The index of the next register to read.
     index: u8,
-    /// The time that the guest reads, and the start of its validity.
-    held: Option<(Instant, DateTime)>,
+    /// The time that the guest reads.
+    held: Option<HeldTime>,
+}
+
+/// A time that stays constant for a moment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HeldTime {
+    /// The time in seconds since 1970-01-01.
+    unix_seconds: u64,
+    /// The start of its validity. In a restored clock, this is the first read.
+    since: Option<Instant>,
+}
+
+impl HeldTime {
+    /// Returns whether the guest still reads this time.
+    fn is_valid(&self) -> bool {
+        self.since.is_none_or(|since| since.elapsed() < HOLD)
+    }
 }
 
 impl Clock {
@@ -57,20 +85,53 @@ impl Clock {
         start: 0x70,
         size: 2,
     };
+
+    /// Creates a clock with the state from a snapshot, or with the default state.
+    #[must_use]
+    pub fn new(state: ClockState) -> Self {
+        let held = state.held_unix_seconds.map(|unix_seconds| HeldTime {
+            unix_seconds,
+            since: None,
+        });
+        let state = State {
+            // The snapshot is untrusted.
+            index: state.index & INDEX_MASK,
+            held,
+        };
+        Self {
+            state: Mutex::new(state),
+        }
+    }
+
+    /// Returns the state for a snapshot.
+    #[must_use]
+    pub fn state(&self) -> ClockState {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = state.held.filter(HeldTime::is_valid);
+        ClockState {
+            index: state.index,
+            held_unix_seconds: held.map(|held| held.unix_seconds),
+        }
+    }
+
+    /// Resets the clock for a new guest. The time continues.
+    pub fn reset(&self) {
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = State::default();
+    }
 }
 
 impl State {
     /// Returns the time, which stays constant for a moment. A guest reads status register A before
     /// the time, and this read ends the validity.
     fn time(&mut self) -> DateTime {
-        if let Some((since, time)) = self.held
-            && since.elapsed() < HOLD
-        {
-            return time;
-        }
-        let time = now();
-        self.held = Some((Instant::now(), time));
-        time
+        let held = self.held.filter(HeldTime::is_valid);
+        let unix_seconds = held.map_or_else(now, |held| held.unix_seconds);
+        let since = held.and_then(|held| held.since);
+        self.held = Some(HeldTime {
+            unix_seconds,
+            since: since.or_else(|| Some(Instant::now())),
+        });
+        DateTime::from_unix_time(unix_seconds)
     }
 
     /// Reads the register at the current index.
@@ -96,12 +157,10 @@ impl State {
     }
 }
 
-/// Returns the time of the host in UTC.
-fn now() -> DateTime {
-    let since_1970 = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    DateTime::from_unix_time(since_1970.as_secs())
+/// Returns the time of the host in seconds since 1970-01-01.
+fn now() -> u64 {
+    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+    since_1970.unwrap_or_default().as_secs()
 }
 
 /// Returns a number below 100 in BCD.
@@ -155,7 +214,8 @@ mod tests {
         let before = now();
         let read = [0, 2, 4, 6, 7, 8, 9, 0x32].map(|index| register(&clock, index));
         let after = now();
-        let registers = |time: DateTime| {
+        let registers = |time| {
+            let time = DateTime::from_unix_time(time);
             [
                 time.second,
                 time.minute,
@@ -177,11 +237,74 @@ mod tests {
     #[test]
     fn a_read_of_status_register_a_ends_the_validity_of_the_time() {
         let clock = Clock::default();
-        let held = Some((Instant::now(), DateTime::from_unix_time(0)));
-        clock.state.lock().unwrap().held = held;
+        clock.state.lock().unwrap().held = Some(HeldTime {
+            unix_seconds: 0,
+            since: Some(Instant::now()),
+        });
         assert_eq!(register(&clock, 0x09), 0x70);
         register(&clock, 0x0a);
         assert_eq!(clock.state.lock().unwrap().held, None);
+    }
+
+    #[test]
+    fn a_snapshot_contains_the_index_and_the_time_that_the_guest_is_reading() {
+        // 2001-09-09 01:46:40.
+        let clock = Clock::new(ClockState {
+            index: 2,
+            held_unix_seconds: Some(1_000_000_000),
+        });
+        // The guest wrote the index before the snapshot, and only reads the register after it.
+        let clock = Clock::new(clock.state());
+        let mut value = [0];
+        clock.read(1, &mut value);
+        assert_eq!(value, [0x46]);
+        // The other fields belong to the same time, also after a second snapshot.
+        assert_eq!(register(&clock, 0), 0x40);
+        let clock = Clock::new(clock.state());
+        assert_eq!(
+            [4, 9, 0x32].map(|index| register(&clock, index)),
+            [1, 1, 0x20]
+        );
+        // The next time that the guest reads is that of the host.
+        register(&clock, STATUS_A);
+        assert_eq!(clock.state().held_unix_seconds, None);
+        let before = now();
+        register(&clock, 0);
+        assert!(clock.state().held_unix_seconds.unwrap() >= before);
+    }
+
+    #[test]
+    fn a_restored_time_is_valid_from_its_first_read() {
+        let clock = Clock::new(ClockState {
+            index: 0,
+            held_unix_seconds: Some(0),
+        });
+        assert_eq!(register(&clock, 0x09), 0x70);
+        let held = clock.state.lock().unwrap().held.unwrap();
+        assert!(held.since.is_some());
+        // An expired time is neither read nor saved.
+        let since = Instant::now().checked_sub(HOLD).unwrap();
+        clock.state.lock().unwrap().held = Some(HeldTime {
+            since: Some(since),
+            ..held
+        });
+        assert_eq!(clock.state().held_unix_seconds, None);
+        register(&clock, 0);
+        assert_ne!(clock.state().held_unix_seconds, Some(0));
+    }
+
+    #[test]
+    fn any_state_from_a_snapshot_can_be_read() {
+        let clock = Clock::new(ClockState {
+            index: 0xff,
+            held_unix_seconds: Some(u64::MAX),
+        });
+        assert_eq!(clock.state().index, INDEX_MASK);
+        for index in 0..=u8::MAX {
+            register(&clock, index);
+        }
+        clock.reset();
+        assert_eq!(clock.state(), ClockState::default());
     }
 
     #[test]

@@ -1,3 +1,6 @@
+kiln-devices ClockState [deny_unknown_fields]
+  held_unix_seconds: Option<u64> = default
+  index: u8
 kiln-devices PowerButtonState [deny_unknown_fields]
   both_edges: u8
   direction: u8
@@ -307,6 +310,7 @@ kiln-vmm aarch64 SavedClocks [deny_unknown_fields]
 kiln-vmm aarch64 SavedVcpu [deny_unknown_fields]
   state: VcpuState
 kiln-vmm x86_64 BoardState [deny_unknown_fields]
+  clock: ClockState = default
   firmware_hardware: Option<FirmwareHardwareState> = default
   has_panicked: bool = default
   io_apic: IoApicState

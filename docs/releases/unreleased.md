@@ -321,6 +321,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   could advance by 20 s at once after a pause.
 - A restore on a host with another TSC frequency set a time that was up to 2 ms too low per 100 days
   of host uptime on AMD processors.
+- An x86-64 guest that was saved while it read the real-time clock could read another register, or a
+  time whose parts did not match.
 - A restored VM whose memory server failed while a device was added, or was killed while its server
   did not respond, could not be started again.
 - `kiln snapshot create` of a `kiln run IMAGE` VM in the foreground lacked the initramfs, so a

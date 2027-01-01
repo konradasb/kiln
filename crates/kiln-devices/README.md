@@ -71,7 +71,8 @@ flowchart LR
 - **`OutputBuffer`** separates the vCPU from a slow terminal. If it is full, it drops the oldest
   bytes and counts them, because the last lines before a crash matter most.
 - **The clock** returns the same time for 500 ms after a guest starts to read it. The guest reads
-  seconds, minutes and hours one by one, and they must belong together.
+  seconds, minutes and hours one by one, and they must belong together. A snapshot contains this
+  time and the selected register, because the guest can be between two of these reads.
 - **pvpanic** sets a flag at the first report after a boot, and tells the thread that owns the VM.
   The guest can still write a crash dump. If it resets the machine afterwards, `kiln-vmm` reads the
   flag to tell a crash from a reboot.

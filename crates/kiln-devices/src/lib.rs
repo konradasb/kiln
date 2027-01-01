@@ -20,7 +20,7 @@ mod serial;
 mod slot_controller;
 
 pub use acpi_timer::AcpiTimer;
-pub use clock::Clock;
+pub use clock::{Clock, ClockState};
 pub use efi_clock::EfiClock;
 pub use keyboard_controller::{KeyboardController, ResetLine};
 pub use output_buffer::{OutputBuffer, TakenOutput};

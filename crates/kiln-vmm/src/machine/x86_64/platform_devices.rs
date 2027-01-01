@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kiln_bus::BusDevice;
 use kiln_devices::{
-    AcpiTimer, Clock, InterruptLine, KeyboardController, PanicDevice, PowerControl,
+    AcpiTimer, Clock, ClockState, InterruptLine, KeyboardController, PanicDevice, PowerControl,
     ProcessorController, ProcessorControllerState, Serial, SerialPeer, SerialState, SlotController,
     SlotControllerState,
 };
@@ -52,6 +52,9 @@ pub(in crate::machine) struct BoardState {
     /// The addresses for large BARs, if the machine can have PCI devices of the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     large_bar_window: Option<LargeBarWindow>,
+    /// The real-time clock. Snapshots before format 4 do not contain its state.
+    #[serde(default)]
+    clock: ClockState,
 }
 
 /// The state of the hardware that only firmware uses.
@@ -118,11 +121,13 @@ impl BoardState {
     }
 }
 
-/// The devices of a PC. The keyboard controller, the power control and the clock have no state, so
-/// only the bus refers to them.
+/// The devices of a PC. The keyboard controller and the power control have no state, so only the
+/// bus refers to them.
 pub(in crate::machine) struct PlatformDevices {
     /// The I/O APIC, which converts the lines of non-PCI devices to interrupts.
     io_apic: Arc<IoApic>,
+    /// The real-time clock.
+    clock: Arc<Clock>,
     /// The devices that work alike on all architectures.
     pub(in crate::machine) portable: PortableDevices,
     /// The PCI configuration ports, if the guest boots through firmware.
@@ -151,8 +156,9 @@ impl PlatformDevices {
             Box::new(events.clone()),
             state.has_panicked,
         ));
+        let clock = Arc::new(Clock::new(state.clock));
         let at_ports: [(_, Arc<dyn BusDevice>); 4] = [
-            (Clock::PORTS, Arc::new(Clock::default())),
+            (Clock::PORTS, clock.clone()),
             (
                 KeyboardController::PORTS,
                 Arc::new(KeyboardController::new(Box::new(events.clone()))),
@@ -177,6 +183,7 @@ impl PlatformDevices {
             power_button_line: input_of(&io_apic, POWER_BUTTON_INTERRUPT)?,
             identity_line: input_of(&io_apic, IDENTITY_INTERRUPT)?,
             io_apic,
+            clock,
             portable: PortableDevices {
                 panic_device,
                 slot_controller: slots.transpose()?,
@@ -234,6 +241,7 @@ impl PlatformDevices {
             }),
             has_panicked: self.portable.has_panicked(),
             large_bar_window: self.portable.large_bar_window,
+            clock: self.clock.state(),
             io_apic: self.io_apic.state(),
             virtio,
         })
@@ -269,6 +277,7 @@ impl PlatformDevices {
     /// Fails if the host refuses an operation.
     pub(in crate::machine) fn reset(&self) -> Result<(), MachineError> {
         self.io_apic.reset()?;
+        self.clock.reset();
         self.portable.reset();
         if let Some(ports) = &self.configuration_ports {
             ports.reset();

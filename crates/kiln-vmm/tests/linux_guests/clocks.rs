@@ -208,6 +208,27 @@ fn a_busy_guest_continues_after_a_month() {
     assert!(stolen >= 5.0 * MONTH.as_secs_f64(), "{stolen}");
 }
 
+#[cfg(target_arch = "x86_64")]
+#[test]
+#[ignore = "needs a lab host"]
+fn a_restored_guest_reads_the_selected_register_of_the_rtc() {
+    /// Status register D, which always contains 0x80.
+    const INDEX: u8 = 0x0d;
+    let socket = ScratchFile::new("selected-register");
+    let running = PausedMachine::new(listening(socket.path(), ""), None).unwrap();
+    let running = running.resume().unwrap();
+    let select = "printf '\\015' | busybox dd of=/dev/port bs=1 seek=$((0x70)) 2>/dev/null";
+    ask(socket.path(), select);
+    let (state, memory) = save(running.pause().unwrap());
+    assert_eq!(state["board"]["clock"]["index"], INDEX);
+    let restored = restore(&state, memory, SavedClock::CatchUp).unwrap();
+    let running = restored.wake().resume().unwrap();
+    let read = "busybox dd if=/dev/port bs=1 skip=$((0x71)) count=1 2>/dev/null \
+        | busybox hexdump -v -e '1/1 \"%02x\"'";
+    assert_eq!(ask(socket.path(), read).trim(), "80\nexit 0");
+    drop(running);
+}
+
 /// Returns the time during which the host did not run the first vCPU, according to the guest.
 #[cfg(target_arch = "x86_64")]
 fn stolen_time(socket: &Path) -> Duration {

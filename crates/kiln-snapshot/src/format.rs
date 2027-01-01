@@ -40,8 +40,8 @@ const STEPS: &[Step] = &[
     // and additional virtio features.
     Step::Unchanged,
     // Format 4 has additional optional fields: the deadline of the VM, the addresses of the pmem
-    // devices, the identities of shared files, and the states of vhost-user back ends and of the
-    // interrupt controller of macOS.
+    // devices, the identities of shared files, and the states of the
+    // real-time clock, of vhost-user back ends and of the interrupt controller of macOS.
     Step::Unchanged,
 ];
 

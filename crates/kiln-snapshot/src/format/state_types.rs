@@ -29,6 +29,7 @@ macro_rules! sources {
 
 /// The files that define the types of the state.
 const SOURCES: &[(&str, &str)] = sources![
+    "kiln-devices/src/clock.rs",
     "kiln-devices/src/prime_cell/power_button.rs",
     "kiln-devices/src/processor_controller.rs",
     "kiln-devices/src/serial.rs",
