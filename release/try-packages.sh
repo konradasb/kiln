@@ -2,14 +2,17 @@
 # Installs the packages of a release on several distributions, in containers, and
 # removes them again. Fails if a file is missing or left behind.
 #
-#   try-packages.sh RELEASE
+#   try-packages.sh RELEASE [PREVIOUS]
 #
-# RELEASE is a directory with the files of a release that is not published yet. The
+# RELEASE is a directory with the files of a release that is not published yet.
+# PREVIOUS is one with those of an earlier release, which the packages then upgrade. The
 # containers have no network, so the packages work without anything else. CONTAINERS
 # is the program that runs them, docker by default.
 set -euo pipefail
 
-release=$(realpath "${1:?usage: try-packages.sh RELEASE}")
+release=$(realpath "${1:?usage: try-packages.sh RELEASE [PREVIOUS]}")
+volumes=(--volume "$release:/release:ro")
+[[ -z ${2:-} ]] || volumes+=(--volume "$(realpath "$2"):/previous:ro")
 containers=${CONTAINERS:-docker}
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -20,7 +23,7 @@ trap 'rm -rf "$logs"' EXIT
 try() {
   local script=$1 image=$2 log
   log=$logs/${image//\//-}
-  if "$containers" run --rm --network none --volume "$release:/release:ro" \
+  if "$containers" run --rm --network none "${volumes[@]}" \
     --volume "$here/packages:/packages:ro" "$image" bash "/packages/$script" >"$log" 2>&1; then
     echo "$image: ok"
   else
