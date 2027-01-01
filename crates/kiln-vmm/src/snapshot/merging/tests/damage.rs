@@ -51,8 +51,8 @@ enum Effect {
     Undetected,
 }
 
-/// Returns the expected effect. `is_newest` is whether the file is in the restored snapshot, and not
-/// in an ancestor.
+/// Returns the expected effect. `is_newest` is whether the file is in the restored snapshot, and
+/// not in an ancestor.
 fn expected_effect(name: &str, damage: Damage, is_newest: bool) -> Effect {
     use ErrorCode::{DiskNotOpened, OverlayNotUsable, SnapshotDamaged, SnapshotNotRead};
     match (name, damage) {

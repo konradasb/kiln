@@ -115,10 +115,10 @@ impl Candidates<'_> {
     }
 }
 
-/// Checks before a fork that the guest writes to the recorded overlays, or to those in `new` that an
-/// interrupted fork has left. A frozen overlay without a known successor means that a client of the
-/// API has forked the VM. The records of another fork would then lack a layer, and neither the VM
-/// nor its children could start again.
+/// Checks before a fork that the guest writes to the recorded overlays, or to those in `new` that
+/// an interrupted fork has left. A frozen overlay without a known successor means that a client of
+/// the API has forked the VM. The records of another fork would then lack a layer, and neither the
+/// VM nor its children could start again.
 ///
 /// The name of the successor is known only to the process of the VM, which the guest may have
 /// compromised, so it is not recorded.
