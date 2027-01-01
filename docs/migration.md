@@ -101,7 +101,7 @@ storage. `--copy-overlay` copies it to a new file instead:
 kiln migrate --copy-overlay disk0 web https://10.0.0.3:7443
 ```
 
-The flag names a disk by its ID, and can be repeated. Both hosts need a later version than Kiln 1.0.
+The flag names a disk by its ID, and can be repeated. Both hosts need Kiln 1.1 or later.
 
 The overlay is copied like the memory: first completely while the guest runs, and then repeatedly
 the sectors that the guest has written meanwhile. Only the last sectors are copied during the pause.

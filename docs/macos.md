@@ -9,8 +9,7 @@ missing. A Mac is suitable for development and tests with your own guests. For a
 - A Mac with Apple silicon.
 - macOS 26 or later. On an older version, `kiln` can only manage [VMs on other
   hosts](remote-access.md#commands).
-- A version of Kiln after 1.0.1, which is only a client on macOS. Until the next release, [build
-  Kiln from source](#build-from-source).
+- Kiln 1.1 or later. Earlier versions are only clients on macOS.
 - For networks, [gvproxy](https://github.com/containers/gvisor-tap-vsock) 0.9.0 or later in `PATH`:
   see [Networks](#networks).
 
