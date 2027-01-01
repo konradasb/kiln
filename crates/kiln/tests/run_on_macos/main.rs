@@ -320,24 +320,37 @@ fn a_process_ends_with_the_command_that_has_started_it() {
 #[ignore = "needs a Mac with the guest of the lab"]
 fn a_missing_feature_is_named() {
     let host = Host::new();
-    for (arguments, feature) in [
+    for (arguments, feature, alternative) in [
         (
             &["--net"][..],
             "network cards with the backend `automatic` or `tap`",
+            "--net backend=user",
         ),
         (
             &["--net=backend=user,socket=x"],
             "network cards with a `socket`",
+            "omit `socket`",
         ),
-        (&["--disk=path=x,direct_io=true"], "disks with direct I/O"),
+        (
+            &["--disk=path=x,direct_io=true"],
+            "disks with direct I/O",
+            "set `direct_io` of the disk to `false`",
+        ),
+        (
+            &["--set=memory.huge_pages=reserved-2MiB"],
+            "reserved huge pages",
+            "omit `memory.huge_pages`",
+        ),
         (
             &["--detach", "--name=web", "--net=tap0"],
             "network cards with the backend `automatic` or `tap`",
+            "--net backend=user",
         ),
     ] {
         let message = refusal(&run_program(&mut host.run(arguments)).unwrap());
         let expected = format!("{feature} require Linux");
         assert!(message.contains(&expected), "{arguments:?}: {message}");
+        assert!(message.contains(alternative), "{arguments:?}: {message}");
     }
     let message = refusal(&run_program(&mut host.run(&["--cpus=255"])).unwrap());
     let expected = "`cpu.count`: 255 is invalid: the hypervisor of this host supports at most";

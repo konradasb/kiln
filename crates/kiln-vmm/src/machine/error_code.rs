@@ -18,7 +18,6 @@ use kiln_vhost_user::BackEndError;
 use kiln_virtio::TransportError;
 
 use super::MachineError;
-use super::host_support::HostFeature;
 use super::pmem_files::PmemError;
 use crate::VcpuThreadError;
 
@@ -180,9 +179,7 @@ impl MachineError {
                 source: UserNetworkError::NotInstalled | UserNetworkError::Outdated,
                 ..
             } => Some(kiln_user_network::INSTALLATION.to_owned()),
-            Self::NotOnThisSystem {
-                feature: HostFeature::HostNetworks,
-            } => Some("use the backend `user`, as in `--net backend=user`".to_owned()),
+            Self::NotOnThisSystem { feature } => feature.alternative().map(str::to_owned),
             Self::NetworkChanged { .. } => {
                 Some("set the same MTU for the tap device with `ip link set mtu`".to_owned())
             }

@@ -42,6 +42,21 @@ impl HostFeature {
         }
     }
 
+    /// Returns what to use instead, or `None` if nothing replaces the feature.
+    pub(super) fn alternative(self) -> Option<&'static str> {
+        match self {
+            Self::HostNetworks => Some("use the backend `user`, as in `--net backend=user`"),
+            Self::NetworkSockets => {
+                Some("omit `socket`, so that Kiln starts the network stack itself")
+            }
+            Self::DiskServers => Some("use the path of an image on this host"),
+            Self::DirectIo => Some("set `direct_io` of the disk to `false`"),
+            Self::ReservedHugePages => Some("omit `memory.huge_pages`"),
+            Self::MemoryServers => Some("restore the VM from the files of the snapshot"),
+            Self::VhostUserDevices | Self::HostDevices => None,
+        }
+    }
+
     /// Returns whether the operating system offers the feature.
     pub(super) fn is_available(self) -> bool {
         !system::MISSING_FEATURES.contains(&self)
