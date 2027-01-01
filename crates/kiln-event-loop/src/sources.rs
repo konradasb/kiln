@@ -5,6 +5,8 @@ use std::io;
 use std::ops::Deref;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
+#[cfg(any(test, feature = "stepped"))]
+use std::sync::{Mutex, PoisonError};
 
 use kiln_event::Event;
 
@@ -50,6 +52,29 @@ pub(crate) enum Interest {
     DataAndRoom,
 }
 
+/// The number of sources that a worker of a test still accepts, or `None` without a limit.
+#[cfg(any(test, feature = "stepped"))]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceLimit(Arc<Mutex<Option<usize>>>);
+
+#[cfg(any(test, feature = "stepped"))]
+impl SourceLimit {
+    /// Changes the number.
+    pub(crate) fn set(&self, count: Option<usize>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = count;
+    }
+
+    /// Accepts a source, or fails with the error of Linux at the limit of a user.
+    fn spend(&self) -> io::Result<()> {
+        let mut count = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = count.as_mut() {
+            let left = count.checked_sub(1);
+            *count = left.ok_or(io::ErrorKind::StorageFull)?;
+        }
+        Ok(())
+    }
+}
+
 /// The registration of a task's sources with its worker.
 #[derive(Clone, Debug)]
 pub struct Sources {
@@ -57,12 +82,26 @@ pub struct Sources {
     poller: Arc<Poller>,
     /// The task that the sources belong to.
     task: TaskId,
+    /// The number of sources that the host still accepts.
+    #[cfg(any(test, feature = "stepped"))]
+    limit: SourceLimit,
 }
 
 impl Sources {
     /// Returns the registration for a task.
     pub(crate) fn new(poller: Arc<Poller>, task: TaskId) -> Self {
-        Self { poller, task }
+        Self {
+            poller,
+            task,
+            #[cfg(any(test, feature = "stepped"))]
+            limit: SourceLimit::default(),
+        }
+    }
+
+    /// Returns the registration with this limit.
+    #[cfg(any(test, feature = "stepped"))]
+    pub(crate) fn with_limit(self, limit: SourceLimit) -> Self {
+        Self { limit, ..self }
     }
 
     /// Wakes up the task for each signal of an event. The task never has to take the event, and
@@ -77,6 +116,8 @@ impl Sources {
         event: E,
         token: Token,
     ) -> io::Result<Source<E>> {
+        #[cfg(any(test, feature = "stepped"))]
+        self.limit.spend()?;
         let data = self.task.event_data(token);
         self.poller.add_event(event.borrow(), data)?;
         Ok(self.source(event, data))
@@ -127,6 +168,8 @@ impl Sources {
         token: Token,
         interest: Interest,
     ) -> io::Result<Source<File>> {
+        #[cfg(any(test, feature = "stepped"))]
+        self.limit.spend()?;
         let data = self.task.event_data(token);
         self.poller.add(file.as_raw_fd(), interest, data)?;
         Ok(self.source(file, data))

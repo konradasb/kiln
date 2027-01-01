@@ -28,4 +28,4 @@ pub use sources::{Source, Sources, Token};
 pub use task::{Progress, Task, Wakeup};
 #[cfg(any(test, feature = "stepped"))]
 pub use worker::Step;
-pub use worker::{RunningTask, StartingWorker, StoppingTask, TaskWaker, Worker};
+pub use worker::{PreparedTask, RunningTask, StartingWorker, StoppingTask, TaskWaker, Worker};

@@ -1,4 +1,4 @@
-//! A worker without a thread, for deterministic tests.
+//! A worker without a thread, and one on a host without resources, for deterministic tests.
 
 use std::fmt::{self, Debug, Formatter};
 use std::io;
@@ -28,6 +28,12 @@ impl Worker {
         let (mut worker, event_loop) = Self::without_thread()?;
         worker.stepped = Some(Box::new(Mutex::new(event_loop)));
         Ok(worker)
+    }
+
+    /// Lets the tasks of this worker register only `count` further event sources, as on a host that
+    /// reaches the limit of the user. `None` removes the limit.
+    pub fn limit_sources(&self, count: Option<usize>) {
+        self.source_limit.set(count);
     }
 
     /// Runs one turn of the event loop, and waits for work for at most this timeout. A worker with

@@ -10,6 +10,8 @@ use kiln_confinement::{Confinement, ThreadKind};
 use kiln_event::Event;
 use kiln_thread::thread;
 
+#[cfg(any(test, feature = "stepped"))]
+use crate::sources::SourceLimit;
 use crate::sources::TaskId;
 use crate::system::{Poller, make_timeouts_precise};
 use crate::{Source, Sources, Task, Token};
@@ -39,6 +41,9 @@ pub struct Worker {
     /// The event loop of a stepped worker.
     #[cfg(any(test, feature = "stepped"))]
     stepped: Option<Box<std::sync::Mutex<EventLoop>>>,
+    /// The number of sources that new tasks can add.
+    #[cfg(any(test, feature = "stepped"))]
+    source_limit: SourceLimit,
 }
 
 /// A worker whose thread may not be confined yet.
@@ -166,6 +171,8 @@ impl Worker {
             thread: None,
             #[cfg(any(test, feature = "stepped"))]
             stepped: None,
+            #[cfg(any(test, feature = "stepped"))]
+            source_limit: SourceLimit::default(),
         };
         Ok((worker, event_loop))
     }
@@ -179,18 +186,28 @@ impl Worker {
         &self,
         create: impl FnOnce(&Sources) -> io::Result<T>,
     ) -> io::Result<RunningTask<T::Output>> {
+        self.prepare(create).map(PreparedTask::run)
+    }
+
+    /// Creates a task without running it, so that a caller with several tasks can run either all of
+    /// them or none. `create` returns the task after it has registered the sources.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `create` does.
+    pub fn prepare<T: Task>(
+        &self,
+        create: impl FnOnce(&Sources) -> io::Result<T>,
+    ) -> io::Result<PreparedTask<T>> {
         let previous = self.last_task.fetch_add(1, Ordering::Relaxed);
         let id = TaskId(previous.wrapping_add(1));
-        let task = create(&Sources::new(Arc::clone(&self.poller), id))?;
-        let (sender, output) = channel();
-        let task = Box::new(TaskWithOutput::new(task, sender));
-        self.commands.send(Command::Run(id, task));
-        Ok(RunningTask {
-            stop: StopWhenDropped {
-                id,
-                commands: Arc::clone(&self.commands),
-            },
-            output,
+        let sources = Sources::new(Arc::clone(&self.poller), id);
+        #[cfg(any(test, feature = "stepped"))]
+        let sources = sources.with_limit(self.source_limit.clone());
+        Ok(PreparedTask {
+            id,
+            task: create(&sources)?,
+            commands: Arc::clone(&self.commands),
         })
     }
 
@@ -210,6 +227,35 @@ impl Drop for Worker {
         {
             log::error!("a worker panicked");
         }
+    }
+}
+
+/// A task that has registered its sources, and does not run yet.
+#[derive(Debug)]
+#[must_use = "the task does not run yet"]
+pub struct PreparedTask<T> {
+    /// The identifier of the task.
+    id: TaskId,
+    /// The task.
+    task: T,
+    /// The channel to its worker.
+    commands: Arc<Commands>,
+}
+
+impl<T: Task> PreparedTask<T> {
+    /// Passes the task to its worker.
+    pub fn run(self) -> RunningTask<T::Output> {
+        let Self { id, task, commands } = self;
+        let (sender, output) = channel();
+        let task = Box::new(TaskWithOutput::new(task, sender));
+        commands.send(Command::Run(id, task));
+        let stop = StopWhenDropped { id, commands };
+        RunningTask { stop, output }
+    }
+
+    /// Ends the task, which has never run, and returns its output.
+    pub fn finish(self) -> T::Output {
+        self.task.finish()
     }
 }
 
