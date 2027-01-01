@@ -2,6 +2,8 @@
 //!
 //! The page tables are in the arbitrary memory, and arbitrary system registers refer to them.
 
+mod command;
+
 use std::cell::RefCell;
 
 use arbitrary::Arbitrary;
@@ -11,6 +13,7 @@ use kiln_debugger::{
 use kiln_units::GuestAddress;
 
 use crate::input;
+use command::Command;
 
 /// The size of the guest memory.
 const MEMORY_SIZE: usize = 64 << 10;
@@ -42,6 +45,8 @@ enum Step<'data> {
     Bytes(&'data [u8]),
     /// The debugger sends a packet with a correct checksum.
     Packet(&'data [u8]),
+    /// The debugger sends a command with the syntax of the protocol.
+    Command(Command<'data>),
     /// The debugger reads all output.
     Read,
     /// The guest stops with these traps.
@@ -149,6 +154,7 @@ pub fn debugger(data: &[u8]) {
         match step {
             Step::Bytes(bytes) => session.receive(bytes),
             Step::Packet(body) => session.receive(&packet(body)),
+            Step::Command(command) => session.receive(&packet(&command.body())),
             Step::Read => session.sent(session.output().len()),
             Step::Stop(stop, traps) => {
                 let traps = traps_of(guest.architecture, traps);
@@ -213,4 +219,48 @@ fn traps_of(architecture: Architecture, traps: &[(bool, u32, u64)]) -> Vec<(usiz
     traps.sort_by_key(|(vcpu, _)| *vcpu);
     traps.dedup_by_key(|(vcpu, _)| *vcpu);
     traps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::command::Address;
+    use super::*;
+
+    /// Detects commands with an invalid syntax.
+    #[test]
+    fn the_session_understands_the_commands() {
+        let input = Input {
+            is_aarch64: false,
+            registers: [0; 8],
+            steps: Vec::new(),
+            memory: &[],
+        };
+        let mut guest = ArbitraryGuest::new(&input);
+        let mut session = Session::new(&mut guest);
+        let commands = [
+            Command::Monitor(0),
+            Command::Breakpoint {
+                is_set: true,
+                kind: 1,
+                address: Address::Low(0x1000),
+                size: 1,
+            },
+            Command::Write(Address::Low(8), b"ab"),
+            Command::Read(Address::Low(8), 2),
+        ];
+        let mut output = Vec::new();
+        for command in commands {
+            session.receive(&packet(&command.body()));
+            assert!(matches!(session.next_request(&mut guest), Ok(None)));
+            output.extend_from_slice(session.output());
+            session.sent(session.output().len());
+            session.receive(b"+");
+        }
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.ends_with("+$OK#9a+$OK#9a+$6162#cf"), "{output}");
+        let run = Command::Run([(true, 1), (false, 2)]);
+        session.receive(&packet(&run.body()));
+        let request = session.next_request(&mut guest);
+        assert!(matches!(request, Ok(Some(Request::Run { .. }))));
+    }
 }

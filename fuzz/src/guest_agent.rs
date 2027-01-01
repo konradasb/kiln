@@ -1,12 +1,15 @@
 //! The messages of a guest agent, which is an untrusted program in the guest.
 
+mod wire;
+
 use std::fs;
-use std::io::Cursor;
 
 use arbitrary::Arbitrary;
-use kiln_agent_protocol::{Entry, EntryKind, FromGuest, FromHost};
+use kiln_agent_protocol::{Entry, EntryKind};
 use kiln_file_copy::Destination;
 use kiln_test_files::TestDirectory;
+
+use wire::{Damage, WireMessage};
 
 /// Names that lead to another directory, or almost do. The fuzzer generates all other names.
 const NAMES: [&str; 8] = ["a", "b", "..", ".", "", "/", "../outside", "a/b"];
@@ -48,25 +51,21 @@ enum Kind {
 struct Input<'data> {
     /// The messages of a copy.
     messages: Vec<Message<'data>>,
-    /// Arbitrary bytes.
-    bytes: &'data [u8],
+    /// The messages on a connection.
+    connection: Vec<WireMessage<'data>>,
+    /// A change of these messages.
+    damage: Option<Damage>,
+    /// The maximum number of bytes that arrive at once.
+    bytes_at_once: u8,
 }
 
-/// Parses arbitrary bytes as messages of both sides, and copies arbitrary files from a guest. The
+/// Reads arbitrary messages as both sides, and copies arbitrary files from a guest. The
 /// copy changes nothing outside its directory, regardless of the file names.
 pub fn guest_agent(data: &[u8]) {
     let Some(input) = crate::input::<Input<'_>>(data) else {
         return;
     };
-    let mut source = Cursor::new(input.bytes);
-    while let Ok(Some(message)) = FromGuest::read(&mut source) {
-        let mut again = Vec::new();
-        message.write(&mut again).unwrap();
-        let read = FromGuest::read(&mut again.as_slice()).unwrap();
-        assert_eq!(read, Some(message));
-    }
-    let mut source = Cursor::new(input.bytes);
-    while let Ok(Some(_)) = FromHost::read(&mut source) {}
+    wire::check(&input.connection, input.damage, input.bytes_at_once);
 
     let directory = TestDirectory::new("fuzz");
     let (inside, outside) = (directory.join("inside"), directory.join("outside"));

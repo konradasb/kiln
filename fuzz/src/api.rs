@@ -1,10 +1,13 @@
 //! The API server.
 
+mod valid_requests;
+
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -16,6 +19,7 @@ use kiln_api::{
 use kiln_test_files::TestDirectory;
 
 use kiln_unix_socket::{MAX_PASSED_FILES, send_with_files};
+use valid_requests::{VALID_REQUESTS, ValidRequest};
 
 /// The paths of all operations for the VM `a` and its device `b`, and some unusual paths.
 static PATHS: LazyLock<Vec<String>> = LazyLock::new(|| {
@@ -83,6 +87,8 @@ impl Upgrade {
 enum Message<'data> {
     /// Arbitrary bytes.
     Any(&'data [u8]),
+    /// A valid request from a list, with this change of the number of files.
+    Valid(u8, i8),
     /// A valid or almost valid request.
     Request {
         /// The method, as an index into a list.
@@ -134,6 +140,7 @@ impl Message<'_> {
         const METHODS: [&str; 6] = ["GET", "POST", "PUT", "DELETE", "get", "PATCH"];
         let (mut first, cut) = match self {
             Self::Any(bytes) => return (bytes.to_vec(), Vec::new()),
+            Self::Valid(number, _) => return (valid_request(*number).bytes(), Vec::new()),
             Self::Request {
                 method,
                 path,
@@ -175,8 +182,31 @@ impl Message<'_> {
     fn file_count(&self) -> usize {
         match self {
             Self::Any(_) => 0,
+            Self::Valid(number, change) => {
+                let count = valid_request(*number).file_count;
+                count
+                    .saturating_add_signed((*change).into())
+                    .min(MAX_PASSED_FILES)
+            }
             Self::Request { file_count, .. } => usize::from(*file_count) % (MAX_PASSED_FILES + 1),
         }
+    }
+}
+
+/// Returns the request with this number in the list.
+fn valid_request(number: u8) -> ValidRequest {
+    VALID_REQUESTS[usize::from(number) % VALID_REQUESTS.len()]
+}
+
+impl ValidRequest {
+    /// Returns the bytes of the request.
+    fn bytes(self) -> Vec<u8> {
+        let Self {
+            method, path, body, ..
+        } = self;
+        let length = body.len();
+        let request = format!("{method} {path} HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}");
+        request.into_bytes()
     }
 }
 
@@ -236,29 +266,7 @@ pub fn api(data: &[u8]) {
     };
     let directory = TestDirectory::new("fuzz");
     let socket = directory.join("api");
-    let mut server = Server::bind(
-        &socket,
-        Version::new("1.2.3", &[], SnapshotFormats::default()),
-    )
-    .unwrap();
-    let vm = input.has_vm.then(|| Vm {
-        name: "a".to_owned(),
-        state: VmState::Created,
-        stop: None,
-        panicked: false,
-        memory: None,
-        cpu: None,
-        deadline: None,
-        process: HostProcess { id: 1 },
-        addresses: BTreeMap::new(),
-        disks: BTreeMap::new(),
-        lost_writes: BTreeMap::new(),
-        spec: kiln_spec::VmSpec::default(),
-    });
-    let mut service = SimulatedService {
-        vm,
-        ..SimulatedService::default()
-    };
+    let (mut server, mut service) = server_at(&socket, input.has_vm);
     let [mut first, mut second] = [(); 2].map(|()| Client::connect(&socket));
     for (sender, message) in input.messages {
         let client = match sender {
@@ -283,6 +291,30 @@ pub fn api(data: &[u8]) {
     let request = b"GET /v1/vms/a/events HTTP/1.1\r\n\r\n";
     follower.send(request, &mut server, &mut service);
     expect_events(&follower.answers);
+}
+
+/// Creates a server, and a service with or without the VM `a`.
+fn server_at(socket: &Path, has_vm: bool) -> (Server, SimulatedService) {
+    let version = Version::new("1.2.3", &[], SnapshotFormats::default());
+    let vm = has_vm.then(|| Vm {
+        name: "a".to_owned(),
+        state: VmState::Created,
+        stop: None,
+        panicked: false,
+        memory: None,
+        cpu: None,
+        deadline: None,
+        process: HostProcess { id: 1 },
+        addresses: BTreeMap::new(),
+        disks: BTreeMap::new(),
+        lost_writes: BTreeMap::new(),
+        spec: kiln_spec::VmSpec::default(),
+    });
+    let service = SimulatedService {
+        vm,
+        ..SimulatedService::default()
+    };
+    (Server::bind(socket, version).unwrap(), service)
 }
 
 /// Checks that a client received the events of a VM in order, or that the VM does not exist.
@@ -314,7 +346,7 @@ struct Client {
 
 impl Client {
     /// Connects to the server.
-    fn connect(socket: &std::path::Path) -> Self {
+    fn connect(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).unwrap();
         stream.set_nonblocking(true).unwrap();
         Self {
@@ -357,5 +389,31 @@ impl Client {
             }
         }
         assert!(!server.has_output(), "the server does not become idle");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Detects requests that the server refuses. Later requests use the devices of earlier ones.
+    #[test]
+    fn the_server_performs_the_valid_requests() {
+        for has_vm in [true, false] {
+            let directory = TestDirectory::new("fuzz");
+            let socket = directory.join("api");
+            let (mut server, mut service) = server_at(&socket, has_vm);
+            let is_possible = |request: &ValidRequest| has_vm != (request.path == "/v1/vms");
+            for request in VALID_REQUESTS.into_iter().filter(is_possible) {
+                let mut client = Client::connect(&socket);
+                let (bytes, count) = (request.bytes(), request.file_count);
+                client.send_with_files(&bytes, count, &mut server, &mut service);
+                let answer = String::from_utf8_lossy(&client.answers);
+                assert!(answer.starts_with("HTTP/1.1 2"), "{request:?}: {answer}");
+                if !has_vm {
+                    service.vm = None;
+                }
+            }
+        }
     }
 }
