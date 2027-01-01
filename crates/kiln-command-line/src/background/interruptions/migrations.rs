@@ -81,6 +81,26 @@ fn the_process_of_the_vm_knows_the_outcome() {
     assert!(!interrupted.marker().exists());
 }
 
+/// The process of the VM can end during the handover, while the command waits for the destination.
+#[test]
+fn a_vm_does_not_start_during_its_migration() {
+    let interrupted = Interrupted::start(|_| json!({}));
+    let migrate = || {
+        interrupted.processes.end();
+        let failure = interrupted.refused_start();
+        assert!(failure.detail.contains("is in progress"), "{failure:?}");
+        Err(Failure {
+            code: ErrorCode::MigrationOutcomeUnknown,
+            detail: String::new(),
+            fix: None,
+        })
+    };
+    let migrated = interrupted.vm("web").migrate_with("other", migrate);
+    migrated.unwrap_err();
+    let failure = interrupted.refused_start();
+    assert!(failure.detail.contains("was interrupted"), "{failure:?}");
+}
+
 #[test]
 fn a_resumed_guest_belongs_to_this_host() {
     let interrupted = Interrupted::migrated(KillPoint::MigrationBegun);

@@ -28,19 +28,31 @@ pub(crate) struct MigrationLock {
     _file: File,
 }
 
-/// A migration without a recorded outcome, whose command has ended.
+/// A migration without a recorded outcome.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct UnfinishedMigration {
     /// The file.
     path: PathBuf,
     /// The destination, as the user has written it.
     destination: String,
+    /// Whether its command still exists, and will record the outcome.
+    is_in_progress: bool,
 }
 
 impl UnfinishedMigration {
     /// Returns the failure for a start of the VM, which could run a second copy of the guest.
     pub(crate) fn failure(&self, name: &str) -> Failure {
         let destination = escape_line(&self.destination);
+        if self.is_in_progress {
+            return Failure {
+                code: ErrorCode::StateNotAllowed,
+                detail: format!(
+                    "a migration of `{name}` to `{destination}` is in progress, and its guest may \
+                     run there"
+                ),
+                fix: Some("wait until `kiln migrate` has ended".to_owned()),
+            };
+        }
         Failure {
             code: ErrorCode::StateNotAllowed,
             detail: format!(
@@ -79,6 +91,12 @@ impl VmDirectory {
 
     /// Returns the migration of this VM whose command was killed, if there is one.
     pub(crate) fn unfinished_migration(&self) -> Result<Option<UnfinishedMigration>, Failure> {
+        let migration = self.migration_without_outcome()?;
+        Ok(migration.filter(|migration| !migration.is_in_progress))
+    }
+
+    /// Returns the migration of this VM whose outcome is not recorded, if there is one.
+    pub(crate) fn migration_without_outcome(&self) -> Result<Option<UnfinishedMigration>, Failure> {
         for path in self.paths_beside_record(UNFINISHED_MIGRATION) {
             let failed = |error| not_usable(&path, &error);
             let file = match File::open(&path) {
@@ -86,15 +104,19 @@ impl VmDirectory {
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(error) => return Err(failed(error)),
             };
-            match file.try_lock() {
-                Ok(()) => {}
-                Err(TryLockError::WouldBlock) => return Ok(None),
+            let is_in_progress = match file.try_lock() {
+                Ok(()) => false,
+                Err(TryLockError::WouldBlock) => true,
                 Err(TryLockError::Error(error)) => return Err(failed(error)),
-            }
+            };
             let content = fs::read(&path).map_err(failed)?;
             let content = content.get(..MAX_DESTINATION).unwrap_or(&content);
             let destination = String::from_utf8_lossy(content).into_owned();
-            return Ok(Some(UnfinishedMigration { path, destination }));
+            return Ok(Some(UnfinishedMigration {
+                path,
+                destination,
+                is_in_progress,
+            }));
         }
         Ok(None)
     }

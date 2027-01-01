@@ -74,9 +74,10 @@ earlier version too, because the API does not change.
 ## Migrations
 
 `kiln migrate` writes the file `vm.json.migration` with the destination before its request, and waits
-until the file is on the disk. It locks the file for its lifetime. If the command is killed during the copy, the process cancels the migration, as
-after Ctrl-C. During the handover, the migration continues, or its outcome becomes unknown because the
-command has held the connection to the destination. The next change of the VM settles this:
+until the file is on the disk. It locks the file for its lifetime. If the command is killed during
+the copy, the process cancels the migration, as after Ctrl-C. During the handover, the migration
+continues, or its outcome becomes unknown because the command has held the connection to the
+destination. The next change of the VM settles this:
 
 | Answer of the process | Result |
 |---|---|
@@ -84,8 +85,9 @@ command has held the connection to the destination. The next change of the VM se
 | The guest runs, or has stopped for another reason | The guest belongs to this host, and the file is removed |
 | The guest is paused, or there is no answer | The outcome is unknown, and the file remains |
 
-`kiln start` refuses a stopped VM with this file, and names the destination. After a check of the
-destination, the user removes the VM with `kiln rm`, or deletes the file and starts the VM.
+`kiln start` refuses a stopped VM with this file, and names the destination. This also applies while
+the command still waits for the outcome, because the process of the VM can end before. After a check
+of the destination, the user removes the VM with `kiln rm`, or deletes the file and starts the VM.
 `kiln resume` also removes the file, because the user has decided that the guest continues here.
 
 If the file cannot be written, the migration continues with a warning. A full disk is a reason to
