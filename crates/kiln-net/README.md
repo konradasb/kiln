@@ -233,6 +233,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | `kernel_service.rs` | the change between the task and vhost-net |
 | `receiver.rs` | the receive queue |
 | `transmitter.rs` | the transmit queue |
+| `transmitter/live_rules.rs` | the rules of the egress filter during a pass over the queue |
 | `activity.rs` | counters of frames and bytes |
 | `tests.rs` | tests of a device with several queue pairs |
 | `test_queue.rs` | a driver for the unit tests |

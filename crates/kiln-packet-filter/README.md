@@ -109,6 +109,9 @@ that Kiln provides:
 - **Several threads can use the filter**, one for each queue pair of a card. A thread that receives
   frames holds a shared lock, and the sender of a question takes it exclusively. A response can thus
   never arrive in a pass that began without an open question.
+- **A change of the rules waits for no frame.** After a restore, a frame can be in memory that a
+  memory server has not provided yet. A frame that is being sent during the change can still leave
+  under the previous rules, and all later ones are subject to the new rules.
 - **All state is bounded:** 1,024 addresses, 64 open questions and 16 unsent errors. A new address
   or question replaces the oldest.
 - **Snapshots and forks contain the addresses,** because the guest continues to use them.

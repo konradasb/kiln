@@ -300,6 +300,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   could stop working. A shared directory was lost if its file server took longer than 5 s.
 - A snapshot or a fork with `io_uring` paused the guest until all flushes of a disk were complete. A
   slow disk, or a memory server without a response, blocked the API of the VM.
+- A change of the metadata or the network rules blocked the API of a restored VM while its guest sent
+  a frame from memory that the memory server had not provided yet.
 - A guest read zeros, or hung on x86-64, after the truncation of a file with its memory, such as a
   pmem image or a snapshot. The VM now ends with `KILN-E0517` or `KILN-E0505`.
 - A restored x86-64 guest found its memory types (MTRRs) disabled, and could hang at its next boot.

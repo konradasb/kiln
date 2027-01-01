@@ -18,8 +18,10 @@ use crate::activity::NetworkCounters;
 use crate::link::LinkAccess;
 use crate::offered_lease::OfferedLease;
 use crate::size_on_network;
+use live_rules::LiveRules;
 use offload_request::HEADER_SIZE;
 
+mod live_rules;
 mod offload_request;
 
 /// The number of frames in one pass, after which other tasks get their turn.
@@ -99,11 +101,12 @@ impl Transmitter {
         let mut pause = None;
         let counters = &self.counters.sent;
         let now = Instant::now();
-        let rules = self.filter.as_ref().and_then(|filter| filter.rules());
+        let rules = self.filter.as_deref().map(LiveRules::of);
+        let is_filtered = rules.as_ref().is_some_and(|rules| rules.get().is_some());
         let mut pass = Pass {
             buffers: &mut self.buffers,
             start: &mut self.start,
-            lease: self.lease.and_then(|lease| lease.current(rules.is_some())),
+            lease: self.lease.and_then(|lease| lease.current(is_filtered)),
             rules,
             answer: &mut self.answer,
             metadata,
@@ -176,8 +179,8 @@ struct Pass<'pass, 'link> {
     buffers: &'pass mut IoBuffers,
     /// The copied start of the current frame.
     start: &'pass mut CopiedStart,
-    /// The rules of the egress filter, if there are any. They stay the same for the whole pass.
-    rules: Option<Rules<'pass>>,
+    /// The rules of the egress filter, if there is one.
+    rules: Option<LiveRules<'pass>>,
     /// The configuration that the guest can request by DHCP during this pass.
     lease: Option<Lease>,
     /// The response to the last DHCP request.
@@ -215,9 +218,13 @@ impl Pass<'_, '_> {
             *self.answer = Some(response);
             return Ok(Outcome::Accepted);
         }
+        if let Some(rules) = &mut self.rules {
+            rules.update();
+        }
+        let rules = self.rules.as_ref().and_then(LiveRules::get);
         // The guest can change its memory after the inspection. The inspected bytes are therefore
         // copied, and the copy is sent.
-        let is_inspected = self.rules.is_some() || self.metadata.is_some() || self.link.is_stream();
+        let is_inspected = rules.is_some() || self.metadata.is_some() || self.link.is_stream();
         let inspected = if is_inspected { HEAD_SIZE } else { HEADER_SIZE };
         self.start.clear();
         self.start.extend_to(inspected, &mut frame, memory)?;
@@ -230,11 +237,9 @@ impl Pass<'_, '_> {
         if let Some(service) = self.metadata
             && without_header.is_some_and(MetadataService::is_for)
         {
-            let service = service.lock();
-            let mut service = service.unwrap_or_else(PoisonError::into_inner);
-            return ask(&mut service, self.start.bytes(), frame, memory);
+            return ask(service, self.start.bytes(), frame, memory);
         }
-        if let Some(rules) = &self.rules
+        if let Some(rules) = rules
             && !is_permitted(rules, self.start, &mut frame, memory, self.now)?
         {
             return Ok(Outcome::Refused);
@@ -357,7 +362,7 @@ fn is_permitted(
 /// Passes a frame to the metadata service, unless the frame exceeds the size limit. `start` is the
 /// copied start of the frame, and `rest` is still in guest memory.
 fn ask(
-    service: &mut MetadataService,
+    service: &Mutex<MetadataService>,
     start: &[u8],
     mut rest: Buffers<'_>,
     memory: &GuestMemory,
@@ -370,7 +375,10 @@ fn ask(
     let mut frame = start.to_vec();
     frame.resize(size, 0);
     let (_, end) = frame.split_at_mut(start.len());
+    // The memory can be missing after a restore. A change of the metadata must not wait for it, so
+    // the lock is taken only afterwards.
     rest.read_bytes(memory, end)?;
+    let mut service = service.lock().unwrap_or_else(PoisonError::into_inner);
     service.receive(
         frame.get(WITHOUT_HEADER).unwrap_or_default(),
         Instant::now(),

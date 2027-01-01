@@ -26,7 +26,8 @@ mod packet;
 mod service;
 
 use std::net::Ipv4Addr;
-use std::sync::{Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 use std::time::Instant;
 
 pub use destination::{AddressRange, Destination, InvalidDestination, NameRange};
@@ -58,7 +59,9 @@ pub struct PacketFilter {
     /// The addresses around the guest.
     surroundings: Surroundings,
     /// The permitted destinations.
-    allowed: RwLock<Vec<Destination>>,
+    allowed: Mutex<Arc<Vec<Destination>>>,
+    /// The number of changes of the permitted destinations.
+    change_count: AtomicU64,
     /// The names that the guest has looked up.
     lookups: Mutex<Lookups>,
     /// Orders questions of the guest and the reception of frames. Frames are received under the
@@ -85,13 +88,13 @@ impl Reception<'_> {
     }
 }
 
-/// The current rules of a filter. The rules cannot change until this value is dropped.
+/// The rules of a filter at the time of [`PacketFilter::rules`].
 #[derive(Debug)]
 pub struct Rules<'filter> {
     /// The addresses around the guest.
     surroundings: Surroundings,
     /// The permitted destinations.
-    allowed: RwLockReadGuard<'filter, Vec<Destination>>,
+    allowed: Arc<Vec<Destination>>,
     /// The names that the guest has looked up.
     lookups: &'filter Mutex<Lookups>,
     /// Orders questions and the reception of frames.
@@ -116,22 +119,39 @@ impl PacketFilter {
     pub fn new(surroundings: Surroundings, allowed: Vec<Destination>) -> Self {
         Self {
             surroundings,
-            allowed: RwLock::new(allowed),
+            allowed: Mutex::new(Arc::new(allowed)),
+            change_count: AtomicU64::new(0),
             lookups: Mutex::default(),
             reception: RwLock::default(),
         }
     }
 
     /// Replaces the permitted destinations. The new rules also apply to existing connections.
+    ///
+    /// This does not wait for frames that are being sent, because their contents can be in guest
+    /// memory that is still missing after a restore.
     pub fn allow_only(&self, allowed: Vec<Destination>) {
-        let mut current = self.allowed.write().unwrap_or_else(PoisonError::into_inner);
-        *current = allowed;
+        *self.allowed() = Arc::new(allowed);
+        // A thread that finds this count then finds the new list.
+        self.change_count.fetch_add(1, Ordering::Release);
     }
 
-    /// Returns the rules for a batch of frames, or `None` if all frames are permitted.
+    /// Returns the number of calls of [`Self::allow_only`]. The rules are out of date once this
+    /// number differs from that before the call of [`Self::rules`].
+    #[must_use]
+    pub fn change_count(&self) -> u64 {
+        self.change_count.load(Ordering::Acquire)
+    }
+
+    /// Returns the permitted destinations. A poisoned lock is harmless, because the list is only
+    /// ever replaced as a whole.
+    fn allowed(&self) -> MutexGuard<'_, Arc<Vec<Destination>>> {
+        self.allowed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns the current rules, or `None` if all frames are permitted.
     pub fn rules(&self) -> Option<Rules<'_>> {
-        // A poisoned lock is harmless, because the list is only ever replaced as a whole.
-        let allowed = self.allowed.read().unwrap_or_else(PoisonError::into_inner);
+        let allowed = Arc::clone(&self.allowed());
         let is_open = allowed.contains(&Destination::Everything);
         (!is_open).then_some(Rules {
             surroundings: self.surroundings,

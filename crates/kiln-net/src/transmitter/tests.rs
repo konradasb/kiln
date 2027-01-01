@@ -5,6 +5,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::AsFd;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
 
@@ -374,6 +375,34 @@ fn the_metadata_service_receives_frames_up_to_its_limit() {
         let reply = service.lock().unwrap().next_frame();
         assert_eq!(reply.is_none(), is_lost);
     }
+}
+
+/// The end of the frame is outside of RAM, and therefore fails instead of a wait for memory that is
+/// missing after a restore.
+#[test]
+fn the_metadata_can_change_while_a_frame_is_copied() {
+    let (near, _far) = UnixDatagram::pair().unwrap();
+    let (mut guest, active) = TestQueue::new(16);
+    let mut transmitter = Transmitter::new(active, None, None, Arc::default());
+    let service = Arc::new(Mutex::new(MetadataService::new(Arc::default())));
+    guest.write(DATA, &QUESTION);
+    let head = u64::try_from(HEAD_SIZE).unwrap();
+    guest.add(&[(DATA, head), (1 << 40, 64)], &[]);
+    let changing = service.lock().unwrap();
+    let (sender, results) = channel();
+    let served = Arc::clone(&service);
+    thread::spawn(move || {
+        let progress = transmitter.serve(
+            &mut LinkAccess::Packets(near.as_fd()),
+            &RateLimits::default(),
+            Some(&served),
+            &mut idle_polling(),
+        );
+        sender.send(progress.is_err()).unwrap();
+    });
+    let result = results.recv_timeout(Duration::from_secs(10));
+    drop(changing);
+    assert_eq!(result, Ok(true));
 }
 
 /// Returns a configuration that a card offers in this scope.
