@@ -74,7 +74,7 @@ impl StartingThread {
         let body = move || {
             let result = vcpu
                 .attach_to_thread()
-                .map_err(|source| VcpuThreadError::Interrupt { vcpu_index, source })
+                .map_err(|source| VcpuThreadError::Prepare { vcpu_index, source })
                 .and_then(|interrupter| {
                     confinement.apply()?;
                     Ok(interrupter)

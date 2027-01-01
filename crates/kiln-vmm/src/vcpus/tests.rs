@@ -1,6 +1,7 @@
 //! The start and the pause of the threads, with vCPUs that only exist in this test. The test is for
 //! one architecture, because the registers of a vCPU differ.
 
+use std::io;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
@@ -21,6 +22,8 @@ struct FakeVcpu {
     run_time: Duration,
     /// Delays the first read of the state until the sender is dropped.
     delay: Mutex<Receiver<()>>,
+    /// Whether the hypervisor refuses to create the vCPU.
+    is_refused: bool,
 }
 
 /// An interrupter without an effect.
@@ -35,6 +38,12 @@ impl VcpuInterrupter for NoInterrupter {
 
 impl Vcpu for FakeVcpu {
     fn attach_to_thread(&mut self) -> Result<Box<dyn VcpuInterrupter>, HypervisorError> {
+        if self.is_refused {
+            return Err(HypervisorError::Refused {
+                action: "create a vCPU",
+                source: io::ErrorKind::ResourceBusy.into(),
+            });
+        }
         Ok(Box::new(NoInterrupter))
     }
 
@@ -119,6 +128,7 @@ fn the_guest_runs_after_the_other_vcpus_have_read_their_initial_state() {
             runs: run_sender.clone(),
             run_time: Duration::ZERO,
             delay: Mutex::new(delay),
+            is_refused: false,
         }));
     }
     let vcpus = PausedVcpus::start(vcpus, &Arc::new(Devices::default()), |_| {}).unwrap();
@@ -133,6 +143,24 @@ fn the_guest_runs_after_the_other_vcpus_have_read_their_initial_state() {
     runs.recv_timeout(Duration::from_secs(10)).unwrap();
 }
 
+/// Hypervisor.framework creates a vCPU only in its thread.
+#[test]
+fn a_vcpu_that_cannot_be_created_has_a_clear_error() {
+    let vcpu = FakeVcpu {
+        runs: channel().0,
+        run_time: Duration::ZERO,
+        delay: Mutex::new(channel().1),
+        is_refused: true,
+    };
+    let devices = Arc::new(Devices::default());
+    let started = PausedVcpus::start(vec![Box::new(vcpu)], &devices, |_| {});
+    let error = started.unwrap_err().to_string();
+    assert!(
+        error.starts_with("cannot prepare vCPU 0: the hypervisor cannot create a vCPU: "),
+        "{error}"
+    );
+}
+
 /// A vCPU that waits for the memory server cannot be interrupted, and the caller has other work.
 #[test]
 fn the_exclusion_of_a_vcpu_does_not_wait_for_missing_memory() {
@@ -143,6 +171,7 @@ fn the_exclusion_of_a_vcpu_does_not_wait_for_missing_memory() {
             runs: run_sender.clone(),
             run_time: Duration::from_secs(1),
             delay: Mutex::new(channel().1),
+            is_refused: false,
         })
     });
     let sender = Mutex::new(sender);

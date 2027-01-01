@@ -45,6 +45,9 @@ cloud, choose a bare-metal instance or one that allows nested virtualization.
 On aarch64, KVM is a part of the kernel, which must start in the exception level EL2. In a VM, this
 requires nested virtualization.
 
+On a Mac, Kiln uses Hypervisor.framework instead of KVM, and requires Apple silicon and macOS 26 or
+later.
+
 ## KILN-E0103
 
 **KVM on this host lacks a feature that Kiln needs**
@@ -57,6 +60,9 @@ for a VM with `cpu.hyper_v = true`: remove this setting, or use Linux 5.14 or ne
 
 Run a newer kernel from your distribution. If you build your own, compare its configuration with
 your distribution's.
+
+On a Mac, no version of the system has the feature. Use the alternative in
+[Missing features](macos.md#missing-features), or a Linux host.
 
 ## KILN-E0104
 

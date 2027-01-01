@@ -104,7 +104,8 @@ impl MachineError {
             | Self::Vcpus(VcpuThreadError::Start { .. }) => ErrorCode::HostExhausted,
             Self::TooManyDevices { .. } | Self::GuestCid(_) => ErrorCode::InvalidValue,
             Self::Vcpus(
-                VcpuThreadError::Interrupt { source, .. }
+                VcpuThreadError::Prepare { source, .. }
+                | VcpuThreadError::Interrupt { source, .. }
                 | VcpuThreadError::Reset { source, .. }
                 | VcpuThreadError::Withhold { source, .. }
                 | VcpuThreadError::Save { source, .. }

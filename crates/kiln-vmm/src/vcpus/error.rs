@@ -16,7 +16,16 @@ pub enum VcpuThreadError {
         /// The reason.
         source: std::io::Error,
     },
-    /// A thread cannot be interrupted, or cannot be prepared for interruptions.
+    /// The hypervisor cannot create a vCPU in its thread, or the thread cannot be prepared for
+    /// interruptions.
+    #[error("cannot prepare vCPU {vcpu_index}: {source}")]
+    Prepare {
+        /// The index of the vCPU.
+        vcpu_index: usize,
+        /// The reason.
+        source: HypervisorError,
+    },
+    /// A thread cannot be interrupted.
     #[error("cannot interrupt vCPU {vcpu_index}: {source}")]
     Interrupt {
         /// The index of the vCPU.
