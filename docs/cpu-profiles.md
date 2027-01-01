@@ -111,9 +111,9 @@ without = ["ecv", "tcr2"]
 ```
 
 - **The commands are the same:** `kiln cpu profile`, `common` and `check`.
-- **The host needs Linux 6.7** to hide a feature. On an older kernel, or for a feature that the
-  kernel cannot hide, creating the VM fails with [`KILN-E0417`](errors.md#kiln-e0417), which lists
-  the features. The exception is `sve`, which every kernel can hide.
+- **The host needs Linux 6.7** to hide a feature or to limit the physical addresses. On an older
+  kernel, or for a feature that the kernel cannot hide, creating the VM fails with
+  [`KILN-E0417`](errors.md#kiln-e0417), which names the features or the address sizes. The exception is `sve`, which every kernel can hide.
 - **`sve` stands for the whole scalable vector extension.** A guest with `sve` also has the parts
   that its processor model has, such as `sve2` or `svebf16`.
 - **A profile does not contain features that no kernel can hide**, such as `fp`, `asimd` and pointer

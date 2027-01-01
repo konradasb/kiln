@@ -192,9 +192,13 @@ A command or a spec that needs one of these features fails with an error that na
 - [open files of the caller](INTERFACE.md#file-descriptors-in-place-of-paths), such as `/dev/fd/5`, in
   the commands of `kiln`. Clients of the API can send open files;
 - vhost-user devices, disk servers and PCI devices of the host;
-- disks with direct I/O, reserved huge pages, and jails;
-- [CPU profiles](cpu-profiles.md), [nested virtualization](nested-virtualization.md) and the
-  [debugger](debugging.md) for the kernel of the guest, `kiln debug`.
+- disks with direct I/O, block devices of the Mac as disks, reserved huge pages, and jails;
+- [CPU profiles](cpu-profiles.md) that hide a feature of the processor or limit its physical
+  addresses, and the [debugger](debugging.md) for the kernel of the guest, `kiln debug`. The
+  alternative to the debugger is a [crash dump](crash-dumps.md).
+
+[Nested virtualization](nested-virtualization.md), performance counters and UEFI firmware are missing
+in all aarch64 guests, also on Linux.
 
 Decision [0261](decisions/0261-hypervisor-independent-core.md) explains the reasons.
 
