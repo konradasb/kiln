@@ -53,6 +53,10 @@ MAX_GROWTH_KIB = 4096
 """The maximum growth of the long-lived process: the median of the last rounds minus the first."""
 
 
+UPTIME = "read -r uptime idle < /proc/uptime; echo $uptime"
+"""Prints the uptime of a guest, whose image may have no `cut`."""
+
+
 class SoakError(Exception):
     """A failed step or a leak."""
 
@@ -189,7 +193,7 @@ def use_long_lived(soak: Soak, number: int) -> None:
     """Forks, saves and pauses the long-lived VM, which must continue."""
     files = soak.directory / "resident-round"
     files.mkdir()
-    before = float(soak.in_guest(LONG_LIVED, "cut -d ' ' -f 1 /proc/uptime"))
+    before = float(soak.in_guest(LONG_LIVED, UPTIME))
     child = soak.run("fork", LONG_LIVED)
     soak.in_guest(child, f"echo {number} > /dev/shm/round")
     soak.run("snapshot", "create", child, str(files / "child"))
@@ -198,7 +202,7 @@ def use_long_lived(soak: Soak, number: int) -> None:
     for _ in range(PAUSES):
         soak.run("pause", LONG_LIVED)
         soak.run("resume", LONG_LIVED)
-    after = float(soak.in_guest(LONG_LIVED, "cut -d ' ' -f 1 /proc/uptime"))
+    after = float(soak.in_guest(LONG_LIVED, UPTIME))
     if after <= before:
         raise SoakError(f"the uptime of the long-lived VM went from {before} to {after} s")
     soak.in_guest(LONG_LIVED, "test ! -e /dev/shm/round")
