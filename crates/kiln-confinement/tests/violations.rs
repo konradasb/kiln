@@ -144,10 +144,10 @@ fn the_action_of_another_process() {
         },
         // A file server does this for each of its sockets.
         "limit a wait" => || {
-            let (near, _far) = UnixStream::pair().unwrap();
-            let limit = Some(Duration::from_secs(1));
-            near.set_read_timeout(limit).unwrap();
-            near.set_write_timeout(limit).unwrap();
+            for timeout in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
+                // SAFETY: the kernel refuses the invalid descriptor.
+                unsafe { libc::setsockopt(-1, libc::SOL_SOCKET, timeout, ptr::null(), 0) };
+            }
         },
         "sleep" => || thread::sleep(Duration::from_millis(1)),
         "list a directory" => || {
