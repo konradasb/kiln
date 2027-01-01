@@ -7,7 +7,7 @@ use kiln_lab_files::wait_until;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-use crate::user::{COUNT, Storage, User};
+use crate::user::{COUNT, FORKABLE, Storage, User};
 use crate::{kill as kill_process, panics};
 
 /// Returns the value of a sample, which is a metric with its labels.
@@ -184,4 +184,33 @@ fn the_metrics_of_a_shared_directory_reveal_the_exit_of_its_server() {
     wait_until("the exit of the file server", || {
         number(&user.kiln(&["metrics", "web"]), &running) < 0.5
     });
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn the_metrics_count_snapshots_and_forks() {
+    let user = User::new();
+    user.run_script(&["run", "--detach", FORKABLE], "web", COUNT);
+    let check = |expected: &[(&str, f64)]| {
+        let document = user.kiln(&["metrics", "web"]);
+        for (labels, count) in expected {
+            let sample = format!("kiln_vm_operations_total{{vm=\"web\",{labels}}}");
+            assert!((number(&document, &sample) - count).abs() < 0.1, "{sample}");
+        }
+    };
+    let completed = r#"operation="snapshot",result="completed""#;
+    let failed = r#"operation="snapshot",result="failed""#;
+    let forks = r#"operation="fork",result="completed""#;
+    check(&[(completed, 0.0), (failed, 0.0), (forks, 0.0)]);
+
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let (full, changes) = (path("full"), path("changes"));
+    user.kiln(&["snapshot", "create", "web", &full]);
+    // The VM does not track the changes of its memory.
+    let refused = ["snapshot", "create", "--parent", &full, "web", &changes];
+    assert_ne!(user.try_kiln(&refused).code, Some(0));
+    user.kiln(&["fork", "--name=child", "web"]);
+    check(&[(completed, 1.0), (failed, 1.0), (forks, 1.0)]);
+    let log = user.kiln(&["logs", "--kiln", "web"]);
+    assert!(log.contains("the snapshot has failed"), "{log}");
 }

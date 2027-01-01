@@ -422,7 +422,7 @@ A copy of a disk in use may be inconsistent. There are three ways to a consisten
   format. Copies of the disks have neither limit.
 - **It contains the memory of the guest, with its secrets.** Protect it like those secrets.
 - **Use the result of the command.** A failed snapshot leaves no directory, and the exit code is not
-  0. No metric reports the failure.
+  0. The alert [KilnOperationFailed](monitoring.md#kilnoperationfailed) also reports the failure.
 - **Also back up** the specs, and the files `/srv/kiln/*.env` or your own assignment of users to
   VMs. The record of a background VM, `vms/NAME/vm.json` in the [image
   directory](INTERFACE.md#files), contains its spec.

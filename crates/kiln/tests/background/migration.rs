@@ -78,6 +78,8 @@ fn a_vm_moves_to_another_process() {
     let to = socket.to_str().unwrap();
     user.expect_failure(&["migrate", "web", to], 1, "KILN-E0520");
     assert_eq!(user.inspect("web")["state"], "running");
+    let failed = r#"kiln_vm_operations_total{vm="web",operation="migration",result="failed"} 1"#;
+    assert!(user.kiln(&["metrics"]).lines().any(|line| line == failed));
 
     let (mut destination, socket) = serve(&user, "second");
     let vsock = format!("--vsock={}", user.directory.join("second.vsock").display());

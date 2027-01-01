@@ -372,6 +372,10 @@ the release page on GitHub shows this text.
 - `kiln metrics --socket NAME=PATH` adds the metrics of a jailed VM, or of another VM of `kiln serve
   --socket`. See [a timer for the node
   exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).
+- The new metric `kiln_vm_operations_total` counts completed, failed and cancelled snapshots, forks
+  and migrations, and the new alert `KilnOperationFailed` reports failures. The process of the VM logs
+  the error. See [results of
+  operations](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#results-of-operations).
 - The new metric `kiln_vm_process_responding` is 0 for a VM whose process does not respond to
   `kiln metrics`. Before, such a VM was missing in the output.
 - New [alert rules](https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#alerts) report

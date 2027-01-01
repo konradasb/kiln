@@ -17,6 +17,7 @@ use kiln_vmm::{
 
 use super::documents::{document, working_set_document};
 use super::migration::migration_target;
+use super::operation_counts::Operation;
 use super::snapshot_requests::{dump_target, saved_document, snapshot_id, snapshot_target};
 use super::{OneVm, live_changes, metrics};
 use crate::failure::Failure;
@@ -205,7 +206,7 @@ impl VmService for OneVm {
 
     fn metrics(&self) -> String {
         match self {
-            Self::Present { vm, .. } => metrics::document(vm),
+            Self::Present { vm, operations, .. } => metrics::document(vm, operations),
             Self::Awaited { .. } | Self::Deleted { .. } => String::new(),
         }
     }
@@ -260,8 +261,7 @@ impl VmService for OneVm {
     }
 
     fn save(&mut self, name: &str, target: kiln_api::SnapshotTarget) -> Result<(), Box<Problem>> {
-        let target = snapshot_target(target)?;
-        self.operate(name, |vm| vm.save(target))
+        self.begin_operation(name, Operation::Snapshot, snapshot_target(target)?)
     }
 
     fn migrate(
@@ -269,8 +269,7 @@ impl VmService for OneVm {
         name: &str,
         target: kiln_api::MigrationTarget,
     ) -> Result<(), Box<Problem>> {
-        let target = migration_target(target)?;
-        self.operate(name, |vm| vm.save(target))
+        self.begin_operation(name, Operation::Migration, migration_target(target)?)
     }
 
     fn receive(
@@ -291,12 +290,22 @@ impl VmService for OneVm {
             _ => Err(SnapshotError::Interrupted),
         };
         let saved = outcome.map(|saved| saved_document(&saved));
-        Some(saved.map_err(|error| Failure::from(error).into()))
+        let saved = saved.map_err(|error| Box::<Problem>::from(Failure::from(error)));
+        if let Some(operations) = self.operations(name) {
+            operations.end(saved.as_ref().err().map(Box::as_ref));
+        }
+        Some(saved)
     }
 
     fn cancel_snapshot(&mut self, name: &str) {
         if self.named(name).is_ok() {
             self.change(Vm::cancel_snapshot);
+        }
+        // The cancellation has no effect on a released VM.
+        if !self.is_released(name)
+            && let Some(operations) = self.operations(name)
+        {
+            operations.cancel();
         }
     }
 
@@ -322,7 +331,9 @@ impl VmService for OneVm {
         request: CreateForks<OwnedFd>,
         version: &Version,
     ) -> Result<Forks, Box<Problem>> {
-        self.fork_vm(name, request, version)
+        let forks = self.fork_vm(name, request, version);
+        self.record_fork(name, &forks);
+        forks
     }
 
     fn delete(&mut self, name: &str) -> Result<(), Box<Problem>> {

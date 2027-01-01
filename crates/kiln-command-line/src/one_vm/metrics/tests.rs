@@ -1,11 +1,14 @@
 //! Tests of the metrics document without a VM.
 
+use kiln_api::Problem;
+use kiln_error_codes::ErrorCode;
 use kiln_metrics::{Document, Traffic, merge};
 use kiln_vmm::{
     DiskActivity, GuestStatistics, NetworkActivity, PmemActivity, ShareActivity, Statistic,
     StatisticValue, VcpuActivity, VsockActivity,
 };
 
+use super::super::operation_counts::Operation;
 use super::*;
 use crate::state_metrics::with_response;
 
@@ -33,7 +36,7 @@ fn busy_vcpu() -> VcpuActivity {
 }
 
 /// Returns the measurements of a VM with all devices.
-fn numbers() -> Numbers<'static> {
+fn numbers(operations: &OperationCounts) -> Numbers<'_> {
     let size = ByteSize::from_mib(1);
     Numbers {
         name: "web",
@@ -41,6 +44,7 @@ fn numbers() -> Numbers<'static> {
         stop_reason: None,
         reboot_count: 2,
         panic_count: 3,
+        operations,
         vcpu_count: 2,
         memory_size: ByteSize::from_mib(256),
         process_time: Some(Duration::from_millis(1500)),
@@ -115,7 +119,10 @@ fn the_documented_metrics_are_complete() {
         .collect();
     // `kiln metrics` adds its own metric to those of the process.
     assert_eq!(
-        names(&with_response("web", &numbers().to_text())),
+        names(&with_response(
+            "web",
+            &numbers(&OperationCounts::default()).to_text()
+        )),
         documented
     );
 }
@@ -123,20 +130,25 @@ fn the_documented_metrics_are_complete() {
 /// `kiln metrics` leaves out lines that no Kiln process would write.
 #[test]
 fn a_document_of_kiln_is_valid() {
-    let text = &*numbers().to_text();
+    let text = &*numbers(&OperationCounts::default()).to_text();
     let vm = Some("web");
     assert_eq!(merge([Document { text, vm }]), text);
 }
 
 #[test]
 fn every_measurement_is_in_its_metric() {
-    let text = numbers().to_text();
+    let mut operations = OperationCounts::default();
+    let problem = Problem::new(ErrorCode::StateNotAllowed, "the VM has stopped");
+    operations.record(Operation::Fork, Some(&problem));
+    let text = numbers(&operations).to_text();
     for line in [
         "kiln_vm_state{vm=\"web\",state=\"running\"} 1",
         "kiln_vm_state{vm=\"web\",state=\"paused\"} 0",
         "kiln_vm_stop_reason{vm=\"web\",reason=\"crashed\"} 0",
         "kiln_vm_reboots_total{vm=\"web\"} 2",
         "kiln_vm_panics_total{vm=\"web\"} 3",
+        "kiln_vm_operations_total{vm=\"web\",operation=\"fork\",result=\"failed\"} 1",
+        "kiln_vm_operations_total{vm=\"web\",operation=\"snapshot\",result=\"completed\"} 0",
         "kiln_vm_memory_bytes{vm=\"web\"} 268435456",
         "kiln_vm_cpu_seconds_total{vm=\"web\"} 1.500000000",
         "kiln_vcpu_cpu_seconds_total{vm=\"web\",vcpu=\"0\"} 1.000000000",
@@ -168,11 +180,12 @@ fn every_measurement_is_in_its_metric() {
 
 #[test]
 fn metrics_of_missing_devices_are_omitted() {
+    let operations = OperationCounts::default();
     let numbers = Numbers {
         activity: VmActivity::default(),
         disk_sizes: Vec::new(),
         balloon: None,
-        ..numbers()
+        ..numbers(&operations)
     };
     let text = numbers.to_text();
     let expected = [
@@ -181,6 +194,7 @@ fn metrics_of_missing_devices_are_omitted() {
         "kiln_vm_stop_reason",
         "kiln_vm_reboots_total",
         "kiln_vm_panics_total",
+        "kiln_vm_operations_total",
         "kiln_vm_vcpus",
         "kiln_vm_memory_bytes",
         "kiln_vm_cpu_seconds_total",

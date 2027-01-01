@@ -188,19 +188,10 @@ impl Connection {
                 // missing end of the stream.
                 if let Err(problem) = result {
                     request_span::end_interrupted(awaited.span, &problem);
-                    log::warn!("a snapshot stream is incomplete: {}", problem.detail);
                 }
                 // The end of the connection is the end of the stream.
                 self.persistence = Persistence::Close;
                 return Liveness::Over;
-            }
-            if let Err(problem) = &result
-                && self.has_left()
-            {
-                log::warn!(
-                    "a migration failed after its client left: {}",
-                    problem.detail
-                );
             }
             let response = match result {
                 Ok(_) if awaited.response == SnapshotResponse::Vm => {

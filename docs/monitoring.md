@@ -5,7 +5,7 @@ Kiln comes with a Grafana dashboard and alert rules for Prometheus:
 | File | Content |
 |---|---|
 | [`kiln-dashboard.json`](monitoring/kiln-dashboard.json) | An overview of all hosts and VMs, and the details of one VM |
-| [`kiln-alerts.yaml`](monitoring/kiln-alerts.yaml) | [Twelve alerts](#alerts) for conditions that need attention |
+| [`kiln-alerts.yaml`](monitoring/kiln-alerts.yaml) | [Thirteen alerts](#alerts) for conditions that need attention |
 | [`kiln-alerts-test.yaml`](monitoring/kiln-alerts-test.yaml) | Unit tests of the rules, for `promtool test rules` |
 
 They use only the [metrics](metrics.md) of Kiln and two metrics of the node exporter. They were
@@ -186,6 +186,21 @@ guest cause no alert: they have the cause `guest`, and are in the details of the
 The guest has flushed data that the storage of the host did not store. The threshold and the
 duration have the reasons of [KilnDiskFailures](#kilndiskfailures), and Kiln's log has the error.
 
+### KilnOperationFailed
+
+**Condition:** a snapshot, a fork or a migration of a VM has failed in the last 15 minutes.
+**Severity:** warning.
+
+The VM continues, and a failed snapshot leaves no directory. Only the client has received the error,
+and it may be a job that nobody watches. The threshold is zero, because each failure can be a missing
+backup. Cancelled operations do not count.
+
+Kiln's log contains the error: `kiln logs --kiln VM`, or `journalctl --unit kiln@NAME` for a [jailed
+VM](operations.md#commands-for-jailed-vms). Repair the cause, such as a full file system, a
+destination that does not answer, or a snapshot that is [still in
+progress](errors.md#kiln-e0502). Then repeat the operation. A snapshot of a stopped VM also fails,
+so exclude such VMs from the job.
+
 ### KilnShareServerDown
 
 **Condition:** the file server of a [shared directory](shared-directories.md#failures) of a running
@@ -242,8 +257,10 @@ ends with `.prom`. With `kiln expose`, use an alert on `up` instead.
 - **A VM whose process ends with it** (`lifecycle.on_stop = "exit"`), under another service manager
   than systemd. It has no metrics after its stop. The [exit code](INTERFACE.md#exit-codes) of the
   process shows whether the VM failed.
-- **A failed snapshot or migration.** The VM continues, and only the client receives the error.
-  Monitor the job that runs the command: its exit code is not 0 after a failure.
+- **A cancelled snapshot, fork or migration.** The client has ended the request or its connection.
+  The metric [`kiln_vm_operations_total`](metrics.md#results-of-operations) has the number.
+- **A snapshot that nobody has requested,** for example because a timer does not run. Monitor the
+  timer, or the age of the files.
 - **A crash between two scrapes.** If a VM is started again before Prometheus has read its metrics,
   they never contain the crash. [Events](api.md#events) and the logs of the VM do.
 - **Invalid disk requests.** The driver of the guest is at fault, and only its own requests fail.

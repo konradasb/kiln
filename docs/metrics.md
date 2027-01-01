@@ -105,6 +105,7 @@ not reset when the guest reboots. `rate()` handles all of these cases.
 | `kiln_vm_stop_reason` | `reason` | 1 for the reason why the VM has stopped, and 0 for each other [reason](#state-and-stop-reason). All are 0 if the VM has not stopped |
 | `kiln_vm_reboots_total` | | Number of guest reboots |
 | `kiln_vm_panics_total` | | Number of panics that the guest kernel has [reported](INTERFACE.md#states) |
+| `kiln_vm_operations_total` | `operation`, `result` | Number of operations `snapshot`, `fork` and `migration` with the [result](#results-of-operations) `completed`, `failed` or `cancelled` |
 | `kiln_vm_vcpus` | | Number of vCPUs |
 | `kiln_vm_memory_bytes` | | Guest memory size. It changes if memory is added to the running guest |
 | `kiln_vm_cpu_seconds_total` | | CPU time of the whole process. Subtract the vCPU time to get what Kiln uses for devices and itself |
@@ -168,6 +169,22 @@ not trust the guest. Kiln queries the guest on each request, and the guest has 1
 - **A VM whose process does not respond** has only `kiln_vm_process_responding`, with the value 0.
 - **A VM that panics and continues** has no stop reason, but `kiln_vm_panics_total` increases.
 
+### Results of operations
+
+`kiln_vm_operations_total` has one of these values of `result` for each snapshot, fork and migration
+that a client has requested:
+
+| `result` | Meaning |
+|---|---|
+| `completed` | The client has received the success |
+| `failed` | The operation failed or was refused, and the log of the VM contains the error. A fork has failed if one of its children was not created |
+| `cancelled` | The client has cancelled the operation or has closed its connection |
+
+- **A completed migration** is counted on the source, which then stops. `kiln migrate` removes the
+  source, so the sample is usually never stored. On the destination, the counters start at zero.
+- **Requests with invalid values** are not counted, nor are snapshots and crash dumps [at a
+  panic](snapshots.md#snapshots-at-a-panic).
+
 ### Statistics of KVM
 
 KVM counts events for each vCPU, and Kiln exports all of them. They show why a guest is slow:
@@ -213,3 +230,4 @@ Decision records:
 - [0195](decisions/0195-stop-reasons-as-metrics.md): Stop reasons as metrics
 - [0274](decisions/0274-metrics-of-jailed-and-unresponsive-vms.md): Metrics of jailed and
   unresponsive VMs
+- [0276](decisions/0276-results-of-operations-as-metrics.md): Results of operations as metrics

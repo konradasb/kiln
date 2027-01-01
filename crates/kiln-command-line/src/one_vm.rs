@@ -7,6 +7,7 @@ mod forking;
 mod live_changes;
 mod metrics;
 mod migration;
+mod operation_counts;
 mod passed_networks;
 mod preparations;
 mod reserved_directory;
@@ -31,6 +32,7 @@ use crate::parent_process::Dependence;
 use crate::runtime_directory::Claim;
 use documents::{change_between, failure_to_log, reason_document};
 pub(crate) use forking::prepare_children;
+use operation_counts::OperationCounts;
 
 /// The single VM of a process.
 #[derive(Debug)]
@@ -58,6 +60,8 @@ pub(crate) enum OneVm {
         requested: VmOrigin,
         /// The events of the VM.
         events: EventLog,
+        /// The results of the snapshots, forks and migrations of the VM.
+        operations: OperationCounts,
         /// The paths that this process removes at its end. `None` after the confinement of this
         /// thread.
         unconfined: Option<OwnPaths>,
@@ -91,6 +95,7 @@ impl OneVm {
             vm: Box::new(vm),
             requested,
             events,
+            operations: OperationCounts::default(),
             unconfined,
         }
     }

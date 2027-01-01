@@ -105,6 +105,20 @@ groups:
             minutes. The log of the VM shows the error.
           runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnpmemfailures
 
+      - alert: KilnOperationFailed
+        expr: |
+          increase(kiln_vm_operations_total{result="failed"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Failed {{ $labels.operation }} of the VM {{ $labels.vm }} on {{ $labels.instance }}
+          description: >-
+            The VM continues, but its snapshot, fork or migration has failed in the last 15 minutes.
+            The log of the VM shows the error.
+          runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnoperationfailed
+
       - alert: KilnShareServerDown
         expr: |
           kiln_share_server_running == 0

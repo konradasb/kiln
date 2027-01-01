@@ -273,7 +273,8 @@ pub trait VmService {
     fn dump(&mut self, name: &str, target: DumpTarget) -> Result<(), Box<Problem>>;
 
     /// Returns the result of a snapshot once, or `None` while the snapshot is in progress. It must
-    /// not be called if [`Self::save`] has failed.
+    /// not be called if [`Self::save`] has failed. The implementation logs an error, because the
+    /// client may no longer wait for it.
     fn take_snapshot(&mut self, name: &str) -> Option<Result<Saved, Box<Problem>>>;
 
     /// Cancels a snapshot in progress, and resumes the VM.

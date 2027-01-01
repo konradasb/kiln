@@ -13,6 +13,7 @@ use kiln_units::ByteSize;
 use kiln_vmm::{BalloonState, Vm, VmActivity};
 
 use super::documents::{reason_document, state_document};
+use super::operation_counts::OperationCounts;
 use crate::state_metrics::write_state;
 
 /// The measurements of a VM.
@@ -28,6 +29,8 @@ struct Numbers<'vm> {
     reboot_count: u64,
     /// The number of panics of the guest kernel within this process.
     panic_count: u64,
+    /// The results of snapshots, forks and migrations.
+    operations: &'vm OperationCounts,
     /// The number of vCPUs.
     vcpu_count: u32,
     /// The size of the guest memory.
@@ -44,13 +47,14 @@ struct Numbers<'vm> {
 
 /// Returns the metrics of a VM as a document. If the VM has a balloon and is running, the guest is
 /// asked for its memory statistics.
-pub(super) fn document(vm: &Vm) -> String {
+pub(super) fn document(vm: &Vm, operations: &OperationCounts) -> String {
     let numbers = Numbers {
         name: vm.name(),
         state: state_document(vm.state()),
         stop_reason: vm.stop_cause().map(|stop| reason_document(stop.reason)),
         reboot_count: vm.reboot_count(),
         panic_count: vm.panic_count(),
+        operations,
         vcpu_count: vm.vcpu_count(),
         memory_size: vm.memory_size(),
         process_time: processor_time_of_process(),
@@ -95,6 +99,18 @@ impl Numbers<'_> {
         document
             .counter("kiln_vm_panics_total", "Panics of the guest kernel.")
             .sample(&[vm], self.panic_count);
+        let mut operations = document.counter(
+            "kiln_vm_operations_total",
+            "Snapshots, forks and migrations of the VM.",
+        );
+        for (operation, result, count) in self.operations.all() {
+            let labels = [
+                vm,
+                ("operation", &operation.to_string()),
+                ("result", &result.to_string()),
+            ];
+            operations.sample(&labels, count);
+        }
         document
             .gauge("kiln_vm_vcpus", "Number of vCPUs.")
             .sample(&[vm], u64::from(self.vcpu_count));
