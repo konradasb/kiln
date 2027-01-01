@@ -112,3 +112,26 @@ fn a_window_that_is_not_behind_the_memory_is_refused() {
     let code = refused(&state, (64 * GIB, GIB), image);
     assert_eq!(code, ErrorCode::AddressesTooShort);
 }
+
+/// The hypervisor of a Mac supports fewer vCPUs than a spec permits. KVM supports more.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn more_vcpus_than_the_hypervisor_supports_are_refused() {
+    let mut state = saved_state();
+    for (field, cpu) in [
+        ("count", json!({ "count": 255 })),
+        ("max", json!({ "count": 1, "max": 255 })),
+    ] {
+        state["spec"]["cpu"] = cpu;
+        let state: MachineState = serde_json::from_value(state.clone()).unwrap();
+        let memory = MemoryLayout::of_state(&state).unwrap().allocate().unwrap();
+        let disks = crate::RestoredDisks::default();
+        let restored = RestingMachine::restore(state, memory, disks, SavedClock::CatchUp, None);
+        let error = restored.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidValue, "{error}");
+        let expected =
+            format!("`cpu.{field}`: 255 is invalid: the hypervisor of this host supports at most ");
+        assert!(error.to_string().starts_with(&expected), "{error}");
+    }
+}
