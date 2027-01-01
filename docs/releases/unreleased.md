@@ -366,7 +366,15 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - Tap devices with `multi_queue` were refused before Linux 6.10, such as on Ubuntu 24.04.
 - vhost-net could fail with "Out of memory" after a signal, and could use buffers again if the
   kernel refused the second queue.
-- The start of a VM waited forever for a stopped passt process.
+- The start of a VM waited forever for a stopped passt process, or for one that hangs at its start.
+- A vsock connection whose host program had closed its socket before the guest answered kept its
+  place. After 1,024 of them, for example from health checks of a guest that hangs, the VM refused
+  all connections until its restart.
+- After the host had created 65,535 network interfaces, a VM on an automatic network could receive
+  the address of a running VM, and the host did not reach the new one.
+- The host now drops packets between VMs on automatic networks before its other packet rules apply.
+  The error for too many such networks names the limit, which the [guide for host
+  operation](https://github.com/konradasb/kiln/blob/main/docs/operations.md#capacity) describes.
 - vsock connections lost the last data of a host program that closed its socket early, or stayed
   open after a restore. Host programs that sent no complete request blocked further connections.
 
