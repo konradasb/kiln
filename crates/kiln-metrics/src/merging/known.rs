@@ -44,7 +44,7 @@ const METRICS: &[(&str, Kind, &str)] = &[
     (
         "kiln_vm_operations_total",
         Kind::Counter,
-        "Snapshots, forks and migrations of the VM.",
+        "Snapshots, forks and migrations of the VM, and crash dumps and snapshots at a panic.",
     ),
     ("kiln_vm_vcpus", Kind::Gauge, "Number of vCPUs."),
     (
