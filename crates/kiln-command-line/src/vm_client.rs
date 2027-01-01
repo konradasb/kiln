@@ -341,8 +341,36 @@ impl VmClient {
             {
                 error.into()
             }
+            ClientError::Interrupted(_) if self.vm(TIMEOUT).is_err_and(|error| is_gone(&error)) => {
+                self.ended_during_migration()
+            }
             _ => self.failure(error),
         })
+    }
+
+    /// Returns the failure for a migration during which the process of the VM has ended. The
+    /// process can have released the VM before.
+    fn ended_during_migration(&self) -> Failure {
+        let label = &self.label;
+        let fix = if vm_at_socket::is_path(label) {
+            "check the destination. If the VM does not run there, end the process there first, and \
+             then start the VM here again"
+                .to_owned()
+        } else {
+            format!(
+                "check the destination. If the VM runs there, remove it here with `kiln rm \
+                 {label}`. Otherwise, end the process there first, and then start the VM here with \
+                 `kiln start {label}`"
+            )
+        };
+        Failure {
+            code: ErrorCode::MigrationOutcomeUnknown,
+            detail: format!(
+                "the process of `{label}` ended during the migration, so the VM may run at the \
+                 destination"
+            ),
+            fix: Some(fix),
+        }
     }
 
     /// Records the working set of the VM in the snapshot from which it was restored.
@@ -404,55 +432,4 @@ pub(crate) fn leaves_files_unused(error: &ClientError) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn an_id_takes_precedence_over_the_same_tag() {
-        let shares = ["data", "net0", "fast", "tools", "host0", "src"];
-        let shares = shares.map(|tag| json!({ "tag": tag, "path": "/src" }));
-        let spec = json!({
-            "disks": [{ "id": "data", "path": "/data" }],
-            "networks": [{ "id": "net0", "tap": "tap0" }],
-            "vhost_user": [{ "id": "fast", "type": "block", "socket": "/socket" }],
-            "pmem": [{ "id": "tools", "path": "/tools" }],
-            "host_devices": [{ "id": "host0", "address": "0000:01:00.0" }],
-            "shares": shares,
-        });
-        let spec: VmSpec = serde_json::from_value(spec).unwrap();
-        for (id, kind) in [
-            ("data", Some(DeviceKind::Disk)),
-            ("net0", Some(DeviceKind::Network)),
-            ("fast", Some(DeviceKind::VhostUser)),
-            ("tools", Some(DeviceKind::Pmem)),
-            ("host0", Some(DeviceKind::Host)),
-            ("src", Some(DeviceKind::Share)),
-            ("missing", None),
-        ] {
-            assert_eq!(kind_of(id, &spec), kind, "{id}");
-        }
-    }
-
-    #[test]
-    fn a_failure_before_a_repeated_request_does_not_hide_the_first_one() {
-        let interrupted = || ClientError::Interrupted(io::ErrorKind::ConnectionReset.into());
-        let unsent = || ClientError::Overlay {
-            path: "/merged".into(),
-            source: io::ErrorKind::InvalidInput.into(),
-        };
-        let ask_with = |errors: Vec<ClientError>| {
-            let errors = RefCell::new(errors.into_iter());
-            ask(|| Err::<(), _>(errors.borrow_mut().next().unwrap())).unwrap_err()
-        };
-        assert!(leaves_files_unused(&ask_with(vec![unsent()])));
-        // The VM may have received the first request.
-        assert!(!leaves_files_unused(&ask_with(vec![
-            interrupted(),
-            unsent()
-        ])));
-    }
-}
+mod tests;

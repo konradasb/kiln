@@ -81,7 +81,8 @@ impl BackgroundVm {
         })
     }
 
-    /// Kills the process that waits for the VM. If the VM is just arriving, it stays on its source.
+    /// Kills the process that waits for the VM. If the VM is just arriving, it stays on its source,
+    /// which pauses it if this process had already received the release.
     pub(super) fn end_waiting_process(&self) -> Result<(), Failure> {
         match self.process()?.map(|id| kill_process(id, Signal::KILL)) {
             None | Some(Ok(()) | Err(Errno::SRCH)) => Ok(()),
