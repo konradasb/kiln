@@ -220,3 +220,5 @@ cargo test -p kiln-image-store    # on Linux or macOS
 - [0241](../../docs/decisions/0241-continued-image-downloads.md): downloads that a later command
   continues
 - [0266](../../docs/decisions/0266-container-images-on-macos.md): the processes on macOS
+- [0291](../../docs/decisions/0291-removal-of-images-during-other-commands.md): the removal of images
+  during other commands
