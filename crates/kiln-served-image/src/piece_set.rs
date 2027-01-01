@@ -1,7 +1,9 @@
 //! A set of pieces that several threads read and change.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
+
+use crate::synchronization::AtomicU64;
 
 /// The number of pieces in a word.
 const WORD_SIZE: u64 = 64;
@@ -24,7 +26,7 @@ impl PieceSet {
         }
     }
 
-    /// Adds these numbers.
+    /// Adds these numbers. The file must already contain the pieces.
     pub(crate) fn insert(&self, numbers: &Range<u64>) {
         for (word, mask) in self.masks(numbers) {
             word.fetch_or(mask, Ordering::Release);
@@ -92,6 +94,7 @@ impl Clone for PieceSet {
 }
 
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use std::collections::BTreeSet;
 

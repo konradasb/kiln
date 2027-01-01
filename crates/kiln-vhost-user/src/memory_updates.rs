@@ -8,11 +8,12 @@
 //! in the log. A back end that does not respond cannot block the thread for longer than its
 //! deadline.
 
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::PoisonError;
 use std::time::Instant;
 
 use crate::BackEndError;
 use crate::message::Request;
+use crate::synchronization::{Condvar, Mutex, MutexGuard};
 
 /// The requested use of the guest memory, and that of the back end.
 #[derive(Debug, Default)]
@@ -56,9 +57,18 @@ pub(crate) enum Progress {
 }
 
 impl MemoryUpdates {
-    /// Returns the requested use of the memory. The caller must read the memory afterwards.
+    /// Returns the requested use of the memory.
     pub(crate) fn newest(&self) -> MemoryUse {
         self.lock().newest
+    }
+
+    /// Records that a back end is about to use the memory in the requested way, and returns that
+    /// way. The caller must read the memory afterwards. A change that this use lacks is announced
+    /// later, and its thread then waits for the back end.
+    pub(crate) fn begin_use(&self) -> MemoryUse {
+        let mut state = self.lock();
+        state.progress = Progress::Sending;
+        state.newest
     }
 
     /// Records that the memory has changed. The caller must then wake the task.

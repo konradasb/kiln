@@ -28,6 +28,7 @@ mod memory_updates;
 mod message;
 mod queue_pairs;
 mod session;
+mod synchronization;
 #[cfg(all(target_os = "linux", any(test, feature = "back-end")))]
 #[cfg_attr(
     not(test),

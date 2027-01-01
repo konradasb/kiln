@@ -1,11 +1,11 @@
 //! The reads that wait for missing pieces.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
-use kiln_event::Event;
+use crate::synchronization::{AtomicU64, Event, OnceLock};
 
 /// A read that waits for missing pieces.
 #[derive(Debug)]

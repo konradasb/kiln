@@ -202,6 +202,7 @@ completed all requests, and must not delay other devices.
 | `queue_pairs.rs` | the queue pairs of a network card, and the number that the driver has selected |
 | `memory_table.rs` | the guest memory as the protocol describes it |
 | `memory_updates.rs` | the versions of the memory table and the write log that the back end uses |
+| `synchronization.rs` | the primitives for shared state, which the concurrency model replaces |
 | `back_end_socket.rs` | the ways to connect to a back end |
 | `kinds.rs` | what differs between the device types |
 | `error.rs` | `BackEndError` |
@@ -221,11 +222,15 @@ completed all requests, and must not delay other devices.
   back ends, and removes the devices.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user.rs` boots Linux with such a back end, and with
   passt.
+- `tests/memory_updates_model.rs` checks with [loom](https://github.com/tokio-rs/loom) that no back
+  end uses the guest memory without a change after the wait for it, also if the back end starts or
+  stops at the same time.
 - The fuzz target `vhost_user` connects the device to a back end with arbitrary replies.
 
 ```bash
 cargo xtask test
 cargo xtask fuzz vhost_user
+RUSTFLAGS="--cfg loom" cargo test -p kiln-vhost-user --test memory_updates_model
 ```
 
 ## Design decisions

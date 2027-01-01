@@ -18,6 +18,7 @@ the production code stays as it is.
 | `Mistake` | A mistake: accesses without an ordering, or events and condition variables that wake no thread |
 | `Exploration` | The executions of a model: the mistake in them, and the maximum number of preemptions. It returns whether an outcome or a deadlock can occur |
 | `AtomicBool`, `AtomicU64`, `AtomicUsize` | Atomics of loom, whose orderings a mistake removes |
+| `SwappedBool` | An `AtomicBool` without values that loom permits and C11 forbids, for flags that threads store and swap |
 | `Condvar` | A condition variable of loom, whose timeouts never end |
 | `Event` | An event of loom with the methods of [`kiln-event`](../kiln-event) |
 

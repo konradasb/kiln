@@ -217,8 +217,7 @@ impl SessionTask {
         let served = served_queues(&self.queues, &interrupts, &self.shared);
         let features = self.shared.features_of_back_end(self.features);
         let updates = &self.shared.memory_updates;
-        updates.report(MemoryProgress::Sending);
-        let usage = updates.newest();
+        let usage = updates.begin_use();
         back_end.start(features, (memory, usage), self.record.as_ref(), &served)?;
         updates.report(MemoryProgress::Used(usage.version));
         self.phase = Phase::Serving;
@@ -302,11 +301,10 @@ impl SessionTask {
             return Ok(Progress::Waiting);
         };
         let updates = &self.shared.memory_updates;
-        let usage = updates.newest();
-        if !back_end.uses_memory_as(usage)
+        if !back_end.uses_memory_as(updates.newest())
             && let Some(active) = self.queues.first()
         {
-            updates.report(MemoryProgress::Sending);
+            let usage = updates.begin_use();
             let queues = self.queues.iter().filter_map(|active| {
                 let index = u32::try_from(active.index).ok()?;
                 Some((index, active.queue.state()?.layout))

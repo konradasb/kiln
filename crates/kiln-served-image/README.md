@@ -108,18 +108,24 @@ Cloud Hypervisor #9027).
 | `fetching.rs` | the task that requests pieces, and connects again |
 | `piece_set.rs` | the bitmap |
 | `want.rs` | the waiting reads |
+| `synchronization.rs` | the primitives for shared state, which the concurrency model replaces |
 | `error.rs` | the errors |
 
 ## Tests
 
 ```bash
 cargo test -p kiln-served-image
+RUSTFLAGS="--cfg loom" cargo test -p kiln-served-image --test ready_pieces_model
 ```
 
 The tests run a server in the same process, and advance the task step by step. A property test
 compares the bitmap with a list. The fuzz target `disk_server` sends arbitrary messages, and
 compares the result of each read with a model. The tests of `kiln-block` include a simulated guest
 driver.
+
+`tests/ready_pieces_model.rs` checks with [loom](https://github.com/tokio-rs/loom) that no read and
+no forked VM finds a piece in the bitmap before its data is in the file, and that no read waits
+forever for a piece that is ready.
 
 ## Design decisions
 

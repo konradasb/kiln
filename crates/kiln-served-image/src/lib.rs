@@ -17,6 +17,7 @@ mod early_reads;
 mod error;
 mod fetching;
 mod piece_set;
+mod synchronization;
 mod want;
 
 use std::ffi::OsStr;

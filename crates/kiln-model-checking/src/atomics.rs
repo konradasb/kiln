@@ -66,5 +66,42 @@ macro_rules! atomic {
 }
 
 atomic!(AtomicBool, bool, swap fetch_or);
-atomic!(AtomicU64, u64, swap fetch_or fetch_add fetch_sub);
+atomic!(AtomicU64, u64, swap fetch_and fetch_or fetch_add fetch_sub);
 atomic!(AtomicUsize, usize, swap fetch_or fetch_add fetch_sub);
+
+/// An `AtomicBool` that threads both store and swap.
+///
+/// Loom permits a store between the two halves of a concurrent `swap`, which then hides the stored
+/// value. C11 forbids this. A store is therefore a swap here. Use this type only if no thread relies
+/// on a store that another thread has replaced, because a swap also keeps the order of that one.
+#[derive(Debug, Default)]
+pub struct SwappedBool(AtomicBool);
+
+impl SwappedBool {
+    /// Returns an atomic with this value.
+    #[must_use]
+    #[track_caller]
+    pub fn new(value: bool) -> Self {
+        Self(AtomicBool::new(value))
+    }
+
+    /// Returns the value.
+    #[must_use]
+    #[track_caller]
+    pub fn load(&self, ordering: Ordering) -> bool {
+        self.0.load(ordering)
+    }
+
+    /// Replaces the value.
+    #[track_caller]
+    pub fn store(&self, value: bool, ordering: Ordering) {
+        self.0.swap(value, ordering);
+    }
+
+    /// Replaces the value, and returns the previous one.
+    #[must_use]
+    #[track_caller]
+    pub fn swap(&self, value: bool, ordering: Ordering) -> bool {
+        self.0.swap(value, ordering)
+    }
+}

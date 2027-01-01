@@ -17,7 +17,7 @@ mod event;
 mod exploration;
 
 #[cfg(loom)]
-pub use atomics::{AtomicBool, AtomicU64, AtomicUsize};
+pub use atomics::{AtomicBool, AtomicU64, AtomicUsize, SwappedBool};
 #[cfg(loom)]
 pub use condvar::Condvar;
 #[cfg(loom)]

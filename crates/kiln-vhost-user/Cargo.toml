@@ -29,5 +29,9 @@ zerocopy.workspace = true
 kiln-event-loop = { workspace = true, features = ["stepped"] }
 kiln-virtio = { workspace = true, features = ["driver"] }
 
+[target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
+loom.workspace = true
+
 [lints]
 workspace = true

@@ -93,7 +93,8 @@ fn hides_loss_from_guest(flush: Flush) -> bool {
 
 #[test]
 fn a_sync_by_the_vmm_does_not_hide_lost_data_from_the_guest() {
-    for flush in [block_until_confirmed, check_after_wakeups] as [Flush; 2] {
+    let flushes: [Flush; 2] = [block_until_confirmed, check_after_wakeups];
+    for flush in flushes {
         let all = Exploration::default();
         assert!(!all.can_happen(move || hides_loss_from_guest(flush)));
         let silent = all.with(Mistake::NoWakeups);
