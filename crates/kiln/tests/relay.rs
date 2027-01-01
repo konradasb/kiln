@@ -1,6 +1,7 @@
 //! Tests of `kiln relay` with a simulated process of a VM.
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+use std::env;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::ExitStatusExt;
@@ -17,12 +18,13 @@ const REQUEST: &[u8] = b"POST /v1/vms/web/migrations HTTP/1.1\r\n\r\n";
 /// The number of SIGTERM.
 const SIGTERM: i32 = 15;
 
-/// Returns the path of `kiln`. On Linux, another host than the one that builds it runs the tests.
+/// Returns the path of `kiln`. A lab host does not have the directory of the build. The tests need
+/// no guest, so they also run without a lab host, in `cargo xtask check`.
 fn program() -> PathBuf {
-    if cfg!(target_os = "macos") {
-        env!("CARGO_BIN_EXE_kiln").into()
-    } else {
+    if cfg!(target_os = "linux") && env::var_os("KILN_LAB_DIRECTORY").is_some() {
         kiln_program()
+    } else {
+        env!("CARGO_BIN_EXE_kiln").into()
     }
 }
 
