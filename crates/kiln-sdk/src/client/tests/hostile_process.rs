@@ -1,5 +1,6 @@
 //! Tests with a process that a guest has compromised, or that no longer responds.
 
+use kiln_test_files::TestDirectory;
 use kiln_unix_socket::MAX_PASSED_FILES;
 
 use super::*;
@@ -54,6 +55,33 @@ fn an_unexpected_kind_of_response_is_refused() {
         assert!(matches!(error, Error::InvalidResponse(_)), "{error}");
     }
     server.join().unwrap();
+}
+
+#[test]
+fn a_disk_id_that_is_no_file_name_is_refused() {
+    let served = Served::start();
+    let mut vm = served.client.create(&request("/vmlinux")).unwrap();
+    let longest = "a".repeat(5000);
+    let directory = TestDirectory::new("sdk-disk-ids");
+    for id in ["", "/../../other", "a/b", "a\0b", &longest] {
+        vm.spec.disks = vec![DiskSpec {
+            id: Some(id.to_owned()),
+            temporary_overlay: Some("/overlays".into()),
+            ..DiskSpec::new("/disk")
+        }];
+        let document = serde_json::to_string(&vm).unwrap();
+        let length = document.len();
+        let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{document}");
+        let (client, answering) = answer_with(vec![answer]);
+        let new = directory.join("snapshot");
+        let saved = client.create_snapshot("web", &new, &SnapshotOptions::default());
+        assert!(
+            matches!(saved, Err(Error::InvalidResponse(_))),
+            "{id:?}: {saved:?}"
+        );
+        assert!(!new.exists());
+        answering.join().unwrap();
+    }
 }
 
 #[test]

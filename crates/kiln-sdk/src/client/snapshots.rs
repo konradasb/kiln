@@ -189,7 +189,15 @@ impl Client {
         }
         let disks = disks.into_iter();
         let disks = disks.filter(|disk| options.disks.include(disk));
-        Ok(disks.filter_map(|disk| disk.id).collect())
+        let ids: Vec<_> = disks.filter_map(|disk| disk.id).collect();
+        // Each ID becomes a part of a file name.
+        let is_usable = |id: &String| SavedDisk::is_file_name(&SavedDisk::file_name(id));
+        if let Some(id) = ids.iter().find(|id| !is_usable(id)) {
+            return Err(Error::InvalidResponse(format!(
+                "the disk ID {id:?} is not usable in a file name"
+            )));
+        }
+        Ok(ids)
     }
 
     /// Requests a snapshot, and passes the files for it.
