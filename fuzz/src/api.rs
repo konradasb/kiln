@@ -6,11 +6,12 @@ use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use arbitrary::Arbitrary;
 use kiln_api::{
-    Event, HostProcess, SavingState, Server, SimulatedService, SnapshotFormats, Version, Vm,
-    VmState,
+    CONSOLE_PROTOCOL, DEBUGGER_PROTOCOL, Event, HostProcess, MIGRATION_PROTOCOL, SavingState,
+    Server, SimulatedService, SnapshotFormats, VSOCK_PROTOCOL, Version, Vm, VmState,
 };
 use kiln_test_files::TestDirectory;
 
@@ -28,16 +29,53 @@ static PATHS: LazyLock<Vec<String>> = LazyLock::new(|| {
     paths
 });
 
+/// The maximum number of times that a client sends the same request in a row.
+const MAX_REPETITIONS: usize = 8;
+
 /// The maximum number of times that the server is run for one piece of input.
 const MAX_TURNS: usize = 1000;
 
-/// The behaviour of one client.
+/// The behaviour of two clients.
 #[derive(Arbitrary, Debug)]
 struct Input<'data> {
-    /// Whether the client uses the name of an existing VM, on which many paths depend.
+    /// Whether the clients use the name of an existing VM, on which many paths depend.
     has_vm: bool,
-    /// The messages of the client, in order.
-    messages: Vec<Message<'data>>,
+    /// The messages of both clients, in order.
+    messages: Vec<(Sender, Message<'data>)>,
+}
+
+/// The client that sends a message.
+#[derive(Arbitrary, Clone, Copy, Debug)]
+enum Sender {
+    /// The first client.
+    First,
+    /// The second client.
+    Second,
+}
+
+/// A protocol that replaces HTTP on a connection.
+#[derive(Arbitrary, Clone, Copy, Debug)]
+enum Upgrade {
+    /// The protocol of the console.
+    Console,
+    /// The protocol of vsock.
+    Vsock,
+    /// The protocol of the debugger.
+    Debugger,
+    /// The protocol of migrations.
+    Migration,
+}
+
+impl Upgrade {
+    /// Returns the name for the header `Upgrade`.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Console => CONSOLE_PROTOCOL,
+            Self::Vsock => VSOCK_PROTOCOL,
+            Self::Debugger => DEBUGGER_PROTOCOL,
+            Self::Migration => MIGRATION_PROTOCOL,
+        }
+    }
 }
 
 /// A message from a client.
@@ -57,15 +95,17 @@ enum Message<'data> {
         wrong_length: Option<u32>,
         /// Whether the client sends `Expect: 100-continue`.
         is_patient: bool,
-        /// Whether the client requests an upgrade to the console protocol, which ends HTTP on the
-        /// connection.
-        wants_console: bool,
+        /// The protocol to which the client wants to switch, which ends HTTP on the connection.
+        upgrade: Option<Upgrade>,
         /// The body.
         body: Body<'data>,
         /// The number of files sent with the request.
         file_count: u8,
         /// The number of bytes before a pause.
         cut: u16,
+        /// How many times the client repeats the request without waiting for a response. The server
+        /// answers only a few of them in a row.
+        repetitions: u8,
     },
 }
 
@@ -92,7 +132,7 @@ impl Message<'_> {
     /// Returns the two pieces of the message.
     fn pieces(&self) -> (Vec<u8>, Vec<u8>) {
         const METHODS: [&str; 6] = ["GET", "POST", "PUT", "DELETE", "get", "PATCH"];
-        let (head, body, cut) = match self {
+        let (mut first, cut) = match self {
             Self::Any(bytes) => return (bytes.to_vec(), Vec::new()),
             Self::Request {
                 method,
@@ -100,10 +140,11 @@ impl Message<'_> {
                 headers,
                 wrong_length,
                 is_patient,
-                wants_console,
+                upgrade,
                 body,
                 file_count: _,
                 cut,
+                repetitions,
             } => {
                 let body = body.content();
                 let length =
@@ -113,20 +154,19 @@ impl Message<'_> {
                 } else {
                     ""
                 };
-                let upgrade = if *wants_console {
-                    "Connection: Upgrade\r\nUpgrade: kiln-console\r\n"
-                } else {
-                    ""
-                };
+                let upgrade = upgrade.map_or(String::new(), |upgrade| {
+                    format!("Connection: Upgrade\r\nUpgrade: {}\r\n", upgrade.name())
+                });
                 let method = METHODS[usize::from(*method) % METHODS.len()];
                 let path = &PATHS[usize::from(*path) % PATHS.len()];
                 let head = format!(
                     "{method} {path} HTTP/1.1\r\nContent-Length: {length}\r\n{expectation}{upgrade}{headers}\r\n"
                 );
-                (head, body, *cut)
+                let count = 1 + usize::from(*repetitions) % MAX_REPETITIONS;
+                let request = [head.into_bytes(), body].concat();
+                (request.repeat(count), *cut)
             }
         };
-        let mut first = [head.into_bytes(), body].concat();
         let second = first.split_off(first.len().min(cut.into()));
         (first, second)
     }
@@ -219,15 +259,20 @@ pub fn api(data: &[u8]) {
         vm,
         ..SimulatedService::default()
     };
-    let mut client = Client::connect(&socket);
-    for message in input.messages {
-        let (first, second) = message.pieces();
-        client.send_with_files(&first, message.file_count(), &mut server, &mut service);
-        client.send(&second, &mut server, &mut service);
+    let [mut first, mut second] = [(); 2].map(|()| Client::connect(&socket));
+    for (sender, message) in input.messages {
+        let client = match sender {
+            Sender::First => &mut first,
+            Sender::Second => &mut second,
+        };
+        let (beginning, rest) = message.pieces();
+        client.send_with_files(&beginning, message.file_count(), &mut server, &mut service);
+        client.send(&rest, &mut server, &mut service);
     }
-    let answers = client.answers;
-    let is_http = answers.is_empty() || answers.starts_with(b"HTTP/1.1 ");
-    assert!(is_http, "{}", String::from_utf8_lossy(&answers));
+    for Client { answers, .. } in [first, second] {
+        let is_http = answers.is_empty() || answers.starts_with(b"HTTP/1.1 ");
+        assert!(is_http, "{}", String::from_utf8_lossy(&answers));
+    }
 
     let mut other = Client::connect(&socket);
     let request = b"GET /v1/vms HTTP/1.1\r\n\r\n";
@@ -305,7 +350,9 @@ impl Client {
             let before = self.answers.len();
             // The read ends with an error once no more data is available.
             let _ = self.stream.read_to_end(&mut self.answers);
-            if sent == 0 && self.answers.len() == before && !server.has_output() {
+            // The server has further requests of this client if it needs no event to continue.
+            let is_idle = server.time_to_repetition() != Some(Duration::ZERO);
+            if sent == 0 && self.answers.len() == before && !server.has_output() && is_idle {
                 return;
             }
         }
