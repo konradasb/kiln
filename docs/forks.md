@@ -48,6 +48,7 @@ the fork they are independent: each can be paused, snapshotted, forked, stopped 
 | Console | The child's log, wherever the parent's console goes |
 | Random numbers | Linux reseeds its generator, as after a [restore](snapshots.md#restore) |
 | Keys, tokens and other secrets in memory | The same as in the parent |
+| Host name, `/etc/machine-id`, SSH host keys and other identities | The same as in the parent. [Renew them](snapshots.md#identity-of-a-copy) if the clones provide a service |
 | [Deadline](deadlines.md#copies-of-a-vm) | The same time and action. The full time counts from the fork |
 
 - **Overlay files.** `kiln fork` puts the new overlays beside the old one, as `web.overlay.1` and so

@@ -204,7 +204,9 @@ For tenants who do not trust each other, use Linux and a jail.
 - **Secrets.** Every clone has everything that was in the parent's memory: keys, tokens, sessions
   and passwords. The guest kernel [reseeds its random number
   generator](decisions/0056-how-a-guest-learns-that-it-is-a-copy.md), but a key that a program
-  generated before the fork is the same in every clone.
+  generated before the fork is the same in every clone. The same applies to keys on the disks, such
+  as SSH host keys: whoever controls one clone [can impersonate the
+  others](snapshots.md#identity-of-a-copy).
 
 Therefore **never fork one tenant's VM for another tenant,** and keep secrets out of any VM that is
 to be a template. Give secrets to each clone after the fork.

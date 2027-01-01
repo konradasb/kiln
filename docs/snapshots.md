@@ -92,12 +92,34 @@ leaves it paused.
 - **The guest is told that it is a copy.** Linux reseeds its random number generator if it has
   `CONFIG_VMGENID`. Programs can detect the restore through `/dev/vmclock0`, where the disruption
   marker and the generation counter change. Until the guest has handled this, in its first moments,
-  two VMs restored from one snapshot can still produce the same random numbers. Programs that keep
-  random numbers, keys or tokens in memory keep them in every copy.
+  two VMs restored from one snapshot can still produce the same random numbers. Everything else that
+  identifies the guest [is the same in every copy](#identity-of-a-copy).
 - **The host CPU must have every feature that the guest was given.** To move guests between
   different processors, start them with a [CPU profile](cpu-profiles.md). `kiln cpu check SNAPSHOT`
   tells whether a host has these features, and `kiln snapshot inspect` lists them
   ([requirements of a snapshot](cpu-profiles.md#requirements-of-a-snapshot)).
+
+### Identity of a copy
+
+VMs restored from one snapshot, and the clones of a [fork](forks.md), are copies of one machine.
+Kiln tells the guest about the copy, and Linux reseeds its random number generator. Nothing else in
+the memory or on the disks changes. Renew what must be unique before the copies provide a service:
+
+| Kept in each copy | Consequence |
+|---|---|
+| Host name, IP and MAC addresses | Copies conflict in a shared network. [Change them](guest-agent.md#host-name-and-addresses-of-a-fork), or give each copy its own network |
+| DHCP lease and client ID | A DHCP server takes the copies for one machine, and gives all of them the same address. The client ID depends on the MAC address, or with systemd-networkd on `/etc/machine-id` |
+| `/etc/machine-id` | Programs that identify the machine by this ID, such as the systemd journal, mix up the copies |
+| SSH host keys, TLS keys and other keys on the disks | A client cannot distinguish the copies, and the keys of one copy are sufficient to impersonate the others |
+| Keys, tokens and sessions in memory | The same. Restart or notify the programs that hold them |
+| `/proc/sys/kernel/random/boot_id` | The same in all copies until the guest boots again, so it does not identify a boot |
+| UUIDs of file systems and partitions | No effect inside each copy. If the disks of two copies are attached to one machine, a mount by UUID can select the wrong one, and XFS refuses the second |
+
+- **The best template has no identity.** Create the snapshot before the guest generates keys and a
+  machine ID, and let each copy generate its own.
+- **A changed file is not sufficient.** Running programs keep the old key, ID or address until they
+  are restarted or read the file again.
+- **A single restore that replaces its source** needs none of this.
 
 ### Memory loading
 
