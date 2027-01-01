@@ -37,6 +37,9 @@ const READ: u32 = 0;
 const WRITE: u32 = 1;
 const FLUSH: u32 = 3;
 
+/// The error of a refused write, which is `EIO`.
+const INPUT_OUTPUT_ERROR: u32 = 5;
+
 /// The server supports flushes. The first bit declares that the flags are valid.
 const FLAGS: usize = 1 | 1 << 2;
 
@@ -56,6 +59,10 @@ pub(crate) struct Served {
     pub(crate) flush_count: usize,
     /// The duration of the next flush. All others take no time.
     pub(crate) next_flush_time: Duration,
+    /// The server answers a write that contains these bytes with an error, and ignores it.
+    pub(crate) refused: Option<&'static [u8]>,
+    /// The number of refused writes.
+    pub(crate) refusal_count: usize,
 }
 
 /// The lock file for the module, which is shared with other test programs, such as those of the Go
@@ -99,6 +106,8 @@ impl NetworkBlockDevice {
             content: vec![0; size],
             flush_count: 0,
             next_flush_time: Duration::ZERO,
+            refused: None,
+            refusal_count: 0,
         }));
         let kernels = connection.try_clone().unwrap();
         self.connection = Some(connection);
@@ -218,7 +227,20 @@ fn serve_requests(mut stream: UnixStream, served: &Mutex<Served>, end: usize) ->
         let mut response = [&RESPONSE_MAGIC.to_be_bytes()[..], &[0; 4], &request[8..16]].concat();
         match kind {
             READ => response.extend_from_slice(&served.content[range]),
-            WRITE => stream.read_exact(&mut served.content[range])?,
+            WRITE => {
+                let mut content = vec![0; range.len()];
+                stream.read_exact(&mut content)?;
+                let is_refused = served.refused.is_some_and(|refused| {
+                    let mut windows = content.windows(refused.len());
+                    windows.any(|window| window == refused)
+                });
+                if is_refused {
+                    served.refusal_count += 1;
+                    response[4..8].copy_from_slice(&INPUT_OUTPUT_ERROR.to_be_bytes());
+                } else {
+                    served.content[range].copy_from_slice(&content);
+                }
+            }
             FLUSH => {
                 served.flush_count += 1;
                 thread::sleep(mem::take(&mut served.next_flush_time));

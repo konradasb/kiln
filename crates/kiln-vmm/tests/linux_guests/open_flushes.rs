@@ -54,7 +54,7 @@ impl Mounted {
     }
 
     /// Creates and mounts an ext4 file system on a block device.
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         // Nothing may write to the device in the background: a commit of the journal would also
         // block the write of a frozen header.
         let create = [
@@ -105,7 +105,7 @@ fn run(command: &mut Command) {
 }
 
 /// Starts a VM whose second disk has an overlay in this file system.
-fn start_on(mounted: &Mounted, base: &Path, socket: &Path) -> Vm {
+pub(crate) fn start_on(mounted: &Mounted, base: &Path, socket: &Path) -> Vm {
     let mut spec = serving(base, &mounted.0.0.join("overlay"), socket);
     spec.memory.size = ByteSize::from_mib(128);
     spec.lifecycle.forkable = true;

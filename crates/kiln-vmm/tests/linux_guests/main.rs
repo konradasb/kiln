@@ -78,6 +78,8 @@ mod lifecycle;
 #[cfg(target_os = "linux")]
 mod live_copies;
 mod log_output;
+#[cfg(target_os = "linux")]
+mod lost_writes;
 mod machine;
 #[cfg(target_os = "linux")]
 mod memory_server;
