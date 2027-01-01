@@ -28,6 +28,10 @@ macOS, they use `F_FULLFSYNC`, and `fsync` if the file system does not support t
 standard library of Go does the same. On Linux, they are `fsync` and `fdatasync`, which include the
 cache of the drive.
 
+`move_to_free_path` gives a complete file its final name, and never replaces another file. Kiln
+writes a new file under a temporary name first, so that a crash leaves no partial file under the
+final name.
+
 `clippy.toml` forbids the methods of the standard library in the whole workspace.
 
 ## How it fails

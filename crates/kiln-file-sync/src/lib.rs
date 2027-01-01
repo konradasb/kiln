@@ -11,10 +11,12 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
-use std::io;
 use std::os::fd::AsFd;
+use std::path::Path;
+use std::{fs, io};
 
-use rustix::io::retry_on_intr;
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::io::{Errno, retry_on_intr};
 
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -40,6 +42,24 @@ pub fn sync_data(file: &impl AsFd) -> io::Result<()> {
     Ok(retry_on_intr(|| system::sync_data(file.as_fd()))?)
 }
 
+/// Renames a file, but does not replace an existing one. A new file that is written under a
+/// temporary name is therefore never visible with a part of its content. The name is durable after
+/// a sync of the directory.
+///
+/// # Errors
+///
+/// Fails if the new name exists, or if the host refuses the operation.
+pub fn move_to_free_path(from: &Path, to: &Path) -> io::Result<()> {
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        // Some file systems, such as NFS, do not support the flag.
+        Err(Errno::INVAL | Errno::NOTSUP | Errno::NOSYS) => {
+            fs::hard_link(from, to)?;
+            fs::remove_file(from)
+        }
+        result => Ok(result?),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::File;
@@ -55,6 +75,20 @@ mod tests {
         sync_all(&file).unwrap();
         sync_data(&file).unwrap();
         sync_all(&File::open(directory.join(".")).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_rename_does_not_replace_a_file() {
+        let directory = TestDirectory::new("free-path");
+        let [from, to] = ["from", "to"].map(|name| directory.join(name));
+        fs::write(&from, "new").unwrap();
+        move_to_free_path(&from, &to).unwrap();
+        assert!(!from.exists());
+        fs::write(&from, "newer").unwrap();
+        let error = move_to_free_path(&from, &to).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&to).unwrap(), b"new");
+        assert!(from.exists());
     }
 
     #[test]

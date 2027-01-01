@@ -1727,6 +1727,7 @@ dependencies = [
 name = "kiln-unix-socket"
 version = "1.0.1"
 dependencies = [
+ "kiln-file-sync",
  "log",
  "nix",
  "rustix",

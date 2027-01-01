@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+kiln-file-sync.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["event", "fs", "net", "process"] }
 thiserror.workspace = true

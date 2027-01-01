@@ -264,6 +264,9 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - After a crash of the host that followed a growth of a disk, its overlay could be too short, and
   could not be opened again. A crash could also remove the new file of `kiln disk merge` or
   `kiln disk convert`, or empty the initramfs in a snapshot.
+- A crash or a killed `kiln disk convert` could leave a partial image with the name of the new file.
+  The file now has a temporary name with the ending `.partial` until it is complete. `kiln disk
+  merge` does the same.
 - `kiln migrate`, `kiln rm` and `kiln run` could delete the disk or the initramfs of another VM if
   hosts shared the image store or a new VM had the name of a removed one. `kiln migrate` deleted the
   overlay of the running VM if both hosts shared the store.

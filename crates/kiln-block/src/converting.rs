@@ -10,9 +10,9 @@ use crate::directory_sync::write_new_file;
 use crate::formatted_image::FormattedImage;
 
 /// Writes the content of an image to a new raw file, in which zeros are holes. `referenced`
-/// contains the files that the image may refer to. The new file and its name are durable when this
-/// function returns. If the file system cannot sync directories, or if this process cannot read the
-/// directory, only the content is.
+/// contains the files that the image may refer to. The new file has a temporary name until it is
+/// complete. The content and the name are durable when this function returns. If the file system
+/// cannot sync directories, or if this process cannot read the directory, only the content is.
 ///
 /// # Errors
 ///

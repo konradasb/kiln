@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{mem, process, thread};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use kiln_file_sync::move_to_free_path;
 use rustix::io::Errno;
 use rustix::net::{SocketAddrUnix, SocketType, bind, connect};
 use thiserror::Error;
@@ -208,18 +208,6 @@ pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
 #[must_use]
 pub fn is_temporary(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
-}
-
-/// Renames a file, but does not replace an existing one.
-fn move_to_free_path(from: &Path, to: &Path) -> io::Result<()> {
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        // Some file systems, such as NFS, do not support the flag.
-        Err(Errno::INVAL | Errno::NOTSUP | Errno::NOSYS) => {
-            fs::hard_link(from, to)?;
-            fs::remove_file(from)
-        }
-        result => Ok(result?),
-    }
 }
 
 /// Binds a socket to a temporary name for this path, and returns the name.
