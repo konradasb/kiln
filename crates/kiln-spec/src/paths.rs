@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use crate::SpecError;
 use crate::error::Step;
 
+/// The problem of an empty path.
+const EMPTY: &str = "the path is empty";
+
 /// A path with the location of its field.
 pub(crate) type PathField<'document> = (Vec<Step>, &'document mut PathBuf);
 
@@ -68,7 +71,7 @@ pub(crate) fn list<'document>(
 }
 
 /// Resolves relative paths against a directory. An empty path stays empty, because it is not the
-/// directory itself: a shell variable of the user has no value. [`require_content`] refuses it.
+/// directory itself: a shell variable of the user has no value. Both checks refuse it.
 pub(crate) fn resolve<'document>(
     fields: impl IntoIterator<Item = PathField<'document>>,
     directory: &Path,
@@ -87,7 +90,7 @@ pub(crate) fn require_content<'document>(
 ) -> Result<(), SpecError> {
     for (steps, path) in fields {
         if path.as_os_str().is_empty() {
-            let error = SpecError::invalid("the path is empty");
+            let error = SpecError::invalid(EMPTY);
             return Err(steps.into_iter().rev().fold(error, SpecError::within));
         }
     }
@@ -100,7 +103,11 @@ pub(crate) fn require_absolute<'document>(
 ) -> Result<(), SpecError> {
     for (steps, path) in fields {
         if path.is_relative() {
-            let error = SpecError::invalid("the path must be absolute");
+            let error = SpecError::invalid(if path.as_os_str().is_empty() {
+                EMPTY
+            } else {
+                "the path must be absolute"
+            });
             return Err(steps.into_iter().rev().fold(error, SpecError::within));
         }
     }

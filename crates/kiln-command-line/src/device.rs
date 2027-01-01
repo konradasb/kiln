@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use clap::{Args, Subcommand};
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::Error as ClientError;
+use kiln_spec::check_name;
 
 use crate::Error;
 use crate::failure::Failure;
@@ -87,7 +88,9 @@ impl Remove {
         let mut failures = Vec::new();
         let mut requested = Vec::new();
         for id in &self.ids {
-            match vm.client().request_removal(id, &spec) {
+            // The path of the request contains the ID.
+            let checked = check_name(id).map_err(Failure::from);
+            match checked.and_then(|()| vm.client().request_removal(id, &spec)) {
                 Ok(()) => requested.push(id),
                 Err(failure) => failures.push(failure),
             }

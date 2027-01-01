@@ -214,10 +214,11 @@ fn the_events_end_with_the_host_of_the_vm() {
 #[test]
 fn an_unknown_device_does_not_affect_the_others() {
     let vm = RemoteVm::start();
-    let output = vm.run(&["device", "rm", "VM", "first", "data", "last"]);
+    let output = vm.run(&["device", "rm", "VM", "first", "data", "last", ""]);
     assert!(!output.status.success());
     let message = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(message.matches("error: ").count(), 2, "{message}");
+    assert_eq!(message.matches("error: ").count(), 3, "{message}");
+    assert!(message.contains("a name has 1 to 63 letters"), "{message}");
     vm.output_of(&["stop", "VM"]);
     assert!(
         vm.output_of(&["events", "VM"])

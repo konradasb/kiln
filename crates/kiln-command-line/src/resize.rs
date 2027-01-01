@@ -67,9 +67,7 @@ fn parse_disk(text: &str) -> Result<(String, ByteSize), String> {
     let (id, size) = text
         .split_once('=')
         .filter(|(id, _)| !id.is_empty())
-        .ok_or_else(|| {
-            format!("expected the ID and the size of a disk, such as disk0=20GiB, not {text}")
-        })?;
+        .ok_or("expected the ID and the size of a disk, such as disk0=20GiB")?;
     let size = size
         .parse::<ByteSize>()
         .map_err(|error| error.to_string())?;

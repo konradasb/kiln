@@ -176,8 +176,12 @@ impl VmSpec {
         Err(SpecError::invalid(problem).within_field("vhost"))
     }
 
-    /// Checks that the device IDs are unique, because the API identifies devices by their IDs.
-    fn check_device_ids(&self) -> Result<(), SpecError> {
+    /// Checks that the device IDs are valid and unique, because the API identifies devices by their IDs.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an invalid ID, and if two devices have the same one.
+    pub fn check_device_ids(&self) -> Result<(), SpecError> {
         let positions = DeviceKind::WITH_DISTINCT_IDS.into_iter().flat_map(|kind| {
             let ids = kind.ids(self).into_iter().enumerate();
             ids.map(move |(position, id)| (kind, position, id))

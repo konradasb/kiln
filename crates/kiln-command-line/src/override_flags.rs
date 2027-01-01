@@ -75,6 +75,7 @@ impl OverrideFlags {
         let directory = directory
             .map_err(|error| host_failure("to determine the current directory", &error))?;
         overrides.resolve_paths(&directory);
+        overrides.require_absolute_paths()?;
         Ok(overrides)
     }
 
@@ -189,5 +190,12 @@ mod tests {
             assert_eq!(failure.code, ErrorCode::UnknownField, "{failure}");
         }
         Program::try_parse_from(["kiln", "--disk=copy.img"]).unwrap_err();
+    }
+
+    #[test]
+    fn an_empty_path_is_refused() {
+        let failure = overrides(&["--disk=disk0="]).unwrap_err();
+        assert_eq!(failure.code, ErrorCode::InvalidValue);
+        assert_eq!(failure.detail, "`disks.disk0.path`: the path is empty");
     }
 }

@@ -95,6 +95,9 @@ impl Add {
         let directory = directory
             .map_err(|error| host_failure("to determine the current directory", &error))?;
         spec.resolve_paths(&directory);
+        // The path of a request contains the ID, so the errors of the VM process would be obscure.
+        spec.check_device_ids()?;
+        spec.absolute_descriptors()?;
         Ok(spec)
     }
 }
@@ -102,6 +105,7 @@ impl Add {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+    use kiln_error_codes::ErrorCode;
 
     use super::*;
 
@@ -137,5 +141,20 @@ mod tests {
         assert_eq!(spec.disks[0].path, directory.join("a"));
         assert_eq!(spec.shares[0].path, directory.join("data"));
         assert!(spec.shares[0].read_only);
+    }
+
+    #[test]
+    fn an_invalid_field_is_named() {
+        for (disk, field) in [
+            ("--disk=", "`disks[0].path`"),
+            ("--disk=path=a,overlay=", "`disks[0].overlay`"),
+            ("--disk=id=a b,path=a", "`disks[0].id`"),
+            ("--disk=id=,path=a", "`disks[0].id`"),
+        ] {
+            let add = Program::try_parse_from(["add", "web", disk]).unwrap().add;
+            let failure = add.devices().unwrap_err();
+            assert_eq!(failure.code, ErrorCode::InvalidValue);
+            assert!(failure.detail.starts_with(field), "{}", failure.detail);
+        }
     }
 }
