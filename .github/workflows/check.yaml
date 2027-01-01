@@ -3,15 +3,15 @@
 name: Check
 
 on:
+  # Some tests check the documents, so a change of a document runs them too.
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
   pull_request:
 
 permissions:
   contents: read
 
-# A newer push supersedes the older run, and CI minutes are limited.
+# A newer push supersedes the older run.
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -39,6 +39,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-directories: target/check
+          # A failed test does not affect the build output. Other branches cannot read the cache of a
+          # pull request, which would displace the guest kernels of kvm.yaml from the limited space.
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-deny
         run: |
           name=cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl
@@ -50,6 +54,9 @@ jobs:
       - uses: ./.github/actions/install-uv
       - name: Check
         run: cargo xtask check
+      # Cargo updates a lock file that does not match the manifests.
+      - name: Check that the lock files are up to date
+        run: git diff --exit-code
 
   fuzz:
     runs-on: ubuntu-latest
@@ -63,6 +70,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-directories: target/fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The runner is not root. The target `kernel` uses userfaultfd, and `machine_state` uses KVM.
       - name: Grant access to userfaultfd and KVM
         run: |
