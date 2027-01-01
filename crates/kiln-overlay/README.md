@@ -62,7 +62,9 @@ the base. The host file system allocates the space, so the format needs no alloc
 **One bit per sector.** Other formats use blocks of 64 KiB, for example. A write of 4 KiB then
 requires a copy of the remaining block from the base. With one bit per sector, no write is smaller
 than the unit of the map. The cost is memory: 4 KiB for each 16 MiB region with written sectors, or
-at most 2.5 MiB for a disk of 10 GiB.
+at most 2.5 MiB for a disk of 10 GiB. In general, the limit is 1/4096 of the size of the disk. The
+space that the overlay occupies on the storage is no limit: a file system that compresses can store
+a long map in a few blocks.
 
 **Size.** The disk can be larger than its base, and can grow while a guest uses it. Sectors beyond
 the end of the base are zeros. A larger disk needs a longer map, so a new overlay reserves space for

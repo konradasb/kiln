@@ -94,6 +94,22 @@ fn a_file_that_is_no_overlay_is_left_alone() {
     );
 }
 
+/// The space after the map can be much larger than the map, and would otherwise need memory.
+#[test]
+fn the_first_sector_beyond_the_disk_ends_the_read_of_the_map() {
+    let file = unlinked_file(b"");
+    create(&file);
+    let layout = read_header(&file).unwrap().check().unwrap().0;
+    let after_map = layout.map_end();
+    assert!(after_map < layout.data_start() - 4096);
+    file.write_all_at(&[1], after_map).unwrap();
+    // A read of the next page would fail with another error.
+    file.set_len(after_map + 4096 + 1).unwrap();
+    file.write_all_at(&[1], after_map + 4096).unwrap();
+    let error = read_map(&file, &layout).unwrap_err();
+    assert!(error.to_string().contains("beyond the end"), "{error}");
+}
+
 #[test]
 fn an_overlay_that_nothing_was_committed_to_is_new() {
     let file = unlinked_file(b"");

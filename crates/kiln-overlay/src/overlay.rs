@@ -444,6 +444,11 @@ pub(crate) fn read_header(file: &File) -> Result<Header, OverlayError> {
 }
 
 /// Reads and validates the map.
+///
+/// The map needs at most 1/4096 of the size of the disk as memory, which is 256 MiB for 1 TiB. The
+/// size of the file gives no better limit, because a file system can compress the map, or store
+/// several identical blocks only once. The space between the map and the data can be much larger
+/// than the map, so the first sector beyond the end of the disk ends the read.
 pub(crate) fn read_map(file: &File, layout: &Layout) -> Result<SectorMap, OverlayError> {
     let mut map = SectorMap::default();
     let mut next = 0;
@@ -458,14 +463,14 @@ pub(crate) fn read_map(file: &File, layout: &Layout) -> Result<SectorMap, Overla
         })?;
         page.as_mut_bytes().copy_from_slice(read);
         map.add_page(index, Arc::new(page));
+        if map.end() > layout.sector_count() {
+            return Err(OverlayError::Damaged {
+                problem: "it contains sectors beyond the end of the disk",
+            });
+        }
         next = index.saturating_add(1);
     }
     let end = map.end();
-    if end > layout.sector_count() {
-        return Err(OverlayError::Damaged {
-            problem: "it contains sectors beyond the end of the disk",
-        });
-    }
     // After a crash of the host, the file can be shorter than usual, but it contains these sectors.
     if end > 0 && file.metadata()?.len() < layout.data_position(end) {
         return Err(TRUNCATED);
