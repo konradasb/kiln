@@ -111,7 +111,8 @@ pub(super) const PAGER: &[c_long] = &[libc::SYS_pread64, libc::SYS_recvmsg, libc
 
 /// Additional system calls of the control thread:
 ///
-/// - It serves API clients, and reports the process ID to them.
+/// - It serves API clients, and reports the process ID to them. After the refusal of a request it
+///   shuts down its side of the connection, and reads the rest of the request.
 /// - It interrupts the vCPUs with timers, which reach only threads of this process.
 /// - It creates the timers for the deadline of a VM: one that it waits for as a file, and one that
 ///   kills this process.
@@ -139,6 +140,7 @@ pub(super) const CONTROL: &[c_long] = &[
     libc::SYS_rmdir,
     libc::SYS_sendmsg,
     libc::SYS_sendto,
+    libc::SYS_shutdown,
     libc::SYS_timer_create,
     libc::SYS_timer_delete,
     libc::SYS_timer_settime,

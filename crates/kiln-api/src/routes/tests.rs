@@ -47,7 +47,9 @@ fn send_with(
         received: &[],
         files,
     };
-    let Outcome::Answered(response) = answer(service, &version, &request, line) else {
+    let Outcome::Answered(response) =
+        answer(service, &version, &request, line, Occupancy::default())
+    else {
         panic!("the service took over the connection");
     };
     let bytes = String::from_utf8(response.to_bytes(Persistence::KeepAlive)).unwrap();

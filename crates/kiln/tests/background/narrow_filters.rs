@@ -10,6 +10,7 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -240,7 +241,10 @@ impl Subject<'_> {
 const TRIALS: &[Trial] = &[
     Trial {
         operation: "getVersion",
-        run: |vm| drop(vm.client().version().unwrap()),
+        run: |vm| {
+            vm.client().version().unwrap();
+            send_invalid_request(vm);
+        },
         ..TRIAL
     },
     Trial {
@@ -431,6 +435,16 @@ const OTHER_OPERATIONS: &[&str] = &[
     "removeShare",
     "removeVhostUser",
 ];
+
+/// Sends an invalid request, after whose refusal the server reads the rest of it.
+fn send_invalid_request(vm: &Subject) {
+    let socket = vm.user.directory.join("kiln/web/api.sock");
+    let mut client = UnixStream::connect(socket).unwrap();
+    client.write_all(b"INVALID\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 400 "), "{answer}");
+}
 
 /// Creates an empty disk image, and returns its path.
 fn image(user: &User) -> String {

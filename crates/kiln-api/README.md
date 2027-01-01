@@ -104,6 +104,11 @@ The limits protect the VM process from its clients:
 | Limit | Value | Beyond the limit |
 |---|---|---|
 | Connections | 64 | further clients wait |
+| Connections without a time limit | 40 | while there are more, the server closes those whose client has kept it waiting for 2 s |
+| Event streams | 40 | error |
+| Requests that wait for a pause | 16 | error |
+| Requests of one client in a row | 4 | the other clients and the VM are served first |
+| Time for all clients in a row | 10 ms for connections, 10 ms for new clients | the VM is served first |
 | Request line and headers | 16 KiB, 64 headers | error, and the connection is closed |
 | Body | 1 MiB | error, and the connection is closed |
 | Open files | 253 for each request | the connection is closed |
@@ -111,6 +116,9 @@ The limits protect the VM process from its clients:
 If the server cannot accept a client, for example at the limit of open files of the process, it
 closes the other connections, and tries again after 100 ms. A snapshot whose client loses its
 connection in this way is cancelled, so the next one can start.
+
+After an error that ends the connection, the server discards the rest of the request for up to 2 s.
+Otherwise a client that is still sending would fail before it reads the error.
 
 The parser refuses everything that the API does not need, such as chunked bodies and contradictory
 lengths. The parser for the request line and the headers is the crate `httparse`.
@@ -156,7 +164,7 @@ cargo xtask fuzz api
 ```
 
 - The tests use real sockets and the simulated service. They cover pipelined and partial requests,
-  slow and disconnected clients, and requests with missing files.
+  slow, numerous and disconnected clients, and requests with missing files.
 - Property tests parse arbitrary bytes and modified requests, and a fuzz target covers the whole
   server.
 - One test compares `docs/openapi.json` with the generated document. Others check that `docs/api.md`
@@ -170,3 +178,4 @@ cargo xtask fuzz api
 - [0046](../../docs/decisions/0046-the-api-over-a-network.md): the API over a network
 - [0093](../../docs/decisions/0093-file-descriptors-in-place-of-paths.md): file descriptors in place
   of paths
+- [0281](../../docs/decisions/0281-many-clients-of-the-api.md): many clients of the API

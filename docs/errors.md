@@ -82,6 +82,9 @@ resource is back.
   no resources for it`, the message names the cause. `No space left on device` means the limit
   `fs.epoll.max_user_watches`, and not the storage. The requests of the guest wait, and the device
   continues within a second after the resource is back.
+- Requests to a VM: `the process of the VM already serves 40 event streams` or `16 requests that wait
+  for a pause` means that too many clients use [the API](api.md#requests) of this VM at once. End
+  some of the programs that follow the VM, and repeat the request.
 - The processor: `Device or resource busy` at the creation of a VM means that another hypervisor,
   such as VirtualBox, uses the virtualization of the processor. Stop it.
 
@@ -305,9 +308,8 @@ The process exists, but it did not respond in time, did not exit, or sent a resp
 not recognise. It may be busy, stopped by a debugger or a signal, or running another version of
 Kiln. A guest that has escaped its VM could also cause this.
 
-The process serves at most 64 connections at once. Each command that follows events and each `kiln
-logs --follow` uses one of them, and further commands wait. If there are that many, end some of
-them.
+The process serves at most 64 connections at once, and further commands wait. If many programs use
+the API socket at the same time, end some of them.
 
 Try again. If the problem persists, look at [the state of the
 process](monitoring.md#kilnvmunresponsive): it may wait for storage that hangs. To end it, find the

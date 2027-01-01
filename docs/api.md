@@ -85,9 +85,12 @@ VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in 
   Pausing a paused VM succeeds. Creating a VM that exists succeeds with status 200 instead of 201 if
   the request is the same, and is a conflict (`KILN-E0303`) if it differs.
 - **A request body** can have at most 1 MiB, and an unknown field is an error.
-- **At most 64 connections** are served at once, including event streams. A further client can
-  connect, but waits for its response until another connection ends. A console does not count, and
-  has a limit of 16 clients.
+- **At most 64 connections** are served at once. A further client can connect, but waits for its
+  response until another connection ends. A console does not count, and has a limit of 16 clients.
+  - While there are more than 40 connections, the server closes those whose client has not completed
+    its request or has not accepted a response for 2 s.
+  - At most 40 event streams and 16 requests that wait for a pause are served at once. A further one
+    fails with status 503 and `KILN-E0104`, and can be repeated.
 - **The header `traceparent`** makes a request part of an [OpenTelemetry trace](tracing.md). It is
   optional for every request.
 

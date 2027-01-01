@@ -184,16 +184,24 @@ fn the_number_of_files_of_a_request_is_limited() {
     let directory = Directory::new();
     let mut server = Server::bind(&directory.socket(), version()).unwrap();
     let service = &mut SimulatedService::default();
-    let client = UnixStream::connect(directory.socket()).unwrap();
+    let mut client = UnixStream::connect(directory.socket()).unwrap();
     // Each byte of the request arrives with a file.
-    let mut send_file = || {
-        send_with_files(&client, b"G", &[client.as_fd()]).unwrap();
+    let mut send_file = |client: &UnixStream| {
+        send_with_files(client, b"G", &[client.as_fd()]).unwrap();
         server.serve(service);
-        server.files().count()
     };
     for _ in 0..MAX_PASSED_FILES {
-        assert_eq!(send_file(), 2);
+        send_file(&client);
     }
-    // The connection has ended, and only the listener remains.
-    assert_eq!(send_file(), 1);
+    client.set_nonblocking(true).unwrap();
+    let error = client.read(&mut [0]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    send_file(&client);
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 400 "), "{answer}");
+    // The server has closed the files, which are duplicates of the client's end.
+    drop(client);
+    server.serve(service);
+    assert_eq!(server.files().count(), 1);
 }

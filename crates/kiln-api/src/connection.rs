@@ -2,8 +2,10 @@
 
 use std::io::{self, ErrorKind, Write};
 use std::mem;
+use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
 use kiln_unix_socket::{
@@ -19,6 +21,16 @@ use crate::{Problem, VmService, request_span};
 
 /// The number of bytes to read at once.
 const READ_SIZE: usize = 16 << 10;
+
+/// The maximum number of requests of one client that the server answers before it continues with
+/// the other clients and the VM.
+const MAX_REQUESTS_PER_TURN: usize = 4;
+
+/// The time that a client has to read the reason for a refusal and to close the connection.
+const DISCARD_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The maximum number of reads of discarded data before the server continues with other clients.
+const MAX_DISCARDS_PER_TURN: usize = 16;
 
 /// The reason for the refusal of a request whose files exceed the limit of this process.
 const TOO_FEW_DESCRIPTORS: &str = "the process of the VM cannot receive the files of the request, \
@@ -48,6 +60,26 @@ pub(crate) struct Connection {
     awaited_snapshot: Option<AwaitedSnapshot>,
     /// Whether the next request was postponed, because the guest cannot be paused yet.
     is_postponed: bool,
+    /// Whether the server has stopped before the end of the received requests.
+    has_more_requests: bool,
+    /// The time since which the server has been waiting for the client, if it is waiting.
+    waiting_since: Instant,
+    /// What happens to data of the client after the last response.
+    remaining_input: RemainingInput,
+}
+
+/// What happens to data that a client sends after the last response.
+///
+/// A client that is still sending an invalid request learns of a closed connection first, and may
+/// then not read the response.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RemainingInput {
+    /// The connection is closed without regard to it.
+    Ignored,
+    /// It is discarded once the response has been sent.
+    ToDiscard,
+    /// It is being discarded until this time.
+    Discarding(Instant),
 }
 
 /// Whether a connection remains open.
@@ -89,6 +121,9 @@ impl Connection {
             events: None,
             awaited_snapshot: None,
             is_postponed: false,
+            has_more_requests: false,
+            waiting_since: Instant::now(),
+            remaining_input: RemainingInput::Ignored,
         })
     }
 
@@ -122,7 +157,66 @@ impl Connection {
         self.is_postponed
     }
 
-    /// Makes as much progress as possible without blocking. `answer` executes the requests.
+    /// Returns whether the client has requested an event stream, and accepts the events.
+    pub(crate) fn is_following(&self) -> bool {
+        self.events.is_some() && !self.has_output()
+    }
+
+    /// Returns whether requests of the client have arrived that the server has not processed.
+    /// There is no event to poll for.
+    pub(crate) fn has_more_requests(&self) -> bool {
+        self.has_more_requests
+    }
+
+    /// Returns the time since which the server has been waiting for the client: for a complete
+    /// request, or for room for more output. A client that sends or receives only a few bytes does
+    /// not change this time.
+    ///
+    /// Returns `None` if the client waits for the server.
+    pub(crate) fn waiting_since(&self) -> Option<Instant> {
+        let is_client_waiting = self.is_postponed
+            || self.has_more_requests
+            || self.awaited_snapshot.is_some()
+            || self.is_following();
+        (!is_client_waiting).then_some(self.waiting_since)
+    }
+
+    /// Returns the time at which the connection must be closed, if there is one.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        match self.remaining_input {
+            RemainingInput::Discarding(deadline) => Some(deadline),
+            RemainingInput::Ignored | RemainingInput::ToDiscard => None,
+        }
+    }
+
+    /// Tells a client that has sent only a part of a request why its connection ends now.
+    pub(crate) fn dismiss(mut self, problem: &Problem) {
+        if !self.incoming.is_empty() && !self.has_output() {
+            self.refuse(problem);
+            // The client may have left.
+            let _ = send(&mut self.stream, &mut self.outgoing);
+        }
+    }
+
+    /// Sets the bytes to send next.
+    fn begin_output(&mut self, bytes: Vec<u8>) {
+        self.outgoing = bytes;
+        self.waiting_since = Instant::now();
+    }
+
+    /// Sends as much output as the client accepts.
+    fn send_output(&mut self) -> io::Result<()> {
+        if self.has_output() {
+            send(&mut self.stream, &mut self.outgoing)?;
+            if !self.has_output() {
+                self.waiting_since = Instant::now();
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes as much progress as possible without blocking, up to the maximum number of requests.
+    /// `answer` executes the requests.
     pub(crate) fn advance(&mut self, answer: &mut Answer<'_>) -> Liveness {
         // A disconnected client is not an error of the server.
         self.try_advance(answer).unwrap_or(Liveness::Over)
@@ -130,8 +224,10 @@ impl Connection {
 
     /// Like [`Self::advance`], but fails if the client has disconnected.
     fn try_advance(&mut self, answer: &mut Answer<'_>) -> io::Result<Liveness> {
+        let mut answered = 0_usize;
+        self.has_more_requests = false;
         loop {
-            send(&mut self.stream, &mut self.outgoing)?;
+            self.send_output()?;
             if self.has_output() || self.awaited_snapshot.is_some() {
                 return Ok(Liveness::Open);
             }
@@ -139,10 +235,17 @@ impl Connection {
                 return self.look_after_follower();
             }
             if self.persistence == Persistence::Close {
-                return Ok(Liveness::Over);
+                return self.end();
+            }
+            if answered >= MAX_REQUESTS_PER_TURN && !self.incoming.is_empty() {
+                self.has_more_requests = true;
+                return Ok(Liveness::Open);
             }
             match self.answer_next(answer) {
-                Next::Answer => continue,
+                Next::Answer => {
+                    answered = answered.saturating_add(1);
+                    continue;
+                }
                 Next::Request => {}
                 Next::Repetition => return Ok(Liveness::Open),
                 // The connection has another owner.
@@ -172,7 +275,39 @@ impl Connection {
         self.incoming.clear();
         self.files.clear();
         self.persistence = Persistence::Close;
-        self.outgoing = Response::problem(problem).to_bytes(self.persistence);
+        self.remaining_input = RemainingInput::ToDiscard;
+        self.begin_output(Response::problem(problem).to_bytes(self.persistence));
+    }
+
+    /// Ends the connection after the last response. If the client may still be sending a refused
+    /// request, the rest is discarded first.
+    fn end(&mut self) -> io::Result<Liveness> {
+        let deadline = match self.remaining_input {
+            RemainingInput::Ignored => return Ok(Liveness::Over),
+            RemainingInput::ToDiscard => {
+                self.stream.shutdown(Shutdown::Write)?;
+                let now = Instant::now();
+                let deadline = now.checked_add(DISCARD_TIMEOUT).unwrap_or(now);
+                self.remaining_input = RemainingInput::Discarding(deadline);
+                deadline
+            }
+            RemainingInput::Discarding(deadline) => deadline,
+        };
+        if deadline <= Instant::now() {
+            return Ok(Liveness::Over);
+        }
+        for _ in 0..MAX_DISCARDS_PER_TURN {
+            let received = self.receive();
+            self.incoming.clear();
+            self.files.clear();
+            match received {
+                Ok(0) => return Ok(Liveness::Over),
+                Ok(_) => {}
+                Err(error) if is_temporary(&error) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(Liveness::Open)
     }
 
     /// Sends the response to a snapshot request if the snapshot is complete, and cancels the
@@ -205,7 +340,7 @@ impl Connection {
                 Ok(snapshot) => Response::json(201, &snapshot),
                 Err(problem) => Response::problem(&problem),
             };
-            self.outgoing = response.to_bytes(self.persistence);
+            self.begin_output(response.to_bytes(self.persistence));
             request_span::end(awaited.span, &response);
             return Liveness::Open;
         }
@@ -228,7 +363,7 @@ impl Connection {
         }
         let detail = "the client cancelled the migration, and the guest continues here";
         let response = Response::problem(&Problem::new(ErrorCode::MigrationInterrupted, detail));
-        self.outgoing = response.to_bytes(self.persistence);
+        self.begin_output(response.to_bytes(self.persistence));
         Liveness::Open
     }
 
@@ -287,22 +422,23 @@ impl Connection {
 
     /// Like [`Self::send_events`], but fails if the client has disconnected.
     fn try_send_events(&mut self, service: &dyn VmService) -> io::Result<Liveness> {
-        let Some(events) = &mut self.events else {
+        let Some(events) = &self.events else {
             return Ok(Liveness::Open);
         };
         let Ok(log) = service.events(&events.vm) else {
             return Ok(Liveness::Over);
         };
-        while self.outgoing.is_empty() {
-            let Some(bytes) = events.take(log) else {
+        while !self.has_output() {
+            let next = self.events.as_mut().and_then(|events| events.take(log));
+            let Some(bytes) = next else {
                 return Ok(if log.is_closed() {
                     Liveness::Over
                 } else {
                     Liveness::Open
                 });
             };
-            self.outgoing = bytes;
-            send(&mut self.stream, &mut self.outgoing)?;
+            self.begin_output(bytes);
+            self.send_output()?;
         }
         Ok(Liveness::Open)
     }
@@ -339,17 +475,17 @@ impl Connection {
                 }
                 match outcome {
                     Outcome::Answered(response) => {
-                        self.outgoing = if request.method == "HEAD" {
+                        self.begin_output(if request.method == "HEAD" {
                             response.head(self.persistence)
                         } else {
                             response.to_bytes(self.persistence)
-                        };
+                        });
                     }
                     Outcome::HandedOver => return Next::Nothing,
                     Outcome::AwaitingSnapshot(awaited) => self.awaited_snapshot = Some(awaited),
                     Outcome::Following(events) => {
                         self.events = Some(events);
-                        self.outgoing = Response::beginning_of(CONTENT_TYPE);
+                        self.begin_output(Response::beginning_of(CONTENT_TYPE));
                     }
                     Outcome::Postponed(files) => {
                         self.files = files;
@@ -359,7 +495,7 @@ impl Connection {
             }
             Ok(Parsed::AwaitsContinue) if !self.was_told_to_continue => {
                 self.was_told_to_continue = true;
-                self.outgoing = CONTINUE.to_vec();
+                self.begin_output(CONTINUE.to_vec());
             }
             Ok(Parsed::AwaitsContinue | Parsed::Beginning) => return Next::Request,
             Err(problem) => self.refuse(&problem),
@@ -373,6 +509,10 @@ impl Connection {
         debug_assert!(self.incoming.len() <= MAX_REQUEST_SIZE);
         let mut bytes = [0; READ_SIZE];
         let count = receive_with_files(&self.stream, &mut bytes, &mut self.files)?;
+        if self.incoming.is_empty() {
+            // The time without a request does not count for the next one.
+            self.waiting_since = Instant::now();
+        }
         self.incoming
             .extend_from_slice(bytes.get(..count).unwrap_or_default());
         Ok(count)

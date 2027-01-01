@@ -1207,3 +1207,10 @@ the release page on GitHub shows this text.
   `kiln relay`.
 - If two programs record the working set of the same snapshot at the same time, the earlier recording
   fails. Previously, it could add an incomplete working set to the snapshot.
+- Clients of the API that send nothing, read nothing or follow the events no longer prevent other
+  clients, such as `kiln stop`, from reaching the VM. While there are more than 40 connections, the
+  process closes those whose client has kept it waiting for 2 s, and it serves at most 40 event
+  streams. Clients that repeat requests without a pause no longer delay the handling of events of the
+  VM. See [requests](https://github.com/konradasb/kiln/blob/main/docs/api.md#requests).
+- A client of the API that sends a request with a body of more than 1 MiB can read the error. Before,
+  the process closed the connection while the client was still sending.

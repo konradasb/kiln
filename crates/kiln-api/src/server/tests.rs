@@ -2,6 +2,7 @@
 
 mod events;
 mod failed_accept;
+mod many_clients;
 mod migration;
 mod postponed;
 mod snapshots;
@@ -110,6 +111,8 @@ fn a_connection_ends_after_a_malformed_request() {
     let answer = receive(&mut server, &mut client, usize::MAX);
     assert!(answer.starts_with("HTTP/1.1 400 "), "{answer}");
     assert!(answer.contains("Connection: close\r\n"), "{answer}");
+    drop(client);
+    server.serve(&mut SimulatedService::default());
     assert_eq!(server.files().count(), 1);
 }
 
@@ -141,27 +144,6 @@ fn a_new_client_is_answered_in_the_turn_that_accepts_it() {
     let mut answer = [0; 15];
     client.read_exact(&mut answer).unwrap();
     assert_eq!(&answer, b"HTTP/1.1 200 OK");
-}
-
-#[test]
-fn the_number_of_clients_is_limited() {
-    let directory = Directory::new();
-    let mut server = Server::bind(&directory.socket(), version()).unwrap();
-    let service = &mut SimulatedService::default();
-    let connect = || UnixStream::connect(directory.socket()).unwrap();
-    let mut clients: Vec<_> = (0..MAX_CONNECTIONS).map(|_| connect()).collect();
-    server.serve(service);
-    let mut last = connect();
-    last.write_all(LIST.as_bytes()).unwrap();
-    server.serve(service);
-    // The server has nothing to do, so its caller is not woken for the last client.
-    let mut files: Vec<_> = server.files().collect();
-    assert_eq!(files.len(), MAX_CONNECTIONS);
-    let now = rustix::event::Timespec::default();
-    assert_eq!(poll(&mut files, Some(&now)), Ok(0));
-    drop(files);
-    clients.pop();
-    assert!(receive(&mut server, &mut last, 1).starts_with("HTTP/1.1 200 "));
 }
 
 /// Requests a snapshot of the VM `web`, with its files at these positions.

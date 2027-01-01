@@ -16,6 +16,7 @@ use schemars::{Schema, SchemaGenerator};
 
 use crate::event_stream::{self, EventStream};
 use crate::http::{Request, Response, malformed};
+use crate::server::{MAX_FOLLOWERS, MAX_POSTPONED, Occupancy};
 use crate::upgraded_connection::{Line, Protocol};
 use crate::{Action, PauseProgress, Problem, Version, VmService, request_span};
 use operations::perform;
@@ -253,12 +254,14 @@ pub(crate) enum SnapshotResponse {
     Stream,
 }
 
-/// Executes a request.
+/// Executes a request. `occupancy` describes the requests of other clients, so that a request which
+/// would also occupy its connection for a long time can be refused.
 pub(crate) fn answer(
     service: &mut dyn VmService,
     version: &Version,
     request: &Request,
     line: Line<'_>,
+    occupancy: Occupancy,
 ) -> Outcome {
     service.finish_creation();
     let (route, names) = match find(request) {
@@ -266,6 +269,13 @@ pub(crate) fn answer(
         Err(response) => return Outcome::Answered(response),
     };
     let pauses_guest = route.operation.pauses_guest();
+    // The other requests already wait for the pause, so this one would have to wait too.
+    if pauses_guest && occupancy.postponed >= MAX_POSTPONED {
+        return Outcome::Answered(too_many("requests that wait for a pause", MAX_POSTPONED));
+    }
+    if route.has_events() && occupancy.followers >= MAX_FOLLOWERS {
+        return Outcome::Answered(too_many("event streams", MAX_FOLLOWERS));
+    }
     if pauses_guest && service.begin_pause(names.vm) == PauseProgress::Waiting {
         return Outcome::Postponed(line.files);
     }
@@ -301,6 +311,12 @@ fn find(request: &Request) -> Result<(&'static Route, PathNames<'_>), Response> 
     let wanted =
         routes.find_map(|route| Some((route, names_in_path(route.path, &request.target)?)));
     wanted.ok_or_else(|| no_operation(request))
+}
+
+/// Returns the error response to a request beyond a limit of simultaneous requests.
+fn too_many(requests: &str, limit: usize) -> Response {
+    let detail = format!("the process of the VM already serves {limit} {requests}");
+    Response::problem(&Problem::new(ErrorCode::HostExhausted, detail))
 }
 
 /// Returns the error response to a request without an operation.

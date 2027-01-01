@@ -69,6 +69,7 @@ fn unsupported_http_is_refused() {
     ] {
         assert_eq!(code(request.as_bytes()), "KILN-E0701", "{request:?}");
     }
+    assert_eq!(code(b"GET /\xff HTTP/1.1\r\n\r\n"), "KILN-E0701");
 }
 
 #[test]
