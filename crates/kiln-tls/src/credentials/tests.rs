@@ -1,5 +1,7 @@
 //! Tests of credentials: files that are not usable, and handshakes between both ends.
 
+mod strict_verification;
+
 use std::fs;
 
 use kiln_test_files::TestDirectory;

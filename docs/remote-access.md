@@ -29,21 +29,35 @@ A private CA consists of a key and a certificate. The following commands create 
 certificate for the address that clients connect to, and a client certificate:
 
 ```sh
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
-  -subj "/CN=Kiln clients" -keyout authority.key -out clients.pem
+create_key() {
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+    -pkeyopt ec_param_enc:named_curve -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr"
+}
 
-openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-  -subj "/CN=host" -keyout host.key -out host.csr
-printf 'subjectAltName=IP:10.0.0.2' >host.ext
-openssl x509 -req -in host.csr -CA clients.pem -CAkey authority.key -days 365 \
-  -extfile host.ext -out host.pem
+create_key authority "Kiln clients"
+printf '%s\n' basicConstraints=critical,CA:TRUE keyUsage=critical,keyCertSign \
+  subjectKeyIdentifier=hash >authority.ext
+openssl x509 -req -sha256 -in authority.csr -signkey authority.key -days 3650 \
+  -extfile authority.ext -out clients.pem
 
-openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-  -subj "/CN=laptop" -keyout client.key -out client.csr
-printf 'extendedKeyUsage=clientAuth' >client.ext
-openssl x509 -req -in client.csr -CA clients.pem -CAkey authority.key -days 365 \
-  -extfile client.ext -out client.pem
+create_key host host
+printf '%s\n' basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignature \
+  extendedKeyUsage=serverAuth authorityKeyIdentifier=keyid \
+  subjectAltName=IP:10.0.0.2 >host.ext
+openssl x509 -req -sha256 -in host.csr -CA clients.pem -CAkey authority.key -CAcreateserial \
+  -days 365 -extfile host.ext -out host.pem
+
+create_key client laptop
+printf '%s\n' basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignature \
+  extendedKeyUsage=clientAuth authorityKeyIdentifier=keyid >client.ext
+openssl x509 -req -sha256 -in client.csr -CA clients.pem -CAkey authority.key -CAcreateserial \
+  -days 365 -extfile client.ext -out client.pem
 ```
+
+The `.ext` files contain the extensions that RFC 5280 requires, and limit each certificate to its
+purpose. Kiln and its SDKs also accept certificates without these extensions. Some other clients do
+not, such as `ssl.create_default_context` in Python 3.13 and later. To add the extensions to
+existing certificates, create a new CA with these commands.
 
 Keep `authority.key` off both the host and the client. The host needs `host.pem`, `host.key` and
 `clients.pem`. The client needs `client.pem`, `client.key` and `clients.pem`.

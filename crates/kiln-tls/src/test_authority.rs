@@ -10,7 +10,10 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+use rcgen::{
+    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
+    Issuer, KeyPair, KeyUsagePurpose,
+};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, ServerConfig, StreamOwned};
@@ -46,7 +49,9 @@ impl Default for TestAuthority {
     fn default() -> Self {
         let key = KeyPair::generate().unwrap();
         let mut parameters = CertificateParams::default();
+        parameters.distinguished_name = named("Kiln test authority");
         parameters.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        parameters.key_usages = vec![KeyUsagePurpose::KeyCertSign];
         let certificate = parameters.self_signed(&key).unwrap().pem();
         Self {
             issuer: Issuer::new(parameters, key),
@@ -56,11 +61,21 @@ impl Default for TestAuthority {
 }
 
 impl TestAuthority {
-    /// Returns a new certificate.
+    /// Returns a new certificate, for a host or a client. It has the extensions that RFC 5280
+    /// requires, without which some clients refuse it.
     #[must_use]
     pub fn sign(&self) -> TestIdentity {
         let key = KeyPair::generate().unwrap();
-        let parameters = CertificateParams::new([HOST.to_owned(), ADDRESS.to_owned()]).unwrap();
+        let names = [HOST.to_owned(), ADDRESS.to_owned()];
+        let mut parameters = CertificateParams::new(names).unwrap();
+        parameters.distinguished_name = named(HOST);
+        parameters.is_ca = IsCa::ExplicitNoCa;
+        parameters.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        parameters.extended_key_usages = vec![
+            ExtendedKeyUsagePurpose::ServerAuth,
+            ExtendedKeyUsagePurpose::ClientAuth,
+        ];
+        parameters.use_authority_key_identifier_extension = true;
         TestIdentity {
             certificate: parameters.signed_by(&key, &self.issuer).unwrap().pem(),
             key: key.serialize_pem(),
@@ -140,6 +155,13 @@ impl TestAuthority {
         let tls = ClientConnection::new(Arc::new(config.unwrap()), host).unwrap();
         StreamOwned::new(tls, TcpStream::connect(address).unwrap())
     }
+}
+
+/// Returns the name of the owner of a certificate.
+fn named(name: &str) -> DistinguishedName {
+    let mut result = DistinguishedName::new();
+    result.push(DnType::CommonName, name);
+    result
 }
 
 /// Writes a file, and returns its path.

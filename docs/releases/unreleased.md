@@ -1309,3 +1309,8 @@ the release page on GitHub shows this text.
   downloads, which no command lists. They can occupy up to 8 GiB.
 - `kiln image remove` no longer removes an image while `kiln run` or `kiln create` creates a VM from
   it. If the image was removed just before, these commands download it again.
+- The commands for [certificates of remote
+  access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#certificates) create
+  certificates with the extensions that RFC 5280 requires. `ssl.create_default_context` in Python
+  3.13 and later refused the previous ones. The Python SDK accepts both. The commands now also work
+  with the `openssl` of macOS.

@@ -94,6 +94,10 @@ An expired or foreign certificate of the peer is not among them. The handshake r
 - `test_authority.rs`: certificates for tests
 
 The unit tests complete handshakes in memory, including some with certificates of another authority.
+They also run the commands of the [guide](../../docs/remote-access.md#certificates), and check these
+certificates and those of `TestAuthority` against RFC 5280 with `openssl verify -x509_strict`, if the
+host has OpenSSL 3 or later. `rustls` does not enforce all of these rules.
+
 The tests of `kiln-tls-gateway`, `kiln-sdk` and `crates/kiln/tests/expose.rs` use real connections.
 
 - [0046: A separate process for the network API](../../docs/decisions/0046-the-api-over-a-network.md)
