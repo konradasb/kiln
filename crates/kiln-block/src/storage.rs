@@ -190,4 +190,45 @@ mod tests {
             drop((kept, rings));
         }
     }
+
+    /// The kernel keeps only the files of a disk open while it executes requests to it, but not the
+    /// claim of a block device.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root"]
+    fn a_block_device_stays_claimed_only_while_requests_are_in_flight() {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::path::Path;
+        use std::process::Command;
+
+        let directory = TestDirectory::new("claimed-storage");
+        let path = directory.join("image");
+        std::fs::write(&path, vec![0; 1 << 20]).unwrap();
+        let attached = Command::new("losetup")
+            .args(["--find", "--show"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(attached.status.success(), "{attached:?}");
+        let device = String::from_utf8(attached.stdout).unwrap();
+        let device = Path::new(device.trim());
+        let claim = || {
+            let mut options = std::fs::File::options();
+            options.read(true).custom_flags(libc::O_EXCL).open(device)
+        };
+        let are_claimed = [false, true].map(|has_requests| {
+            let image = Image::open(device, ImageAccess::ReadWrite).unwrap();
+            let disk = Disk::from_image(image, "disk0").unwrap();
+            let rings = Arc::new(RingSupply::until_confinement());
+            let storage = Storage::new(disk, IoMethod::Synchronous, rings, 1).unwrap();
+            claim().unwrap_err();
+            let _rings = has_requests.then(|| storage.spare_queues.take().unwrap());
+            drop(storage);
+            claim().is_err()
+        });
+        // The kernel detaches the device when the process closes its last file.
+        let detached = Command::new("losetup").arg("--detach").arg(device).status();
+        assert!(detached.unwrap().success());
+        assert_eq!(are_claimed, [false, true]);
+    }
 }

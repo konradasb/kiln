@@ -137,58 +137,55 @@ impl ServedQueue {
         timing: Timing,
     ) -> Result<(), QueueError> {
         while let Some((work, result)) = self.ring.take_completed() {
-            let mut request = match work {
-                Work::Request(request) => request,
-                Work::Step(step) => {
-                    self.end_step(step, &result, disk)?;
-                    continue;
-                }
-                Work::EarlierSync => {
-                    self.end_earlier_sync(&result, disk);
-                    continue;
-                }
-            };
-            let result = match result {
-                Ok(_) if request.is_flush() => disk.check_flush().map(|()| 0),
-                result => result,
-            };
-            let status = match result.map(|count| request.end_part(count)) {
-                Ok(Advance::Complete) => {
-                    self.finish(request)?;
-                    continue;
-                }
-                Ok(Advance::Partial) => {
-                    if timing == Timing::Delayed {
-                        request.note_wait();
-                    }
-                    self.submit(request)?;
-                    continue;
-                }
-                Ok(Advance::Nothing) => {
-                    log::warn!(
-                        "a request to disk {} failed: another process has truncated its file",
-                        disk.id()
-                    );
-                    Status::Failed
-                }
-                Err(error) if is_temporary(&error) => {
-                    self.submit(request)?;
-                    continue;
-                }
-                Err(error) => {
-                    let status = request.status_of(&error);
-                    if status == Status::Failed {
-                        log::warn!("a request to disk {} failed: {error}", disk.id());
-                    }
-                    status
-                }
-            };
-            if let Some(overlaid) = &mut self.overlaid {
-                overlaid.note_failure(&request);
+            match work {
+                Work::Request(request) => self.end_request(request, result, disk, timing)?,
+                Work::Step(step) => self.end_step(step, &result, disk)?,
+                Work::EarlierSync => self.end_earlier_sync(&result, disk),
             }
-            self.answer(request.into_answer(status))?;
         }
         Ok(())
+    }
+
+    /// Completes a request after this result of the kernel, or submits the rest of it.
+    pub(super) fn end_request(
+        &mut self,
+        mut request: Request,
+        result: io::Result<u32>,
+        disk: &Disk,
+        timing: Timing,
+    ) -> Result<(), QueueError> {
+        let result = match result {
+            Ok(_) if request.is_flush() => disk.check_flush().map(|()| 0),
+            result => result,
+        };
+        let status = match result.map(|count| request.end_part(count)) {
+            Ok(Advance::Complete) => return self.finish(request),
+            Ok(Advance::Partial) => {
+                if timing == Timing::Delayed {
+                    request.note_wait();
+                }
+                return self.submit(request);
+            }
+            Ok(Advance::Nothing) => {
+                log::warn!(
+                    "a request to disk {} failed: another process has truncated its file",
+                    disk.id()
+                );
+                Status::Failed
+            }
+            Err(error) if is_temporary(&error) => return self.submit(request),
+            Err(error) => {
+                let status = request.status_of(&error);
+                if status == Status::Failed {
+                    log::warn!("a request to disk {} failed: {error}", disk.id());
+                }
+                status
+            }
+        };
+        if let Some(overlaid) = &mut self.overlaid {
+            overlaid.note_failure(&request);
+        }
+        self.answer(request.into_answer(status))
     }
 
     /// Publishes the completed requests, unless the task holds them for a moment to save

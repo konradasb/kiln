@@ -248,12 +248,21 @@ impl Image {
         self.synced.as_ref()
     }
 
-    /// Checks after a successful flush of the guest that no sync through [`Self::synced_file`] has
-    /// consumed an error that the flush must report.
+    /// Records that a flush of the guest has failed, but that the guest receives no response. The
+    /// host does not report the error again, so [`Self::check_flush`] fails from now on.
+    pub fn note_unanswered_failure(&self) {
+        if let Some(synced) = &self.synced {
+            synced.note_unanswered_failure();
+        }
+    }
+
+    /// Checks after a successful flush of the guest that neither a sync through
+    /// [`Self::synced_file`] nor a flush without a response has consumed an error that the flush
+    /// must report.
     ///
     /// # Errors
     ///
-    /// Fails if such a sync has failed.
+    /// Fails if such a sync or flush has failed.
     pub fn check_flush(&self) -> io::Result<()> {
         self.synced
             .as_ref()

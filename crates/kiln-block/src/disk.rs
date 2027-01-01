@@ -129,8 +129,14 @@ impl Disk {
         self.image.keep_claimed();
     }
 
-    /// Checks after a successful flush of a disk without an overlay that no failed sync of the VMM
-    /// has consumed its error.
+    /// Records the failure of a flush of a disk without an overlay, if the guest receives no
+    /// response.
+    pub(crate) fn note_unanswered_failure(&self) {
+        self.image.note_unanswered_failure();
+    }
+
+    /// Checks after a successful flush of a disk without an overlay that neither a failed sync of
+    /// the VMM nor a flush without a response has consumed its error.
     pub(crate) fn check_flush(&self) -> io::Result<()> {
         self.image.check_flush()
     }

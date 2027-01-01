@@ -19,7 +19,7 @@ impl Image {
             .with_overlay(&self.overlay(), &[], when_new)
     }
 
-    pub(super) fn start_overlaid(&self, features: u64) -> Guest {
+    pub(crate) fn start_overlaid(&self, features: u64) -> Guest {
         let worker = Arc::new(Worker::start("test").unwrap());
         let disk = self.open_overlaid(WhenNew::Create).unwrap();
         Guest::start(
@@ -48,7 +48,7 @@ pub(super) fn read_all(guest: &mut Guest) -> Vec<u8> {
     sectors.collect::<Vec<_>>().concat()
 }
 
-pub(super) fn write(guest: &mut Guest, sector: u64, value: u8) {
+pub(crate) fn write(guest: &mut Guest, sector: u64, value: u8) {
     guest.write(DATA + 0x1000, &[value; SECTOR]);
     assert_eq!(ask(guest, WRITE, sector, 512, 0), (DONE, 1));
 }

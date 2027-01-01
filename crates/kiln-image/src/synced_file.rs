@@ -20,6 +20,8 @@ pub struct SyncedFile {
     serves_guest: bool,
     /// Whether a sync has failed.
     has_failed: AtomicBool,
+    /// Whether a flush of the guest has failed without a response.
+    has_unanswered_failure: AtomicBool,
 }
 
 /// Error after a failed sync: an unknown part of the image may be lost.
@@ -35,6 +37,7 @@ impl SyncedFile {
             file,
             serves_guest,
             has_failed: AtomicBool::new(false),
+            has_unanswered_failure: AtomicBool::new(false),
         }
     }
 
@@ -48,8 +51,16 @@ impl SyncedFile {
         sync(&self.file).inspect_err(|_| self.has_failed.store(true, Ordering::Release))
     }
 
-    /// Checks that no failed sync has consumed an error that a flush of the guest must report.
+    /// Records that a flush of the guest has failed, but that the guest receives no response.
+    pub(crate) fn note_unanswered_failure(&self) {
+        self.has_unanswered_failure.store(true, Ordering::Release);
+    }
+
+    /// Checks that nothing has consumed an error that a flush of the guest must report.
     pub(crate) fn check_flush(&self) -> io::Result<()> {
+        if self.has_unanswered_failure.load(Ordering::Acquire) {
+            return Err(io::Error::other(SyncFailed));
+        }
         if self.serves_guest {
             self.check()
         } else {

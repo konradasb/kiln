@@ -31,7 +31,7 @@ mod formatted_images;
 mod memory_files;
 mod migrating_disks;
 mod open_flushes;
-mod overlays;
+pub(crate) mod overlays;
 #[cfg(target_os = "macos")]
 mod parts;
 #[cfg(target_os = "linux")]
@@ -51,16 +51,16 @@ mod turns;
 #[cfg(target_os = "linux")]
 mod withheld_memory;
 
-type Guest = DeviceUnderTest<Block>;
+pub(crate) type Guest = DeviceUnderTest<Block>;
 type AddressAndSize = (u64, u64);
 
-const DATA: u64 = Guest::DATA;
+pub(crate) const DATA: u64 = Guest::DATA;
 const SECTOR: usize = 512;
 const SECTOR_COUNT: usize = 256;
 
 const READ: u32 = 0;
-const WRITE: u32 = 1;
-const FLUSH: u32 = 4;
+pub(crate) const WRITE: u32 = 1;
+pub(crate) const FLUSH: u32 = 4;
 const READ_ID: u32 = 8;
 const DISCARD: u32 = 11;
 const WRITE_ZEROES: u32 = 13;
@@ -75,8 +75,8 @@ const METHODS: &[IoMethod] = &[
 #[cfg(target_os = "linux")]
 const DEADLINE: Duration = Duration::from_secs(60);
 
-const DONE: u8 = 0;
-const FAILED: u8 = 1;
+pub(crate) const DONE: u8 = 0;
+pub(crate) const FAILED: u8 = 1;
 const UNSUPPORTED: u8 = 2;
 
 /// Returns a source of rings for a disk of a test.
@@ -85,7 +85,7 @@ fn rings() -> Arc<RingSupply> {
 }
 
 /// An image file, the method for requests to it, and the directory of the file and its overlays.
-struct Image(
+pub(crate) struct Image(
     PathBuf,
     IoMethod,
     #[expect(dead_code, reason = "removes the files on drop")] TestDirectory,
@@ -93,7 +93,7 @@ struct Image(
 
 impl Image {
     /// Creates an image in which every byte of a sector is the number of the sector.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::in_directory(&env::temp_dir())
     }
 
@@ -105,7 +105,7 @@ impl Image {
     }
 
     /// Creates the image for a disk that uses this method.
-    fn with_method(method: IoMethod) -> Self {
+    pub(crate) fn with_method(method: IoMethod) -> Self {
         let mut image = Self::new();
         image.1 = method;
         image
@@ -115,7 +115,7 @@ impl Image {
         Ok(Disk::open(&self.0, access, "disk0")?)
     }
 
-    fn start(&self, access: ImageAccess, features: u64) -> Guest {
+    pub(crate) fn start(&self, access: ImageAccess, features: u64) -> Guest {
         self.start_limited(access, features, RateLimits::default())
     }
 
@@ -140,7 +140,13 @@ fn content() -> Vec<u8> {
 
 /// Submits a request with the header at `DATA`, the data at the next page, and the status in the
 /// last byte of the first page. Returns the status and the number of written bytes.
-fn ask(guest: &mut Guest, kind: u32, sector: u64, readable: u64, writable: u64) -> (u8, u32) {
+pub(crate) fn ask(
+    guest: &mut Guest,
+    kind: u32,
+    sector: u64,
+    readable: u64,
+    writable: u64,
+) -> (u8, u32) {
     let header = [kind.to_le_bytes(), [0; 4]].concat();
     guest.write(DATA, &[header, sector.to_le_bytes().to_vec()].concat());
     guest.write(DATA + 0xfff, &[0xff]);

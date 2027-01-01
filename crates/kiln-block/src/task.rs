@@ -21,11 +21,14 @@ use crate::formatted_reads::FormattedReads;
 use crate::overlaid::Overlaid;
 use crate::ring::Ring;
 use crate::storage::Storage;
+use crate::system_calls::is_temporary;
 use queue_sources::{COMPLETION, QueueSources};
 use served_queue::{ServedQueue, Timing, Work, outcome_of};
 
 mod queue_sources;
 mod served_queue;
+#[cfg(test)]
+mod tests;
 
 /// The maximum number of bytes that the worker itself writes to buffers in one turn: zeros, and the
 /// content of compressed clusters. More would delay its other tasks.
@@ -177,8 +180,9 @@ impl BlockTask {
         queue.ring.begin_turn();
         queue.ring.submit();
         while let Some((work, result)) = queue.ring.take_completed() {
-            // The overlay must record a failed sync, and the sectors that a write has replaced: the
-            // next snapshot and a migration must include them.
+            // A failed sync must be recorded, because the host does not report the error again. The
+            // overlay must also record the sectors that a write has replaced: the next snapshot and
+            // a migration must include them.
             match (work, &mut queue.overlaid) {
                 (Work::Request(request), Some(overlaid)) => overlaid.note_failure(&request),
                 (Work::Step(step), Some(overlaid)) => {
@@ -188,7 +192,12 @@ impl BlockTask {
                     }
                 }
                 (Work::EarlierSync, _) => queue.end_earlier_sync(&result, &self.storage.disk),
-                _ => {}
+                (Work::Request(request), None) if request.is_flush() => {
+                    if result.is_err_and(|error| !is_temporary(&error)) {
+                        self.storage.disk.note_unanswered_failure();
+                    }
+                }
+                (Work::Request(_) | Work::Step(_), None) => {}
             }
         }
         if let Some(fetching) = &mut queue.fetching {
