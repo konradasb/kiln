@@ -66,8 +66,8 @@ the process of Kiln 1.0, and the new commands work with them.
   it, because only Kiln 1.0 can create it again.
 - **The guest agent** of a VM stays the same until the VM is created again. In your own images,
   replace `kiln-agent`. `kiln attach`, `kiln exec --user 1000:1000`, more than about 170 commands at
-  once, the end of input for a command with a terminal, and a wait of up to 40 s for a busy server
-  in `kiln forward` need the new agent.
+  once, the end of input for a command with a terminal, the check of links in `kiln cp`, and a wait
+  of up to 40 s for a busy server in `kiln forward` need the new agent.
 - **Certificates for remote access.** `ssl.create_default_context` in Python 3.13 and later refuses
   certificates from the previous [commands in the
   guide](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#certificates), because
@@ -436,6 +436,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - After the termination of `kiln exec`, processes that ignore SIGTERM and background jobs of a shell
   continued.
 - `kiln dump` with the URL of a remote VM always failed.
+- In the destination of a copy into a guest, the agent [checks the owner of symbolic
+  links](https://github.com/konradasb/kiln/blob/main/docs/guest-agent.md#security).
 - `kiln cp` and the SDKs refuse a symbolic link in place of a copied file, copy only files of the
   copied directory, and report data that a network file system could not store.
 - Text from a guest, a VM process or a snapshot is printed without control characters. Errors of the
