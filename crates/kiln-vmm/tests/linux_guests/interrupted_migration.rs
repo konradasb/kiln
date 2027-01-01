@@ -323,7 +323,7 @@ fn a_source_that_lacks_one_disk_locks_none() {
 fn a_refused_vm_without_its_disks_is_reported_as_paused() {
     let directory = Directory::new("lost-disks");
     let at = |name: &str| directory.0.join(name);
-    let disk = empty_disk("lost-disks");
+    let disk = empty_disk("lost-disks-base");
     let mut vm = start(with_disk(disk.path(), &at("vm")));
 
     let (target, destination) = connection(LONG_PAUSE);
