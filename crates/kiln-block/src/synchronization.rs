@@ -6,4 +6,5 @@
 pub(crate) use std::sync::atomic::AtomicU64;
 pub(crate) use std::sync::{Mutex, MutexGuard};
 
+pub(crate) use kiln_direct_io::{BlockClaim, BlockClaims};
 pub(crate) use kiln_event::Event;

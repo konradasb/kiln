@@ -95,6 +95,7 @@ prevents simultaneous writes to different parts of the same block.
 | `alignment/absent.rs` | the error on systems without `O_DIRECT` |
 | `transfer.rs` | the division of requests into transfers |
 | `block_claims.rs` | the order of writes to the same block |
+| `synchronization.rs` | the primitives for shared state, which the concurrency model in `kiln-block` replaces |
 | `aligned_buffer.rs` | aligned memory, and reads and writes of metadata |
 
 **Tests.** `cargo test -p kiln-direct-io`, on any operating system. Property tests execute reads and

@@ -382,7 +382,8 @@ memory ordering, and answers that the driver receives too late.
 
 `tests/copy_guard_model.rs` does the same for the copy of a disk for a snapshot while up to three
 queues write to it. No write changes a sector before its copy, and each held write continues after
-the copy.
+the copy. `tests/block_order_model.rs` has up to three queues write to different sectors of the same
+blocks. No write is lost, and no queue waits forever for a block.
 
 ```bash
 RUSTFLAGS="--cfg loom" cargo test -p kiln-block --test '*_model'

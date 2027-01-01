@@ -8,9 +8,10 @@
 //! Reads need no claim: the sectors that a write restores keep the same content.
 
 use std::ops::Range;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::PoisonError;
 
 use crate::Alignment;
+use crate::synchronization::{Mutex, MutexGuard};
 
 /// The claimed blocks of a file. Several users share them, such as the queues of a disk.
 #[derive(Debug)]
@@ -82,6 +83,7 @@ impl BlockClaims {
 }
 
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use proptest::prelude::*;
 

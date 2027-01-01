@@ -14,6 +14,7 @@
 mod aligned_buffer;
 mod alignment;
 mod block_claims;
+mod synchronization;
 mod transfer;
 
 pub use aligned_buffer::{AlignedBuffer, read_exact_at, read_exact_with, write_all_at};

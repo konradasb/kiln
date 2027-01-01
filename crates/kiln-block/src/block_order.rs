@@ -7,11 +7,10 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use kiln_direct_io::{BlockClaim, BlockClaims};
-use kiln_event::Event;
 use kiln_overlay::SECTOR_SIZE;
 
 use crate::Disk;
+use crate::synchronization::{BlockClaim, BlockClaims, Event};
 
 /// The claims of the blocks of a disk, as one of its queues uses them.
 #[derive(Debug)]
