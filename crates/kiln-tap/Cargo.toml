@@ -21,6 +21,7 @@ rustix = { workspace = true, features = ["net"] }
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-test-process.workspace = true
 rustix = { workspace = true, features = ["thread"] }
 
 [lints]

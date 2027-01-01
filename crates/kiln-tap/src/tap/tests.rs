@@ -2,6 +2,7 @@ use std::io::Read as _;
 use std::iter;
 use std::process::Command;
 
+use kiln_test_process::in_own_process;
 use rustix::thread::{UnshareFlags, unshare_unsafe};
 
 use super::*;
@@ -120,6 +121,7 @@ fn a_trial_detects_a_device_with_several_queues() {
     thread::spawn(test).join().unwrap();
 }
 
+/// A command that another test starts could keep the device in use for a moment.
 #[test]
 #[ignore = "needs root"]
 fn a_device_has_a_link_while_it_is_in_use() {
@@ -148,7 +150,7 @@ fn a_device_has_a_link_while_it_is_in_use() {
         assert!(!requests::has_link(&any_socket, bytes));
         Tap::open(name, 1).unwrap();
     };
-    thread::spawn(test).join().unwrap();
+    in_own_process(|| thread::spawn(test).join().unwrap());
 }
 
 #[test]

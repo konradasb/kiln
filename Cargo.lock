@@ -1653,6 +1653,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
  "kiln-ioctl",
+ "kiln-test-process",
  "libc",
  "log",
  "rustix",
