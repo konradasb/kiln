@@ -14,6 +14,7 @@ test-router = ["kiln-tls/test-authority"]
 
 [dependencies]
 kiln-tls.workspace = true
+kiln-unix-socket.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["event"] }
 rustls.workspace = true

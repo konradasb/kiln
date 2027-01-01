@@ -193,7 +193,7 @@ kiln start [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A failure for one VM does not affect the others. |
 
 ```sh
 kiln start web
@@ -209,7 +209,7 @@ kiln stop [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A failure for one VM does not affect the others. |
 
 | Option | Description |
 |---|---|
@@ -236,7 +236,7 @@ kiln pause [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A failure for one VM does not affect the others. |
 
 ```sh
 kiln pause web && kiln resume web
@@ -252,7 +252,7 @@ kiln resume [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A failure for one VM does not affect the others. |
 
 ```sh
 kiln pause web && kiln resume web
@@ -268,7 +268,7 @@ kiln rm [OPTIONS] [VM]...
 
 | Argument | Description |
 |---|---|
-| `[VM]...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `[VM]...` | Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A failure for one VM does not affect the others. |
 
 | Option | Description |
 |---|---|
@@ -314,7 +314,7 @@ kiln inspect [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 ```sh
 kiln inspect web | jq .spec.memory.size
@@ -330,7 +330,7 @@ kiln balloon [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. The spec must have a `balloon`. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. The spec must have a `balloon`. |
 
 | Option | Description |
 |---|---|
@@ -353,7 +353,7 @@ kiln reclaim [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. The VM must be running, and its spec must have a `balloon`. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. The VM must be running, and its spec must have a `balloon`. |
 
 ```sh
 kiln reclaim web
@@ -376,7 +376,7 @@ kiln resize [OPTIONS] <--cpus <COUNT>|--memory <SIZE>|--disk <ID=SIZE>> <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 | Option | Description |
 |---|---|
@@ -403,7 +403,7 @@ kiln update [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 | Option | Description |
 |---|---|
@@ -496,7 +496,7 @@ kiln device rm [OPTIONS] <VM> <ID>...
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 | `<ID>...` | IDs of the devices, and tags of the shared directories. `kiln inspect` prints them. |
 
 | Option | Description |
@@ -522,7 +522,7 @@ kiln console [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 ```sh
 kiln console web
@@ -541,7 +541,7 @@ kiln attach [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 | Option | Description |
 |---|---|
@@ -574,7 +574,7 @@ kiln exec [OPTIONS] <VM> -- <COMMAND>...
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 | `<COMMAND>...` | Program and its arguments. They are not interpreted by a shell. |
 
 | Option | Description |
@@ -626,6 +626,7 @@ kiln cp web:/var/log/messages .
 kiln cp --max-size=100MiB web:/srv/out .     # an error if the guest sends more
 kiln cp ./a:b web:/tmp                       # a file name with a colon
 kiln cp site https://10.0.0.2:7443:/srv      # to a remote VM, exposed by `kiln expose`
+kiln cp site /srv/web/run/api.sock:/srv      # to a VM of `kiln jail`
 ```
 
 Directories are copied recursively, and symbolic links as links. Existing files are replaced. The
@@ -644,7 +645,7 @@ kiln forward [OPTIONS] <VM> <[HOST_PORT:]GUEST_PORT>...
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 | `<[HOST_PORT:]GUEST_PORT>...` | Port of this host and port of the guest. The default for the host is the same port. |
 
 | Option | Description |
@@ -674,7 +675,7 @@ kiln events [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 | Option | Description |
 |---|---|
@@ -722,7 +723,7 @@ kiln metrics [OPTIONS] [VM]...
 
 | Argument | Description |
 |---|---|
-| `[VM]...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs [default: all VMs of the current user]. |
+| `[VM]...` | Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets [default: all VMs of the current user]. |
 
 | Option | Description |
 |---|---|
@@ -747,7 +748,7 @@ kiln dump [OPTIONS] <VM> <FILE>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 | `<FILE>` | New file for the dump, or - for standard output. |
 
 ```sh
@@ -781,7 +782,7 @@ kiln debug [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 
 ```sh
 kiln debug web
@@ -831,7 +832,7 @@ kiln snapshot create [OPTIONS] <VM> <DIRECTORY>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, its URL, or the path of its API socket. |
 | `<DIRECTORY>` | New directory for the snapshot, or - for a stream on standard output. |
 
 | Option | Description |
@@ -970,7 +971,7 @@ kiln snapshot record [OPTIONS] <VM> <DIRECTORY>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, or a unique prefix of it. It must have been restored from this snapshot. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the path of its API socket. It must have been restored from this snapshot. |
 | `<DIRECTORY>` | Directory of the snapshot. |
 
 ```sh
@@ -1099,7 +1100,7 @@ kiln migrate [OPTIONS] <VM> <DESTINATION>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, or a unique prefix of it. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the path of its API socket. |
 | `<DESTINATION>` | Name of the process at the destination, its URL, or the path of its API socket. |
 
 | Option | Description |
@@ -1661,7 +1662,7 @@ kiln expose [OPTIONS] --listen <ADDRESS:PORT> --certificate <FILE> --key <FILE> 
 
 | Argument | Description |
 |---|---|
-| `[VM]` | Name of the VM, or a unique prefix of it. |
+| `[VM]` | Name of the VM, a unique prefix of it, or the path of its API socket. |
 
 | Option | Description |
 |---|---|

@@ -102,7 +102,9 @@ fn ask_to_stop(vm: &NamedVm, timeout: Option<Duration>) -> Result<Duration, Fail
             let recorded = vm.directory().read_vm()?;
             recorded.spec.lifecycle.shutdown_timeout()
         }
-        (None, NamedVm::Remote(_)) => description.spec.lifecycle.shutdown_timeout(),
+        (None, NamedVm::AtSocket(_) | NamedVm::Remote(_)) => {
+            description.spec.lifecycle.shutdown_timeout()
+        }
     };
     match description.state {
         // The guest has not started, so no data can be lost.

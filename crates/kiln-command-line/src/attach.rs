@@ -48,7 +48,7 @@ pub(crate) struct Attach {
     /// Do not forward standard input to the program.
     #[arg(long)]
     no_input: bool,
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, its URL, or the path of its API socket.
     #[arg(value_name = "VM")]
     name: String,
 }

@@ -205,7 +205,7 @@ $ echo $?
 | `migrate.rs`, `override_flags.rs` | Live migration, and the flags that replace host resources |
 | `background.rs`, `background/` | Background VMs, their forks and their devices |
 | `runtime_directory.rs`, `runtime_directory/` | The directories of VMs, their locks, and their records on the disk |
-| `named_vm.rs`, `vm_client.rs`, `remote_vm.rs` | The VM that a command refers to, locally or by URL |
+| `named_vm.rs`, `vm_client.rs`, `vm_at_socket.rs`, `remote_vm.rs` | The VM that a command refers to, by name, by the path of its API socket, or by URL |
 | `change_state.rs`, `removable.rs` | `start`, `pause`, `resume` and `rm`, and the states in which `rm` removes a VM |
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed or does not respond |
 | `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |

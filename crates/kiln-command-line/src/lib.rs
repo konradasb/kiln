@@ -81,6 +81,7 @@ mod terminal;
 mod terminal_text;
 mod update;
 mod version;
+mod vm_at_socket;
 mod vm_client;
 mod vm_description;
 

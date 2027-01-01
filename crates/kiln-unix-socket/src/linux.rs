@@ -7,11 +7,11 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 use rustix::event::PollFlags;
-use rustix::fs::{Mode, fchmod};
+use rustix::fs::{Mode, OFlags, fchmod};
 use rustix::io::Errno;
 use rustix::net::sockopt::{socket_acceptconn, socket_domain, socket_peercred, socket_type};
 use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType, socket_with};
-use rustix::process::Pid;
+use rustix::process::{Pid, Uid};
 
 use crate::peer::has_event;
 use crate::{PERMISSIONS, WhenBusy};
@@ -24,6 +24,9 @@ pub(crate) const RECEIVE_FLAGS: RecvFlags = RecvFlags::CMSG_CLOEXEC;
 
 /// The type of a socket that checks whether a process has another one open.
 pub(crate) const TYPE_FOR_CHECK: SocketType = SocketType::STREAM;
+
+/// The mode of a directory that is open only for the search of its entries.
+pub(crate) const SEARCH: OFlags = OFlags::PATH;
 
 /// Returns whether the other program will send no more data.
 pub(crate) fn has_finished(stream: &UnixStream) -> bool {
@@ -77,6 +80,11 @@ pub(crate) fn is_listening(socket: impl AsFd) -> bool {
 /// Returns the process of the other end.
 pub(crate) fn process_of_peer(stream: &UnixStream) -> Option<Pid> {
     Some(socket_peercred(stream).ok()?.pid)
+}
+
+/// Returns the user of the process at the other end, when it began to listen.
+pub(crate) fn user_of_peer(stream: &UnixStream) -> Option<Uid> {
+    Some(socket_peercred(stream).ok()?.uid)
 }
 
 /// Duplicates a file descriptor of this process.

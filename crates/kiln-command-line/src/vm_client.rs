@@ -21,6 +21,7 @@ use kiln_units::ByteSize;
 use kiln_vmm::DeviceKind;
 
 use crate::failure::Failure;
+use crate::vm_at_socket;
 
 /// The time limit for a request without disk I/O.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -32,7 +33,7 @@ pub(crate) struct VmClient {
     client: Client,
     /// The name of the VM in requests.
     name: String,
-    /// The name or URL of the VM for messages.
+    /// The name, the URL or the socket of the VM for messages.
     label: String,
 }
 
@@ -46,7 +47,12 @@ impl VmClient {
         }
     }
 
-    /// Returns the name or URL of the VM for messages.
+    /// Returns the name of the VM.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the name, the URL or the socket of the VM for messages.
     pub(crate) fn label(&self) -> &str {
         &self.label
     }
@@ -230,10 +236,15 @@ impl VmClient {
             return error.into();
         }
         let label = &self.label;
+        let fix = if vm_at_socket::is_path(label) {
+            "check the path, or start the process again, for example with its service".to_owned()
+        } else {
+            format!("start the VM again with `kiln start {label}`")
+        };
         Failure {
             code: ErrorCode::ProcessGone,
             detail: format!("the process of `{label}` has ended"),
-            fix: Some(format!("start the VM again with `kiln start {label}`")),
+            fix: Some(fix),
         }
     }
 }

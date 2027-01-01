@@ -159,9 +159,9 @@ The spec then has `"host_devices": [{ "address": "01:00.0" }]`. The device must 
 
 - [Traces](tracing.md#in-a-jail) can go to a socket or a file in the root directory. `kiln jail`
   passes on only the environment variables `OTEL_…`.
-- `kiln ps` and the other commands that take the name of a VM do not list jailed VMs. Use [the API
-  socket](operations.md#commands-for-jailed-vms). `kiln metrics --socket` [collects their
-  metrics](metrics.md#a-timer-for-the-node-exporter).
+- `kiln ps` does not list jailed VMs. Other commands take the [path of the API
+  socket](operations.md#commands-for-jailed-vms) in place of a name. `kiln metrics --socket`
+  [collects their metrics](metrics.md#a-timer-for-the-node-exporter).
 - A `temporary_overlay` needs a directory in the jail that the user can write to.
 - `--cgroup` needs control groups version 2. Under a service manager that already creates a group
   for the process, set the limits there instead ([operations](operations.md#systemd)).

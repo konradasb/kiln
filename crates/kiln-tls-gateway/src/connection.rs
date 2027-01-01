@@ -4,13 +4,12 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::iter;
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags};
 use rustls::ServerConnection;
 
-use crate::gateway::{connect, is_temporary};
+use crate::gateway::{VmSocket, is_temporary};
 
 /// The number of bytes that are moved at once, which is the maximum size of a TLS record.
 const PIECE_SIZE: usize = 16 << 10;
@@ -136,7 +135,7 @@ impl Connection {
     }
 
     /// Moves all data that can be moved without blocking. The VM serves at `socket`.
-    pub(crate) fn advance(&mut self, socket: &Path) -> Liveness {
+    pub(crate) fn advance(&mut self, socket: &VmSocket) -> Liveness {
         match self.try_advance(socket) {
             Ok(liveness) => liveness,
             Err(error) => {
@@ -149,7 +148,7 @@ impl Connection {
     }
 
     /// Does the same, and fails if one side has disconnected.
-    fn try_advance(&mut self, socket: &Path) -> io::Result<Liveness> {
+    fn try_advance(&mut self, socket: &VmSocket) -> io::Result<Liveness> {
         for _ in 0..PIECES_PER_TURN {
             if matches!(self.vm, VmSide::Discarding(_)) {
                 match self.discard()? {
@@ -243,11 +242,11 @@ impl Connection {
     }
 
     /// Connects the client to the VM once the handshake is complete.
-    fn let_in(&mut self, socket: &Path) -> io::Result<Progress> {
+    fn let_in(&mut self, socket: &VmSocket) -> io::Result<Progress> {
         if !matches!(self.vm, VmSide::Closed(_)) || self.tls.is_handshaking() {
             return Ok(Progress::None);
         }
-        self.vm = VmSide::Open(connect(socket)?);
+        self.vm = VmSide::Open(socket.connect()?);
         log::info!("the client at {} is connected", self.address);
         Ok(Progress::Made)
     }

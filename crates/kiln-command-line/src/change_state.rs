@@ -19,8 +19,8 @@ use crate::terminal_text::escape_line;
 /// The VMs to change.
 #[derive(Debug, Args)]
 pub(crate) struct Names {
-    /// Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does
-    /// not affect the others.
+    /// Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A
+    /// failure for one VM does not affect the others.
     #[arg(required = true, value_name = "VM")]
     names: Vec<String>,
 }
@@ -112,8 +112,8 @@ Examples:
 With --stopped, the command prints the names of the removed VMs. The command also deletes the root disk
 of a VM from a container image, with all data in it. Other disks and overlays are never removed.")]
 pub(crate) struct Remove {
-    /// Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does
-    /// not affect the others.
+    /// Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets. A
+    /// failure for one VM does not affect the others.
     #[arg(value_name = "VM", required_unless_present = "stopped")]
     names: Vec<String>,
     /// Remove all stopped VMs of the current user, including VMs whose process was killed.

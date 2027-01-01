@@ -2,7 +2,6 @@
 
 use std::io::{self, Write};
 use std::num::NonZeroU32;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::Args;
@@ -12,7 +11,6 @@ use kiln_sdk::{Client, MigrationOptions};
 
 use crate::Error;
 use crate::background::BackgroundVm;
-use crate::command_trace;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
@@ -21,6 +19,7 @@ use crate::remote_vm;
 use crate::removable::Removable;
 use crate::snapshot::ProgressLine;
 use crate::terminal_text::escape_line;
+use crate::vm_at_socket;
 
 /// The time limit for the question for the name of the VM at the destination.
 const NAME_TIMEOUT: Duration = Duration::from_secs(30);
@@ -63,7 +62,7 @@ pub(crate) struct Migrate {
     /// The host resources at the destination.
     #[command(flatten)]
     overrides: OverrideFlags,
-    /// Name of the VM, or a unique prefix of it.
+    /// Name of the VM, a unique prefix of it, or the path of its API socket.
     #[arg(value_name = "VM")]
     vm: String,
     /// Name of the process at the destination, its URL, or the path of its API socket.
@@ -118,10 +117,8 @@ impl Migrate {
         if remote_vm::is_url(destination) {
             return remote_vm::client_at(destination);
         }
-        // The name of a VM cannot contain a slash.
-        if destination.contains('/') {
-            let client = Client::new(PathBuf::from(destination));
-            return Ok(command_trace::continued_by(client));
+        if vm_at_socket::is_path(destination) {
+            return Ok(vm_at_socket::client_at(destination));
         }
         let process = BackgroundVm::named(destination)?;
         if process.is_waiting() {

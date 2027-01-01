@@ -14,7 +14,8 @@ use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::remote_vm;
 use crate::removable::Removable;
-use crate::vm_client::VmClient;
+use crate::vm_at_socket;
+use crate::vm_client::{VmClient, is_gone};
 
 /// The time limit for each check whether a remote VM has stopped.
 const LOOK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -27,29 +28,33 @@ const INTERVAL: Duration = Duration::from_millis(1);
 pub(crate) enum NamedVm {
     /// A VM in the runtime directory.
     Background(BackgroundVm),
+    /// A VM of this host outside the runtime directory.
+    AtSocket(VmClient),
     /// A VM on another host.
     Remote(VmClient),
 }
 
 impl NamedVm {
-    /// Returns the VM for a name, a unique prefix of a name, or a URL.
+    /// Returns the VM for a name, a unique prefix of a name, a URL, or the path of an API socket.
     pub(crate) fn find(vm: &str) -> Result<Self, Failure> {
         if remote_vm::is_url(vm) {
             remote_vm::connect(vm).map(Self::Remote)
+        } else if vm_at_socket::is_path(vm) {
+            vm_at_socket::connect(vm).map(Self::AtSocket)
         } else {
             BackgroundVm::named(vm).map(Self::Background)
         }
     }
 
-    /// Returns the client, for requests that are identical in both cases.
+    /// Returns the client, for requests that are identical in all cases.
     pub(crate) fn client(&self) -> &VmClient {
         match self {
             Self::Background(vm) => vm.client(),
-            Self::Remote(client) => client,
+            Self::AtSocket(client) | Self::Remote(client) => client,
         }
     }
 
-    /// Returns the name or URL of the VM for messages.
+    /// Returns the name, the URL or the socket of the VM for messages.
     pub(crate) fn label(&self) -> &str {
         self.client().label()
     }
@@ -58,7 +63,7 @@ impl NamedVm {
     pub(crate) fn vm(&self) -> Result<Vm, Failure> {
         match self {
             Self::Background(vm) => vm.vm(),
-            Self::Remote(client) => client.describe(),
+            Self::AtSocket(client) | Self::Remote(client) => client.describe(),
         }
     }
 
@@ -66,7 +71,7 @@ impl NamedVm {
     pub(crate) fn update(&self, update: UpdateVm) -> Result<(), Failure> {
         match self {
             Self::Background(vm) => vm.update(update),
-            Self::Remote(client) => client.update(&update),
+            Self::AtSocket(client) | Self::Remote(client) => client.update(&update),
         }
     }
 
@@ -89,7 +94,7 @@ impl NamedVm {
         let spec = match self {
             // The process of the VM could name a socket of another program.
             Self::Background(background) => background.directory().read_vm()?.spec,
-            Self::Remote(_) => vm.spec,
+            Self::AtSocket(_) | Self::Remote(_) => vm.spec,
         };
         let vsock = spec.vsock.ok_or_else(|| Failure {
             code: ErrorCode::AgentNotReached,
@@ -109,7 +114,7 @@ impl NamedVm {
     pub(crate) fn start(&self) -> Result<(), Failure> {
         match self {
             Self::Background(vm) => vm.start(),
-            Self::Remote(client) => {
+            Self::AtSocket(client) | Self::Remote(client) => {
                 // The caller may already have blocked the signals.
                 let signals = DeferredSignals::block()?;
                 client.cancelled_by(signals.file()?).start()
@@ -128,10 +133,11 @@ impl NamedVm {
     pub(crate) fn current_state(&self) -> Option<VmState> {
         let client = match self {
             Self::Background(vm) => return vm.current_state(),
-            Self::Remote(client) => client,
+            Self::AtSocket(client) | Self::Remote(client) => client,
         };
         let is_gone = match client.vm(LOOK_TIMEOUT) {
             Ok(vm) => return Some(vm.state),
+            Err(error) if is_gone(&error) => true,
             // `kiln expose` ends with the VM process, but a gateway continues to answer. Other
             // errors do not show the state of the VM.
             Err(ClientError::HostNotReached { source, .. }) => {
@@ -158,7 +164,7 @@ impl NamedVm {
     pub(crate) fn remove(&self, removable: Removable) -> Result<(), Failure> {
         match self {
             Self::Background(vm) => vm.remove(removable),
-            Self::Remote(client) => {
+            Self::AtSocket(client) | Self::Remote(client) => {
                 if removable != Removable::Any {
                     removable.check(client.label(), client.describe()?.state)?;
                 }

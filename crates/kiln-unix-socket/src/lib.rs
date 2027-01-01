@@ -15,6 +15,7 @@ mod messages;
 mod own_descriptors;
 mod passed_files;
 mod peer;
+mod socket_owner;
 
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -44,6 +45,7 @@ pub use passed_files::{
     send_with_files,
 };
 pub use peer::{end_connection, has_finished, has_hung_up, process_of_peer};
+pub use socket_owner::SocketOwner;
 
 /// Only the user of the Kiln process may connect. A client of the API can make Kiln open any file
 /// that this user can open, and a guest trusts connections from its host.

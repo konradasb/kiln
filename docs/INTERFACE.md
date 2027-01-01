@@ -292,7 +292,9 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 
 ### Names and lifetime
 
-- **A VM is referred to by its name**, or any unique prefix of it. For a VM on another host, most
+- **A VM is referred to by its name**, or any unique prefix of it. Most commands also take the path
+  of an API socket, which must contain a slash ([jailed VMs](operations.md#commands-for-jailed-vms)).
+  For a VM on another host, most
   commands take the URL of its `kiln expose` instead, such as `https://10.0.0.2:7443`
   ([remote access](remote-access.md#commands)). Behind a gateway, the URL also has a path, and an
   [access token](remote-access.md#access-tokens) can replace the client certificate.

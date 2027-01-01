@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_unix_socket::{connect_now, send_with_files};
+use kiln_unix_socket::{SocketOwner, connect_now, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use thiserror::Error;
@@ -169,15 +169,17 @@ impl<S> TimedStream<S> {
 }
 
 impl TimedStream<UnixStream> {
-    /// Connects to a Unix socket. The process there may be stopped, or so busy that its accept
-    /// queue is full.
+    /// Connects to a Unix socket, if its process has the user of the socket. The process there may
+    /// be stopped, or so busy that its accept queue is full.
     pub(crate) fn connect(socket: &Path, limits: Limits) -> io::Result<Self> {
+        let owner = SocketOwner::of(socket)?;
         let stream = loop {
             match connect_now(socket).map(UnixStream::from) {
                 Err(error) if error.kind() == ErrorKind::WouldBlock => limits.pause()?,
                 result => break result?,
             }
         };
+        owner.check(&stream)?;
         Ok(Self::new(stream, limits))
     }
 

@@ -70,7 +70,7 @@ From the source, commands use the URL, such as `kiln console https://10.0.0.3:74
 
 Until the VM arrives, `kiln ps` shows the state `waiting`, and `kiln rm web` ends the process. A
 process started by `kiln serve --socket` or `kiln jail` can also receive a VM. `kiln ps` does not
-list that VM, and commands use its URL.
+list that VM, and commands use its URL or the path of its API socket.
 
 - **`--max-pause MILLISECONDS`** limits the pause for the last pages, and for the last sectors of
   [copied overlays](#copied-overlays). The default is 300 ms. Kiln estimates the pause from the

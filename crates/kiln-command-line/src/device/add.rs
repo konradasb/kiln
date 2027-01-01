@@ -12,6 +12,7 @@ use crate::device_flags::DeviceFlags;
 use crate::failure::{Failure, host_failure};
 use crate::field_flags::Fields;
 use crate::printed_names::PrintedNames;
+use crate::vm_at_socket;
 
 /// The arguments of `kiln device add`.
 #[derive(Debug, Args)]
@@ -71,6 +72,10 @@ pub(super) struct Add {
 impl Add {
     /// Adds the devices one after the other, and prints the ID of each.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        vm_at_socket::refuse(
+            &self.name,
+            "add the device with an SDK, or with a request such as `PUT /v1/vms/NAME/disks/ID`",
+        )?;
         let vm = BackgroundVm::named(&self.name)?;
         let mut names = PrintedNames::new(output);
         vm.add_devices(self.devices()?, &mut |id| names.print(id))?;

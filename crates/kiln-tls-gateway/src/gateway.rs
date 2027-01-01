@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kiln_tls::{CredentialsError, HostCredentials, set_tcp_options};
+use kiln_unix_socket::SocketOwner;
 use rustix::event::{PollFd, PollFlags};
 use rustix::io::Errno;
 use rustls::{ServerConfig, ServerConnection};
@@ -36,8 +37,8 @@ pub struct Gateway {
     listener: TcpListener,
     /// The TLS configuration.
     config: Arc<ServerConfig>,
-    /// The path of the VM's socket.
-    socket: PathBuf,
+    /// The VM's socket.
+    socket: VmSocket,
     /// The state of the VM process.
     vm: VmProcess,
     /// The time limit for the TLS handshake.
@@ -48,6 +49,15 @@ pub struct Gateway {
     connections: Vec<Connection>,
     /// The time of the next attempt to accept clients, if the last one has failed.
     next_attempt: Option<Instant>,
+}
+
+/// The socket of a VM.
+#[derive(Debug)]
+pub(crate) struct VmSocket {
+    /// The path.
+    path: PathBuf,
+    /// The user that the process must have. A confined gateway cannot determine it again.
+    owner: SocketOwner,
 }
 
 /// The state of the VM process.
@@ -107,16 +117,18 @@ impl Gateway {
         socket: &Path,
     ) -> Result<Self, GatewayError> {
         let config = Arc::new(credentials.server_config()?);
-        let watch = connect(socket).map_err(|source| GatewayError::NoVm {
+        let no_vm = |source| GatewayError::NoVm {
             socket: socket.to_owned(),
             source,
-        })?;
+        };
+        let socket = VmSocket::at(socket).map_err(no_vm)?;
+        let watch = socket.connect().map_err(no_vm)?;
         let listener =
             listen(address).map_err(|source| GatewayError::NotListening { address, source })?;
         Ok(Self {
             listener,
             config,
-            socket: socket.to_owned(),
+            socket,
             vm: VmProcess::Present(watch),
             handshake_timeout: HANDSHAKE_TIMEOUT,
             farewell_timeout: FAREWELL_TIMEOUT,
@@ -182,7 +194,7 @@ impl Gateway {
                 .is_some_and(|deadline| deadline <= now);
             !is_late && connection.advance(&self.socket) == Liveness::Open
         });
-        self.look_for_vm(connect);
+        self.look_for_vm(VmSocket::connect);
         match self.vm {
             VmProcess::Gone(deadline) if self.connections.is_empty() || deadline <= now => {
                 VmPresence::Gone
@@ -192,7 +204,7 @@ impl Gateway {
     }
 
     /// Updates the state of the VM process. `connect` connects to its socket.
-    fn look_for_vm(&mut self, connect: impl Fn(&Path) -> io::Result<UnixStream>) {
+    fn look_for_vm(&mut self, connect: impl Fn(&VmSocket) -> io::Result<UnixStream>) {
         let now = Instant::now();
         match &mut self.vm {
             VmProcess::Present(watch) => match io::Read::read(watch, &mut [0]) {
@@ -284,11 +296,22 @@ impl Gateway {
     }
 }
 
-/// Connects to the socket of a VM, and makes the connection non-blocking.
-pub(crate) fn connect(socket: &Path) -> io::Result<UnixStream> {
-    let stream = UnixStream::connect(socket)?;
-    stream.set_nonblocking(true)?;
-    Ok(stream)
+impl VmSocket {
+    /// Determines the user of the process at a path.
+    fn at(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            path: path.to_owned(),
+            owner: SocketOwner::of(path)?,
+        })
+    }
+
+    /// Connects to the process, and makes the connection non-blocking.
+    pub(crate) fn connect(&self) -> io::Result<UnixStream> {
+        let stream = UnixStream::connect(&self.path)?;
+        self.owner.check(&stream)?;
+        stream.set_nonblocking(true)?;
+        Ok(stream)
+    }
 }
 
 /// Listens at an address. Accepted connections inherit the TCP options of the listener.

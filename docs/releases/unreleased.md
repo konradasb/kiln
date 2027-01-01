@@ -361,6 +361,14 @@ the release page on GitHub shows this text.
   read as wrong data.
 - A restore or a live migration of an x86-64 guest with `cpu.performance_counters` fails with
   `KILN-E0501` if the host has fewer performance counters. Previously, Kiln did not check this.
+- The commands for a VM accept the path of its API socket in place of a name, such as `kiln exec
+  /srv/kiln/web/run/api.sock -- uptime`. They thus work with jailed VMs and other VMs of `kiln serve
+  --socket`. See [commands for jailed
+  VMs](https://github.com/konradasb/kiln/blob/main/docs/operations.md#commands-for-jailed-vms).
+- The CLI and the Rust SDK connect to a Unix socket only if the process has the user that owns the
+  socket, unless this is root or the current user. They follow a symbolic link in the path only if
+  root or the current user controls the link. See [decision
+  0275](https://github.com/konradasb/kiln/blob/main/docs/decisions/0275-commands-for-vms-at-an-api-socket.md).
 - `kiln metrics --socket NAME=PATH` adds the metrics of a jailed VM, or of another VM of `kiln serve
   --socket`. See [a timer for the node
   exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).

@@ -13,6 +13,7 @@ use crate::Error;
 use crate::failure::{Failure, host_failure};
 use crate::runtime_directory::RuntimeDirectory;
 use crate::signals::{EndSignals, wait};
+use crate::vm_at_socket;
 
 /// The arguments of `kiln expose`.
 #[derive(Debug, Args)]
@@ -29,7 +30,7 @@ only such clients. docs/remote-access.md describes how to create the files.
 
 On another host, most commands take the URL https://10.0.0.2:7443 in place of the name of the VM.")]
 pub(crate) struct Expose {
-    /// Name of the VM, or a unique prefix of it.
+    /// Name of the VM, a unique prefix of it, or the path of its API socket.
     #[arg(value_name = "VM", required_unless_present = "socket")]
     name: Option<String>,
     /// API socket of `kiln serve` or `kiln jail`, instead of a VM name.
@@ -54,6 +55,7 @@ impl Expose {
     pub(crate) fn run(self, output: &mut dyn Write) -> Result<(), Error> {
         let socket = match (self.socket, self.name) {
             (Some(socket), _) => socket,
+            (None, Some(path)) if vm_at_socket::is_path(&path) => path.into(),
             (None, name) => {
                 let vm = RuntimeDirectory::of_user().find(&name.unwrap_or_default())?;
                 vm.api_socket()

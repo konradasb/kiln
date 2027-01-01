@@ -55,6 +55,15 @@ Two processes can find the same abandoned socket at the same time. Each first re
 which succeeds for only one of them, and checks the renamed file again. A new socket is therefore
 never removed by mistake.
 
+**The user behind a path.** A client can have more rights than the process that it talks to, such as
+root for a VM of an unprivileged user. `SocketOwner` checks that the client reaches the expected
+user:
+
+- Before the connection, it follows the path one component at a time, and refuses a symbolic link
+  that another user than root and the current one controls. It then reads the owner of the socket.
+- After the connection, it compares this owner with the user of the process (`SO_PEERCRED`,
+  `LOCAL_PEERCRED`). A socket of root or the current user needs no comparison.
+
 **Passing files.** A message on a Unix domain socket can carry open files (`SCM_RIGHTS`). The kernel
 gives the receiver its own descriptors for them. The receiver does not need permission to open the
 files. Linux limits a message to 253 files.
@@ -64,6 +73,8 @@ files. Linux limits a message to 253 files.
 - **Another process uses the socket:** `ListenError::InUse`, with the path.
 - **Another error,** for example a missing directory: `ListenError::Refused`, with the path and the
   cause.
+- **The path or the process belongs to an unexpected user:** an error of the kind
+  `PermissionDenied`, with both users or with the name of the link.
 - **A message has too many files, or a packet is too long:** an error. The received files are
   closed.
 
@@ -86,6 +97,7 @@ files. Linux limits a message to 253 files.
 | `own_descriptors.rs` | access to inherited file descriptors by number |
 | `guest_descriptors.rs` | the file descriptors that a guest can occupy |
 | `peer.rs` | whether the program at the other end has finished or closed the connection, and its process ID; the end of a connection in both directions |
+| `socket_owner.rs` | `SocketOwner`: the user that the process at a path must have |
 | `linux.rs`, `macos.rs` | the system calls that differ between the two systems |
 
 ## Tests
@@ -103,3 +115,5 @@ time, 200 times.
   socket
 - [0093](../../docs/decisions/0093-file-descriptors-in-place-of-paths.md): open files in place of
   paths
+- [0275](../../docs/decisions/0275-commands-for-vms-at-an-api-socket.md): the path of an API socket in
+  place of a name

@@ -31,7 +31,7 @@ Example:
 The console shows new output only. `kiln logs web` prints earlier output. Press Enter if the screen
 stays empty. Ctrl-] detaches from the console, and the VM keeps running.")]
 pub(crate) struct Console {
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, its URL, or the path of its API socket.
     #[arg(value_name = "VM")]
     name: String,
 }

@@ -169,19 +169,32 @@ can reach each other's processes, so this is not enough for untrusted guests.
 
 ### Commands for jailed VMs
 
-`kiln ps` and the commands that take a name do not find a VM of `kiln jail` or `kiln serve
---socket`. Use its API socket:
+`kiln ps` does not list a VM of `kiln jail` or `kiln serve --socket`. Use the path of its API socket
+in place of a name. The path must contain a slash:
 
-| Task | Command |
+```sh
+kiln inspect /srv/kiln/web/run/api.sock
+kiln exec /srv/kiln/web/run/api.sock -- uptime
+kiln snapshot create /srv/kiln/web/run/api.sock /snapshots/web
+```
+
+These commands need root or the user of the jail. The command creates the files of a snapshot or a
+crash dump and passes them to the process, so their paths are those of the host. The files belong to
+the user of the command.
+
+Some commands need the runtime directory of a background VM:
+
+| Command | Alternative |
 |---|---|
-| State, and the reason for a stop | `curl --unix-socket /srv/kiln/web/run/api.sock http://kiln/v1/vms/web` |
-| Pause, resume, shutdown, kill | the same with `--request POST` and `…/web/pause`, `/resume`, `/shutdown` or `/stop` |
-| Snapshot | [the SDKs](sdk/README.md), such as `client.snapshot("web", "/snapshots/web", with_disks=True)` in Python |
-| Metrics | [`kiln metrics --socket`](metrics.md#a-timer-for-the-node-exporter) |
-| Console and Kiln's log | `journalctl --unit kiln@web` |
-| `kiln exec`, `kiln console`, `kiln dump` and others | `kiln expose --socket /srv/kiln/web/run/api.sock --listen 127.0.0.1:7443 …`, then the commands with the URL `https://127.0.0.1:7443` ([remote access](remote-access.md)) |
+| `kiln logs` | `journalctl --unit kiln@web` |
+| `kiln device add` | [the SDKs](sdk/README.md), or a request such as [`PUT /v1/vms/web/disks/data`](api.md) |
+| `kiln fork` | the SDKs, with disks and networks that you have created |
+| `kiln disk merge --vm` | `kiln disk merge` with the files, and the request `PUT /v1/vms/web/disks/root/merged-layer` |
 
-With the exception of the last one, all need root or the user of the jail.
+A command refuses to connect if the process does not have the user that owns the socket, or if
+another user than root and yours controls a symbolic link in the path. [Decision
+0275](decisions/0275-commands-for-vms-at-an-api-socket.md) explains the rules. `curl` and the SDKs
+for other languages than Rust do not apply them.
 
 ## Capacity
 

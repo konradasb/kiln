@@ -37,8 +37,8 @@ pub(crate) struct ShowMetrics {
     /// VM in addition to the others. Can be repeated.
     #[arg(long = "socket", value_name = "NAME=PATH")]
     sockets: Vec<NamedSocket>,
-    /// Names of the VMs, unique prefixes of them, or URLs of remote VMs [default: all VMs of the
-    /// current user].
+    /// Names of the VMs, unique prefixes of them, their URLs, or the paths of their API sockets
+    /// [default: all VMs of the current user].
     #[arg(value_name = "VM")]
     names: Vec<String>,
 }
@@ -91,6 +91,13 @@ impl ShowMetrics {
         }
         let answers = for_all(&self.names, |name| match NamedVm::find(name)? {
             NamedVm::Background(vm) => Metrics::of_background(&vm),
+            NamedVm::AtSocket(client) => {
+                let text = client.metrics()?;
+                Ok(Metrics::of(
+                    client.name(),
+                    with_response(client.name(), &text),
+                ))
+            }
             NamedVm::Remote(client) => client.metrics().map(|text| Metrics { vm: None, text }),
         });
         for (name, answer) in self.names.iter().zip(answers) {

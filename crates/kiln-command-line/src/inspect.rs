@@ -14,7 +14,7 @@ use crate::output_format::write_document;
 Example:
   kiln inspect web | jq .spec.memory.size")]
 pub(crate) struct Inspect {
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, its URL, or the path of its API socket.
     #[arg(value_name = "VM")]
     name: String,
 }

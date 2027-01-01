@@ -5,6 +5,7 @@
 mod added_pmem;
 mod added_vhost_user;
 mod automatic_networks;
+mod commands;
 mod metrics;
 mod passed_disks;
 mod setup;

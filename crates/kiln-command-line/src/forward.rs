@@ -45,7 +45,7 @@ pub(crate) struct Forward {
     /// Time to wait for the guest agent, and in each connection for the server, in seconds.
     #[arg(long, value_name = "SECONDS", default_value_t = 10)]
     wait: u32,
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, its URL, or the path of its API socket.
     #[arg(value_name = "VM")]
     name: String,
     /// Port of this host and port of the guest. The default for the host is the same port.

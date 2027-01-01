@@ -294,3 +294,40 @@ fn a_token_is_only_for_its_host() {
     );
     assert_eq!(second.requests(), Vec::<String>::new());
 }
+
+#[test]
+fn commands_accept_the_path_of_a_socket() {
+    let vm = RemoteVm::start();
+    let socket = "./api";
+    assert!(vm.output_of(&["inspect", socket]).contains("running"));
+    assert!(vm.output_of(&["console", socket]).ends_with("hello "));
+    assert!(vm.output_of(&["metrics", socket]).contains("vm=\"web\""));
+    vm.output_of(&["pause", socket]);
+    assert_eq!(vm.state(), "paused");
+    vm.output_of(&["resume", socket]);
+    vm.output_of(&["resize", socket, "--memory", "2GiB"]);
+    vm.output_of(&["device", "rm", socket, "data"]);
+
+    for arguments in [
+        &["logs", socket][..],
+        &["fork", socket],
+        &["device", "add", socket, "--disk", "/data"],
+        &["disk", "merge", "--vm", socket, "--output", "merged"],
+    ] {
+        let output = vm.run(arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {output:?}");
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(message.contains("background VM"), "{message}");
+    }
+
+    vm.output_of(&["stop", socket]);
+    assert!(
+        vm.output_of(&["events", socket])
+            .ends_with("stopped (killed)\n")
+    );
+    vm.output_of(&["rm", socket]);
+    let message = String::from_utf8(vm.run(&["inspect", socket]).stderr).unwrap();
+    assert!(message.contains("KILN-E0302"), "{message}");
+    let message = String::from_utf8(vm.run(&["inspect", "./missing"]).stderr).unwrap();
+    assert!(message.contains("KILN-E0306"), "{message}");
+}

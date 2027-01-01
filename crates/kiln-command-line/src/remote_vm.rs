@@ -66,7 +66,7 @@ pub(crate) fn connect(url: &str) -> Result<VmClient, Failure> {
 }
 
 /// Returns the only VM of the API at a URL. A command must not choose one of several.
-fn the_only(mut vms: Vec<Vm>, api: &str) -> Result<Vm, Failure> {
+pub(crate) fn the_only(mut vms: Vec<Vm>, api: &str) -> Result<Vm, Failure> {
     if vms.len() > 1 {
         return Err(Failure {
             code: ErrorCode::InvalidValue,

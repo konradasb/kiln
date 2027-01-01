@@ -58,7 +58,7 @@ pub(super) struct Create {
     /// Include the guest's writes to all disks with an overlay.
     #[arg(long)]
     with_disks: bool,
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, its URL, or the path of its API socket.
     #[arg(value_name = "VM")]
     name: String,
     /// New directory for the snapshot, or - for a stream on standard output.
@@ -122,12 +122,12 @@ impl Create {
     }
 }
 
-/// Returns the image store with the files of a VM. The store of a remote VM is unknown, and is
-/// often at the same path as that of this user.
+/// Returns the image store with the files of a VM. The store of a VM that is not in the runtime
+/// directory is unknown, and is often at the same path as that of this user.
 fn store_of(vm: &NamedVm) -> Result<Option<ImageStore>, Failure> {
     match vm {
         NamedVm::Background(vm) => vm.directory().store(),
-        NamedVm::Remote(_) => Ok(ImageStore::of_user().ok()),
+        NamedVm::AtSocket(_) | NamedVm::Remote(_) => Ok(ImageStore::of_user().ok()),
     }
 }
 

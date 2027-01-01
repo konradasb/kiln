@@ -12,6 +12,7 @@ use crate::Error;
 use crate::background::{BackgroundVm, ChildNames, ChildNetworks, ForkOptions};
 use crate::failure::host_failure;
 use crate::printed_names::PrintedNames;
+use crate::vm_at_socket;
 
 /// The arguments of `kiln fork`.
 #[derive(Debug, Args)]
@@ -100,6 +101,10 @@ impl Fork {
                 .map_err(|error| host_failure("to resolve a path", &error))?,
             networks: self.networks.iter().cloned().collect::<BTreeMap<_, _>>(),
         };
+        vm_at_socket::refuse(
+            &self.name,
+            "fork the VM with an SDK, which creates the disks and the networks of the children",
+        )?;
         let children = BackgroundVm::named(&self.name)?.fork(&options)?;
         let mut names = PrintedNames::new(output);
         let mut failures = Vec::new();

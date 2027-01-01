@@ -1,5 +1,7 @@
 //! `kiln cp`: copies files between the host and a guest.
 
+use std::fs;
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -10,6 +12,7 @@ use kiln_units::ByteSize;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
 use crate::remote_vm;
+use crate::vm_at_socket;
 
 /// The arguments of `kiln cp`.
 #[derive(Debug, Args)]
@@ -20,6 +23,7 @@ Examples:
   kiln cp --max-size=100MiB web:/srv/out .     # an error if the guest sends more
   kiln cp ./a:b web:/tmp                       # a file name with a colon
   kiln cp site https://10.0.0.2:7443:/srv      # to a remote VM, exposed by `kiln expose`
+  kiln cp site /srv/web/run/api.sock:/srv      # to a VM of `kiln jail`
 
 Directories are copied recursively, and symbolic links as links. Existing files are replaced. The
 copies belong to the current user on the host, and to root in the guest.
@@ -56,13 +60,18 @@ enum Place {
 }
 
 /// Parses a location: `web:/srv` is in a guest, and an argument without a colon before the first
-/// `/` is on the host. The URL of a remote VM can also precede the path in the guest.
+/// `/` is on the host. The URL of a remote VM and the path of an API socket can also precede the
+/// path in the guest.
 fn parse_place(text: &str) -> Result<Place, String> {
     if remote_vm::is_url(text) {
         let place = remote_vm::split_path(text);
         let (url, path) =
             place.ok_or("expected a path in the guest, such as `https://10.0.0.2:7443:/srv`")?;
         let (name, path) = (url.to_owned(), path.to_owned());
+        return Ok(Place::Guest { name, path });
+    }
+    if let Some((socket, path)) = split_socket(text) {
+        let (name, path) = (socket.to_owned(), path.to_owned());
         return Ok(Place::Guest { name, path });
     }
     let guest = text.split_once(':').filter(|(name, _)| !name.contains('/'));
@@ -77,6 +86,19 @@ fn parse_place(text: &str) -> Result<Place, String> {
     }
     let (name, path) = (name.to_owned(), path.to_owned());
     Ok(Place::Guest { name, path })
+}
+
+/// Splits a location such as `/run/web.sock:/srv` into the path of a socket and a path in the
+/// guest. A path on the host can also contain a colon, so the first part must be an existing
+/// socket.
+fn split_socket(location: &str) -> Option<(&str, &str)> {
+    let separators = location.match_indices(":/").map(|(position, _)| position);
+    let mut parts = separators.filter_map(|position| location.split_at_checked(position));
+    let (socket, path) = parts.find(|(socket, _)| {
+        let status = fs::metadata(socket);
+        vm_at_socket::is_path(socket) && status.is_ok_and(|status| status.file_type().is_socket())
+    })?;
+    Some((socket, path.strip_prefix(':')?))
 }
 
 impl CopyFiles {

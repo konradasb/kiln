@@ -1663,6 +1663,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-test-files",
  "kiln-tls",
+ "kiln-unix-socket",
  "log",
  "rustix",
  "rustls",

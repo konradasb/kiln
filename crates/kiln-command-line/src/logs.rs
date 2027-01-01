@@ -20,6 +20,7 @@ use crate::failure::Failure;
 use crate::log_file::LogFile;
 use crate::session_threads::start_thread;
 use crate::terminal_text::EscapedOutput;
+use crate::vm_at_socket;
 
 /// The interval between checks for new output. A check is one system call on the log file, and
 /// sends no request to the process of the VM.
@@ -52,6 +53,11 @@ pub(crate) struct Logs {
 impl Logs {
     /// Prints the log.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        vm_at_socket::refuse(
+            &self.name,
+            "read the standard error of the process for the messages of Kiln, such as with `journalctl \
+             --unit kiln@NAME` for a service, and the file in `serial.path` for the console",
+        )?;
         let vm = BackgroundVm::named(&self.name)?;
         let Some(path) = self.path(&vm)? else {
             let name = vm.directory().name();

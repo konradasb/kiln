@@ -12,6 +12,7 @@ use crate::Error;
 use crate::background::BackgroundVm;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::{Failure, host_failure};
+use crate::vm_at_socket;
 use images::{Convert, Inspect};
 
 /// The arguments of `kiln disk`.
@@ -94,6 +95,11 @@ impl Merge {
     fn run(&self) -> Result<(), Error> {
         let signals = DeferredSignals::block()?;
         if let Some(name) = &self.vm {
+            vm_at_socket::refuse(
+                name,
+                "merge the files of the layers without `--vm`, and replace them with the request \
+                 `PUT /v1/vms/NAME/disks/ID/merged-layer`",
+            )?;
             let vm = BackgroundVm::named(name)?;
             // The spec of the VM requires an absolute path.
             let output = absolute(&self.output)
