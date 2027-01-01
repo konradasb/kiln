@@ -7,9 +7,11 @@
 //! the memory of a process that runs a guest.
 //!
 //! A client without a verified certificate gets no connection to the VM. It has a few seconds for
-//! the handshake, and is dropped if another client needs its place.
+//! the handshake, and is dropped if another client needs its place. Many long streams do not
+//! prevent short requests: some places are reserved for clients that have just been connected.
 #![forbid(unsafe_code)]
 
+mod admission;
 mod connection;
 mod gateway;
 #[cfg(feature = "test-router")]

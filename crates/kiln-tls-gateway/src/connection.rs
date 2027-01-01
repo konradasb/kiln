@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags};
 use rustls::ServerConnection;
 
-use crate::gateway::{VmSocket, is_temporary};
+use crate::gateway::is_temporary;
 
 /// The number of bytes that are moved at once, which is the maximum size of a TLS record.
 const PIECE_SIZE: usize = 16 << 10;
@@ -38,6 +38,10 @@ pub(crate) struct Connection {
     input: Input,
     /// The time since which the client has accepted no data, if data is waiting for it.
     stalled_since: Option<Instant>,
+    /// The time of the connection to the VM, if there is or was one.
+    place_since: Option<Instant>,
+    /// The time of the last transfer in either direction.
+    last_transfer: Instant,
 }
 
 /// The state of the connection to the VM.
@@ -45,7 +49,9 @@ pub(crate) struct Connection {
 enum VmSide {
     /// There is none, because the handshake is incomplete. This is its deadline.
     Closed(Instant),
-    /// The certificate of the client was verified, and the connection is open.
+    /// The certificate of the client was verified. The gateway has to connect it to the VM.
+    Awaited,
+    /// The connection is open.
     Open(UnixStream),
     /// The VM has closed the connection.
     Finished,
@@ -100,6 +106,8 @@ impl Connection {
             for_vm: Vec::new(),
             input: Input::Open,
             stalled_since: None,
+            place_since: None,
+            last_transfer: Instant::now(),
         })
     }
 
@@ -107,13 +115,38 @@ impl Connection {
     pub(crate) fn deadline(&self) -> Option<Instant> {
         match self.vm {
             VmSide::Closed(deadline) | VmSide::Discarding(deadline) => Some(deadline),
-            VmSide::Open(_) | VmSide::Finished => None,
+            VmSide::Awaited | VmSide::Open(_) | VmSide::Finished => None,
         }
+    }
+
+    /// Returns the address of the client.
+    pub(crate) fn address(&self) -> SocketAddr {
+        self.address
     }
 
     /// Returns whether the handshake is incomplete.
     pub(crate) fn is_unverified(&self) -> bool {
         matches!(self.vm, VmSide::Closed(_))
+    }
+
+    /// Returns whether the certificate was verified, but the client is not connected to the VM yet.
+    pub(crate) fn is_waiting(&self) -> bool {
+        matches!(self.vm, VmSide::Awaited)
+    }
+
+    /// Returns whether the client is connected to the VM, or receives its last data.
+    pub(crate) fn has_place(&self) -> bool {
+        self.place_since.is_some()
+    }
+
+    /// Returns the time at which the client was connected to the VM.
+    pub(crate) fn place_since(&self) -> Option<Instant> {
+        self.place_since
+    }
+
+    /// Returns the time of the last transfer in either direction.
+    pub(crate) fn last_transfer(&self) -> Instant {
+        self.last_transfer
     }
 
     /// Returns the time since which the client has accepted no data, if data is waiting for it.
@@ -142,21 +175,17 @@ impl Connection {
         iter::once(client).chain(vm)
     }
 
-    /// Moves all data that can be moved without blocking. The VM serves at `socket`.
-    pub(crate) fn advance(&mut self, socket: &VmSocket) -> Liveness {
-        match self.try_advance(socket) {
-            Ok(liveness) => liveness,
-            Err(error) => {
-                if matches!(self.vm, VmSide::Closed(_)) {
-                    log::warn!("the client at {} was refused: {error}", self.address);
-                }
-                Liveness::Over
-            }
-        }
+    /// Connects the client to the VM. `vm` is a new and non-blocking connection.
+    pub(crate) fn let_in(&mut self, vm: UnixStream) {
+        log::info!("the client at {} is connected", self.address);
+        self.vm = VmSide::Open(vm);
+        let now = Instant::now();
+        self.place_since = Some(now);
+        self.last_transfer = now;
     }
 
-    /// Does the same, and fails if one side has disconnected.
-    fn try_advance(&mut self, socket: &VmSocket) -> io::Result<Liveness> {
+    /// Moves all data that can be moved without blocking. Fails if one side has disconnected.
+    pub(crate) fn advance(&mut self) -> io::Result<Liveness> {
         for _ in 0..PIECES_PER_TURN {
             if matches!(self.vm, VmSide::Discarding(_)) {
                 match self.discard()? {
@@ -166,7 +195,7 @@ impl Connection {
             }
             let steps = [
                 self.receive_from_client()?,
-                self.let_in(socket)?,
+                self.end_handshake(),
                 self.send_to_vm()?,
                 self.receive_from_vm()?,
                 self.send_to_client()?,
@@ -180,6 +209,7 @@ impl Connection {
             if !steps.contains(&Progress::Made) {
                 break;
             }
+            self.last_transfer = Instant::now();
         }
         let is_client_in_use = self.can_receive_from_client() || self.tls.wants_write();
         // Without a transfer, only this shows that the client has reset the connection.
@@ -249,14 +279,13 @@ impl Connection {
         }
     }
 
-    /// Connects the client to the VM once the handshake is complete.
-    fn let_in(&mut self, socket: &VmSocket) -> io::Result<Progress> {
-        if !matches!(self.vm, VmSide::Closed(_)) || self.tls.is_handshaking() {
-            return Ok(Progress::None);
+    /// Takes note of the verified certificate once the handshake is complete.
+    fn end_handshake(&mut self) -> Progress {
+        if !self.is_unverified() || self.tls.is_handshaking() {
+            return Progress::None;
         }
-        self.vm = VmSide::Open(socket.connect()?);
-        log::info!("the client at {} is connected", self.address);
-        Ok(Progress::Made)
+        self.vm = VmSide::Awaited;
+        Progress::Made
     }
 
     /// Sends decrypted data to the VM.

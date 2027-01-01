@@ -5,10 +5,10 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 /// Raises the limit of open files of this process to the maximum that the host permits. Most
 /// distributions allow only 1,024 at first, because programs that use `select` support no more.
 ///
-/// The process of a VM needs an open file for each vsock connection and for each client. A fork
-/// needs several for each child until the child has started. Child processes inherit the limit, and
-/// all of them are parts of Kiln. The seccomp filters do not permit the change, so it must precede
-/// the confinement.
+/// The process of a VM needs an open file for each vsock connection and for each client, and the
+/// gateway of `kiln expose` needs two for each client. A fork needs several for each child until
+/// the child has started. Child processes inherit the limit, and all of them are parts of Kiln. The
+/// seccomp filters do not permit the change, so it must precede the confinement.
 pub(crate) fn raise_open_file_limit() {
     let maximum = getrlimit(Resource::Nofile).maximum;
     let limit = Rlimit {

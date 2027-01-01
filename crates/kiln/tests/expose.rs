@@ -436,6 +436,24 @@ fn the_agent_of_a_remote_guest_is_reachable() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn many_idle_clients_do_not_block_a_request() {
+    let exposed = Exposed::start();
+    // More than the gateway and the API server have places for.
+    let idle = (0..400).map(|_| {
+        let authority = &exposed.authority;
+        let mut client = authority.connect(exposed.address, Some(&exposed.identity));
+        client.sock.set_read_timeout(Some(DEADLINE)).unwrap();
+        // The handshake is complete after the first write.
+        client.write_all(b"GET ").unwrap();
+        client
+    });
+    let _idle: Vec<_> = idle.collect();
+    let version = exposed.send("GET", "/v1/version", "");
+    assert!(version.starts_with("HTTP/1.1 200 "), "{version}");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_client_without_a_certificate_is_refused() {
     let mut exposed = Exposed::start();
     let mut stranger = exposed.authority.connect(exposed.address, None);

@@ -22,7 +22,8 @@ a request, but nothing limited the time of a client:
   keeps the server waiting if its request is incomplete, or if it does not accept a response or an
   event. Single bytes do not extend the time.
 - **40 is less than the 48 clients of `kiln expose`.** Idle clients of the gateway thus lose their
-  places too.
+  places too. *Update:* the gateway now has more places, and reserves some of them
+  ([0285](0285-reserved-places-in-the-gateway.md)).
 - **At most 40 event streams and 16 requests that wait for a pause** are served at once. Both can
   last for a long time without a fault of the client, so they have no time limit. Together they
   leave 8 connections for other requests. A further one receives status 503 with `KILN-E0104`.

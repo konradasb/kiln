@@ -7,10 +7,11 @@ use std::thread::{self, JoinHandle};
 
 use kiln_test_files::TestDirectory;
 use kiln_tls::{TestAuthority, TestIdentity};
-use rustix::event::{Timespec, poll};
 use rustls::{ClientConnection, StreamOwned};
 
 use super::*;
+
+mod places;
 
 /// How long anything may take.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -194,72 +195,6 @@ fn a_client_that_does_not_say_who_it_is_has_to_leave() {
     let mut silent = TcpStream::connect(fixture.address).unwrap();
     silent.set_read_timeout(Some(PATIENCE)).unwrap();
     assert_eq!(silent.read(&mut [0]).unwrap(), 0);
-    fixture.finish();
-}
-
-#[test]
-fn idle_clients_do_not_block_others() {
-    let fixture = Fixture::new();
-    let connect = |_| TcpStream::connect(fixture.address).unwrap();
-    let _silent: Vec<_> = (0..MAX_CONNECTIONS * 2).map(connect).collect();
-    let mut client = fixture.client();
-    client.write_all(b"request").unwrap();
-    assert_eq!(read_exactly(&mut fixture.accept(), 7), b"request");
-    fixture.finish();
-}
-
-#[test]
-fn known_clients_keep_their_places() {
-    let fixture = Fixture::new();
-    let connect = |_| {
-        let mut client = fixture.client();
-        client.write_all(b"1").unwrap();
-        (client, fixture.accept())
-    };
-    let mut pairs: Vec<_> = (0..MAX_CONNECTIONS).map(connect).collect();
-    let mut next = fixture.client();
-    // The gateway does not answer it. An accepted client gets the answer much sooner.
-    let pause = Duration::from_millis(200);
-    next.sock.set_read_timeout(Some(pause)).unwrap();
-    let refusal = next.write_all(b"2").unwrap_err();
-    assert_eq!(refusal.kind(), ErrorKind::WouldBlock);
-    for (client, vm) in &mut pairs {
-        vm.write_all(b"3").unwrap();
-        assert_eq!(read_exactly(client, 1), b"3");
-    }
-    // A client that has all data of the VM can be replaced, although it is still connected.
-    let (_ended, vm) = pairs.pop().unwrap();
-    drop(vm);
-    next.sock.set_read_timeout(Some(PATIENCE)).unwrap();
-    next.write_all(b"2").unwrap();
-    assert_eq!(read_exactly(&mut fixture.accept(), 1), b"2");
-    // No connection outlives the process that has it.
-    drop(pairs);
-    fixture.finish();
-}
-
-#[test]
-fn a_client_that_reads_nothing_can_be_replaced() {
-    let stall_timeout = Duration::from_millis(300);
-    let fixture = Fixture::with(|gateway| gateway.stall_timeout = stall_timeout);
-    let connect = |_| {
-        let mut client = fixture.client();
-        client.write_all(b"1").unwrap();
-        (client, fixture.accept())
-    };
-    let mut pairs: Vec<_> = (0..MAX_CONNECTIONS).map(connect).collect();
-    let (_, stalled) = &mut pairs[1];
-    say_all_that_fits(stalled);
-    let mut next = fixture.client();
-    next.write_all(b"2").unwrap();
-    assert_eq!(read_exactly(&mut fixture.accept(), 1), b"2");
-    // The other clients are still connected.
-    pairs.remove(1);
-    for (client, vm) in &mut pairs {
-        vm.write_all(b"3").unwrap();
-        assert_eq!(read_exactly(client, 1), b"3");
-    }
-    drop(pairs);
     fixture.finish();
 }
 

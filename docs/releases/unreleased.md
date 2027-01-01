@@ -1221,9 +1221,14 @@ the release page on GitHub shows this text.
   VM. See [requests](https://github.com/konradasb/kiln/blob/main/docs/api.md#requests).
 - A client of the API that sends a request with a body of more than 1 MiB can read the error. Before,
   the process closed the connection while the client was still sending.
-- A client of `kiln expose` that accepts no data for 10 s no longer prevents new clients from
-  connecting if there are 48 clients. See [limits of remote
+- Many long streams through `kiln expose`, such as consoles, commands and connections of `kiln
+  forward`, no longer prevent a short request, such as that of `kiln stop`. The gateway now connects
+  320 clients instead of 48 to the VM, and reserves 64 of these places for clients that have been
+  connected for less than 10 s. A client that accepts no data for 10 s no longer keeps its place
+  either. See [limits of remote
   access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#limits).
+- `kiln expose` continues to serve its connected clients if the process of the VM is suspended and
+  cannot accept another connection. Before, all of its clients waited.
 - Programs on the host that connect to the vsock socket of a VM and send no request no longer block
   further connections. At the limit of 1024 connections, a new one replaces the oldest of them.
 - A snapshot or crash dump to a stream fails if the reader accepts no data for 5 minutes, and the VM

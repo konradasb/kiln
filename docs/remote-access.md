@@ -244,9 +244,15 @@ If the gateway cannot reach a VM, it can answer with any error status. Without a
   host of the VM.
 - With TLS 1.3, a client whose certificate is refused learns that from the response to its first
   request, and not when it connects.
-- A client has ten seconds to present its certificate. Up to 48 clients can be connected at once,
-  and those that have not yet presented a certificate, or that have accepted no data for ten seconds,
-  are dropped to make room for others.
+- A client has ten seconds to present its certificate. Up to 64 clients can do so at once, and a new
+  one replaces the oldest of them.
+- Up to 320 clients can be connected to the VM. Each command, each stream, such as a console, and
+  each connection of `kiln forward` counts as one. 64 of these places are for clients that have been
+  connected for less than ten seconds, so that a short request, such as that of `kiln stop`, gets
+  through even if there are many streams. If more than 256 clients stay connected and all places are
+  occupied, a new client replaces the one that has transferred no data for the longest time. A
+  client that has accepted no data for ten seconds can also be replaced. If the limit of open files
+  of `kiln expose` is below 736, these numbers are lower.
 - Certificate revocation lists are not supported. Issue short-lived certificates, or create a new
   CA.
 - Connections have forward secrecy: an attacker who records a connection and later steals a key
@@ -268,3 +274,4 @@ Decision records:
 - [0111](decisions/0111-remote-clients-in-the-other-sdks.md): Remote clients in the Go, Python and
   TypeScript SDKs
 - [0226](decisions/0226-access-tokens-for-remote-clients.md): Access tokens for remote clients
+- [0285](decisions/0285-reserved-places-in-the-gateway.md): Reserved places in the gateway

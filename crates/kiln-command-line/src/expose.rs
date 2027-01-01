@@ -11,6 +11,7 @@ use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
 use crate::failure::{Failure, host_failure};
+use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::RuntimeDirectory;
 use crate::signals::{EndSignals, wait};
 use crate::vm_at_socket;
@@ -68,6 +69,8 @@ impl Expose {
         };
         let signals =
             EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
+        // Each client needs two open files, and macOS permits only 256 at first.
+        raise_open_file_limit();
         let gateway = Gateway::open(self.listen, &credentials, &socket);
         let mut gateway = gateway.map_err(Failure::from)?;
         let address = gateway.address()?;

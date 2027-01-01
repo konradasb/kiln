@@ -8,17 +8,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kiln_tls::{CredentialsError, HostCredentials, set_tcp_options};
-use kiln_unix_socket::SocketOwner;
-use rustix::event::{PollFd, PollFlags};
+use kiln_unix_socket::{SocketOwner, connect_now};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
+use rustix::process::{Resource, getrlimit};
 use rustls::{ServerConfig, ServerConnection};
 use thiserror::Error;
 
+use crate::admission::{Limits, Place};
 use crate::connection::{Connection, Liveness};
-
-/// The maximum number of clients. The API server accepts a few more connections, which remain
-/// available to clients on this host.
-const MAX_CONNECTIONS: usize = 48;
 
 /// The time limit for the TLS handshake, which is sufficient for slow networks.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -26,11 +24,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The time that clients have to receive the last data after the VM process has exited.
 const FAREWELL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The time after which a new client can replace one that accepts no data.
-const STALL_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The delay before another attempt to accept clients or to connect to the VM, if the host lacks
-/// resources for a connection. The listening socket remains ready in the meantime.
+/// The delay before another attempt to accept clients or to connect to the VM, for example if the
+/// host lacks resources for a connection. The listening socket remains ready in the meantime.
 const RETRY_PAUSE: Duration = Duration::from_millis(100);
 
 /// Forwards the connections of clients with a valid certificate to the socket of a VM.
@@ -48,17 +43,19 @@ pub struct Gateway {
     handshake_timeout: Duration,
     /// The time that clients have to receive the last data of the VM.
     farewell_timeout: Duration,
-    /// The time after which a new client can replace one that accepts no data.
-    stall_timeout: Duration,
+    /// The limits for the clients.
+    limits: Limits,
     /// The clients, the oldest first.
     connections: Vec<Connection>,
     /// The time of the next attempt to accept clients, if the last one has failed.
     next_attempt: Option<Instant>,
+    /// The time of the next attempt to connect the waiting clients to the VM, if there are any.
+    next_admission: Option<Instant>,
 }
 
 /// The socket of a VM.
 #[derive(Debug)]
-pub(crate) struct VmSocket {
+struct VmSocket {
     /// The path.
     path: PathBuf,
     /// The user that the process must have. A confined gateway cannot determine it again.
@@ -70,7 +67,7 @@ pub(crate) struct VmSocket {
 enum VmProcess {
     /// The process runs. This idle connection closes when the process exits.
     Present(UnixStream),
-    /// The host lacked resources for the idle connection. The next attempt follows at this time.
+    /// The idle connection is not possible at the moment. The next attempt follows at this time.
     Unknown(Instant),
     /// The process has exited. Clients can receive its last data until this time.
     Gone(Instant),
@@ -137,9 +134,10 @@ impl Gateway {
             vm: VmProcess::Present(watch),
             handshake_timeout: HANDSHAKE_TIMEOUT,
             farewell_timeout: FAREWELL_TIMEOUT,
-            stall_timeout: STALL_TIMEOUT,
+            limits: Limits::for_open_files(getrlimit(Resource::Nofile).current),
             connections: Vec::new(),
             next_attempt: None,
+            next_admission: None,
         })
     }
 
@@ -160,7 +158,8 @@ impl Gateway {
             VmProcess::Present(watch) => Some(watch),
             VmProcess::Unknown(_) | VmProcess::Gone(_) => None,
         };
-        let can_accept = self.has_room() && self.time_to_next_attempt().is_none();
+        let can_accept =
+            self.place_for_newcomer().is_some() && self.time_to_next_attempt().is_none();
         let listener = watch.filter(|_| can_accept).map(|_| &self.listener);
         let listener = listener.map(|listener| PollFd::new(listener, PollFlags::IN));
         let watch = watch.map(|watch| PollFd::new(watch, PollFlags::IN));
@@ -176,7 +175,8 @@ impl Gateway {
             VmProcess::Present(_) => self.next_attempt,
             VmProcess::Unknown(time) | VmProcess::Gone(time) => Some(time),
         };
-        let next = deadlines.chain(next).chain(self.next_room()).min()?;
+        let next = next.into_iter().chain(self.next_admission);
+        let next = deadlines.chain(next).min()?;
         Some(next.saturating_duration_since(Instant::now()))
     }
 
@@ -194,19 +194,46 @@ impl Gateway {
             self.accept();
         }
         let now = Instant::now();
+        let mut readiness = self.readiness().into_iter();
         self.connections.retain_mut(|connection| {
-            let is_late = connection
-                .deadline()
-                .is_some_and(|deadline| deadline <= now);
-            !is_late && connection.advance(&self.socket) == Liveness::Open
+            let is_ready = readiness.next().unwrap_or(true);
+            let deadline = connection.deadline();
+            let is_late = deadline.is_some_and(|deadline| deadline <= now);
+            !is_late && (!is_ready || is_open(connection))
         });
         self.look_for_vm(VmSocket::connect);
+        self.let_clients_in();
         match self.vm {
             VmProcess::Gone(deadline) if self.connections.is_empty() || deadline <= now => {
                 VmPresence::Gone
             }
             _ => VmPresence::Present,
         }
+    }
+
+    /// Returns for each connection whether one of its sockets is ready. An attempt to read from
+    /// every socket instead would need several system calls for each idle client, whenever any
+    /// client sends data.
+    fn readiness(&self) -> Vec<bool> {
+        let count = |connection: &Connection| connection.files().count();
+        let counts: Vec<_> = self.connections.iter().map(count).collect();
+        let mut files: Vec<_> = self
+            .connections
+            .iter()
+            .flat_map(Connection::files)
+            .collect();
+        let now = Timespec::default();
+        if poll(&mut files, Some(&now)).is_err() {
+            // An attempt to transfer data is always harmless.
+            return vec![true; counts.len()];
+        }
+        let mut files = files.iter();
+        let mut is_ready = |count| {
+            let files = files.by_ref().take(count);
+            // All files must be taken, so this is not `any`.
+            files.filter(|file| !file.revents().is_empty()).count() > 0
+        };
+        counts.into_iter().map(&mut is_ready).collect()
     }
 
     /// Updates the state of the VM process. `connect` connects to its socket.
@@ -223,49 +250,80 @@ impl Gateway {
         }
         self.vm = match connect(&self.socket) {
             Ok(watch) => VmProcess::Present(watch),
-            Err(error) if is_shortage(&error) => {
+            Err(error) if is_shortage(&error) || is_temporary(&error) => {
                 log::warn!("cannot check whether the VM still runs: {error}");
                 VmProcess::Unknown(now.checked_add(RETRY_PAUSE).unwrap_or(now))
             }
             Err(_) => {
-                // There is no last data for clients with an incomplete handshake.
-                self.connections
-                    .retain(|connection| !connection.is_unverified());
+                // There is no last data for clients that were never connected to the VM.
+                self.connections.retain(Connection::has_place);
                 VmProcess::Gone(now.checked_add(self.farewell_timeout).unwrap_or(now))
             }
         };
     }
 
-    /// Returns whether another client can be accepted.
-    fn has_room(&self) -> bool {
-        self.connections.len() < MAX_CONNECTIONS || self.oldest_replaceable().is_some()
+    /// Returns the place for a new client, if another one can be accepted.
+    fn place_for_newcomer(&self) -> Option<Place> {
+        self.limits.place_for_newcomer(&self.connections)
     }
 
-    /// Returns the time at which a new client can replace one that accepts no data, if there is no
-    /// room before.
-    fn next_room(&self) -> Option<Instant> {
-        if self.has_room() {
-            return None;
+    /// Connects waiting clients to the VM, those that have waited the longest first.
+    fn let_clients_in(&mut self) {
+        self.next_admission = None;
+        while let Some(index) = self.connections.iter().position(Connection::is_waiting) {
+            if matches!(self.vm, VmProcess::Present(_)) && self.let_in(index) == Admission::Decided
+            {
+                continue;
+            }
+            // No event reports that the VM process can accept a connection again, or that a client
+            // has had its place for long enough to lose it.
+            self.next_admission = Instant::now().checked_add(RETRY_PAUSE);
+            return;
         }
-        let stalled = self
-            .connections
-            .iter()
-            .filter_map(Connection::stalled_since);
-        stalled.min()?.checked_add(self.stall_timeout)
     }
 
-    /// Returns the index of the oldest connection that a new client can replace: its handshake is
-    /// incomplete, or the client has all data of the VM. If there is none, returns that of the
-    /// oldest client that has accepted no data for some time.
-    fn oldest_replaceable(&self) -> Option<usize> {
-        let has_deadline = |connection: &Connection| connection.deadline().is_some();
-        let has_stalled = |connection: &Connection| {
-            let since = connection.stalled_since();
-            since.is_some_and(|since| since.elapsed() >= self.stall_timeout)
+    /// Connects the waiting client with this index to the VM, if there is a place for it.
+    fn let_in(&mut self, index: usize) -> Admission {
+        let Some(place) = self.limits.place_for_verified(&self.connections) else {
+            return Admission::Postponed;
         };
-        let mut connections = self.connections.iter();
-        let oldest = connections.position(has_deadline);
-        oldest.or_else(|| self.connections.iter().position(has_stalled))
+        let vm = match self.socket.connect() {
+            Ok(vm) => vm,
+            Err(error) if is_temporary(&error) => return Admission::Postponed,
+            Err(error) => {
+                let client = self.connections.remove(index);
+                let address = client.address();
+                log::warn!("cannot connect the client at {address} to the VM: {error}");
+                return Admission::Decided;
+            }
+        };
+        if let Some(client) = self.connections.get_mut(index) {
+            client.let_in(vm);
+            // Its request has usually arrived.
+            if !is_open(client) {
+                self.connections.remove(index);
+                return Admission::Decided;
+            }
+        }
+        // The new client has a place now, and its connection is not the one to close.
+        self.vacate(place);
+        Admission::Decided
+    }
+
+    /// Closes the connection that has to leave its place.
+    fn vacate(&mut self, place: Place) {
+        match place {
+            Place::Free => {}
+            Place::OfUnused(index) => drop(self.connections.remove(index)),
+            Place::OfLasting(index) => {
+                let client = self.connections.remove(index);
+                let (address, lasting) = (client.address(), self.limits.lasting);
+                log::warn!(
+                    "the client at {address} was disconnected for a new one: more than {lasting} \
+                     clients stay connected"
+                );
+            }
+        }
     }
 
     /// Accepts new clients while there is room.
@@ -275,12 +333,16 @@ impl Gateway {
         }
         let has_failed = self.next_attempt.take().is_some();
         // The number is limited, so that new clients cannot starve the connected ones.
-        for _ in 0..MAX_CONNECTIONS {
-            if !self.has_room() {
+        for _ in 0..self.limits.newcomers {
+            let Some(place) = self.place_for_newcomer() else {
                 return;
-            }
+            };
             match self.listener.accept() {
-                Ok((stream, address)) => self.add(stream, address),
+                Ok((stream, address)) => {
+                    // Clients that never complete a handshake must not block others.
+                    self.vacate(place);
+                    self.add(stream, address);
+                }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return,
                 Err(error) if is_of_client(&error) => {}
                 Err(error) => {
@@ -299,12 +361,6 @@ impl Gateway {
 
     /// Adds a new client.
     fn add(&mut self, stream: TcpStream, address: SocketAddr) {
-        if self.connections.len() >= MAX_CONNECTIONS
-            && let Some(position) = self.oldest_replaceable()
-        {
-            // Clients that never complete a handshake must not block others.
-            self.connections.remove(position);
-        }
         let tls = match ServerConnection::new(Arc::clone(&self.config)) {
             Ok(tls) => tls,
             Err(error) => {
@@ -322,6 +378,29 @@ impl Gateway {
     }
 }
 
+/// The result of an attempt to connect a waiting client to the VM.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Admission {
+    /// The client is connected, or has left.
+    Decided,
+    /// The client has to wait for a place, or for the VM process to accept connections.
+    Postponed,
+}
+
+/// Forwards the available data of a connection. Returns whether it is still needed.
+fn is_open(connection: &mut Connection) -> bool {
+    match connection.advance() {
+        Ok(liveness) => liveness == Liveness::Open,
+        Err(error) => {
+            if connection.is_unverified() {
+                let address = connection.address();
+                log::warn!("the client at {address} was refused: {error}");
+            }
+            false
+        }
+    }
+}
+
 impl VmSocket {
     /// Determines the user of the process at a path.
     fn at(path: &Path) -> io::Result<Self> {
@@ -331,11 +410,11 @@ impl VmSocket {
         })
     }
 
-    /// Connects to the process, and makes the connection non-blocking.
-    pub(crate) fn connect(&self) -> io::Result<UnixStream> {
-        let stream = UnixStream::connect(&self.path)?;
+    /// Connects to the process without blocking. If the process does not accept connections at the
+    /// moment, the kind of the error is [`ErrorKind::WouldBlock`]. The connection is non-blocking.
+    fn connect(&self) -> io::Result<UnixStream> {
+        let stream = UnixStream::from(connect_now(&self.path)?);
         self.owner.check(&stream)?;
-        stream.set_nonblocking(true)?;
         Ok(stream)
     }
 }
