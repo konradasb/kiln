@@ -81,7 +81,9 @@ kiln-image-formats = { workspace = true, features = ["writer"] }
 kiln-lab-files.workspace = true
 kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-memory-protocol = { workspace = true, features = ["server"] }
+kiln-overlay.workspace = true
 kiln-test-files.workspace = true
+proptest.workspace = true
 rustix = { workspace = true, features = ["net", "pty"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

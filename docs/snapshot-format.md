@@ -101,8 +101,12 @@ much the file holds:
 
 An incremental snapshot can hold a disk in full. As in every overlay, the header records the number
 of the layer below, so mismatched files are refused. A disk that has only grown since the parent has
-`changes` without sectors, because the header records the new size. Neither the disk data nor the
-memory has a checksum.
+`changes` without sectors, because the header records the new size.
+
+**Neither the disk data nor the memory has a checksum,** because a restore does not read them
+completely. A restore refuses a file that is missing, too short or of another type, and names it. It
+does not detect changed bytes in the data, or the `memory` of another snapshot of the same size. If
+you copy snapshots, compare the copies with checksums of your own.
 
 ## `working-set`
 

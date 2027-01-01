@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod damage;
+mod histories;
+mod test_disk;
+
 /// The number of pages of the guest.
 const PAGES: usize = 5;
 
@@ -33,6 +37,17 @@ impl Snapshots {
         number: u8,
         parent: Option<u8>,
         pages: [Option<u8>; COUNT],
+    ) -> PathBuf {
+        self.save_with_disks(number, parent, pages, Vec::new())
+    }
+
+    /// Creates a snapshot like [`Self::save`], whose description contains these disks.
+    fn save_with_disks<const COUNT: usize>(
+        &self,
+        number: u8,
+        parent: Option<u8>,
+        pages: [Option<u8>; COUNT],
+        disks: Vec<SavedDisk>,
     ) -> PathBuf {
         let path = self.path(&number.to_string());
         fs::create_dir(&path).unwrap();
@@ -64,7 +79,7 @@ impl Snapshots {
             memory_bytes,
             page_bytes: PAGE_SIZE,
             changed_pages_crc32: parent.map(|_| Checksum::of(&changed)),
-            disks: Vec::new(),
+            disks,
         };
         let mut state = File::create(path.join(STATE_FILE)).unwrap();
         write_state(&mut state, &description, &json!({ "number": number })).unwrap();
