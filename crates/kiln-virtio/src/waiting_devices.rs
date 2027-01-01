@@ -9,10 +9,11 @@ use std::error::Error;
 use std::io::{self, ErrorKind};
 use std::iter;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
-use kiln_event::Event;
 use rustix::io::Errno;
+
+use crate::synchronization::{AtomicBool, Event};
 
 /// Tells the owner of several transports that a device waits for a resource of the host.
 #[derive(Debug)]
@@ -50,6 +51,7 @@ impl WaitingDevices {
 
     /// Records a waiting device.
     pub(crate) fn add(&self) {
+        // The owner looks at the record after the wakeup.
         self.is_any.store(true, Ordering::Release);
         self.wakeup.signal();
     }
@@ -75,6 +77,7 @@ pub(crate) fn is_shortage(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use kiln_hypervisor::HypervisorError;
     use kiln_interrupts::InterruptError;

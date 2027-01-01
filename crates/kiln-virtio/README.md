@@ -236,6 +236,8 @@ RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test '*_model'
     with at most three preemptions.
 - The models in `tests/common_end_model.rs` stop a session with up to three tasks, and cancel the
   stop at any time. The cancellation finds either all tasks or none, and no task waits forever.
+- The model in `tests/waiting_devices_model.rs` starts two devices on a host that lacks a resource for
+  the first attempts. No waiting device is forgotten.
 
 ## Decisions
 
