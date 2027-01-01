@@ -7,10 +7,11 @@
 
 use std::io;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, PoisonError};
 
-use kiln_event::Event;
 use kiln_overlay::{SECTOR_SIZE, UncopiedSectors};
+
+use crate::synchronization::{Event, Mutex, MutexGuard};
 
 /// The maximum number of sectors in one step of a copy, equal to 1 MiB. A held write waits for the
 /// current step to end. The value is smaller in tests, so that a copy of their small disks has

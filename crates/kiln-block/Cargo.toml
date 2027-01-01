@@ -52,6 +52,7 @@ vmm-sys-util.workspace = true
 rustix = { workspace = true, features = ["mount"] }
 
 [target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
 loom.workspace = true
 
 [lints]

@@ -380,8 +380,12 @@ failure succeeds, and no queue waits forever, also if the queue with the sync vi
 after a stop, and with a new driver. The models also show that they find a missing wakeup, a weaker
 memory ordering, and answers that the driver receives too late.
 
+`tests/copy_guard_model.rs` does the same for the copy of a disk for a snapshot while up to three
+queues write to it. No write changes a sector before its copy, and each held write continues after
+the copy.
+
 ```bash
-RUSTFLAGS="--cfg loom" cargo test -p kiln-block --test joint_flushes_model
+RUSTFLAGS="--cfg loom" cargo test -p kiln-block --test '*_model'
 ```
 
 **Decisions.** [0014](../../docs/decisions/0014-raw-disks.md) raw disks,

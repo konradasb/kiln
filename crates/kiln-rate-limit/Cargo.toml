@@ -14,5 +14,9 @@ kiln-units.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 
+[target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
+loom.workspace = true
+
 [lints]
 workspace = true

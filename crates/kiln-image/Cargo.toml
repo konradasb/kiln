@@ -19,5 +19,9 @@ thiserror.workspace = true
 kiln-file-sync.workspace = true
 kiln-test-files.workspace = true
 
+[target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
+loom.workspace = true
+
 [lints]
 workspace = true

@@ -26,5 +26,9 @@ kiln-test-files.workspace = true
 proptest.workspace = true
 rustix = { workspace = true, features = ["event", "process"] }
 
+[target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
+loom.workspace = true
+
 [lints]
 workspace = true

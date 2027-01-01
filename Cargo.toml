@@ -69,6 +69,7 @@ kiln-memory-hotplug = { path = "crates/kiln-memory-hotplug" }
 kiln-metadata = { path = "crates/kiln-metadata" }
 kiln-metrics = { path = "crates/kiln-metrics" }
 kiln-migration = { path = "crates/kiln-migration" }
+kiln-model-checking = { path = "crates/kiln-model-checking" }
 kiln-net = { path = "crates/kiln-net" }
 kiln-memory-protocol = { path = "crates/kiln-memory-protocol" }
 kiln-message-socket = { path = "crates/kiln-message-socket" }

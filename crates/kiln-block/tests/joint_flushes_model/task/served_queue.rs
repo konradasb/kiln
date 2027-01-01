@@ -16,7 +16,7 @@ use loom::sync::atomic::{AtomicBool, Ordering};
 use crate::disk::Disk;
 use crate::joint_flushes::{JointFlushes, SharedFlushes};
 use crate::request::{Answer, Request, Status};
-use crate::synchronization::{Event, Mistake, makes};
+use crate::synchronization::Event;
 
 /// A queue as its driver sees it.
 #[derive(Debug)]
@@ -35,7 +35,7 @@ impl DriverQueue {
     pub(crate) fn new() -> Self {
         Self {
             available: Mutex::new(VecDeque::new()),
-            event: Arc::new(Event::new()),
+            event: Arc::new(Event::new().unwrap()),
             is_stopping: AtomicBool::new(false),
         }
     }
@@ -47,13 +47,13 @@ impl DriverQueue {
             knows_of_failure: disk.has_reported.load(Ordering::Acquire),
         });
         drop(available);
-        self.event.ring();
+        self.event.signal_always();
     }
 
     /// Requests the task to end as soon as it has no request in flight.
     pub(crate) fn begin_stop(&self) {
         self.is_stopping.store(true, Ordering::Release);
-        self.event.ring();
+        self.event.signal_always();
     }
 
     /// Allows a new session.
@@ -124,6 +124,15 @@ impl Overlaid {
     }
 }
 
+/// When the driver receives the answers to requests that fail together.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FailedAnswers {
+    /// Before the other queues learn of the failure.
+    First,
+    /// Afterwards, which is a mistake.
+    Last,
+}
+
 /// How the driver makes its data durable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Durability {
@@ -141,6 +150,8 @@ pub(crate) struct ServedQueue {
     disk: Arc<Disk>,
     /// How the driver makes its data durable.
     durability: Durability,
+    /// When the driver receives the answers to requests that fail together.
+    failed_answers: FailedAnswers,
     /// The requests to the host.
     pub(super) ring: Ring,
     /// The overlay.
@@ -163,6 +174,7 @@ impl ServedQueue {
         shared: &Arc<SharedFlushes>,
         disk: &Arc<Disk>,
         durability: Durability,
+        failed_answers: FailedAnswers,
     ) -> Self {
         let wakeups: Vec<_> = queues
             .iter()
@@ -172,6 +184,7 @@ impl ServedQueue {
             driver: Arc::clone(&queues[index]),
             disk: Arc::clone(disk),
             durability,
+            failed_answers,
             ring: Ring {
                 disk: Arc::clone(disk),
                 in_flight: Vec::new(),
@@ -302,7 +315,7 @@ impl ServedQueue {
     )]
     pub(super) fn publish(&mut self, _may_hold: bool, _now: Instant) -> Result<(), QueueError> {
         // With the mistake, the driver receives them at the end of the turn.
-        if !makes(Mistake::LateAnswers) {
+        if self.failed_answers == FailedAnswers::First {
             self.show_answers();
         }
         Ok(())

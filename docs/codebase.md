@@ -327,8 +327,8 @@ Single host facilities and basic types. These crates know nothing about VMs.
 
 ### Tools and tests
 
-`kiln-bench`, `kiln-lab-files`, `kiln-test-files`, `kiln-test-guest`, `kiln-fuzz` and `xtask` are
-not shipped.
+`kiln-bench`, `kiln-lab-files`, `kiln-model-checking`, `kiln-test-files`, `kiln-test-guest`,
+`kiln-fuzz` and `xtask` are not shipped.
 
 - **Unit tests** are next to the code. The tests that boot guests are in
   `kiln-vmm/tests/linux_guests` for the machine, and in `kiln/tests` for the program. Both have one
@@ -337,6 +337,10 @@ not shipped.
   ([decision 0025](decisions/0025-fuzzing.md)).
 - **Proofs** with Kani are in the modules `proofs`, which are not compiled otherwise ([decision
   0223](decisions/0223-proofs-with-kani.md)).
+- **Concurrency models** with loom are in `tests/*_model` of the crates whose threads share state.
+  They run the production code with the primitives of
+  [`kiln-model-checking`](../crates/kiln-model-checking/README.md), and check that they find
+  deliberate mistakes.
 
 ### Unsafe code
 

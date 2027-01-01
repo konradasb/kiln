@@ -33,6 +33,7 @@ proptest.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
 loom.workspace = true
 
 [lints]

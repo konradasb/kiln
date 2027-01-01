@@ -21,23 +21,25 @@ mod durable_requests;
 #[expect(dead_code, reason = "the models have only one event for each task")]
 mod joint_flushes;
 mod request;
-mod synchronization;
 mod system_calls;
 mod task;
 
 use std::io::ErrorKind;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use loom::model::Builder;
+use kiln_model_checking::{Exploration, Mistake};
 use loom::thread;
 
 use crate::disk::Disk;
 use crate::joint_flushes::SharedFlushes;
 use crate::request::Status;
-use crate::synchronization::{Mistake, make};
-use crate::task::served_queue::{DriverQueue, Durability, ServedQueue};
+use crate::task::served_queue::{DriverQueue, Durability, FailedAnswers, ServedQueue};
+
+/// The primitives of loom, in place of `src/synchronization.rs`.
+mod synchronization {
+    pub(crate) use kiln_model_checking::{AtomicU64, Event};
+    pub(crate) use loom::sync::{Mutex, MutexGuard};
+}
 
 /// The device and its driver.
 #[derive(Clone)]
@@ -50,25 +52,20 @@ struct Model {
     queues: Vec<Arc<DriverQueue>>,
     /// How the driver makes its data durable.
     durability: Durability,
-    /// The mistake in all threads.
-    mistake: Option<Mistake>,
+    /// When the driver receives the answers to requests that fail together.
+    failed_answers: FailedAnswers,
 }
 
 impl Model {
-    /// Returns a device with `count` empty queues, whose next syncs have these errors.
-    fn new(
-        count: usize,
-        errors: &[ErrorKind],
-        durability: Durability,
-        mistake: Option<Mistake>,
-    ) -> Self {
-        make(mistake);
+    /// Returns a device with `count` empty queues, whose next syncs have these errors. The driver
+    /// uses flushes.
+    fn new(count: usize, errors: &[ErrorKind]) -> Self {
         Self {
             disk: Arc::new(Disk::new(errors)),
             shared: Arc::new(SharedFlushes::for_queues(count)),
             queues: (0..count).map(|_| Arc::new(DriverQueue::new())).collect(),
-            durability,
-            mistake,
+            durability: Durability::Flushes,
+            failed_answers: FailedAnswers::First,
         }
     }
 
@@ -85,6 +82,7 @@ impl Model {
             &self.shared,
             &self.disk,
             self.durability,
+            self.failed_answers,
         )
     }
 
@@ -94,9 +92,8 @@ impl Model {
         queue: usize,
         serve: impl FnOnce(&mut ServedQueue) + 'static,
     ) -> thread::JoinHandle<ServedQueue> {
-        let (mut task, mistake) = (self.task(queue), self.mistake);
+        let mut task = self.task(queue);
         thread::spawn(move || {
-            make(mistake);
             serve(&mut task);
             task
         })
@@ -105,8 +102,12 @@ impl Model {
 
 /// Two or more queues with a request each. The driver submits the last one at any time, and the
 /// others before the tasks start. Returns whether a success was wrong.
-fn has_wrong_success(count: usize, durability: Durability, mistake: Option<Mistake>) -> bool {
-    let model = Model::new(count, &[ErrorKind::Other], durability, mistake);
+fn has_wrong_success(count: usize, durability: Durability, failed_answers: FailedAnswers) -> bool {
+    let model = Model {
+        durability,
+        failed_answers,
+        ..Model::new(count, &[ErrorKind::Other])
+    };
     (1..count).for_each(|queue| model.submit(queue - 1));
     let serve = |task: &mut ServedQueue| task.serve_requests(1);
     let tasks: Vec<_> = (0..count).map(|queue| model.start(queue, serve)).collect();
@@ -125,12 +126,8 @@ fn has_wrong_success(count: usize, durability: Durability, mistake: Option<Mista
 
 /// Like [`has_wrong_success`], but the first queue begins a sync and then stops for a violation of
 /// the protocol. The next syncs have these errors.
-fn has_wrong_success_after_violation(
-    count: usize,
-    errors: &[ErrorKind],
-    mistake: Option<Mistake>,
-) -> bool {
-    let model = Model::new(count, errors, Durability::Flushes, mistake);
+fn has_wrong_success_after_violation(count: usize, errors: &[ErrorKind]) -> bool {
+    let model = Model::new(count, errors);
     (1..count).for_each(|queue| model.submit(queue - 1));
     let broken = model.start(0, ServedQueue::serve_until_violation);
     let serve = |task: &mut ServedQueue| task.serve_requests(1);
@@ -144,7 +141,7 @@ fn has_wrong_success_after_violation(
 /// Two queues whose device stops at any time, and then continues, with the failures of the first
 /// session unless `forgets` is true. Returns whether a success was wrong.
 fn has_wrong_success_after_stop(forgets: bool) -> bool {
-    let model = Model::new(2, &[ErrorKind::Other], Durability::Flushes, None);
+    let model = Model::new(2, &[ErrorKind::Other]);
     let results = stop_during_requests(&model);
     model.queues.iter().for_each(|queue| queue.end_stop());
     if forgets {
@@ -176,64 +173,39 @@ fn stop_during_requests(model: &Model) -> Vec<Vec<Status>> {
         .collect()
 }
 
-/// Returns whether `model` returns `true` in any execution with up to `preemptions` preemptions.
-fn can_happen(preemptions: usize, model: impl Fn() -> bool + Send + Sync + 'static) -> bool {
-    let has_happened = Arc::new(AtomicBool::new(false));
-    let result = Arc::clone(&has_happened);
-    let mut builder = Builder::new();
-    builder.preemption_bound = Some(preemptions);
-    builder.check(move || {
-        if model() {
-            result.store(true, Ordering::Relaxed);
-        }
-    });
-    has_happened.load(Ordering::Relaxed)
-}
-
-/// Returns whether all tasks of `model` can sleep at the same time.
-fn can_sleep_forever(model: impl Fn() + Send + Sync + 'static) -> bool {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        can_happen(3, move || {
-            model();
-            false
-        })
-    }));
-    let Err(panic) = result else {
-        return false;
-    };
-    let message = panic.downcast_ref::<String>();
-    assert!(message.is_some_and(|message| message.contains("deadlock")));
-    true
+/// All executions of a model of two queues with at most three preemptions.
+fn two_queues() -> Exploration {
+    Exploration::with_preemptions(3)
 }
 
 #[test]
 fn no_request_from_before_a_failure_succeeds() {
     for durability in [Durability::Flushes, Durability::Writes] {
-        let check = |mistake| can_happen(3, move || has_wrong_success(2, durability, mistake));
-        assert!(!check(None), "{durability:?}");
-        for mistake in [Mistake::RelaxedFailures, Mistake::LateAnswers] {
-            assert!(check(Some(mistake)), "{durability:?} with {mistake:?}");
-        }
+        let run = |answers| move || has_wrong_success(2, durability, answers);
+        assert!(!two_queues().can_happen(run(FailedAnswers::First)));
+        assert!(two_queues().can_happen(run(FailedAnswers::Last)));
+        let relaxed = two_queues().with(Mistake::RelaxedOrderings);
+        assert!(relaxed.can_happen(run(FailedAnswers::First)));
     }
 }
 
-/// Three tasks have too many executions for three preemptions.
+/// Three queues have too many executions for three preemptions.
 #[test]
 fn a_failure_reaches_three_queues() {
-    assert!(!can_happen(2, || {
-        has_wrong_success(3, Durability::Flushes, None)
-    }));
+    let three_queues = Exploration::with_preemptions(2);
+    assert!(
+        !three_queues
+            .can_happen(|| { has_wrong_success(3, Durability::Flushes, FailedAnswers::First) })
+    );
     let errors = &[ErrorKind::Interrupted, ErrorKind::Other];
-    assert!(!can_happen(2, || {
-        has_wrong_success_after_violation(3, errors, None)
-    }));
+    assert!(!three_queues.can_happen(|| has_wrong_success_after_violation(3, errors)));
 }
 
 #[test]
 fn the_end_of_a_sync_wakes_the_waiting_queues() {
-    let run = |mistake| move || _ = has_wrong_success(2, Durability::Flushes, mistake);
-    assert!(!can_sleep_forever(run(None)));
-    assert!(can_sleep_forever(run(Some(Mistake::NoWakeup))));
+    let run = || _ = has_wrong_success(2, Durability::Flushes, FailedAnswers::First);
+    assert!(!two_queues().can_deadlock(run));
+    assert!(two_queues().with(Mistake::NoWakeups).can_deadlock(run));
 }
 
 #[test]
@@ -244,26 +216,23 @@ fn another_queue_repeats_the_sync_of_a_broken_queue() {
         &[ErrorKind::Interrupted, ErrorKind::Other],
     ];
     for errors in all_errors {
-        assert!(!can_happen(3, || has_wrong_success_after_violation(
-            2, errors, None
-        )));
-        let sleeps = can_sleep_forever(|| {
-            has_wrong_success_after_violation(2, errors, Some(Mistake::NoWakeup));
-        });
-        assert!(sleeps, "{errors:?}");
+        let run = || has_wrong_success_after_violation(2, errors);
+        assert!(!two_queues().can_happen(run));
+        let without_wakeups = two_queues().with(Mistake::NoWakeups);
+        assert!(without_wakeups.can_deadlock(move || _ = run()));
     }
 }
 
 #[test]
 fn a_failure_affects_requests_that_stay_in_a_queue_during_a_stop() {
-    assert!(!can_happen(3, || has_wrong_success_after_stop(false)));
-    assert!(can_happen(3, || has_wrong_success_after_stop(true)));
+    assert!(!two_queues().can_happen(|| has_wrong_success_after_stop(false)));
+    assert!(two_queues().can_happen(|| has_wrong_success_after_stop(true)));
 }
 
 #[test]
 fn a_failure_does_not_affect_the_next_driver() {
-    assert!(!can_happen(3, || {
-        let model = Model::new(2, &[ErrorKind::Other], Durability::Flushes, None);
+    assert!(!two_queues().can_happen(|| {
+        let model = Model::new(2, &[ErrorKind::Other]);
         let results = stop_during_requests(&model);
         for queue in &model.queues {
             queue.clear();
