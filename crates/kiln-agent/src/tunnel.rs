@@ -10,7 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::panic::resume_unwind;
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, ScopedJoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_agent_protocol::{Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError, Reason};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -21,12 +21,14 @@ use crate::service::ServiceError;
 
 /// The time limit for a connection to a server. A server that does not accept connections would
 /// otherwise block the thread for about two minutes.
-///
-/// If many clients connect at once, the queue of the server can be full. Linux then drops the
-/// request and repeats it at growing intervals: depending on the version, a late attempt follows
-/// 31 s or 35 s after the first one. The host usually gives up earlier, after the time that its
-/// user has chosen.
+/// The host usually gives up earlier, after the time that its user has chosen.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
+
+/// The time limit for one attempt to connect. If many clients connect at once, the queue of the
+/// server can be full, and Linux then drops the request. It repeats the requests of all clients at
+/// the same times and at growing intervals, so only a few clients succeed each time. New attempts
+/// are more frequent.
+const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The time for the server to accept more data after the host has closed its connection.
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -105,12 +107,24 @@ pub(crate) fn run(port: u16, connection: &File) -> Result<Ending, ServiceError> 
     })
 }
 
+/// Connects to an address, with further attempts while the server does not respond.
+fn connect_repeatedly(address: &SocketAddr) -> io::Result<TcpStream> {
+    let started = Instant::now();
+    loop {
+        match TcpStream::connect_timeout(address, ATTEMPT_TIMEOUT) {
+            Err(error)
+                if error.kind() == ErrorKind::TimedOut && started.elapsed() < CONNECT_TIMEOUT => {}
+            result => return result,
+        }
+    }
+}
+
 impl Server {
     /// Connects to a port.
     fn connect(port: u16) -> Result<Self, ServiceError> {
         let connect = |address| {
             let address = SocketAddr::new(address, port);
-            let stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
+            let stream = connect_repeatedly(&address)?;
             // Without a server, the kernel can choose the same port for this end. The stream is
             // then connected to itself.
             if stream.local_addr()? == address {

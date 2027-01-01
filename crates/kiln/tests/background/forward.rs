@@ -108,8 +108,8 @@ fn a_server_receives_and_sends_all_data() {
     assert_eq!(size, format!("{LARGE}\n").as_bytes());
     let output = exchange(&forwarding.connect(1), &input);
     assert!(output == input, "{} bytes came back", output.len());
-    // More clients at the same time than fit into the queue of the server. The guest must repeat the
-    // connections that it has dropped.
+    // More clients at the same time than fit into the queue of the server. The guest drops many of
+    // their connections, so the agent must try again.
     thread::scope(|scope| {
         for number in 0..120 {
             let stream = forwarding.connect(1);
