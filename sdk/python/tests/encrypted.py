@@ -11,24 +11,33 @@ from fakes import FakeTest
 
 import kiln
 
-CREATE_CERTIFICATES = """
+# The certificates have the extensions of those in the guide to remote access.
+CREATE_CERTIFICATES = r"""set -e
+create_key() {
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+        -pkeyopt ec_param_enc:named_curve -nodes -subj "/CN=$1" -keyout $1.key -out $1.csr
+}
 authority() {
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-        -subj "/CN=$1" -keyout $1.key -out $1.pem
+    create_key $1
+    printf '%s\n' basicConstraints=critical,CA:TRUE keyUsage=critical,keyCertSign \
+        subjectKeyIdentifier=hash >$1.ext
+    openssl x509 -req -sha256 -in $1.csr -signkey $1.key -days 2 -extfile $1.ext -out $1.pem
 }
 sign() {
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-        -subj "/CN=$1" -keyout $1.key -out $1.csr
-    openssl x509 -req -in $1.csr -CA $2.pem -CAkey $2.key -set_serial $3 -days 2 \
-        -extfile extensions -out $1.pem
+    name=$1 authority=$2 serial=$3
+    shift 3
+    create_key $name
+    printf '%s\n' basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignature \
+        authorityKeyIdentifier=keyid "$@" >$name.ext
+    openssl x509 -req -sha256 -in $name.csr -CA $authority.pem -CAkey $authority.key \
+        -set_serial $serial -days 2 -extfile $name.ext -out $name.pem
+    openssl verify -x509_strict -CAfile $authority.pem $name.pem
 }
-set -e
-echo "subjectAltName=IP:127.0.0.1" >extensions
 authority ours
 authority other
-sign host ours 1
-sign client ours 2
-sign stranger other 3
+sign host ours 1 extendedKeyUsage=serverAuth subjectAltName=IP:127.0.0.1
+sign client ours 2 extendedKeyUsage=clientAuth
+sign stranger other 3 extendedKeyUsage=clientAuth
 """
 
 

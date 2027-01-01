@@ -43,16 +43,31 @@ GREET = "busybox nc -lk -p 7000 -e busybox echo HELLO & "
 
 ECHO = "while read line; do echo got $line; done"
 
+# The certificates have the extensions of those in the guide to remote access.
 CREATE_CERTIFICATES = r"""set -e
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-    -subj "/CN=authority" -keyout authority.key -out authority.pem
-echo "subjectAltName=IP:127.0.0.1" >extensions
-for name in host client; do
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-        -subj "/CN=$name" -keyout $name.key -out $name.csr
-    openssl x509 -req -in $name.csr -CA authority.pem -CAkey authority.key -CAcreateserial \
-        -days 2 -extfile extensions -out $name.pem
-done
+create_key() {
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+        -pkeyopt ec_param_enc:named_curve -nodes -subj "/CN=$1" -keyout $1.key -out $1.csr
+}
+authority() {
+    create_key $1
+    printf '%s\n' basicConstraints=critical,CA:TRUE keyUsage=critical,keyCertSign \
+        subjectKeyIdentifier=hash >$1.ext
+    openssl x509 -req -sha256 -in $1.csr -signkey $1.key -days 2 -extfile $1.ext -out $1.pem
+}
+sign() {
+    name=$1 authority=$2 serial=$3
+    shift 3
+    create_key $name
+    printf '%s\n' basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignature \
+        authorityKeyIdentifier=keyid "$@" >$name.ext
+    openssl x509 -req -sha256 -in $name.csr -CA $authority.pem -CAkey $authority.key \
+        -set_serial $serial -days 2 -extfile $name.ext -out $name.pem
+    openssl verify -x509_strict -CAfile $authority.pem $name.pem
+}
+authority authority
+sign host authority 1 extendedKeyUsage=serverAuth subjectAltName=IP:127.0.0.1
+sign client authority 2 extendedKeyUsage=clientAuth
 """
 
 
