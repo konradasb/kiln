@@ -1,0 +1,318 @@
+kiln-devices PowerButtonState [deny_unknown_fields]
+  both_edges: u8
+  direction: u8
+  enabled: u8
+  is_detected: bool
+  is_pressed: bool
+  rising_edge: u8
+  sense: u8
+kiln-devices ProcessorControllerState [deny_unknown_fields]
+  count: usize
+  vcpus: Vec<VcpuFlags>
+kiln-devices SerialState [deny_unknown_fields]
+  divisor: [u8; 2]
+  fifo_enabled: bool
+  interrupt_enable: u8
+  line_control: u8
+  modem_control: u8
+  received: VecDeque<u8>
+  scratch: u8
+  sent_is_news: bool
+kiln-devices SlotControllerState [deny_unknown_fields]
+  ejected: SlotSet
+  inserted: SlotSet
+  leaving: SlotSet
+  requested: SlotSet
+kiln-devices SlotSet [transparent]
+  0: (u32)
+kiln-devices VcpuFlags [transparent]
+  0: (u8)
+kiln-file-server SavedFiles [deny_unknown_fields]
+  handles: Vec<SavedHandle>
+  next_handle: u64
+  next_node: u64
+  nodes: Vec<SavedNode>
+kiln-file-server SavedHandle [deny_unknown_fields]
+  flags: u32
+  id: u64
+  node: u64
+kiln-file-server SavedNode [deny_unknown_fields]
+  id: u64
+  kind: u32
+  lookups: u64
+  name: HexBytes
+  parent: u64
+kiln-hypervisor aarch64 InterruptControllerState [deny_unknown_fields]
+  distributor: Vec<RegisterValue>
+  translation_service: Vec<RegisterValue>
+  vcpus: Vec<VcpuInterruptState>
+kiln-hypervisor aarch64 Register [deny_unknown_fields]
+  id: RegisterId
+  value: HexBytes
+kiln-hypervisor aarch64 RegisterValue []
+  0: (u32, u64)
+kiln-hypervisor aarch64 RunState [rename_all = "kebab-case"]
+  PoweredOff: 
+  Running: 
+kiln-hypervisor aarch64 SystemError [deny_unknown_fields]
+  syndrome: Option<u64>
+kiln-hypervisor aarch64 VcpuClock [deny_unknown_fields]
+  physical_counter: Option<u64>
+  virtual_counter: u64
+kiln-hypervisor aarch64 VcpuInterruptState [deny_unknown_fields]
+  interface: Vec<RegisterValue>
+  redistributor: Vec<RegisterValue>
+kiln-hypervisor aarch64 VcpuState [deny_unknown_fields]
+  registers: Vec<Register>
+  run_state: RunState
+  system_error: Option<SystemError> = default
+kiln-hypervisor x86_64 CpuidLeaf [deny_unknown_fields]
+  eax: u32
+  ebx: u32
+  ecx: u32
+  edx: u32
+  function: u32
+  index: Option<u32>
+kiln-hypervisor x86_64 DebugRegisters [deny_unknown_fields]
+  addresses: [u64; 4]
+  dr6: u64
+  dr7: u64
+kiln-hypervisor x86_64 DescriptorTable [deny_unknown_fields]
+  base: u64
+  limit: u16
+kiln-hypervisor x86_64 Exception [deny_unknown_fields]
+  error_code: u32
+  has_error_code: u8
+  injected: u8
+  vector: u8
+kiln-hypervisor x86_64 GeneralRegisters [deny_unknown_fields]
+  r10: u64
+  r11: u64
+  r12: u64
+  r13: u64
+  r14: u64
+  r15: u64
+  r8: u64
+  r9: u64
+  rax: u64
+  rbp: u64
+  rbx: u64
+  rcx: u64
+  rdi: u64
+  rdx: u64
+  rflags: u64
+  rip: u64
+  rsi: u64
+  rsp: u64
+kiln-hypervisor x86_64 Interrupt [deny_unknown_fields]
+  injected: u8
+  shadow: u8
+  soft: u8
+  vector: u8
+kiln-hypervisor x86_64 ModelRegister [deny_unknown_fields]
+  index: u32
+  value: u64
+kiln-hypervisor x86_64 NestedGuest [transparent]
+  0: (HexBytes)
+kiln-hypervisor x86_64 NonMaskableInterrupt [deny_unknown_fields]
+  injected: u8
+  masked: u8
+  pending: u8
+kiln-hypervisor x86_64 PendingEvents [deny_unknown_fields]
+  exception: Exception
+  interrupt: Interrupt
+  non_maskable: NonMaskableInterrupt
+  system_management: SystemManagement
+kiln-hypervisor x86_64 RunState [rename_all = "kebab-case"]
+  Halted: 
+  NeverStarted: 
+  Reset: 
+  Running: 
+  Starting: 
+kiln-hypervisor x86_64 Segment [deny_unknown_fields]
+  attributes: u16
+  base: u64
+  limit: u32
+  selector: u16
+kiln-hypervisor x86_64 SystemManagement [deny_unknown_fields]
+  active: u8
+  inside_non_maskable: u8
+  latched_reset: u8
+  pending: u8
+kiln-hypervisor x86_64 SystemRegisters [deny_unknown_fields]
+  apic_base: u64
+  cr0: u64
+  cr2: u64
+  cr3: u64
+  cr4: u64
+  cr8: u64
+  cs: Segment
+  ds: Segment
+  efer: u64
+  es: Segment
+  fs: Segment
+  gdt: DescriptorTable
+  gs: Segment
+  idt: DescriptorTable
+  ldt: Segment
+  ss: Segment
+  tr: Segment
+kiln-hypervisor x86_64 VcpuClock [deny_unknown_fields]
+  time_stamp_counter: u64
+  timer_deadline: u64
+kiln-hypervisor x86_64 VcpuState [deny_unknown_fields]
+  debug: DebugRegisters
+  events: PendingEvents
+  extended: HexBytes
+  extended_control: u64
+  general: GeneralRegisters
+  local_apic: HexBytes
+  model: Vec<ModelRegister>
+  nested_guest: Option<NestedGuest>
+  run_state: RunState
+  system: SystemRegisters
+kiln-interrupts IoApicState [deny_unknown_fields]
+  id: u8
+  lines: Vec<LineState>
+  selected: u8
+kiln-interrupts LineState [deny_unknown_fields]
+  is_pending: bool
+  redirection: Redirection
+kiln-interrupts Redirection [deny_unknown_fields]
+  lower: u32
+  upper: u32
+kiln-packet-filter ResolvedAddress [deny_unknown_fields]
+  address: Ipv4Addr
+  name: String
+kiln-pci MsixState [deny_unknown_fields]
+  is_enabled: bool
+  is_masked: bool
+  vectors: Vec<VectorState>
+kiln-pci VectorState [deny_unknown_fields]
+  address: u64
+  data: u32
+  is_masked: bool
+  is_pending: bool
+kiln-snapshot Checksum [try_from = "String", into = "String"]
+  0: (u32)
+kiln-snapshot Description []
+  architecture: String
+  changed_pages_crc32: Option<Checksum> = default
+  created: String
+  disks: Vec<SavedDisk> = default
+  id: SnapshotId
+  kiln: String
+  memory_bytes: u64
+  page_bytes: u64
+  parent: Option<SnapshotId> = default
+kiln-snapshot DiskContents [rename_all = "kebab-case"]
+  Changes: 
+  Full: 
+  Unchanged: 
+kiln-snapshot Document []
+  format: u32 rename = "kiln_working_set"
+  page_bytes: u64
+  read: Vec<(u64, u64)>
+  snapshot: SnapshotId
+  written: Vec<(u64, u64)>
+kiln-snapshot Header []
+  description: Description flatten
+  format: u32 rename = "kiln_snapshot"
+  state_bytes: u64
+  state_crc32: Checksum
+kiln-snapshot SavedDisk []
+  contents: DiskContents
+  id: String
+kiln-snapshot SnapshotId [try_from = "String", into = "String"]
+  0: ([u8; 16])
+kiln-units GuestAddress [transparent]
+  0: (u64)
+kiln-virtio DeviceStatus [transparent]
+  0: (u8)
+kiln-virtio DriverRegisters [deny_unknown_fields]
+  configuration_vector: u16
+  device_feature_select: u32
+  driver_feature_select: u32
+  features: u64
+  queue_select: u16
+  queues: Vec<QueueSetup>
+  status: DeviceStatus
+kiln-virtio DriverSignalState [deny_unknown_fields]
+  generation: u8
+  has_unread_interrupt: bool = default
+  has_unsent_change: bool
+  needs_reset: bool
+kiln-virtio FrontEndState [deny_unknown_fields]
+  registers: DriverRegisters
+  signal: DriverSignalState
+kiln-virtio PciTransportState [deny_unknown_fields]
+  commanded_settings: HexBytes = default
+  configuration: HexBytes
+  device_registers: HexBytes
+  front_end: FrontEndState
+  msix: MsixState
+kiln-virtio QueueLayout [deny_unknown_fields]
+  available: GuestAddress
+  descriptors: GuestAddress
+  size: u16
+  used: GuestAddress
+kiln-virtio QueueSetup [deny_unknown_fields]
+  is_enabled: bool
+  layout: QueueLayout
+  position: u16
+  vector: u16
+kiln-vmm BlockRun [deny_unknown_fields]
+  count: u64
+  first: u64
+kiln-vmm GrownMemory [deny_unknown_fields]
+  blocks: Vec<BlockRun>
+  boot_size: ByteSize
+kiln-vmm LargeBarWindow [deny_unknown_fields]
+  size: u64
+  start: u64
+kiln-vmm MachineState [deny_unknown_fields]
+  board: BoardState
+  clocks: SavedClocks
+  memory: Option<GrownMemory> = default
+  resolved: Vec<Vec<ResolvedAddress>> = default
+  shares: Vec<SavedFiles> = default
+  spec: VmSpec
+  vcpus: Vec<SavedVcpu>
+kiln-vmm VirtioState [deny_unknown_fields]
+  slot: u8
+  transport: PciTransportState
+kiln-vmm aarch64 BoardState [deny_unknown_fields]
+  has_panicked: bool = default
+  interrupt_controller: Option<InterruptControllerState>
+  large_bar_window: Option<LargeBarWindow> = default
+  power_button: PowerButtonState
+  processors: Option<ProcessorControllerState> = default
+  serial: SerialState
+  slots: Option<SlotControllerState> = default
+  virtio: Vec<VirtioState>
+kiln-vmm aarch64 SavedClocks [deny_unknown_fields]
+  counter_hz: u64
+  vcpus: Vec<VcpuClock>
+  wall_ns: u64
+kiln-vmm aarch64 SavedVcpu [deny_unknown_fields]
+  state: VcpuState
+kiln-vmm x86_64 BoardState [deny_unknown_fields]
+  firmware_hardware: Option<FirmwareHardwareState> = default
+  has_panicked: bool = default
+  io_apic: IoApicState
+  large_bar_window: Option<LargeBarWindow> = default
+  processors: Option<ProcessorControllerState> = default
+  serial: SerialState
+  slots: Option<SlotControllerState> = default
+  virtio: Vec<VirtioState>
+kiln-vmm x86_64 FirmwareHardwareState [deny_unknown_fields]
+  configuration_address: u32
+kiln-vmm x86_64 SavedClocks [deny_unknown_fields]
+  guest_ns: u64
+  paused_ns: Option<u64> = default
+  tsc_khz: u32
+  vcpus: Vec<VcpuClock>
+  wall_ns: u64
+kiln-vmm x86_64 SavedVcpu [deny_unknown_fields]
+  cpuid: Vec<CpuidLeaf>
+  state: VcpuState

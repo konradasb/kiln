@@ -115,7 +115,7 @@ changes to the state therefore require a new major version.
 |---|---|
 | `state_file.rs` | reading and writing `state` |
 | `description.rs` | the metadata |
-| `format.rs` | the format versions and migration steps |
+| `format.rs`, `format/` | the format versions and migration steps, and the record of the types of each format |
 | `page_set.rs` | the page map |
 | `memory_chain.rs` | the search in a chain |
 | `disk.rs` | the disks of a snapshot |
@@ -136,6 +136,9 @@ cargo test -p kiln-snapshot
 
 - Property tests change and truncate files. No input may cause a crash, and every change of the
   machine state must be detected.
+- The types of the machine state, which are in many crates, are compared with a record of each format
+  (`src/format/state_types/`). An accidental change fails, and so does a new field without a default
+  value if the step between the formats converts nothing.
 - `crates/kiln-vmm/tests/snapshots/` contains snapshots from previous releases, which must remain
   readable.
 - The fuzz target `snapshot` reads arbitrary files, chains and streams.

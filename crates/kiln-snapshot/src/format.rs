@@ -7,7 +7,8 @@
 //! **To change the state after a release:** increment [`NEWEST`], and add a step to `STEPS` that
 //! converts the previous format to the new one. Never change a released step. Steps operate on JSON
 //! only, because the types of older formats do not exist any more. Tests restore snapshots of each
-//! release (`crates/kiln-vmm/tests/snapshots`).
+//! release (`crates/kiln-vmm/tests/snapshots`), and compare the types of the state with a record of
+//! each format.
 //!
 //! **To drop a format:** increment [`OLDEST`], and remove the first step. Each release must support
 //! all formats of its major version and of the previous one. `docs/snapshot-format.md` lists the
@@ -38,7 +39,9 @@ const STEPS: &[Step] = &[
     // Format 3 has additional optional fields, such as the number of queues of a device,
     // and additional virtio features.
     Step::Unchanged,
-    // Format 4 has the optional deadline of the VM, and the optional addresses of the pmem devices.
+    // Format 4 has additional optional fields: the deadline of the VM, the addresses of the pmem
+    // devices, the identities of shared files, and the states of vhost-user back ends and of the
+    // interrupt controller of macOS.
     Step::Unchanged,
 ];
 
@@ -70,6 +73,9 @@ fn upgrade_with(steps: &[Step], state: Vec<u8>, done: u32) -> Result<Vec<u8>, St
     // adds 0.3 MB to the binary.
     serde_json::to_vec(&tree).map_err(invalid)
 }
+
+#[cfg(test)]
+mod state_types;
 
 #[cfg(test)]
 mod tests {
