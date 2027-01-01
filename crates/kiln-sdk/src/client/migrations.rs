@@ -66,9 +66,7 @@ impl Client {
         destination: &Self,
         options: &MigrationOptions,
     ) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         // This reports a wrong name before the destination waits for a VM.
         self.vm(name)?;
         let connection = destination.receive(&options.overrides)?;

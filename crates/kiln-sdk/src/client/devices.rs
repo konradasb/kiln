@@ -45,9 +45,7 @@ impl Client {
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
     /// disk cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_disk(&self, name: &str, mut disk: DiskSpec) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         if disk.id.is_none() {
             disk.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Disk));
         }
@@ -99,9 +97,7 @@ impl Client {
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
     /// card has no tap device or cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_network(&self, name: &str, mut network: NetworkSpec) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         if network.id.is_none() {
             network.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Network));
         }
@@ -152,9 +148,7 @@ impl Client {
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
     /// directory cannot be shared. The VM is unchanged after an [`Error::Problem`].
     pub fn add_share(&self, name: &str, mut share: ShareSpec) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         if share.tag.is_none() {
             share.tag = Some(free_id(&self.vm(name)?.spec, DeviceKind::Share));
         }
@@ -202,9 +196,7 @@ impl Client {
     /// Fails if the VM does not exist, is on another host, does not support hotplug or has private
     /// memory, or if the back end cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_vhost_user(&self, name: &str, mut device: VhostUserSpec) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         if device.id.is_none() {
             device.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::VhostUser));
         }
@@ -256,9 +248,7 @@ impl Client {
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
     /// image cannot be used. The VM is unchanged after an [`Error::Problem`].
     pub fn add_pmem(&self, name: &str, mut device: PmemSpec) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         if device.id.is_none() {
             device.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Pmem));
         }
@@ -292,9 +282,7 @@ impl Client {
     /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
     /// device cannot be passed through. The VM is unchanged after an [`Error::Problem`].
     pub fn add_host_device(&self, name: &str, mut device: HostDeviceSpec) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         if device.id.is_none() {
             device.id = Some(free_id(&self.vm(name)?.spec, DeviceKind::Host));
         }

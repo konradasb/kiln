@@ -99,6 +99,14 @@ impl Client {
         self.endpoint.socket().is_none()
     }
 
+    /// Checks that the VM is on this host, for a request that sends open files.
+    pub(super) fn check_local(&self) -> Result<(), Error> {
+        if self.is_remote() {
+            return Err(Error::FilesNotSent);
+        }
+        Ok(())
+    }
+
     /// Switches a new connection to another protocol, and returns it. The time limit still applies
     /// to it.
     pub(super) fn upgrade(

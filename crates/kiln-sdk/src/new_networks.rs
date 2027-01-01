@@ -130,33 +130,27 @@ fn message(output: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::PathBuf;
-    use std::{env, process};
-
     use super::*;
 
-    /// A program that prints its arguments to a file and then runs this script.
-    fn program(name: &str, script: &str) -> PathBuf {
-        let path = env::temp_dir().join(format!("kiln-{name}-{}", process::id()));
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        path
+    /// A shell script in place of `kiln`. Linux refuses to execute a new file while a child of
+    /// another test has inherited its descriptor, so the script is an argument.
+    fn program(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script, "kiln"]);
+        command
     }
 
     #[test]
     fn a_failure_of_the_program_is_reported() {
         let script = "echo 'warn: old' >&2; echo \"error: no $3 $4\" >&2; exit 1";
-        let failing = program("no-networks", script);
+        let mut failing = program(script);
         let card = NetworkSpec::default();
         let two = NonZero::new(2).unwrap();
-        let error = create_networks(&mut Command::new(&failing), &card, two).unwrap_err();
+        let error = create_networks(&mut failing, &card, two).unwrap_err();
         assert_eq!(
             error.to_string(),
             "cannot create the networks: no --count 2"
         );
-        fs::remove_file(failing).unwrap();
         let error = create_networks(&mut Command::new("/nothing"), &card, two).unwrap_err();
         assert!(
             error.to_string().contains("cannot start the program"),
@@ -167,22 +161,20 @@ mod tests {
     #[test]
     fn a_program_can_print_many_messages() {
         let script = "head -c 200000 /dev/zero | tr '\\0' ' ' >&2; echo '[]'";
-        let talkative = program("talkative-networks", script);
+        let mut talkative = program(script);
         let one = NonZero::new(1).unwrap();
         let card = NetworkSpec::default();
-        let networks = create_networks(&mut Command::new(&talkative), &card, one);
+        let networks = create_networks(&mut talkative, &card, one);
         assert_eq!(networks.unwrap().len(), 0);
-        fs::remove_file(talkative).unwrap();
     }
 
     #[test]
     fn a_network_without_its_files_is_an_error() {
         let script = "echo '[{\"device\":{\"fd\":0},\"mtu\":1500}]'";
-        let incomplete = program("incomplete-networks", script);
+        let mut incomplete = program(script);
         let one = NonZero::new(1).unwrap();
-        let error = create_networks(&mut Command::new(&incomplete), &NetworkSpec::default(), one);
+        let error = create_networks(&mut incomplete, &NetworkSpec::default(), one);
         let error = error.unwrap_err();
         assert!(matches!(error, Error::Problem(_)), "{error}");
-        fs::remove_file(incomplete).unwrap();
     }
 }

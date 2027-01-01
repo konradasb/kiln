@@ -55,9 +55,9 @@ pub enum Error {
     /// The request was [cancelled](crate::Client::with_cancellation).
     #[error("the request was cancelled")]
     Cancelled,
-    /// The request cannot be represented in JSON, for example because of a path that is not valid
-    /// UTF-8.
-    #[error("cannot serialise the request: {0}")]
+    /// The client cannot send the request, for example because a path is not valid UTF-8, or because
+    /// the VM has no disk with a given ID.
+    #[error("invalid request: {0}")]
     InvalidRequest(String),
     /// A snapshot file cannot be created or written. The incomplete snapshot is removed.
     #[error("cannot write {}: {source}", path.display())]

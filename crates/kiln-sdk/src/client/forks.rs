@@ -61,9 +61,7 @@ impl Client {
         children: Vec<Child>,
         options: &ForkOptions,
     ) -> Result<ForkedVms, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         let spec = without_unaccepted_vhost(self, self.vm(name)?.spec)?;
         // The parent and each child get two files for each overlay.
         let overlays = spec.disks.iter().filter(|disk| disk.has_overlay()).count();

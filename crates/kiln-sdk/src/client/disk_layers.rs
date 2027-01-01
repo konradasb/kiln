@@ -38,9 +38,7 @@ impl Client {
         id: &str,
         merged: &Path,
     ) -> Result<LayerCounts, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         let mut options = OpenOptions::new();
         let file = options
             .write(true)
@@ -98,9 +96,7 @@ impl Client {
         count: usize,
         merged: &Path,
     ) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
+        self.check_local()?;
         let open = |source| Error::Overlay {
             path: merged.to_owned(),
             source,

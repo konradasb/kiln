@@ -121,7 +121,7 @@ impl GuestVsock {
     pub(crate) fn connect(&self, port: u32, timeout: Duration) -> Result<UnixStream, VsockError> {
         let deadline = deadline_after(timeout);
         let interval = match self {
-            Self::Api { client, .. } if client.socket().is_none() => REMOTE_INTERVAL,
+            Self::Api { client, .. } if client.is_remote() => REMOTE_INTERVAL,
             _ => INTERVAL,
         };
         let has_time = |needed| deadline.is_none_or(|deadline| Instant::now() + needed < deadline);

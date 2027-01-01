@@ -135,7 +135,8 @@ fn the_process_of_a_concurrent_launch_is_not_returned() {
     for other in others {
         let directory = TestDirectory::new("sdk-launch-other");
         let socket = directory.join("api");
-        let mut command = script_with_id(&directory, "sleep 0.3; exit 1");
+        let wait = format!("until [ -S '{}' ]; do sleep 0.01; done", socket.display());
+        let mut command = script_with_id(&directory, &format!("{wait}; sleep 0.3; exit 1"));
         let report = |_| other.clone();
         let launched = with_server(&socket, &directory.join("id"), report, || {
             launch(&mut command, &socket)
@@ -200,8 +201,8 @@ fn a_socket_that_is_released_soon_can_be_used() {
     let socket = directory.join("api");
     let listener = UnixListener::bind(&socket).unwrap();
     let end = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(100));
-        drop(listener);
+        // The launch has found the process once.
+        listener.accept().map(drop).unwrap();
     });
     let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
     assert!(matches!(error, LaunchError::NotStarted { .. }), "{error}");

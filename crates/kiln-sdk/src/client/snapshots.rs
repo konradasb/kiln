@@ -77,7 +77,7 @@ impl Client {
         directory: &Path,
         options: &SnapshotOptions,
     ) -> Result<Snapshot, Error> {
-        if self.socket().is_none() {
+        if self.is_remote() {
             return self.open_snapshot(name, options)?.store(directory);
         }
         let disks = self.disks_to_save(name, options)?;
@@ -141,7 +141,7 @@ impl Client {
         output: impl AsFd,
         options: &SnapshotOptions,
     ) -> Result<Snapshot, Error> {
-        if self.socket().is_none() {
+        if self.is_remote() {
             let output = OutputStream::new(output, self.limits())?;
             return self.open_snapshot(name, options)?.copy_to(output);
         }

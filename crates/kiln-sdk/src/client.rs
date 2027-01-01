@@ -287,7 +287,7 @@ impl Client {
     /// a file descriptor that is not open.
     pub fn create(&self, request: &CreateVm) -> Result<Vm, Error> {
         let descriptors = request.descriptors();
-        if self.socket().is_none() && !descriptors.is_empty() {
+        if self.is_remote() && !descriptors.is_empty() {
             return Err(Error::FilesNotSent);
         }
         let files = descriptors.into_iter().map(|number| {
