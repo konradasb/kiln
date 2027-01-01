@@ -34,4 +34,5 @@ are independent of `xtask`:
 |---|---|
 | `move-guest.sh` | moves a guest between hosts with different processors, in the workflow `kvm.yaml` |
 | `soak.py` | searches for leaks for hours |
+| `interruptions.py` | kills commands and VM processes at random moments, and searches for damage and leaks |
 | `measure-image-start.sh` | measures the start of a container image with `kiln run` |

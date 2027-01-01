@@ -29,6 +29,13 @@ import sys
 import time
 from pathlib import Path
 
+AGENT = (
+    "busybox mount -t devtmpfs none /dev; busybox mount -t proc none /proc; "
+    "busybox mount -t sysfs none /sys; busybox mkdir -p /dev/shm; "
+    "busybox mount -t tmpfs none /dev/shm; exec kiln-agent"
+)
+"""The first program of a guest: a shell that starts the agent."""
+
 LONG_LIVED = "resident"
 """The name of the VM that exists for the whole test."""
 
@@ -99,6 +106,8 @@ class Soak:
             "256MiB",
             "--cpus",
             "2",
+            "--extra-arguments",
+            f'init=/bin/sh -- -c "{AGENT}"',
             "--vsock",
             "cid=3",
             "--net",
