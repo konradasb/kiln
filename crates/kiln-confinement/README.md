@@ -29,9 +29,9 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `ForkingControl` | the same, for a VM that can fork | 89 |
 | `Gateway` | forwards remote API connections; no guest in the process | 35 |
 | `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 36 |
-| `FileServer` | serves a shared directory in a separate process | 58 |
-| `ForkingFileServer` | the same, for a VM that can fork | 62 |
-| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 73 |
+| `FileServer` | serves a shared directory in a separate process | 59 |
+| `ForkingFileServer` | the same, for a VM that can fork | 63 |
+| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 74 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 33 |
 | `ImageDownloader` | downloads a container image; no guest in the process | 49 |
@@ -151,7 +151,8 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   VM, and restricts each ring to them. A ring of its own closes these files. It also connects to Unix sockets for the VM, but only in a
   directory that the VM process has open.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
-  shared directory, and it has no access to guest memory.
+  shared directory, and it has no access to guest memory. The only socket options that it can set are
+  timeouts.
 - **`ForkingFileServer`.** The server of a forkable VM also forks itself for each child of the VM.
 - **`FileServerStarter`.** This process of a VM with `lifecycle.hotplug` forks a file server for
   each shared directory that a client adds. The file servers inherit its filter, and Landlock rules

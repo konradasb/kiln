@@ -15,6 +15,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
+use std::time::Duration;
 use std::{env, process, ptr, thread};
 
 use io_uring::IoUring;
@@ -145,6 +146,13 @@ fn the_action_of_another_process() {
             let (near, _far) = UnixStream::pair().unwrap();
             // SAFETY: the kernel refuses the null pointer.
             unsafe { libc::sendmsg(near.as_raw_fd(), ptr::null(), 0) };
+        },
+        // A file server does this for each of its sockets.
+        "limit a wait" => || {
+            let (near, _far) = UnixStream::pair().unwrap();
+            let limit = Some(Duration::from_secs(1));
+            near.set_read_timeout(limit).unwrap();
+            near.set_write_timeout(limit).unwrap();
         },
         "leave a CPU" => || {
             // SAFETY: the kernel refuses the null pointer.
@@ -279,6 +287,20 @@ fn only_the_processes_of_a_forkable_vm_create_processes() {
     for (kind, _) in KINDS.into_iter().chain(FILE_SERVERS) {
         let status = try_in_thread(kind, "create a process");
         if ["forking", "forking-file-server"].contains(&kind) {
+            assert!(status.success(), "{kind}: {status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+        }
+    }
+}
+
+/// A VM process could otherwise remove the limits of its file servers, whose sockets it creates.
+#[test]
+fn a_file_server_limits_its_waits_and_a_vm_cannot_change_them() {
+    for (kind, _) in KINDS.into_iter().chain(FILE_SERVERS) {
+        let status = try_in_thread(kind, "limit a wait");
+        let is_server = FILE_SERVERS.iter().any(|(server, _)| *server == kind);
+        if is_server || kind == "downloader" {
             assert!(status.success(), "{kind}: {status}");
         } else {
             assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");

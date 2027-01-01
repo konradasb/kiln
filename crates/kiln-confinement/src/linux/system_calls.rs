@@ -189,6 +189,16 @@ fn of(kind: ThreadKind) -> Rules {
         // For the answers of file servers. With hotplug, also for those of the ring server.
         rules.insert(libc::SYS_socketpair, vec![connected_pair()]);
     }
+    if matches!(kind, ThreadKind::FileServer | ThreadKind::ForkingFileServer) {
+        // A server looks for the end of its VMs after a timeout.
+        let timeouts = [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO].map(|timeout| {
+            Condition::AreAll(vec![
+                (Argument::Second, libc::SOL_SOCKET.cast_unsigned()),
+                (Argument::Third, timeout.cast_unsigned()),
+            ])
+        });
+        rules.insert(libc::SYS_setsockopt, timeouts.to_vec());
+    }
     if kind == ThreadKind::ForkingFileServer {
         let calls = FORKING_FILE_SERVER.iter().map(|call| (*call, Vec::new()));
         allow_also(&mut rules, calls.collect());

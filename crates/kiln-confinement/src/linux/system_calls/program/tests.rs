@@ -222,6 +222,45 @@ fn only_processes_of_forkable_vms_and_the_starter_fork() {
     }
 }
 
+/// A VM process has passed the sockets of its file servers, and could otherwise remove their
+/// timeouts.
+#[test]
+fn only_file_servers_and_downloads_set_socket_options() {
+    let servers = [
+        ThreadKind::FileServer,
+        ThreadKind::ForkingFileServer,
+        ThreadKind::FileServerStarter,
+    ];
+    for kind in KINDS {
+        let program = compile(&of(kind), None).unwrap();
+        let is_allowed = |level: i32, option: i32| {
+            let call = Call {
+                architecture: ARCHITECTURE,
+                number: u32::try_from(libc::SYS_setsockopt).unwrap(),
+                arguments: [3, level, option, 0, 0, 0].map(i32::cast_unsigned),
+            };
+            run(&program, &call).0
+        };
+        let is_server = servers.contains(&kind);
+        let is_download = kind == ThreadKind::ImageDownloader;
+        for timeout in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
+            let is_expected = is_server || is_download;
+            assert_eq!(
+                is_allowed(libc::SOL_SOCKET, timeout),
+                is_expected,
+                "{kind:?}"
+            );
+            assert_eq!(
+                is_allowed(libc::IPPROTO_TCP, timeout),
+                is_download,
+                "{kind:?}"
+            );
+        }
+        let others = is_allowed(libc::SOL_SOCKET, libc::SO_SNDBUF);
+        assert_eq!(others, is_download, "{kind:?}");
+    }
+}
+
 #[test]
 fn a_trace_exporter_creates_only_stream_sockets() {
     let program = compile(&of(ThreadKind::TraceExporter), None).unwrap();
