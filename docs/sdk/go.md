@@ -3716,6 +3716,8 @@ func (p *Process) Kill() error
 
 Kill kills the process together with its VM.
 
+The command of the launch can be a wrapper that runs Kiln in another process, such as sudo or a shell script, and that does not pass SIGKILL on. Kill then deletes the VM over the API, and kills the wrapper if it has not ended after 1 s. A process of Kiln that has no VM yet only ends if the wrapper passes SIGTERM on.
+
 <a name="kiln.Process.PID"></a>
 #### func (\*Process) PID
 

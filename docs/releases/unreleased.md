@@ -1257,3 +1257,6 @@ the release page on GitHub shows this text.
   destination.
 - After a kill of `kiln device add`, the next start of the VM has the device with its overlay if the
   guest has used it.
+- SDKs: `kill` of a launched process also ends the VM if the command has a wrapper such as `sudo`. In
+  the Rust SDK, this is the new method `Client::kill`. See
+  [decision 0280](https://github.com/konradasb/kiln/blob/main/docs/decisions/0280-kills-and-overlays-of-concurrent-sdk-calls.md).

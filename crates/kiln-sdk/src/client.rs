@@ -14,6 +14,7 @@ mod snapshots;
 pub use migrations::MigrationOptions;
 pub(crate) use requests::read;
 
+use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ use kiln_unix_socket::duplicate_descriptor;
 use crate::endpoint::Endpoint;
 #[cfg(feature = "tls")]
 use crate::endpoint::RemoteHost;
-use crate::launch::launch;
+use crate::launch::{self, LaunchId, launch};
 #[cfg(feature = "tls")]
 use crate::{ClientCredentials, RemoteError, TokenCredentials};
 use crate::{Error, Events, LaunchError};
@@ -52,6 +53,8 @@ pub struct Client {
     cancellation: Option<Arc<OwnedFd>>,
     /// The header with the trace context of all requests, terminated by CRLF, or an empty text.
     trace_header: String,
+    /// The ID of the process, if this client has started it.
+    launch_id: Option<LaunchId>,
 }
 
 impl Client {
@@ -146,6 +149,7 @@ impl Client {
             timeout: None,
             cancellation: None,
             trace_header: String::new(),
+            launch_id: None,
         }
     }
 
@@ -228,16 +232,40 @@ impl Client {
     /// `command` contains the program, such as `Command::new("kiln")`, and the desired environment
     /// of the process: files, variables or a user. This function adds the arguments.
     ///
-    /// The process ends when its VM is [deleted](Self::delete). It is not killed when the returned
-    /// [`Child`] is dropped.
+    /// The process ends when its VM is [deleted](Self::delete), or with [`kill`](Self::kill). It is
+    /// not killed when the returned [`Child`] is dropped.
     ///
     /// # Errors
     ///
     /// Fails if the program cannot be started or does not become ready, or if another process
     /// serves at the socket. A killed process has 500 ms to release it.
     pub fn launch(command: &mut Command, socket: &Path) -> Result<(Self, Child), LaunchError> {
-        let process = launch(command, socket)?;
-        Ok((Self::new(socket), process))
+        let (process, id) = launch(command, socket)?;
+        let client = Self {
+            launch_id: Some(id),
+            ..Self::new(socket)
+        };
+        Ok((client, process))
+    }
+
+    /// Kills the process that [`launch`](Self::launch) has returned with this client, together with
+    /// its VM, and waits until the process has ended.
+    ///
+    /// The program of the launch can be a wrapper that runs Kiln in another process, such as
+    /// `sudo` or a shell script. [`Child::kill`] kills only the wrapper, and the VM continues to
+    /// run. This method then deletes the VM over the API, and kills the wrapper if it has not ended
+    /// after 1 s. A process of Kiln that has no VM yet only ends if the wrapper passes SIGTERM on.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the exit status of the process is not available.
+    pub fn kill(&self, process: &mut Child) -> io::Result<()> {
+        if let Some(id) = &self.launch_id {
+            return launch::kill(self, id, process);
+        }
+        // The kill fails if the process has already ended.
+        let _ = process.kill();
+        process.wait().map(drop)
     }
 
     /// Returns the socket, or `None` if the VM is on another host.

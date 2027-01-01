@@ -4,6 +4,7 @@
  * As `relay` it connects its standard streams to a socket, and writes `file N` to the passed file with
  * position N. In place of a new listening socket, it takes the socket at the same path with the suffix
  * `.child` if there is one. As `serve` it reports its version until a client requests something else.
+ * With the variable `KILN_FAKE_VM`, it also reports the VM with this name, and ends with its deletion.
  */
 
 import { existsSync, renameSync, writeSync } from "node:fs";
@@ -84,7 +85,13 @@ function relay(): void {
   });
 }
 
+/** Returns the description of a VM in this process. */
+function vmDocument(name: string): unknown {
+  return { name, state: "running", panicked: false, process: { id: process.pid }, spec: {} };
+}
+
 function serve(): void {
+  const vm = process.env.KILN_FAKE_VM;
   const launch_id = optionValue("launch-id");
   const snapshot_format = { writes: 1, reads: [1] };
   const version = { version: "1.2.3", api: "1.4", features: [], snapshot_format, launch_id };
@@ -92,10 +99,19 @@ function serve(): void {
   const server = createServer((connection) => {
     connection.on("error", () => {});
     connection.once("data", (request) => {
-      if (!request.toString().startsWith("GET /v1/version ")) {
+      const [method, path] = request.toString().split(" ");
+      const respond = (body: string) =>
+        connection.end(`HTTP/1.1 200 X\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+      if (path === "/v1/version") {
+        respond(body);
+      } else if (vm === undefined) {
         process.exit(3);
+      } else if (method === "DELETE" && path === `/v1/vms/${vm}`) {
+        respond("");
+        connection.on("close", () => process.exit());
+      } else {
+        respond(JSON.stringify({ vms: vm ? [vmDocument(vm)] : [] }));
       }
-      connection.end(`HTTP/1.1 200 X\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
     });
   });
   const deadline = performance.now() + SOCKET_PATIENCE_MS;

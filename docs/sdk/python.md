@@ -2955,6 +2955,7 @@ Process(
     process: subprocess.Popen[bytes],
     *,
     timeout: float | None = None,
+    launch_id: str | None = None,
 )
 ```
 
@@ -2975,7 +2976,12 @@ its VM is deleted, and survives the end of this program.
 kill() -> None
 ```
 
-Kills the process together with its VM.
+Kills the process together with its VM, and waits until the process has ended.
+
+The `command` of the launch can be a wrapper that runs Kiln in another process, such as
+`sudo` or a shell script, and that does not pass SIGKILL on. This method then deletes the
+VM over the API, and kills the wrapper if it has not ended after 1 s. A process of Kiln that
+has no VM yet only ends if the wrapper passes SIGTERM on.
 
 <a name="RateLimitSpec"></a>
 ### class RateLimitSpec

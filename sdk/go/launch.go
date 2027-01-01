@@ -57,6 +57,7 @@ var ErrSocketInUse = errors.New("kiln: another process already listens on the so
 type Process struct {
 	*Client
 
+	id      string
 	command *exec.Cmd
 	ended   chan struct{}
 	err     error
@@ -116,12 +117,12 @@ func launch(
 	if err := command.Start(); err != nil {
 		return nil, fmt.Errorf("kiln: cannot start Kiln: %w", err)
 	}
-	process := &Process{Client: NewClient(socket), command: command, ended: make(chan struct{})}
+	process := &Process{Client: NewClient(socket), id: id, command: command, ended: make(chan struct{})}
 	go func() {
 		process.err = command.Wait()
 		close(process.ended)
 	}()
-	if err := process.waitUntilItServes(ctx, id); err != nil {
+	if err := process.waitUntilItServes(ctx); err != nil {
 		process.end()
 		return nil, fmt.Errorf("kiln: Kiln did not start: %w%s", err, lastWords(messages))
 	}
@@ -152,16 +153,15 @@ func newLaunchID() string {
 	return hex.EncodeToString(id)
 }
 
-// waitUntilItServes waits until this process, which has the launch ID, serves at
-// the socket.
-func (p *Process) waitUntilItServes(ctx context.Context, id string) error {
+// waitUntilItServes waits until this process serves at the socket.
+func (p *Process) waitUntilItServes(ctx context.Context) error {
 	ctx, cancel := context.WithTimeoutCause(ctx, launchPatience, errors.New("the process was not ready in time"))
 	defer cancel()
 	interval := launchInterval
 	isTaken := false
 	for {
 		switch owner := p.servedLaunch(ctx); {
-		case owner != nil && *owner == id:
+		case owner != nil && *owner == p.id:
 			return nil
 		case owner != nil:
 			// This process waits for the socket for a short time, and then ends.
@@ -211,16 +211,24 @@ func (p *Process) reasonForEnd() error {
 	return p.err
 }
 
-// end ends a process that is not ready. A wrapper such as sudo passes SIGTERM on
-// to Kiln, which then removes its socket.
+// end ends a process without a VM. A wrapper such as sudo passes SIGTERM on to
+// Kiln, which then removes its socket.
 func (p *Process) end() {
 	// The process may have ended already.
 	_ = p.command.Process.Signal(syscall.SIGTERM)
+	if !p.endsInTime() {
+		_ = p.command.Process.Kill()
+		<-p.ended
+	}
+}
+
+// endsInTime waits until the process has ended, for a limited time.
+func (p *Process) endsInTime() bool {
 	select {
 	case <-p.ended:
+		return true
 	case <-time.After(endPatience):
-		_ = p.Kill()
-		<-p.ended
+		return false
 	}
 }
 
@@ -242,8 +250,48 @@ func (p *Process) Exited(ctx context.Context) error {
 }
 
 // Kill kills the process together with its VM.
+//
+// The command of the launch can be a wrapper that runs Kiln in another process,
+// such as sudo or a shell script, and that does not pass SIGKILL on. Kill then
+// deletes the VM over the API, and kills the wrapper if it has not ended after
+// 1 s. A process of Kiln that has no VM yet only ends if the wrapper passes
+// SIGTERM on.
 func (p *Process) Kill() error {
+	ctx, cancel := context.WithTimeout(context.Background(), answerPatience)
+	defer cancel()
+	switch name, isWithoutVM := p.behind(ctx); {
+	case name != "":
+		if p.Delete(ctx, name) == nil && p.endsInTime() {
+			return nil
+		}
+	case isWithoutVM:
+		p.end()
+		return nil
+	}
 	return p.command.Process.Kill()
+}
+
+// behind returns what is left if the process receives SIGKILL, because it is a
+// wrapper: the name of the VM in another process, or whether another process can
+// exist that has no VM or does not respond.
+func (p *Process) behind(ctx context.Context) (name string, isWithoutVM bool) {
+	vms, err := p.VMs(ctx)
+	switch {
+	case errors.Is(err, ErrNotConnected), errors.Is(err, ErrInterrupted):
+		return "", false
+	case err != nil:
+		return "", true
+	case len(vms) > 0 && int(vms[0].Process.ID) == p.PID():
+		return "", false
+	}
+	// Another program can have taken the socket, and its VM must not be deleted.
+	if owner := p.servedLaunch(ctx); owner == nil || *owner != p.id {
+		return "", false
+	}
+	if len(vms) == 0 {
+		return "", true
+	}
+	return vms[0].Name, false
 }
 
 // serves returns whether a process listens on a socket. A process that was

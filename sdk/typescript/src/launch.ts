@@ -77,11 +77,15 @@ export interface LaunchOptions extends ClientOptions {
 export class Process extends Client {
   /** The process itself. It does not keep this program running. */
   readonly process: ChildProcess;
+  readonly #launchId: string | undefined;
 
-  /** Creates the client for a process that serves an API socket. */
-  constructor(socket: string, process: ChildProcess, options?: ClientOptions) {
+  /**
+   * Creates the client for a process that serves an API socket. The process reports the launch ID.
+   */
+  constructor(socket: string, process: ChildProcess, options?: ClientOptions, launchId?: string) {
     super(socket, options);
     this.process = process;
+    this.#launchId = launchId;
   }
 
   /** The path of the socket. */
@@ -89,8 +93,35 @@ export class Process extends Client {
     return super.socket as string;
   }
 
-  /** Kills the process together with its VM. */
+  /**
+   * Kills the process together with its VM, and waits until the process has ended.
+   *
+   * The `command` of the launch can be a wrapper that runs Kiln in another process, such as `sudo`
+   * or a shell script, and that does not pass SIGKILL on. This method then deletes the VM over the
+   * API, and kills the wrapper if it has not ended after 1 s. A process of Kiln that has no VM yet
+   * only ends if the wrapper passes SIGTERM on.
+   */
   async kill(): Promise<void> {
+    const client = new Client(this.socket, { timeoutMs: ANSWER_PATIENCE_MS });
+    try {
+      const [vm] = await client.vms();
+      // Another program can have taken the socket, and its VM must not be deleted.
+      const isBehind =
+        this.#launchId !== undefined &&
+        vm?.process.id !== this.process.pid &&
+        (await client.version()).launch_id === this.#launchId;
+      if (isBehind && vm) {
+        await client.delete(vm.name);
+        await endsInTime(this.process);
+      } else if (isBehind) {
+        await endGracefully(this.process);
+      }
+    } catch (error) {
+      // Without a connection, the process has ended.
+      if (!(error instanceof NotConnectedError || error instanceof ConnectionLostError)) {
+        await endGracefully(this.process);
+      }
+    }
     await end(this.process);
   }
 
@@ -164,7 +195,7 @@ async function start(
       throw new LaunchError(message, { cause: error });
     }
     process.unref();
-    return new Process(socket, process, options);
+    return new Process(socket, process, options, launchId);
   } finally {
     await messages.close();
   }
@@ -250,23 +281,24 @@ async function serves(socket: string): Promise<boolean> {
 }
 
 /**
- * Ends a process that is not ready. A wrapper such as sudo passes SIGTERM on to Kiln, which then
+ * Ends a process without a VM. A wrapper such as sudo passes SIGTERM on to Kiln, which then
  * removes its socket.
  */
 async function endGracefully(process: ChildProcess): Promise<void> {
   // Without a process ID, Node.js would send the signal to the process group of this program.
   if (process.pid !== undefined) {
     process.kill("SIGTERM");
-    const deadline = performance.now() + END_PATIENCE_MS;
-    while (
-      process.exitCode === null &&
-      process.signalCode === null &&
-      performance.now() < deadline
-    ) {
-      await sleep(INTERVAL_MS);
-    }
+    await endsInTime(process);
   }
   await end(process);
+}
+
+/** Waits until a process has ended, for a limited time. */
+async function endsInTime(process: ChildProcess): Promise<void> {
+  const deadline = performance.now() + END_PATIENCE_MS;
+  while (process.exitCode === null && process.signalCode === null && performance.now() < deadline) {
+    await sleep(INTERVAL_MS);
+  }
 }
 
 /** Kills a process, and waits until it has ended. */

@@ -181,3 +181,5 @@ Decision records:
 - [0263](decisions/0263-file-descriptors-for-guests.md): File descriptors for guests
 - [0270](decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): Ownership of processes and
   sockets in the SDKs
+- [0280](decisions/0280-kills-and-overlays-of-concurrent-sdk-calls.md): Kills through wrappers and
+  shared new overlays in the SDKs

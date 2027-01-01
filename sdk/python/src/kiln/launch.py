@@ -54,8 +54,10 @@ class Process(Client):
         process: "subprocess.Popen[bytes]",
         *,
         timeout: float | None = None,
+        launch_id: str | None = None,
     ) -> None:
         super().__init__(socket, timeout=timeout)
+        self._launch_id = launch_id
         self.socket: str = os.fspath(socket)
         """The path of the socket."""
         self.process = process
@@ -68,7 +70,32 @@ class Process(Client):
         self.kill()
 
     def kill(self) -> None:
-        """Kills the process together with its VM."""
+        """Kills the process together with its VM, and waits until the process has ended.
+
+        The ``command`` of the launch can be a wrapper that runs Kiln in another process, such as
+        ``sudo`` or a shell script, and that does not pass SIGKILL on. This method then deletes the
+        VM over the API, and kills the wrapper if it has not ended after 1 s. A process of Kiln that
+        has no VM yet only ends if the wrapper passes SIGTERM on.
+        """
+        client = Client(self.socket, timeout=_ANSWER_PATIENCE)
+        try:
+            vm = next(iter(client.vms()), None)
+            # Another program can have taken the socket, and its VM must not be deleted.
+            is_behind = (
+                self._launch_id is not None
+                and (vm is None or vm.process.id != self.process.pid)
+                and client.version().launch_id == self._launch_id
+            )
+            if is_behind and vm is None:
+                _end(self.process)
+            elif is_behind and vm is not None:
+                client.delete(vm.name)
+                self.process.wait(_END_PATIENCE)
+        except (NotConnectedError, ConnectionLostError, subprocess.TimeoutExpired):
+            # The process has ended, or the wrapper does not end.
+            pass
+        except (KilnError, TimeoutError):
+            _end(self.process)
         self.process.kill()
         self.process.wait()
 
@@ -234,7 +261,7 @@ def _launch(
             if isinstance(error, LaunchError):
                 raise LaunchError(f"{error}{_last_words(messages)}") from None
             raise
-    return Process(path, process, timeout=timeout)
+    return Process(path, process, timeout=timeout, launch_id=launch_id)
 
 
 def _wait_until_it_is_free(path: str) -> None:
@@ -286,7 +313,7 @@ def _served_launch(path: str, deadline: Deadline) -> str | None:
 
 
 def _end(process: "subprocess.Popen[bytes]") -> None:
-    """Ends a process that is not ready.
+    """Ends a process without a VM.
 
     A wrapper such as sudo passes SIGTERM on to Kiln, which then removes its socket.
     """

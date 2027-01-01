@@ -365,7 +365,9 @@ func TestMain(m *testing.M) {
 }
 
 // serveFakeAPI answers requests for the version, and exits after the first other
-// request. Like Kiln, it waits for a socket in use for a short time.
+// request. Like Kiln, it waits for a socket in use for a short time. With the
+// variable KILN_FAKE_VM, it also reports the VM with this name, and exits after
+// its deletion.
 func serveFakeAPI() {
 	var socket, id string
 	for _, argument := range os.Args {
@@ -386,6 +388,11 @@ func serveFakeAPI() {
 	}
 	// An aborted test leaves no process behind for long.
 	time.AfterFunc(time.Minute, func() { os.Exit(4) })
+	name, hasVM := os.LookupEnv("KILN_FAKE_VM")
+	vms := `{"vms":[]}`
+	if name != "" {
+		vms = fmt.Sprintf(`{"vms":[{"name":%q,"process":{"id":%d}}]}`, name, os.Getpid())
+	}
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -395,10 +402,15 @@ func serveFakeAPI() {
 		switch {
 		case errors.Is(err, io.EOF):
 			// A connection without a request does not count.
-		case err != nil || request.URL.Path != "/v1/version":
-			os.Exit(3)
-		default:
+		case err == nil && request.URL.Path == "/v1/version":
 			writeAnswer(conn, 200, `{"version":"1.2.3","launch_id":"`+id+`"}`)
+		case err != nil || !hasVM:
+			os.Exit(3)
+		case request.Method == http.MethodDelete && request.URL.Path == "/v1/vms/"+name:
+			writeAnswer(conn, 200, "{}")
+			os.Exit(0)
+		default:
+			writeAnswer(conn, 200, vms)
 		}
 		conn.Close()
 	}
@@ -454,6 +466,37 @@ func TestOneOfTwoConcurrentLaunchesFails(t *testing.T) {
 	}
 	if second.process != nil {
 		second.process.Kill()
+	}
+}
+
+func TestKillAlsoEndsKilnBehindAWrapper(t *testing.T) {
+	for _, test := range []struct{ script, vm string }{
+		// A shell does not pass a signal on. Without a VM, the wrapper must do so.
+		{`"$0" "$@" & wait`, "web"},
+		{`trap 'kill $!' TERM; "$0" "$@" & wait; wait`, ""},
+		{`exec "$0" "$@"`, "web"},
+	} {
+		socket := filepath.Join(scratch(t), "api.sock")
+		command := exec.Command("/bin/sh", "-c", test.script, os.Args[0])
+		command.Env = append(os.Environ(), "KILN_FAKE=serve", "KILN_FAKE_VM="+test.vm)
+		process, err := Launch(t.Context(), command, socket)
+		if err != nil {
+			t.Fatal(test.script, err)
+		}
+		if vms, err := process.VMs(t.Context()); err != nil || (len(vms) == 0) != (test.vm == "") {
+			t.Error(test.script, vms, err)
+		}
+		if err := process.Kill(); err != nil {
+			t.Error(test.script, err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		if err := process.Exited(ctx); errors.Is(err, context.DeadlineExceeded) {
+			t.Error(test.script, err)
+		}
+		cancel()
+		if serves(socket) {
+			t.Error(test.script, "Kiln still serves")
+		}
 	}
 }
 

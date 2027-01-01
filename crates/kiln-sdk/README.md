@@ -199,3 +199,5 @@ cargo run -p kiln-sdk --example run_vm -- vmlinux rootfs.ext4
 - [0141](../../docs/decisions/0141-deferred-signals.md): cancellation of requests
 - [0270](../../docs/decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): ownership of
   processes and sockets
+- [0280](../../docs/decisions/0280-kills-and-overlays-of-concurrent-sdk-calls.md): kills through
+  wrappers, and shared new overlays

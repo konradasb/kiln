@@ -87,8 +87,14 @@ enum Server {
     Other,
 }
 
+/// The random ID of a process, which it reports to its clients.
+pub(crate) type LaunchId = String;
+
 /// Starts Kiln, and returns once the process serves at the socket.
-pub(crate) fn launch(command: &mut Command, socket: &Path) -> Result<Child, LaunchError> {
+pub(crate) fn launch(
+    command: &mut Command,
+    socket: &Path,
+) -> Result<(Child, LaunchId), LaunchError> {
     wait_until_it_is_free(socket)?;
     // A path that begins with a hyphen would be an option if it were an argument of its own.
     let mut option = OsString::from("--socket=");
@@ -107,11 +113,11 @@ pub(crate) fn launch(command: &mut Command, socket: &Path) -> Result<Child, Laun
     if served.is_err() {
         end(&mut process);
     }
-    served.map(|()| process)
+    served.map(|()| (process, id))
 }
 
 /// Returns an ID that no other launch has.
-fn new_launch_id() -> String {
+fn new_launch_id() -> LaunchId {
     // The keys of `RandomState` are random. A fork of this program could have the same ones.
     let number = RandomState::new().hash_one((process::id(), Instant::now()));
     format!("{number:016x}")
@@ -170,21 +176,78 @@ fn server_at(socket: &Path, id: &str) -> Server {
     }
 }
 
+/// Kills a launched process together with its VM. `client` has the socket of the process.
+///
+/// The process can be a wrapper, which does not pass SIGKILL on. The VM behind it is then deleted
+/// over the API. In any case, the launched process has ended afterwards.
+pub(crate) fn kill(client: &Client, id: &str, process: &mut Child) -> io::Result<()> {
+    let client = client.clone().with_timeout(ANSWER_TIMEOUT);
+    match behind(&client, id, process) {
+        Behind::Nothing => {}
+        Behind::Vm(name) => {
+            if client.delete(&name).is_ok() {
+                wait_for_end(process);
+            }
+        }
+        // A wrapper such as sudo passes SIGTERM on to Kiln.
+        Behind::ProcessWithoutVm => end(process),
+    }
+    // The kill fails if the process has already ended.
+    let _ = process.kill();
+    process.wait().map(drop)
+}
+
+/// What is left if a launched process receives SIGKILL.
+enum Behind {
+    /// Nothing, because the process is Kiln or has ended.
+    Nothing,
+    /// Another process with the VM of this name.
+    Vm(String),
+    /// Possibly another process without a VM, or one that does not respond.
+    ProcessWithoutVm,
+}
+
+/// Returns what is left if a launched process receives SIGKILL.
+fn behind(client: &Client, id: &str, process: &Child) -> Behind {
+    let vm = match client.vms() {
+        Ok(vms) => vms.into_iter().next(),
+        Err(Error::NotConnected { .. } | Error::Interrupted(_)) => return Behind::Nothing,
+        Err(_) => return Behind::ProcessWithoutVm,
+    };
+    if vm.as_ref().is_some_and(|vm| vm.process.id == process.id()) {
+        return Behind::Nothing;
+    }
+    // Another program can have taken the socket, and its VM must not be deleted.
+    let is_own = client
+        .version()
+        .is_ok_and(|version| version.launch_id.as_deref() == Some(id));
+    match vm {
+        Some(vm) if is_own => Behind::Vm(vm.name),
+        None if is_own => Behind::ProcessWithoutVm,
+        _ => Behind::Nothing,
+    }
+}
+
 /// Ends a process that is not ready.
 fn end(process: &mut Child) {
     if let Ok(None) = process.try_wait() {
         // A wrapper such as sudo passes this signal on to Kiln, which then removes its socket.
         let _ = kill_process(Pid::from_child(process), Signal::TERM);
     }
+    wait_for_end(process);
+    // The kill fails if the process has already ended.
+    let _ = process.kill();
+    let _ = process.wait();
+}
+
+/// Waits until a process has ended, for a limited time.
+fn wait_for_end(process: &mut Child) {
     let started = Instant::now();
     while let Ok(None) = process.try_wait()
         && started.elapsed() < END_TIMEOUT
     {
         thread::sleep(INTERVAL);
     }
-    // The kill fails if the process has already ended.
-    let _ = process.kill();
-    let _ = process.wait();
 }
 
 /// Returns whether a process serves at a socket. A killed process leaves its socket file behind.

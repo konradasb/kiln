@@ -556,6 +556,23 @@ describe("launch", () => {
     assert.equal(await readFile(join(directory, "output"), "utf8"), "ready\nasked to end\n");
   });
 
+  test("kill also ends Kiln behind a wrapper", async (t) => {
+    // A shell does not pass a signal on. Without a VM, the wrapper must do so.
+    for (const [script, vm] of [
+      ['"$0" "$@" & wait', "web"],
+      ['trap \'kill $!\' TERM; "$0" "$@" & wait; wait', ""],
+      ['exec "$0" "$@"', "web"],
+    ] as const) {
+      const socket = join(await newDirectory(t), "api.sock");
+      const command = ["/bin/sh", "-c", script, ...FAKE_PROGRAM];
+      const env = { ...process.env, KILN_FAKE_VM: vm };
+      const vmm = await launch(socket, { command, env });
+      assert.equal((await vmm.vms()).length, vm ? 1 : 0);
+      await vmm.kill();
+      await assert.rejects(connectOnce(socket), { code: "ECONNREFUSED" }, script);
+    }
+  });
+
   test("launch reports the error", async (t) => {
     const directory = await newDirectory(t);
     const attempt = (command: string[], options = {}) =>

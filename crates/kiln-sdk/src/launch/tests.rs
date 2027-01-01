@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, iter};
 
-use kiln_api::{Server as ApiServer, SimulatedService, SnapshotFormats, Version};
+use kiln_api::{CreateVm, Server as ApiServer, SimulatedService, SnapshotFormats, Version};
 use kiln_test_files::TestDirectory;
 
 use super::*;
@@ -26,6 +26,15 @@ fn content_of(file: &Path) -> String {
         }
         assert!(started.elapsed() < READY_TIMEOUT, "{}", file.display());
         thread::sleep(INTERVAL);
+    }
+}
+
+/// Ends a server on drop, also after a failure of the test.
+struct End(Arc<AtomicBool>);
+
+impl Drop for End {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
     }
 }
 
@@ -52,9 +61,8 @@ fn with_server<T>(
                 thread::sleep(Duration::from_micros(100));
             }
         });
-        let result = during();
-        is_over.store(true, Ordering::Relaxed);
-        result
+        let _end = End(is_over);
+        during()
     })
 }
 
@@ -75,9 +83,48 @@ fn the_new_process_is_recognised_by_its_id() {
     let launched = with_server(&socket, &directory.join("id"), Some, || {
         launch(&mut command, &socket)
     });
-    let mut process = launched.unwrap();
+    let (mut process, _) = launched.unwrap();
     process.kill().unwrap();
     process.wait().unwrap();
+}
+
+/// The server is a process behind the script, which does not pass SIGKILL on.
+#[test]
+fn a_kill_deletes_the_vm_behind_a_wrapper() {
+    let directory = TestDirectory::new("sdk-kill-wrapper");
+    let socket = directory.join("api");
+    let mut command = script_with_id(&directory, "exec sleep 60");
+    with_server(&socket, &directory.join("id"), Some, || {
+        let (client, mut process) = Client::launch(&mut command, &socket).unwrap();
+        let spec = serde_json::from_str(r#"{ "name": "web", "boot": { "kernel": "/k" } }"#);
+        let request = CreateVm::new(spec.unwrap());
+        client.create(&request).unwrap();
+        // A client of another launch must not delete this VM.
+        let mut unrelated = Command::new("true").spawn().unwrap();
+        kill(&client, "other", &mut unrelated).unwrap();
+        assert_eq!(client.vms().unwrap().len(), 1);
+
+        client.kill(&mut process).unwrap();
+        assert!(process.try_wait().unwrap().is_some());
+        assert_eq!(client.vms().unwrap(), []);
+    });
+}
+
+#[test]
+fn a_wrapper_without_a_vm_receives_sigterm() {
+    let directory = TestDirectory::new("sdk-kill-term");
+    let socket = directory.join("api");
+    let ended = directory.join("ended");
+    let then = format!(
+        "trap 'echo >\"{}\"; exit' TERM; while :; do sleep 0.01; done",
+        ended.display()
+    );
+    let mut command = script_with_id(&directory, &then);
+    with_server(&socket, &directory.join("id"), Some, || {
+        let (client, mut process) = Client::launch(&mut command, &socket).unwrap();
+        client.kill(&mut process).unwrap();
+        assert!(ended.exists());
+    });
 }
 
 /// Another launch takes the socket between the check and the start of the new process. The process

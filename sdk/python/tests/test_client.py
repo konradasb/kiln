@@ -14,7 +14,7 @@ from fakes import LARGE_SPEC, NOT_FOUND, Answer, FakeTest, Request, refuse_early
 import kiln
 
 FAKE_KILN = """
-import json, signal, socket, sys, time
+import json, os, signal, socket, sys, time
 kind, *arguments = sys.argv[1:]
 options = dict(argument.split("=", 1) for argument in arguments if "=" in argument)
 # An aborted test leaves no process behind for long.
@@ -46,6 +46,10 @@ for _ in range(20):
 else:
     sys.exit(f"error: {reason}")
 listener.listen()
+# With this variable, the process reports a VM with this name, and ends with its deletion.
+vm = os.environ.get("KILN_FAKE_VM")
+state = {"state": "running", "panicked": False, "process": {"id": os.getpid()}, "spec": {}}
+vms = [{"name": vm, **state}] if vm else []
 while True:
     connection = listener.accept()[0]
     request = connection.recv(4096)
@@ -53,11 +57,16 @@ while True:
         formats = {"writes": 1, "reads": [1]}
         version = {"version": "1.2.3", "api": "1.4", "features": [], "snapshot_format": formats}
         body = json.dumps({**version, "launch_id": options.get("--launch-id")})
-        head = f"HTTP/1.1 200 X\\r\\nContent-Length: {len(body)}\\r\\n\\r\\n"
-        connection.send((head + body).encode())
-    elif request:
+    elif vm is None and request:
         sys.exit(3)
+    else:
+        body = json.dumps({"vms": vms})
+    head = f"HTTP/1.1 200 X\\r\\nContent-Length: {len(body)}\\r\\n\\r\\n"
+    if request:
+        connection.send((head + body).encode())
     connection.close()
+    if request.startswith(f"DELETE /v1/vms/{vm} ".encode()):
+        sys.exit()
 """
 
 
@@ -480,6 +489,28 @@ class LaunchTest(FakeTest):
             with self.assertRaisesRegex(kiln.LaunchError, "no KVM$"):
                 self.launch("fail")
             end.join()
+
+    def test_kill_also_ends_kiln_behind_a_wrapper(self) -> None:
+        # A shell does not pass a signal on. Without a VM, the wrapper must do so.
+        for script, vm in (
+            ('"$0" "$@" & wait', "web"),
+            ('trap \'kill $!\' TERM; "$0" "$@" & wait; wait', ""),
+            ('exec "$0" "$@"', "web"),
+        ):
+            path = self.directory / f"{len(script)}.sock"
+            command = ["/bin/sh", "-c", script, sys.executable, "-c", FAKE_KILN, "work"]
+            environment = {**os.environ, "KILN_FAKE_VM": vm}
+            with (
+                self.subTest(script=script),
+                kiln.launch(path, command=command, env=environment) as process,
+            ):
+                self.assertEqual(len(process.vms()), 1 if vm else 0)
+                process.kill()
+                with (
+                    socket.socket(socket.AF_UNIX) as connection,
+                    self.assertRaises(ConnectionRefusedError),
+                ):
+                    connection.connect(str(path))
 
     def test_launch_reports_the_error(self) -> None:
         with self.assertRaisesRegex(kiln.LaunchError, "ended with code 1: error: no KVM$"):

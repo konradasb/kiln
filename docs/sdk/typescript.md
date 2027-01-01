@@ -1887,9 +1887,9 @@ the process ends when its VM is deleted, and survives the end of this program.
 
 ##### Constructor
 
-> **new Process**(`socket`, `process`, `options?`): [`Process`](#process)
+> **new Process**(`socket`, `process`, `options?`, `launchId?`): [`Process`](#process)
 
-Creates the client for a process that serves an API socket.
+Creates the client for a process that serves an API socket. The process reports the launch ID.
 
 ###### Parameters
 
@@ -1898,6 +1898,7 @@ Creates the client for a process that serves an API socket.
 | `socket` | `string` |
 | `process` | `ChildProcess` |
 | `options?` | [`ClientOptions`](#clientoptions) |
+| `launchId?` | `string` |
 
 ###### Returns
 
@@ -1947,7 +1948,12 @@ Kills the process, like [kill](#kill-1).
 
 > **kill**(): `Promise`\<`void`\>
 
-Kills the process together with its VM.
+Kills the process together with its VM, and waits until the process has ended.
+
+The `command` of the launch can be a wrapper that runs Kiln in another process, such as `sudo`
+or a shell script, and that does not pass SIGKILL on. This method then deletes the VM over the
+API, and kills the wrapper if it has not ended after 1 s. A process of Kiln that has no VM yet
+only ends if the wrapper passes SIGTERM on.
 
 ###### Returns
 
