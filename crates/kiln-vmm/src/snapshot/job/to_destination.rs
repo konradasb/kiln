@@ -1,13 +1,16 @@
 //! The transfer of a machine to the destination of a migration.
 
+use std::ops::ControlFlow;
 use std::time::Instant;
 
 use kiln_memory::JointSync;
-use kiln_migration::MigrationError;
+use kiln_migration::{DepartingVm, MigrationError};
 
 use super::{CopiedDisk, SavedContents, SnapshotJob, size_of};
 use crate::events::EventSender;
-use crate::migration::{MemorySender, MigrationTarget, OverlaySender, SentVm, ZeroPages};
+use crate::migration::{
+    MemorySender, MigrationConnection, MigrationTarget, OverlaySender, SentVm, ZeroPages,
+};
 use crate::snapshot::SnapshotError;
 use crate::snapshot::disk_sync::sync_other_disks;
 
@@ -61,20 +64,8 @@ impl SnapshotJob {
             return Err(SnapshotError::Interrupted);
         }
         vm.send_state(state)?;
-        for CopiedDisk { id, copy } in disks {
-            vm.begin_disk(id, copy.file_size())?;
-            let mut failure = None;
-            let sent = copy.read(&mut may_continue, |position, data| {
-                vm.send_disk_data(position, data).map_err(|error| {
-                    failure = Some(error);
-                    std::io::ErrorKind::Other.into()
-                })
-            });
-            if let Some(error) = failure {
-                return Err(error.into());
-            }
-            let sent = sent.map_err(MigrationError::from)?;
-            if sent.is_break() {
+        for disk in disks {
+            if disk.send(&mut vm, &mut may_continue)?.is_break() {
                 return Err(SnapshotError::Interrupted);
             }
         }
@@ -87,6 +78,28 @@ impl SnapshotJob {
             started.elapsed()
         );
         Ok(sent)
+    }
+}
+
+impl CopiedDisk {
+    /// Sends the content of the disk. `may_continue` stops the operation by returning `false`.
+    fn send(
+        &self,
+        vm: &mut DepartingVm<MigrationConnection, MigrationConnection>,
+        may_continue: impl FnMut(u64) -> bool,
+    ) -> Result<ControlFlow<()>, MigrationError> {
+        vm.begin_disk(&self.id, self.copy.file_size())?;
+        let mut failure = None;
+        let sent = self.copy.read(may_continue, |position, data| {
+            vm.send_disk_data(position, data).map_err(|error| {
+                failure = Some(error);
+                std::io::ErrorKind::Other.into()
+            })
+        });
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(sent?),
+        }
     }
 }
 
