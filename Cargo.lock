@@ -1253,7 +1253,6 @@ dependencies = [
  "libc",
  "rustix",
  "serde_json",
- "thiserror",
  "vmm-sys-util",
  "zerocopy",
 ]

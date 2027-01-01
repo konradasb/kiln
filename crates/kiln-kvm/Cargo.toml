@@ -19,7 +19,6 @@ kvm-bindings.workspace = true
 kvm-ioctls.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["param", "thread"] }
-thiserror.workspace = true
 vmm-sys-util.workspace = true
 zerocopy.workspace = true
 
