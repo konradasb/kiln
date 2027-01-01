@@ -83,7 +83,8 @@ struct Node {
     is_unlinked: bool,
     /// The file type.
     kind: FileType,
-    /// The inode, which is unknown after a restore until the file is opened.
+    /// The inode. It is unknown after a restore until the file is opened, and after the loss of the
+    /// file.
     inode: Option<Inode>,
     /// The identity of the file in the snapshot, while the inode is unknown.
     saved: Option<SavedIdentity>,
@@ -421,6 +422,17 @@ impl Nodes {
             if let Some(node) = self.by_number.get_mut(&id) {
                 node.reference = None;
             }
+            self.forget_inode_of_lost_file(id);
+        }
+    }
+
+    /// Forgets the inode of a node whose file has neither a name nor a reference. The host can use
+    /// the inode number for a new file, which must not become the file of this node.
+    fn forget_inode_of_lost_file(&mut self, id: u64) {
+        let node = self.by_number.get_mut(&id);
+        let lost = node.filter(|node| node.is_unlinked && node.reference.is_none());
+        if let Some(inode) = lost.and_then(|node| node.inode.take()) {
+            self.by_inode.remove(&(inode, id));
         }
     }
 }

@@ -82,6 +82,7 @@ impl Nodes {
         if let Some((position, _)) = &node.reference {
             self.references.file_removed(*position);
         }
+        self.forget_inode_of_lost_file(id);
         self.drop_excess();
     }
 

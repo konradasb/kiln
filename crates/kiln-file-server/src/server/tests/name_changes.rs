@@ -195,9 +195,8 @@ fn an_open_file_with_the_name_of_a_lost_one_can_be_changed() {
     }
 }
 
-/// The server needs its last descriptors for its own requests.
-#[test]
-fn removed_files_have_a_limit_of_references() {
+/// Returns a share whose server keeps at most eight references to files.
+fn share_with_few_references() -> Share {
     let mut share = Share::new(Access::ReadWrite);
     let limits = Privileges {
         max_descriptors: 8,
@@ -206,19 +205,57 @@ fn removed_files_have_a_limit_of_references() {
     let directory = open(&share.directory);
     let attributes = ExtendedAttributes::Supported;
     share.server = Server::new(directory, Access::ReadWrite, attributes, limits);
-    let mut nodes = Vec::new();
-    for index in 0..40 {
-        let name = format!("directory-{index}");
+    share
+}
+
+/// Lets the guest look up and remove more directories than the server can have references, and
+/// returns their nodes.
+fn look_up_and_remove_directories(share: &mut Share) -> Vec<u64> {
+    let names = (0..40).map(|index| format!("directory-{index}"));
+    let nodes = names.map(|name| {
         fs::create_dir(share.path(&name)).unwrap();
-        nodes.push(share.look_up(fuse::ROOT, &name).unwrap().node);
+        let node = share.look_up(fuse::ROOT, &name).unwrap().node;
         share
             .send(Operation::RemoveDirectory, fuse::ROOT, &[&text(&name)])
             .unwrap();
-    }
+        node
+    });
+    nodes.collect()
+}
+
+/// The server needs its last descriptors for its own requests.
+#[test]
+fn removed_files_have_a_limit_of_references() {
+    let mut share = share_with_few_references();
+    let nodes = look_up_and_remove_directories(&mut share);
     // The shared directory has a descriptor too.
     assert!(share.server.descriptors().len() <= 9);
     let last = nodes[nodes.len() - 1];
     assert!(share.server.nodes.reference(last).is_ok());
     let first = share.server.nodes.reference(nodes[0]);
     assert_eq!(first.unwrap_err(), Errno::STALE);
+}
+
+/// The host can use the inode number of a removed file again. Here, a hard link that the server does
+/// not know stands for the new file, because it has the same inode number on every file system.
+#[test]
+fn a_lost_file_does_not_become_another_one_with_its_inode_number() {
+    let mut share = share_with_few_references();
+    fs::write(share.path("lost"), "").unwrap();
+    fs::hard_link(share.path("lost"), share.path("new")).unwrap();
+    let lost = share.look_up(fuse::ROOT, "lost").unwrap().node;
+    share.unlink("lost").unwrap();
+    look_up_and_remove_directories(&mut share);
+    assert_eq!(
+        share.server.nodes.reference(lost).unwrap_err(),
+        Errno::STALE
+    );
+
+    let new = share.look_up(fuse::ROOT, "new").unwrap().node;
+    assert_ne!(new, lost);
+    assert!(share.server.nodes.reference(new).is_ok());
+    assert_eq!(
+        share.server.nodes.reference(lost).unwrap_err(),
+        Errno::STALE
+    );
 }

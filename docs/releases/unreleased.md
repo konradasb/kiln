@@ -407,6 +407,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 
 **Shared directories**
 
+- A guest that kept thousands of removed files open could find a new file in place of one of them, if
+  the file system of the host had used the inode number again.
 - A restored guest gets `ESTALE` for an open file that the host has replaced, and no longer uses the
   new file. It keeps access to open files that were renamed or had several names.
 - `chmod` refuses every mode with a set-user-ID or set-group-ID bit, and works on deleted and
