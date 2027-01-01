@@ -65,4 +65,12 @@ mod tests {
             assert!(refuse(vm, "").is_ok(), "{vm}");
         }
     }
+
+    #[test]
+    fn a_path_without_a_process_is_no_ended_process() {
+        let failure = connect("./no-such.sock").unwrap_err();
+        assert_eq!(failure.code, ErrorCode::ProcessGone);
+        let expected = "no process listens on the socket `./no-such.sock`";
+        assert_eq!(failure.detail, expected);
+    }
 }

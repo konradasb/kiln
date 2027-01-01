@@ -241,14 +241,22 @@ impl VmClient {
             return self.with_start(error.into());
         }
         let label = &self.label;
-        let fix = if vm_at_socket::is_path(label) {
-            "check the path, or start the process again, for example with its service".to_owned()
+        let (detail, fix) = if vm_at_socket::is_path(label) {
+            (
+                // There may never have been a process, for example with a wrong path.
+                format!("no process listens on the socket `{label}`"),
+                "check the path, or start the process again, for example with its service"
+                    .to_owned(),
+            )
         } else {
-            format!("start the VM again with `kiln start {label}`")
+            (
+                format!("the process of `{label}` has ended"),
+                format!("start the VM again with `kiln start {label}`"),
+            )
         };
         Failure {
             code: ErrorCode::ProcessGone,
-            detail: format!("the process of `{label}` has ended"),
+            detail,
             fix: Some(fix),
         }
     }
