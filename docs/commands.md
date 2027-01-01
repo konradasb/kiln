@@ -1592,6 +1592,7 @@ kiln serve [OPTIONS]
 | Option | Description |
 |---|---|
 | `--socket <PATH>` | Path of the new Unix socket. Only the current user can connect to it. |
+| `--launch-id <ID>` | ID that the API reports, so that the caller recognises this process. |
 | `-d`, `--detach` | Wait for the VM in the background. |
 | `--name <NAME>` | Name of the future VM, whatever its name on another host. |
 
@@ -1605,6 +1606,10 @@ curl --unix-socket vm.sock http://kiln/v1/vms --json \
 With --detach, a background process waits for the VM, and the command prints the name. The VM can be
 migrated from another host or created by a client of the API, and is then a background VM as if by
 `kiln run --detach`. `kiln expose` makes the process available to other hosts, and `kiln rm` ends it.
+
+With --launch-id, `launch_id` in the response to `GET /v1/version` is this ID. A program that starts
+`kiln serve` can thus distinguish its own process from another one at the same socket. The ID has up
+to 64 letters, digits and hyphens.
 
 The process exits when a client deletes the VM. On SIGTERM, SIGINT or SIGHUP, it shuts the guest
 down first, for at most `lifecycle.shutdown_timeout_ms`. A second signal kills the VM. With
@@ -1624,6 +1629,7 @@ kiln jail [OPTIONS] --root <DIRECTORY> --user <UID[:GID]>
 | `--root <DIRECTORY>` | Root directory of the jail. It must contain the files that the VM needs, such as the kernel and the disks. |
 | `--user <UID[:GID]>` | Numeric user and group ID of the process. The group ID defaults to the user ID. |
 | `--socket <PATH>` | Path of the API socket in the jail. Kiln creates its directory if necessary. Default: `/run/api.sock`. |
+| `--launch-id <ID>` | ID that the API reports, so that the caller recognises this process, as with `kiln serve`. |
 | `--network-namespace <FILE>` | Network namespace to join, such as /run/netns/web, for a VM with network cards. By default, the process has an empty network namespace. |
 | `--cgroup <PATH>` | Control group (version 2) to join, such as kiln/web. Kiln creates it if necessary. |
 | `--cgroup-limit <FILE=VALUE>` | Limit of the control group, such as memory.max=1G. Can be repeated. |
@@ -1737,6 +1743,7 @@ kiln relay [OPTIONS] --socket <PATH>
 |---|---|
 | `--socket <PATH>` | Path of the API socket. |
 | `--pass <FILE>` | File descriptor to pass. Can be repeated. |
+| `--report-ready` | Write a line to standard output before the request is read. |
 
 ```sh
 kiln relay --socket vm.sock --pass /dev/fd/3 < request.http 3> vm.snapshot
@@ -1770,6 +1777,11 @@ descriptors for a request to add the disk: `image` and `server_directory`.
 
 With `vhost-user=DEVICE`, the flag connects to the back end, and passes two descriptors for a request
 to add the device: `connection` and `directory`.
+
+With --report-ready, the command writes this line in any case, as `[]` without new networks. It does
+so once all files are open and the VM has accepted the connection, and before it reads the request.
+A program that waits for the line and then ends the command without writing a request knows that the
+VM has received none.
 
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.

@@ -2921,6 +2921,13 @@ class Version:
     features: list[str]
     """The features that VMs can use on this host. Empty if the host cannot run VMs."""
 
+    launch_id: str | None = None
+    """The ID that the option ``--launch-id`` gave to this process.
+
+    A client that starts a process recognises it by this ID. Another process can serve at the same
+    socket instead.
+    """
+
     memory_protocol: list[int] = field(default_factory=list)
     """The supported versions of the memory server protocol."""
 

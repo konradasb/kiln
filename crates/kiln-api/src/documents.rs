@@ -322,6 +322,10 @@ pub struct Version {
     /// The supported versions of the memory server protocol.
     #[serde(default)]
     pub memory_protocol: Vec<u32>,
+    /// The ID that the option `--launch-id` gave to this process. A client that starts a process
+    /// recognises it by this ID. Another process can serve at the same socket instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
 }
 
 /// The supported versions of the snapshot format.
@@ -343,6 +347,7 @@ impl Version {
             features: features.iter().map(Feature::to_string).collect(),
             snapshot_format,
             memory_protocol: kiln_memory_protocol::VERSIONS.to_vec(),
+            launch_id: None,
         }
     }
 

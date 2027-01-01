@@ -769,6 +769,9 @@ export const SHAPES: Record<string, DocumentShape> = {
       "features": {
         "array": "string"
       },
+      "launch_id": {
+        "nullable": "string"
+      },
       "memory_protocol": {
         "array": "integer"
       },

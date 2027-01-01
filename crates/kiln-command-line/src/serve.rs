@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use kiln_api::Server;
+use kiln_api::{Server, Version};
 
 use crate::Error;
 use crate::background::BackgroundVm;
@@ -20,6 +20,9 @@ use crate::parent_process::observe_parent;
 use crate::runtime_directory::Claim;
 use crate::signals::EndSignals;
 use crate::version;
+
+/// The maximum length of a launch ID. It is part of a response of the API.
+const MAX_LAUNCH_ID: usize = 64;
 
 /// The arguments of `kiln serve`.
 #[derive(Debug, Args)]
@@ -34,6 +37,10 @@ With --detach, a background process waits for the VM, and the command prints the
 migrated from another host or created by a client of the API, and is then a background VM as if by
 `kiln run --detach`. `kiln expose` makes the process available to other hosts, and `kiln rm` ends it.
 
+With --launch-id, `launch_id` in the response to `GET /v1/version` is this ID. A program that starts
+`kiln serve` can thus distinguish its own process from another one at the same socket. The ID has up
+to 64 letters, digits and hyphens.
+
 The process exits when a client deletes the VM. On SIGTERM, SIGINT or SIGHUP, it shuts the guest
 down first, for at most `lifecycle.shutdown_timeout_ms`. A second signal kills the VM. With
 `\"lifecycle\": {\"on_stop\": \"exit\"}` in the spec, it also exits when the VM stops, and its exit
@@ -42,6 +49,9 @@ pub(crate) struct Serve {
     /// Path of the new Unix socket. Only the current user can connect to it.
     #[arg(long, value_name = "PATH", required_unless_present = "detach")]
     socket: Option<PathBuf>,
+    /// ID that the API reports, so that the caller recognises this process.
+    #[arg(long, value_name = "ID", requires = "socket", value_parser = launch_id)]
+    launch_id: Option<String>,
     /// Wait for the VM in the background.
     #[arg(short, long, requires = "name", conflicts_with = "socket")]
     detach: bool,
@@ -59,7 +69,7 @@ impl Serve {
     /// Serves the API in this process, or starts a background process that does.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         match (&self.socket, &self.name) {
-            (Some(socket), _) => serve(socket)?,
+            (Some(socket), _) => serve(socket, self.launch_id.clone())?,
             (None, name) => {
                 let vm = BackgroundVm::wait_for(name.as_deref().unwrap_or_default())?;
                 writeln!(output, "{}", vm.directory().name())?;
@@ -69,9 +79,21 @@ impl Serve {
     }
 }
 
+/// Parses a launch ID.
+pub(crate) fn launch_id(text: &str) -> Result<String, String> {
+    let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+    if (1..=MAX_LAUNCH_ID).contains(&text.len()) && text.bytes().all(is_allowed) {
+        Ok(text.to_owned())
+    } else {
+        Err(format!(
+            "expected up to {MAX_LAUNCH_ID} letters, digits and hyphens"
+        ))
+    }
+}
+
 /// Serves the API until the VM is deleted, until it has stopped if `on_stop` is `exit`, or until a
 /// signal arrives.
-fn serve(socket: &Path) -> Result<(), Failure> {
+fn serve(socket: &Path, launch_id: Option<String>) -> Result<(), Failure> {
     // A jail executes this program through a file descriptor, whose number would otherwise be the
     // name of the process. The name is only for tools such as `ps`. On macOS, it is always that of
     // the program.
@@ -84,7 +106,11 @@ fn serve(socket: &Path) -> Result<(), Failure> {
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
     // Clients can already connect and send a request during the preparations.
-    let mut server = Server::bind(socket, version::of_this_process())?;
+    let version = Version {
+        launch_id,
+        ..version::of_this_process()
+    };
+    let mut server = Server::bind(socket, version)?;
     let preparations = Preparations::ahead();
     let reserved = Claim::inherited(socket)
         .map_err(|error| host_failure("to use the runtime directory", &error))?;
@@ -113,4 +139,20 @@ fn serve(socket: &Path) -> Result<(), Failure> {
         tell(format_args!("the VM has stopped: {reason}"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_launch_id_has_a_limited_length_and_no_special_characters() {
+        let longest = "a".repeat(MAX_LAUNCH_ID);
+        for id in ["7", "web-1", "0f3A", &longest] {
+            assert_eq!(launch_id(id).unwrap(), id);
+        }
+        for id in ["", "a b", "a\n", "\u{e9}", &format!("{longest}a")] {
+            launch_id(id).unwrap_err();
+        }
+    }
 }

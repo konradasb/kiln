@@ -16,6 +16,7 @@ use kiln_units::{ByteSize, PciAddress};
 
 use crate::diagnostics;
 use crate::failure::Failure;
+use crate::serve::launch_id;
 
 /// The arguments of `kiln jail`.
 #[derive(Debug, Args)]
@@ -43,6 +44,9 @@ pub(crate) struct Jail {
     /// Path of the API socket in the jail. Kiln creates its directory if necessary.
     #[arg(long, value_name = "PATH", default_value = "/run/api.sock", value_parser = absolute_path)]
     socket: PathBuf,
+    /// ID that the API reports, so that the caller recognises this process, as with `kiln serve`.
+    #[arg(long, value_name = "ID", value_parser = launch_id)]
+    launch_id: Option<String>,
     /// Network namespace to join, such as /run/netns/web, for a VM with network cards. By default,
     /// the process has an empty network namespace.
     #[arg(long, value_name = "FILE")]
@@ -130,8 +134,10 @@ impl Jail {
         let options = ["--log", &level, "--log-format", format];
         let arguments = ["kiln"].into_iter().chain(options);
         let arguments = arguments.chain(["serve", "--socket"]).map(OsStr::new);
+        let launch_id = self.launch_id.map(|id| format!("--launch-id={id}"));
         let arguments: Result<Vec<CString>, NulError> = arguments
             .chain([self.socket.as_os_str()])
+            .chain(launch_id.iter().map(OsStr::new))
             .map(|argument| CString::new(argument.as_bytes()))
             .collect();
         // Command-line arguments contain no null bytes.

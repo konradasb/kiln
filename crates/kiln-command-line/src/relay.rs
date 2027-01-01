@@ -63,6 +63,11 @@ descriptors for a request to add the disk: `image` and `server_directory`.
 With `vhost-user=DEVICE`, the flag connects to the back end, and passes two descriptors for a request
 to add the device: `connection` and `directory`.
 
+With --report-ready, the command writes this line in any case, as `[]` without new networks. It does
+so once all files are open and the VM has accepted the connection, and before it reads the request.
+A program that waits for the line and then ends the command without writing a request knows that the
+VM has received none.
+
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.
 
@@ -76,6 +81,9 @@ pub(crate) struct Relay {
     /// File descriptor to pass. Can be repeated.
     #[arg(long = "pass", value_name = "FILE", value_parser = parse_source)]
     files: Vec<FileSource>,
+    /// Write a line to standard output before the request is read.
+    #[arg(long)]
+    report_ready: bool,
 }
 
 /// The source of a file descriptor.
@@ -223,7 +231,7 @@ impl Relay {
         let sender = connection.try_clone();
         let sender =
             sender.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
-        if !files.networks.is_empty() {
+        if self.report_ready || !files.networks.is_empty() {
             output.write_all(&files.networks.line()?)?;
             output.flush()?;
         }

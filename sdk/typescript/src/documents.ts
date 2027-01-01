@@ -2063,6 +2063,11 @@ export interface Version {
   api: string;
   /** The features that VMs can use on this host. Empty if the host cannot run VMs. */
   features: string[];
+  /**
+   * The ID that the option `--launch-id` gave to this process. A client that starts a process
+   * recognises it by this ID. Another process can serve at the same socket instead.
+   */
+  launch_id?: string | null;
   /** The supported versions of the memory server protocol. */
   memory_protocol?: number[];
   /** The supported versions of the snapshot format. */

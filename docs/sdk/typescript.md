@@ -3111,6 +3111,7 @@ The version and the capabilities of a Kiln process.
 | ------ | ------ | ------ |
 | <a id="property-api"></a> `api` | `string` | The version of the API. The major number is that in the paths, and the minor number increases with each addition. |
 | <a id="property-features-1"></a> `features` | `string`[] | The features that VMs can use on this host. Empty if the host cannot run VMs. |
+| <a id="property-launch_id"></a> `launch_id?` | `string` \| `null` | The ID that the option `--launch-id` gave to this process. A client that starts a process recognises it by this ID. Another process can serve at the same socket instead. |
 | <a id="property-memory_protocol"></a> `memory_protocol?` | `number`[] | The supported versions of the memory server protocol. |
 | <a id="property-snapshot_format"></a> `snapshot_format` | [`SnapshotFormats`](#snapshotformats) | The supported versions of the snapshot format. |
 | <a id="property-version"></a> `version` | `string` | The version of Kiln. |

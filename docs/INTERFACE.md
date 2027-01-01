@@ -549,6 +549,10 @@ and `features` lists only what this process can do on this host. It is empty if 
 there. `memory_protocol` lists the supported versions of the
 [memory server protocol](memory-server-protocol.md).
 
+The response of a process that was started with `kiln serve --launch-id ID`, or with this option of
+`kiln jail`, also contains `launch_id`. Another process can take the same socket first, so a program
+that starts Kiln waits for a response with its own ID. The SDKs do this.
+
 #### Features
 
 | Name | Capability | Requirements besides KVM |

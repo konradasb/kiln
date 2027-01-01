@@ -386,7 +386,12 @@ impl ChildPlan<'_> {
         }
         // Later operations do not belong to the fork.
         let _entered = kiln_trace::enter(None);
-        let server = Server::with_listener(listener.into(), self.version.into_owned());
+        let version = Version {
+            // The ID belongs to the process that the caller has started.
+            launch_id: None,
+            ..self.version.into_owned()
+        };
+        let server = Server::with_listener(listener.into(), version);
         let mut server = server.map_err(|error| host_failure("to use the API socket", &error))?;
         take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm)?;
         Ok(())

@@ -53,6 +53,34 @@ fn relayed_request() -> (RunningProgram, UnixStream) {
     (relay, connection)
 }
 
+#[test]
+fn a_relay_reports_that_it_is_ready_before_it_reads_the_request() {
+    let directory = TestDirectory::new("ready-relay");
+    let (socket, passed) = (directory.join("api"), directory.join("child"));
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut command = Command::new(program());
+    command.arg("relay").arg("--socket").arg(&socket);
+    command.arg("--report-ready");
+    command
+        .arg("--pass")
+        .arg(format!("listen={}", passed.display()));
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut relay = RunningProgram::start(&mut command).unwrap();
+    let mut line = [0; 3];
+    relay
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut line)
+        .unwrap();
+    assert_eq!(&line, b"[]\n");
+    // The files are open and the VM has accepted the connection, but it has received nothing.
+    UnixStream::connect(&passed).unwrap();
+    let (mut connection, _) = listener.accept().unwrap();
+    relay.kill().unwrap();
+    assert_eq!(connection.read(&mut [0]).unwrap(), 0);
+}
+
 /// Sends SIGTERM to a relay.
 fn terminate(relay: &RunningProgram) {
     let mut kill = Command::new("kill");

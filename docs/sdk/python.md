@@ -3366,6 +3366,7 @@ Version(
     *,
     api: str,
     features: list[str],
+    launch_id: str | None = None,
     memory_protocol: list[int] = list(),
     snapshot_format: SnapshotFormats,
     version: str,
@@ -3378,6 +3379,7 @@ The version and the capabilities of a Kiln process.
 |---|---|---|
 | <a name="Version.api"></a>`api` | `str` | The version of the API. The major number is that in the paths, and the minor number increases with each addition. |
 | <a name="Version.features"></a>`features` | `list[str]` | The features that VMs can use on this host. Empty if the host cannot run VMs. |
+| <a name="Version.launch_id"></a>`launch_id` | `str \| None` | The ID that the option `--launch-id` gave to this process. A client that starts a process recognises it by this ID. Another process can serve at the same socket instead. |
 | <a name="Version.memory_protocol"></a>`memory_protocol` | `list[int]` | The supported versions of the memory server protocol. |
 | <a name="Version.snapshot_format"></a>`snapshot_format` | `SnapshotFormats` | The supported versions of the snapshot format. |
 | <a name="Version.version"></a>`version` | `str` | The version of Kiln. |

@@ -3784,6 +3784,13 @@
             },
             "type": "array"
           },
+          "launch_id": {
+            "description": "The ID that the option `--launch-id` gave to this process. A client that starts a process\nrecognises it by this ID. Another process can serve at the same socket instead.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "memory_protocol": {
             "default": [],
             "description": "The supported versions of the memory server protocol.",

@@ -188,6 +188,10 @@ type Version struct {
 	// MemoryProtocol contains the supported versions of the memory server
 	// protocol.
 	MemoryProtocol []int `json:"memory_protocol"`
+
+	// LaunchID is the ID that the option --launch-id gave to the process. It is
+	// empty without this option.
+	LaunchID string `json:"launch_id"`
 }
 
 // SnapshotFormats contains the supported versions of the snapshot format.
