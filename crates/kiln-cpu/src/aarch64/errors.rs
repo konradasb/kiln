@@ -37,6 +37,17 @@ pub enum ProfileMismatch {
         /// The address size of the host in bits.
         host: u32,
     },
+    /// The profile has shorter physical addresses, and the hypervisor cannot limit those of the
+    /// guest.
+    #[error(
+        "the hypervisor of this host cannot limit physical addresses from {host} to {profile} bits"
+    )]
+    AddressesNotLimited {
+        /// The address size of the profile in bits.
+        profile: u32,
+        /// The address size of the host in bits.
+        host: u32,
+    },
 }
 
 /// Error of a guest that cannot continue on a host.

@@ -353,6 +353,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - On aarch64, a write to a read-only pmem device could end the VM. The process in the guest now gets
   `SIGBUS`.
 - On aarch64, a pause or a snapshot ended a VM that waited for more than 5 s for a memory server.
+- On aarch64 hosts whose kernel cannot limit CPU features, the field `address_bits` of a CPU profile
+  had no effect. Such a VM now fails to start with `KILN-E0417`.
 - A PCI device of the host lost its access to guest memory if the host refused to remove a memory
   block. The access now ends exactly with the removal of a block, and at a reboot.
 - Several PCI devices of one IOMMU group, such as a graphics card and its audio function, were

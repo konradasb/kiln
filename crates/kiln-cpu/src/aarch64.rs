@@ -125,7 +125,8 @@ impl HostProcessor {
     ///
     /// # Errors
     ///
-    /// Fails if the host does not support the whole profile, or if KVM cannot hide a feature.
+    /// Fails if the host does not support the whole profile, or if the hypervisor cannot hide a
+    /// feature or limit the physical addresses.
     pub fn limited_to(&self, profile: &CpuProfile) -> Result<LimitedProcessor, ProfileMismatch> {
         if profile.architecture != CpuArchitecture::Aarch64 {
             return Err(ProfileMismatch::OtherArchitecture);
@@ -158,6 +159,10 @@ impl HostProcessor {
         let visible = limited.features().without(chosen);
         if !visible.is_empty() {
             return Err(ProfileMismatch::NotHidden(visible));
+        }
+        let guest = arm_address_bits(limited.value(ArmIdRegister::Memory0));
+        if let Some(profile) = profile.address_bits.filter(|bits| *bits < guest) {
+            return Err(ProfileMismatch::AddressesNotLimited { profile, host });
         }
         let changes = limited.iter().zip(registers.0);
         let changes = changes.filter(|((_, limited), host)| limited != host);
@@ -319,6 +324,8 @@ fn feature_register(register: ArmIdRegister) -> FeatureRegister {
     FeatureRegister::new(crm, op2)
 }
 
+#[cfg(test)]
+mod address_tests;
 #[cfg(test)]
 #[cfg(target_os = "linux")]
 mod tests;
