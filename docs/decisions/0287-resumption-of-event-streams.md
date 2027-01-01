@@ -1,6 +1,6 @@
 # 0287: Resumption of event streams
 
-**Context.** The event stream of [0040](0040-vm-event-stream.md) can end although the VM still
+**Context.** The event stream of [0040](0040-events-of-a-vm.md) can end although the VM still
 exists. The process of a VM closes the streams of slow clients
 ([0281](0281-many-clients-of-the-api.md)), and a gateway may close a connection after a time
 without events. `kiln events` connected again in this case. The SDKs did not:
