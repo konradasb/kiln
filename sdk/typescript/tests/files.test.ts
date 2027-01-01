@@ -752,10 +752,13 @@ describe("forks", () => {
     const directory = await newDirectory(t);
     const socket = join(directory, "a.s");
     let isDeleted = false;
+    // A time limit could end before the relay has started.
+    const aborting = new AbortController();
     const { client, requests } = await fakeKiln(t, async () => {
       if (requests.length !== 2) {
         return [200, vmDocument()];
       }
+      aborting.abort();
       return new Promise<never>(() => {});
     });
     // The fake relay takes this socket in place of one of its own, as if it had passed it on.
@@ -768,8 +771,8 @@ describe("forks", () => {
     });
     await new Promise<void>((resolve) => server.listen(`${socket}.child`, resolve));
     t.after(() => server.close());
-    const forked = impatient(client.socket).fork("web", [{ name: "a", socket }]);
-    await assert.rejects(forked, { name: "TimeoutError" });
+    const forked = client.fork("web", [{ name: "a", socket }], { signal: aborting.signal });
+    await assert.rejects(forked, { name: "AbortError" });
     assert.ok(isDeleted);
   });
 

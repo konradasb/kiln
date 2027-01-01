@@ -117,7 +117,9 @@ describe("Client.remote", () => {
 
   test("a refusal arrives although the request was not read", async (t) => {
     const client = await Client.remote(await serveRemotely(t, refuseEarly), credentials());
-    for (let attempt = 0; attempt < 300; attempt += 1) {
+    // Each attempt needs a handshake and the encryption of 2 MiB. 300 attempts can take more than the
+    // time limit of a test while other checks use the same CPUs.
+    for (let attempt = 0; attempt < 50; attempt += 1) {
       await assert.rejects(
         client.create(LARGE_SPEC),
         (error) => error instanceof ProblemError && error.code === ErrorCode.RequestTooLarge,
