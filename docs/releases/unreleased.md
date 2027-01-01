@@ -214,9 +214,9 @@ the release page on GitHub shows this text.
 - `kiln` names the equivalent of a command or an option of Docker that it does not have, such as
   `kiln image pull` for `kiln pull` and `--net ports=8080:80` for `-p 8080:80`. See [options of the
   program](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#options-of-the-program).
-- Rust SDK: `Client::fork` creates a new overlay beside the previous one only if that file is an
-  overlay that the program can read. Otherwise, specify the location in `Child::disks` and
-  `ForkOptions::overlays`.
+- In all SDKs, a fork creates a new overlay beside the previous one only if that file is an overlay
+  that the program can read. Otherwise, specify the location, for example in `Child::disks` and
+  `ForkOptions::overlays` of the Rust SDK.
 - The process of a VM keeps only the environment variables that it needs, such as `PATH`, `HOME` and
   `XDG_RUNTIME_DIR`. It overwrites all others before the guest starts. Only the trace exporter reads
   the headers in `OTEL_EXPORTER_OTLP_HEADERS`. See [decision

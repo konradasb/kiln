@@ -14,9 +14,10 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
+from fakes import NOT_FOUND, Answer, FakeTest, Request, overlay_header, vm_document
 
 import kiln
+from kiln._overlay_header import check_overlay
 from kiln._vfio import find_vfio_files
 from kiln._vhost import open_vhost, without_unaccepted_vhost
 
@@ -279,9 +280,10 @@ class DeviceTest(FakeTest):
             for new in (disk, temporary):
                 with self.assertRaisesRegex(OSError, "no direct I/O"):
                     client.add_disk("web", new)
+            Path(overlay).write_bytes(overlay_header())
             with self.assertRaisesRegex(OSError, "no direct I/O"):
                 client.fork("web", [kiln.Child("a", str(self.directory / "a.s"))])
-        self.assertEqual(self.names(), ["image"])
+        self.assertEqual(self.names(), ["image", "web.o"])
 
     def test_a_merged_layer_is_sent_as_a_file(self) -> None:
         merged = self.directory / "merged"
@@ -652,7 +654,7 @@ class DeviceTest(FakeTest):
 class ForkTest(FakeTest):
     def setUp(self) -> None:
         super().setUp()
-        (self.directory / "web.o.1").touch()
+        (self.directory / "web.o.1").write_bytes(overlay_header())
         self.vm = vm_document(
             [
                 {"id": "disk0", "path": "/root", "overlay": self.path("web.o.1")},
@@ -760,6 +762,32 @@ class ForkTest(FakeTest):
             with self.assertRaisesRegex(ValueError, "location of a new one"):
                 self.forkable(b"").fork("web", [kiln.Child("a", self.path("a.s"))])
             self.assertEqual(self.names(), ["web.o.1"])
+
+    def test_a_fork_creates_no_file_beside_one_that_is_no_overlay(self) -> None:
+        valid = overlay_header()
+        contents = {
+            "empty": b"",
+            "short": valid[:4095],
+            "text": b"[Unit]\n" * 1000,
+            "version": overlay_header(3),
+            "fields": overlay_header(1)[:64] + b"\x08" + bytes(4031),
+            "state": valid[:12] + b"\x04" + valid[13:],
+        }
+        for name, content in contents.items():
+            (self.directory / name).write_bytes(content)
+        os.mkfifo(self.path("pipe"))
+        names = self.names()
+        for name in [*contents, "pipe", "missing", ".", "a\0b"]:
+            with self.subTest(name):
+                overlay = self.path(name)
+                self.vm = vm_document([{"id": "disk0", "path": "/root", "overlay": overlay}])
+                with self.assertRaisesRegex(kiln.KilnError, "location of the new overlay"):
+                    self.forkable(b"").fork("web", [kiln.Child("a", self.path("a.s"))])
+                self.assertEqual(self.names(), names)
+        self.assertEqual({request.line for request in self.requests}, {"GET /v1/vms/web"})
+        for version in (1, 2):
+            (self.directory / "valid").write_bytes(overlay_header(version))
+            check_overlay(self.path("valid"))
 
     def test_a_fork_refuses_an_overlay_for_an_unknown_disk(self) -> None:
         self.vm = vm_document([{"id": "plain", "path": "/data"}])

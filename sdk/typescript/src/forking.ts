@@ -25,6 +25,7 @@ import type {
 import { InvalidResponseError, KilnError, ProblemError } from "./errors.js";
 import type { Child, ChildNetwork, Forks, Overlay } from "./forks.js";
 import { directFlag, NEW_FILE } from "./new-device.js";
+import { checkOverlay } from "./overlay-header.js";
 import { checkFileCount, descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { openVhost } from "./vhost.js";
@@ -325,6 +326,7 @@ export class Forking {
 
   /** Creates a file beside an overlay, with the first number that is free. */
   async #newOverlayBeside(path: string, flag: number): Promise<NewOverlay> {
+    await checkOverlay(path);
     // An earlier fork may have added a number already.
     const base = path.replace(/\.[0-9]+$/, "");
     for (let number = 1; ; number += 1) {

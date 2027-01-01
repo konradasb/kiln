@@ -92,8 +92,9 @@ export interface Child {
    * Its overlays, by the IDs of the disks.
    *
    * By default an overlay has the kind of the parent's: an unnamed file in the same directory, or a
-   * file beside the old one, such as `web.overlay.1`. The process of the parent reports where the
-   * old one is. If you do not trust its guest, name the new overlays yourself.
+   * file beside the old one, such as `web.overlay.1`. This program must be able to read the old one,
+   * and checks that the file is an overlay, because the process of the parent reports the path. If
+   * you do not trust its guest, name the new overlays yourself.
    */
   disks?: Record<string, Overlay>;
   /** The metadata of its guest, which is that of the parent by default. */

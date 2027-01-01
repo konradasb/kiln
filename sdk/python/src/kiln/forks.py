@@ -117,8 +117,9 @@ class Child:
 
     For each missing disk, the fork creates an overlay of the same kind as that of the parent: a
     temporary one in the same directory, or a file next to the old one, such as ``web.overlay.1``.
-    The parent's process reports the path of the old overlay. If you do not trust its guest, specify
-    the new overlays yourself.
+    This program must be able to read the old one, and checks that the file is an overlay, because
+    the parent's process reports the path. If you do not trust its guest, specify the new overlays
+    yourself.
     """
 
     metadata: Mapping[str, Any] | None = None

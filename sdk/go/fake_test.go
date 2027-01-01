@@ -151,6 +151,29 @@ func vmDocument(disks string) string {
 		`"memory":{"size":"128MiB"},"disks":` + disks + `}}`
 }
 
+// overlayHeader returns the header of an empty overlay for a disk of one page, in a
+// version of the format.
+func overlayHeader(version byte) []byte {
+	header := make([]byte, 4096)
+	copy(header, "KILN-OVL")
+	header[8] = version
+	header[16] = 8
+	copy(header[24:40], bytes.Repeat([]byte{7}, 16))
+	if version == 2 {
+		// The data begins at 1 MiB, and the base has the size of the disk.
+		header[58], header[64] = 0x10, 8
+	}
+	return header
+}
+
+// createOverlay creates an empty overlay, as the process of a VM does.
+func createOverlay(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, overlayHeader(2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fakeAgent simulates the guest end of a vsock and its agent.
 func fakeAgent(t *testing.T, converse func(fakeGuest)) *Agent {
 	t.Helper()

@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import ssl
+import struct
 import tempfile
 import threading
 import unittest
@@ -57,6 +58,14 @@ def vm_document(disks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     memory = {"size": "128MiB"}
     spec = {"name": "web", "memory": memory, "disks": disks or [], "future": 1}
     return {"name": "web", "state": "running", "process": {"id": 7}, "spec": spec}
+
+
+def overlay_header(version: int = 2) -> bytes:
+    """Returns the header of an empty overlay for a disk of one page, in a version of the format."""
+    # In version 2, the data begins at 1 MiB, and the base has the size of the disk.
+    data, base = (1 << 20, 8) if version == 2 else (0, 0)
+    fields = struct.pack("<8sIIQ16s16sQQ", b"KILN-OVL", version, 0, 8, b"\7" * 16, b"", data, base)
+    return fields.ljust(4096, b"\0")
 
 
 @dataclass

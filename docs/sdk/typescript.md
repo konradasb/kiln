@@ -2053,7 +2053,7 @@ A VM that [Client.fork](#fork) creates.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-cid"></a> `cid?` | `number` | The vsock CID of its guest, which is random by default. |
-| <a id="property-disks"></a> `disks?` | `Record`\<`string`, [`Overlay`](#overlay)\> | Its overlays, by the IDs of the disks. By default an overlay has the kind of the parent's: an unnamed file in the same directory, or a file beside the old one, such as `web.overlay.1`. The process of the parent reports where the old one is. If you do not trust its guest, name the new overlays yourself. |
+| <a id="property-disks"></a> `disks?` | `Record`\<`string`, [`Overlay`](#overlay)\> | Its overlays, by the IDs of the disks. By default an overlay has the kind of the parent's: an unnamed file in the same directory, or a file beside the old one, such as `web.overlay.1`. This program must be able to read the old one, and checks that the file is an overlay, because the process of the parent reports the path. If you do not trust its guest, name the new overlays yourself. |
 | <a id="property-keepoutput"></a> `keepOutput?` | `string` | How much of the newest output `stdout` keeps, such as `4MiB`, if it is a file. |
 | <a id="property-metadata"></a> `metadata?` | `Record`\<`string`, `unknown`\> | The metadata of its guest, which is that of the parent by default. |
 | <a id="property-name"></a> `name` | `string` | Its name. |

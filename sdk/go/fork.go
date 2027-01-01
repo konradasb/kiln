@@ -43,9 +43,9 @@ type Child struct {
 	// Disks contains the new overlays, by disk ID. For each missing disk, Fork
 	// creates an overlay of the same kind as that of the parent: a temporary one
 	// in the same directory, or a file next to the old one, such as web.overlay.1.
-	//
-	// The parent's process reports the path of the old overlay. If you do not
-	// trust its guest, specify the new overlays yourself.
+	// This program must be able to read the old one, and checks that the file is an
+	// overlay, because the parent's process reports the path. If you do not trust its
+	// guest, specify the new overlays yourself.
 	Disks map[string]NewOverlay
 
 	// Metadata is the document that the guest can read about itself. The default

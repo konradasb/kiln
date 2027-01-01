@@ -1,13 +1,17 @@
 package kiln
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -19,7 +23,7 @@ func forkable(
 ) (*Client, func() []fakeRequest) {
 	disks := `[{"id":"disk0","path":"/root","overlay":"` + filepath.Join(directory, "web.o.1") +
 		`"},{"id":"disk1","path":"/data","temporary_overlay":"` + directory + `"}]`
-	os.WriteFile(filepath.Join(directory, "web.o.1"), nil, 0o600)
+	createOverlay(t, filepath.Join(directory, "web.o.1"))
 	return fakeKiln(t, func(request fakeRequest) (int, string) {
 		if strings.HasPrefix(request.line, "GET") {
 			return 200, vmDocument(disks)
@@ -154,6 +158,7 @@ func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
 func TestAForkWithoutAResponseKeepsTheLayersOfTheParent(t *testing.T) {
 	directory := scratch(t)
 	in := func(name string) string { return filepath.Join(directory, name) }
+	createOverlay(t, in("o"))
 	disk := `[{"id":"disk0","path":"/root","overlay":"` + in("o") + `"}]`
 	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
 		if strings.HasPrefix(request.line, "GET") {
@@ -171,7 +176,7 @@ func TestAForkWithoutAResponseKeepsTheLayersOfTheParent(t *testing.T) {
 	if _, err := client.Fork(t.Context(), "web", []Child{child}); err == nil {
 		t.Error("the fork has succeeded")
 	}
-	if names := directoryNames(t, directory); names != "o.1" {
+	if names := directoryNames(t, directory); names != "o o.1" {
 		t.Error(names)
 	}
 }
@@ -225,6 +230,7 @@ func TestAForkByABusyParentKeepsTheEmptyOverlays(t *testing.T) {
 	cleanupPatience = 50 * time.Millisecond
 	directory := scratch(t)
 	in := func(name string) string { return filepath.Join(directory, name) }
+	createOverlay(t, in("o"))
 	disks := `[{"id":"disk0","path":"/root","overlay":"` + in("o") + `"}]`
 	ctx, cancel := context.WithCancel(t.Context())
 	isOver := make(chan struct{})
@@ -245,7 +251,7 @@ func TestAForkByABusyParentKeepsTheEmptyOverlays(t *testing.T) {
 		t.Error(err)
 	}
 	// The parent may continue with this overlay.
-	if names := directoryNames(t, directory); names != "o.1" {
+	if names := directoryNames(t, directory); names != "o o.1" {
 		t.Errorf("got %s after %d requests", names, len(requests()))
 	}
 }
@@ -359,6 +365,49 @@ func TestAForkNeedsAPlaceForTheOverlayOfAPassedOne(t *testing.T) {
 			if !strings.HasPrefix(request.line, "GET") {
 				t.Errorf("sent %s", request.line)
 			}
+		}
+	}
+}
+
+func TestAForkCreatesNoFileBesideOneThatIsNoOverlay(t *testing.T) {
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	if err := syscall.Mkfifo(in("pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	valid := overlayHeader(2)
+	contents := map[string][]byte{
+		"empty": nil, "short": valid[:4095], "text": bytes.Repeat([]byte("[Unit]\n"), 1000),
+		"version": overlayHeader(3), "fields": overlayHeader(1), "state": bytes.Clone(valid),
+	}
+	contents["fields"][64] = 8
+	contents["state"][12] = 4
+	for name, content := range contents {
+		if err := os.WriteFile(in(name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := directoryNames(t, directory)
+	for _, name := range append(slices.Collect(maps.Keys(contents)), "pipe", "missing", ".") {
+		client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
+			return 200, vmDocument(`[{"id":"disk0","path":"/root","overlay":"` + in(name) + `"}]`)
+		})
+		child := Child{Name: "a", Socket: in("a.sock")}
+		_, err := client.Fork(t.Context(), "web", []Child{child})
+		if err == nil || !strings.Contains(err.Error(), "specify the location of the new overlay") {
+			t.Errorf("%s: got %v", name, err)
+		}
+		if sent := len(requests()); sent != 1 {
+			t.Errorf("%s: %d requests", name, sent)
+		}
+		if after := directoryNames(t, directory); after != names {
+			t.Errorf("%s: got %s", name, after)
+		}
+	}
+	for _, version := range []byte{1, 2} {
+		os.WriteFile(in("valid"), overlayHeader(version), 0o600)
+		if err := checkOverlay(in("valid")); err != nil {
+			t.Errorf("version %d: %v", version, err)
 		}
 	}
 }

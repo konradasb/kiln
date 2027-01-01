@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { constants, truncateSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -24,6 +25,7 @@ import {
   type VmSpec,
 } from "../src/index.js";
 import { NewDevice } from "../src/new-device.js";
+import { checkOverlay } from "../src/overlay-header.js";
 import { findVfioFiles } from "../src/vfio.js";
 import { withoutUnacceptedVhost } from "../src/vhost.js";
 import {
@@ -32,6 +34,7 @@ import {
   fakeKiln,
   NOT_FOUND,
   newDirectory,
+  overlayHeader,
   vmDocument,
   withEndlessRelay,
 } from "./fakes.js";
@@ -622,7 +625,7 @@ describe("forks", () => {
   /** Returns a client whose VM has a persistent and a temporary overlay in a directory. */
   async function forkable(t: TestContext, answer: (vm: object) => Answer) {
     const directory = await newDirectory(t);
-    await writeFile(join(directory, "web.o.1"), "");
+    await writeFile(join(directory, "web.o.1"), overlayHeader());
     const vm = vmDocument([
       { id: "disk0", path: "/root", overlay: join(directory, "web.o.1") },
       { id: "disk1", path: "/data", temporary_overlay: directory },
@@ -741,6 +744,39 @@ describe("forks", () => {
     assert.deepEqual(await names(directory), []);
   });
 
+  test("a fork creates no file beside one that is no overlay", async (t) => {
+    const directory = await newDirectory(t);
+    const path = (name: string) => join(directory, name);
+    const [fields, state] = [overlayHeader(1), overlayHeader()];
+    fields[64] = 8;
+    state[12] = 4;
+    const contents = {
+      empty: "",
+      short: overlayHeader().subarray(0, 4095),
+      text: "[Unit]\n".repeat(1000),
+      version: overlayHeader(3),
+      fields,
+      state,
+    };
+    for (const [name, content] of Object.entries(contents)) {
+      await writeFile(path(name), content);
+    }
+    execFileSync("mkfifo", [path("pipe")]);
+    const before = await names(directory);
+    for (const name of [...Object.keys(contents), "pipe", "missing", ".", "a\0b"]) {
+      const vm = vmDocument([{ id: "disk0", path: "/root", overlay: `${directory}/${name}` }]);
+      const { client, requests } = await fakeKiln(t, () => [200, vm]);
+      const fork = client.fork("web", [{ name: "a", socket: path("a.s") }]);
+      await assert.rejects(fork, /specify the location of the new overlay/, name);
+      assert.equal(requests.length, 1);
+      assert.deepEqual(await names(directory), before);
+    }
+    for (const version of [1, 2]) {
+      await writeFile(path("valid"), overlayHeader(version));
+      await checkOverlay(path("valid"));
+    }
+  });
+
   test("a fork refuses an overlay for an unknown disk", async (t) => {
     const directory = await newDirectory(t);
     const vm = vmDocument([{ id: "plain", path: "/data" }]);
@@ -776,6 +812,7 @@ describe("forks", () => {
     test(`a fork by a busy parent keeps the empty overlays after the limit of the ${limit}`, async (t) => {
       const directory = await newDirectory(t);
       const path = (name: string) => join(directory, name);
+      await writeFile(path("o"), overlayHeader());
       const vm = vmDocument([{ id: "disk0", path: "/root", overlay: path("o") }]);
       // The parent responds neither to the fork nor to the question for its overlays.
       const { client, requests } = await fakeKiln(t, () => {
@@ -798,7 +835,7 @@ describe("forks", () => {
           : impatient(client.socket).fork("web", [child]);
       await assert.rejects(forked, { name: "TimeoutError" });
       // The parent may continue with this overlay.
-      assert.deepEqual(await names(directory), ["o.1"]);
+      assert.deepEqual(await names(directory), ["o", "o.1"]);
     });
   }
 
@@ -871,6 +908,7 @@ describe("forks", () => {
     const directory = await newDirectory(t);
     const overlay = join(directory, "o");
     const socket = join(directory, "a.s");
+    await writeFile(overlay, overlayHeader());
     const vm = vmDocument([{ id: "disk0", path: "/root", overlay }]);
     const { client } = await fakeKiln(t, () => [200, vm]);
     const { client: waiting, untilItStarts } = await withEndlessRelay(t, client);
@@ -887,13 +925,14 @@ describe("forks", () => {
     });
     await assert.rejects(fork, { name: "AbortError" });
     assert.deepEqual(await received, []);
-    assert.deepEqual(await names(directory), ["a.s"]);
+    assert.deepEqual(await names(directory), ["a.s", "o"]);
   });
 
   test("a fork without a response keeps the layers of the parent", async (t) => {
     const directory = await newDirectory(t);
     const path = (name: string) => join(directory, name);
     const disk = { id: "disk0", path: "/root" };
+    await writeFile(path("o"), overlayHeader());
     let vm = vmDocument([{ ...disk, overlay: path("o") }]);
     const { client } = await fakeKiln(t, ({ line }) => {
       if (line.startsWith("GET")) {
@@ -907,7 +946,7 @@ describe("forks", () => {
     });
     const child: Child = { name: "a", socket: path("a.s") };
     await assert.rejects(client.fork("web", [child]), ConnectionLostError);
-    assert.deepEqual(await names(directory), ["o.1"]);
+    assert.deepEqual(await names(directory), ["o", "o.1"]);
   });
 
   test("a failed fork leaves no files", async (t) => {

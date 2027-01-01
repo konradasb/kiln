@@ -17,6 +17,7 @@ from . import _models as models
 from ._connection import check_file_count
 from ._created_socket import CreatedSocket
 from ._devices import direct_flag, make_temporary_overlay
+from ._overlay_header import check_overlay
 from ._tap import open_tap
 from ._vhost import open_vhost
 from .errors import InvalidResponseError, KilnError, ProblemError
@@ -248,6 +249,7 @@ class Forking:
 
     def _overlay_beside(self, disk: models.DiskSpec) -> models.NewOverlay:
         """Creates a file next to the overlay of a disk, with the next unused number."""
+        check_overlay(disk.overlay or "")
         # An earlier fork may have added a number.
         path = re.sub(r"\.\d+$", "", disk.overlay or "")
         for number in count(1):

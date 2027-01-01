@@ -60,6 +60,21 @@ export function vmDocument(disks: object[] = []) {
   return { name: "web", state: "running", process: { id: 7 }, spec };
 }
 
+/** Returns the header of an empty overlay for a disk of one page, in a version of the format. */
+export function overlayHeader(version = 2): Buffer {
+  const header = Buffer.alloc(4096);
+  header.write("KILN-OVL");
+  header.writeUInt32LE(version, 8);
+  header.writeUInt32LE(8, 16);
+  header.fill(7, 24, 40);
+  if (version === 2) {
+    // The data begins at 1 MiB, and the base has the size of the disk.
+    header.writeUInt32LE(1 << 20, 56);
+    header.writeUInt32LE(8, 64);
+  }
+  return header;
+}
+
 /** A request that the fake process received. */
 export interface ReceivedRequest {
   line: string;

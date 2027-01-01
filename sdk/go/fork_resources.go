@@ -300,6 +300,9 @@ func (r *resources) overlays(
 
 // overlayBeside creates a file next to an overlay, with the next unused number.
 func (r *resources) overlayBeside(path string, flags int) (sentOverlay, error) {
+	if err := checkOverlay(path); err != nil {
+		return sentOverlay{}, err
+	}
 	// An earlier fork may have added a number.
 	extension := filepath.Ext(path)
 	if _, err := strconv.ParseUint(strings.TrimPrefix(extension, "."), 10, 32); err == nil {
