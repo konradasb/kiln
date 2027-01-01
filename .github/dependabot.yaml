@@ -1,6 +1,9 @@
-# Proposes updates of all pinned versions once a month in one pull request, because CI minutes are
-# limited. Security updates have their own pull requests, without delay. Other updates wait for a
-# week, so that a compromised version can be detected first.
+# Proposes updates of the pinned versions once a month, in one pull request for each ecosystem. The
+# updates wait for a week, so that a compromised version can be detected first. If security updates
+# are enabled in the settings of the repository, they have their own pull requests, without delay.
+#
+# Dependabot does not know the versions in kernel.env, install-uv, check.yaml, lab/proofs and the
+# crate xtask.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -11,6 +14,12 @@ updates:
     ignore:
       # The crate `vsock` requires 0.31, and a second version would be a duplicate.
       - { dependency-name: nix, versions: [">=0.32"] }
+  # The compiler and linker for the program for macOS.
+  - package-ecosystem: pip
+    directory: /release
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups: { zig: { patterns: ["*"] } }
   - package-ecosystem: gomod
     directory: /sdk/go
     schedule: { interval: monthly }
@@ -29,6 +38,11 @@ updates:
     ignore:
       # The types match the oldest supported version of Node.js.
       - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+  - package-ecosystem: npm
+    directory: /sdk/typescript/reference
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups: { reference: { patterns: ["*"] } }
   - package-ecosystem: npm
     directory: /site
     schedule: { interval: monthly }
