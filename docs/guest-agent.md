@@ -90,7 +90,8 @@ host.
   can therefore listen on the loopback address only. The interface `lo` must be up, which init
   systems such as systemd ensure. With another init process, run `ip link set lo up`.
 - **A connection waits for its server.** If no program listens on the port, Kiln retries for 10 s.
-  `--wait` changes this limit.
+  `--wait` changes this limit. It also applies to a server that is too busy to accept the
+  connection, for which the agent waits up to 40 s.
 - **Each direction ends separately.** A client can end its request and still receive the response. A
   connection that breaks is reset, so a client can tell it from a complete one.
 - **At most 256 connections** are possible at once, together with the commands and copies in

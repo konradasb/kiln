@@ -108,9 +108,10 @@ fn a_server_receives_and_sends_all_data() {
     assert_eq!(size, format!("{LARGE}\n").as_bytes());
     let output = exchange(&forwarding.connect(1), &input);
     assert!(output == input, "{} bytes came back", output.len());
-    // Many clients at the same time.
+    // More clients at the same time than fit into the queue of the server. The guest must repeat the
+    // connections that it has dropped.
     thread::scope(|scope| {
-        for number in 0..20 {
+        for number in 0..120 {
             let stream = forwarding.connect(1);
             scope.spawn(move || {
                 let input = vec![number; 100_000];

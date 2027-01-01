@@ -21,7 +21,12 @@ use crate::service::ServiceError;
 
 /// The time limit for a connection to a server. A server that does not accept connections would
 /// otherwise block the thread for about two minutes.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+///
+/// If many clients connect at once, the queue of the server can be full. Linux then drops the
+/// request and repeats it at growing intervals: depending on the version, a late attempt follows
+/// 31 s or 35 s after the first one. The host usually gives up earlier, after the time that its
+/// user has chosen.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
 
 /// The time for the server to accept more data after the host has closed its connection.
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
