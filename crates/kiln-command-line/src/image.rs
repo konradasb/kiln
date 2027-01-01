@@ -4,7 +4,7 @@ mod pull;
 mod users;
 
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args, Subcommand};
 use kiln_error_codes::ErrorCode;
@@ -241,12 +241,12 @@ impl List {
 impl Remove {
     /// Removes the images. If one cannot be removed, continues with the others.
     fn run(&self, store: &ImageStore) -> Result<(), Error> {
-        let users = DiskUsers::find(store)?;
-        let results = self.images.iter().map(|image| {
-            let removed = store.remove(image, &|disk| users.of(disk));
-            removed.err().map(|error| failure(&error))
-        });
-        Error::unless_empty(results.flatten().collect())
+        // A VM whose record is unreadable concerns all images, and is reported once.
+        DiskUsers::find(store)?;
+        // Another command can create a VM at any time, so each removal searches again.
+        let user_of = |disk: &Path| Ok::<_, Failure>(DiskUsers::find(store)?.of(disk));
+        let results = self.images.iter().map(|image| store.remove(image, user_of));
+        Error::unless_empty(results.filter_map(Result::err).collect())
     }
 }
 
@@ -321,6 +321,12 @@ fn write_table(output: &mut dyn Write, images: &[StoredImage]) -> io::Result<()>
 /// Returns the image store that the environment of this process selects.
 pub(crate) fn store_of_user() -> Result<ImageStore, Failure> {
     ImageStore::of_user().map_err(|error| failure(&error))
+}
+
+impl From<StoreError> for Failure {
+    fn from(error: StoreError) -> Self {
+        failure(&error)
+    }
 }
 
 /// Returns the failure for an error.

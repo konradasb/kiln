@@ -1307,3 +1307,5 @@ the release page on GitHub shows this text.
   of 256 open files on a Mac, and with up to 500 layers under that of 1,024 on Linux.
 - If the disk is full, a failed `kiln image import` also removes the layers of interrupted
   downloads, which no command lists. They can occupy up to 8 GiB.
+- `kiln image remove` no longer removes an image while `kiln run` or `kiln create` creates a VM from
+  it. If the image was removed just before, these commands download it again.

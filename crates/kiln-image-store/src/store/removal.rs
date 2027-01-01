@@ -24,20 +24,23 @@ pub enum Removed {
 
 impl ImageStore {
     /// Removes a name of an image, or the image itself if this is its only name or a digest.
-    /// `user_of` returns who uses a disk, if anyone does. A disk that a running VM has opened
-    /// cannot be removed in any case. A damaged image can be removed like any other.
+    /// A damaged image can be removed like any other.
+    ///
+    /// `user_of` returns who uses a disk, if anyone does. While it searches, no VM can open the
+    /// disk, and [`ImageStore::lock`] waits. Therefore it also finds a VM that was created just
+    /// before. A disk that a running VM has opened cannot be removed in any case.
     ///
     /// # Errors
     ///
-    /// Fails if there is no such image, if several images match, if the image is in use, or if a
-    /// file cannot be removed.
-    pub fn remove(
+    /// Fails if there is no such image, if several images match, if the image is in use, if a file
+    /// cannot be removed, or if `user_of` fails.
+    pub fn remove<E: From<StoreError>>(
         &self,
         name: &str,
-        user_of: &dyn Fn(&Path) -> Option<String>,
-    ) -> Result<Removed, StoreError> {
+        user_of: impl Fn(&Path) -> Result<Option<String>, E>,
+    ) -> Result<Removed, E> {
         if !self.directory.is_dir() {
-            return Err(StoreError::NotFound(name.to_owned()));
+            return Err(StoreError::NotFound(name.to_owned()).into());
         }
         let _lock = Lock::of_store(&self.directory)?;
         self.remove_abandoned_files()?;
@@ -53,17 +56,13 @@ impl ImageStore {
         let mut claims = Vec::new();
         for disk in &disks {
             let path = disk.disk(&self.directory);
-            let user = user_of(&path);
-            let user = match claim(&path).map_err(StoreError::about(&path))? {
-                Some(claim) => {
-                    claims.push(claim);
-                    user
-                }
-                None => user.or_else(|| Some("a running VM".to_owned())),
-            };
-            if let Some(user) = user {
+            let claim = claim(&path).map_err(StoreError::about(&path))?;
+            let is_open = claim.is_none();
+            claims.extend(claim);
+            let user = user_of(&path)?;
+            if let Some(user) = user.or_else(|| is_open.then(|| "a running VM".to_owned())) {
                 let image = name.to_owned();
-                return Err(StoreError::InUse { image, user });
+                return Err(StoreError::InUse { image, user }.into());
             }
         }
         for disk in &disks {

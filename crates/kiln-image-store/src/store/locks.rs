@@ -84,7 +84,7 @@ impl Lock {
 }
 
 /// Returns whether a path still leads to an open file.
-fn is_at(file: &File, path: &Path) -> bool {
+pub(super) fn is_at(file: &File, path: &Path) -> bool {
     let identity = |metadata: fs::Metadata| (metadata.dev(), metadata.ino());
     let at_path = fs::metadata(path).map(identity);
     file.metadata().map(identity).ok() == at_path.ok()

@@ -151,6 +151,8 @@ sequenceDiagram
   for another image downloads the layer to a file without a name.
 - **A running VM locks its disk** ([`kiln-image`](../kiln-image/README.md)), so `remove` recognizes
   a disk in use, also by a VM of another user.
+- **A command that creates a VM locks the disk too**, until the VM is recorded. `remove` locks the
+  disk before it searches the records of VMs, so it cannot miss a new VM.
 
 ## How it fails
 

@@ -18,7 +18,7 @@ use std::path::Path;
 use clap::Args;
 use kiln_agent_protocol::{GuestConfiguration, NetworkConfiguration, ProgramInput, Start};
 use kiln_error_codes::ErrorCode;
-use kiln_image_store::{ImageSource, StoredImage};
+use kiln_image_store::{ImageLock, ImageSource, ImageStore, StoredImage};
 use kiln_oci_image::{Architecture, Selection};
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec, VsockSpec};
 use kiln_unified_kernel::{FilePart, UnifiedKernel, UnifiedKernelError};
@@ -44,6 +44,9 @@ const KERNEL_ARGUMENTS: &str = "loglevel=1";
 
 /// The extension of the vsock socket next to an exported initramfs.
 const SOCKET_EXTENSION: &str = "vsock";
+
+/// The maximum number of searches for an image that other commands remove.
+const MAX_SEARCHES: u32 = 5;
 
 /// The maximum size of a host name in Linux, in bytes.
 const MAX_HOST_NAME: usize = 64;
@@ -138,6 +141,8 @@ pub(crate) struct ImageVm {
     initramfs: Vec<u8>,
     /// The lifetime of its process.
     lifetime: Lifetime,
+    /// Keeps the image in the store until the VM is recorded.
+    image_lock: ImageLock,
 }
 
 /// The purpose of a VM.
@@ -178,7 +183,8 @@ impl ImageArguments {
         // The download of the image can take minutes.
         spec.check_name()?;
         let files = BootFiles::find(spec.boot.kernel.take())?;
-        let image = self.stored_image()?;
+        let store = image::store_of_user()?;
+        let (image, image_lock) = locked(&store, || self.stored_image(&store))?;
         let name = spec.name.clone().unwrap_or_default();
         let mut program = self.program.apply_to(&image.configuration, &self.command)?;
         let (start, lifetime) = match purpose {
@@ -201,23 +207,23 @@ impl ImageArguments {
             network: network_of(&spec),
         };
         let initramfs = initramfs::archive(&files.agent, &guest)?;
-        let vm_files = VmFiles::of(image::store_of_user()?, &name);
+        let vm_files = VmFiles::of(store, &name);
         spec.boot.kernel = Some(files.kernel);
         put_image_into(&mut spec, &image.disk, &vm_files, purpose);
         Ok(ImageVm {
             spec,
             initramfs,
             lifetime,
+            image_lock,
         })
     }
 
     /// Returns the image in the store. Downloads or imports it first if necessary.
-    fn stored_image(&self) -> Result<StoredImage, Failure> {
+    fn stored_image(&self, store: &ImageStore) -> Result<StoredImage, Failure> {
         let image = self.image.as_deref().unwrap_or_default();
-        let store = image::store_of_user()?;
         // No name of an image begins with these characters.
         if !image.starts_with(['/', '.']) {
-            let found = image::find_or_pull(self.pull, &store, image);
+            let found = image::find_or_pull(self.pull, store, image);
             return found.map_err(|failure| for_local_file(failure, image));
         }
         let selection = Selection {
@@ -225,7 +231,7 @@ impl ImageArguments {
             architecture: Architecture::HOST,
         };
         let source = ImageSource::Path(image.into());
-        Ok(image::import(&store, &source, &selection, None)?.image)
+        Ok(image::import(store, &source, &selection, None)?.image)
     }
 
     /// Returns the host name of the guest.
@@ -246,6 +252,25 @@ impl ImageArguments {
         }
         Ok(name.clone())
     }
+}
+
+/// Returns the image from `find`, and a lock that keeps it in the store. If another command removes
+/// the image before it is locked, searches again, which can download it again.
+fn locked(
+    store: &ImageStore,
+    find: impl Fn() -> Result<StoredImage, Failure>,
+) -> Result<(StoredImage, ImageLock), Failure> {
+    for _ in 0..MAX_SEARCHES {
+        let image = find()?;
+        if let Some(lock) = store.lock(&image)? {
+            return Ok((image, lock));
+        }
+    }
+    Err(Failure {
+        code: ErrorCode::ContainerImageNotFound,
+        detail: "another command removes the image again and again".to_owned(),
+        fix: None,
+    })
 }
 
 /// Replaces the fix for an unavailable image if its name is that of a file in the current
@@ -328,6 +353,8 @@ impl ImageVm {
         // The signals stay blocked until the files are removed.
         let signals = DeferredSignals::block()?;
         let files = self.files()?;
+        // From its record on, `kiln image remove` knows that the VM needs the image.
+        let _image_lock = self.image_lock;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
             files.write(Some(&self.initramfs))?;
             // The process of the VM inherits the lock, and this process releases it on return.
@@ -363,14 +390,15 @@ impl ImageVm {
 
 #[cfg(test)]
 mod tests {
-
+    use std::cell::Cell;
     use std::fs;
 
     use clap::Parser;
-    use kiln_image_store::ImageStore;
+    use kiln_oci_image::ImageConfiguration;
     use kiln_spec::EmbeddedBoot;
-    use kiln_test_files::unused_path;
+    use kiln_test_files::{TestDirectory, unused_path};
     use kiln_unified_kernel::files::efi_program;
+    use serde_json::json;
 
     use super::*;
 
@@ -432,6 +460,31 @@ mod tests {
         let failure = image.plan(spec, Purpose::Export).unwrap_err();
         assert_eq!(failure.code, ErrorCode::InvalidValue);
         assert!(failure.detail.starts_with("`name`:"), "{}", failure.detail);
+    }
+
+    #[test]
+    fn an_image_that_another_command_removes_is_searched_again() {
+        let directory = TestDirectory::new("removed-image");
+        let store = ImageStore::new(directory.to_path_buf());
+        let disk = directory.join(format!("sha256-{}-v1.ext4", "0".repeat(64)));
+        let configuration = ImageConfiguration::default();
+        let record = json!({ "size": 0, "imported": "", "configuration": configuration });
+        let record = record.to_string();
+        let searches = Cell::new(0);
+        let find = || {
+            searches.set(searches.get() + 1);
+            fs::write(&disk, "").unwrap();
+            fs::write(disk.with_extension("json"), &record).unwrap();
+            let image = store.find("0000").map_err(Failure::from);
+            if searches.get() < 3 {
+                fs::remove_file(&disk).unwrap();
+            }
+            image
+        };
+        let (image, _lock) = locked(&store, find).unwrap();
+        assert_eq!((searches.get(), &image.disk), (3, &disk));
+        let removed = store.remove("0000", |_| Ok::<_, Failure>(None));
+        assert_eq!(removed.unwrap_err().code, ErrorCode::ContainerImageInUse);
     }
 
     #[test]

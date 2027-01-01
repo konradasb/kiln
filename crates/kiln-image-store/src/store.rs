@@ -35,6 +35,7 @@ use kiln_oci_image::{Digest, FORMAT_VERSION, Image, ImageConfiguration, ImageRef
 use kiln_units::ByteSize;
 
 use crate::error::StoreError;
+pub use disk_lock::ImageLock;
 use locks::Lock;
 use names::Names;
 use partial_file::PartialFile;

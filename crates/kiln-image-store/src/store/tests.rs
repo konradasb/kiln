@@ -2,6 +2,7 @@
 
 mod layers;
 
+use std::fs::TryLockError;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
@@ -10,7 +11,7 @@ use kiln_oci_image::verification::{ArchiveWriter, Header, MemoryImage};
 use kiln_oci_image::{Architecture, DiskSettings, write_disk};
 use kiln_test_files::TestDirectory;
 
-use super::disk_lock::open_read_only_file_for_writing;
+use super::disk_lock::{claim, open_read_only_file_for_writing};
 use super::*;
 
 /// A store in a directory for the test.
@@ -79,8 +80,9 @@ fn references(names: &[&str]) -> Vec<ImageReference> {
 }
 
 /// Returns that no VM uses a disk.
-fn unused(_: &Path) -> Option<String> {
-    None
+#[expect(clippy::unnecessary_wraps, reason = "the search for a user can fail")]
+fn unused(_: &Path) -> Result<Option<String>, StoreError> {
+    Ok(None)
 }
 
 #[test]
@@ -148,14 +150,14 @@ fn the_start_of_several_digests_is_ambiguous() {
 #[test]
 fn an_image_is_removed_with_its_last_name() {
     let store = TestStore::new();
-    let error = store.0.remove("one", &unused).unwrap_err();
+    let error = store.0.remove("one", unused).unwrap_err();
     assert!(matches!(error, StoreError::NotFound(_)), "{error:?}");
     let one = store.add("one", &["one", "same"]).unwrap();
     store.add("two", &["two", "second"]).unwrap();
 
-    assert_eq!(store.0.remove("one", &unused).unwrap(), Removed::Name);
+    assert_eq!(store.0.remove("one", unused).unwrap(), Removed::Name);
     assert!(one.disk.exists());
-    assert_eq!(store.0.remove("same", &unused).unwrap(), Removed::Image);
+    assert_eq!(store.0.remove("same", unused).unwrap(), Removed::Image);
     assert!(!one.disk.exists());
     assert_eq!(store.names(), ["second:latest", "two:latest"]);
 
@@ -163,11 +165,11 @@ fn an_image_is_removed_with_its_last_name() {
     store.add("one", &[]).unwrap();
     assert_eq!(store.names(), ["second:latest", "two:latest"]);
     let digest = one.digest.to_string();
-    assert_eq!(store.0.remove(&digest, &unused).unwrap(), Removed::Image);
+    assert_eq!(store.0.remove(&digest, unused).unwrap(), Removed::Image);
 
     // A digest means the image, and not one of its names.
     let digest = store.0.find("two").unwrap().digest.to_string();
-    assert_eq!(store.0.remove(&digest, &unused).unwrap(), Removed::Image);
+    assert_eq!(store.0.remove(&digest, unused).unwrap(), Removed::Image);
     assert_eq!(store.files(), ["names.json"]);
 }
 
@@ -178,7 +180,7 @@ fn an_image_is_removed_although_the_names_cannot_be_written() {
     let image = store.add("one", &["one"]).unwrap();
     let obstacle = store.0.directory.join("names.new");
     fs::create_dir(&obstacle).unwrap();
-    let error = store.0.remove("one", &unused).unwrap_err();
+    let error = store.0.remove("one", unused).unwrap_err();
     assert!(matches!(error, StoreError::Files { .. }), "{error:?}");
     assert!(!image.disk.exists());
     fs::remove_dir(obstacle).unwrap();
@@ -195,7 +197,7 @@ fn a_damaged_image_can_be_removed() {
         fs::write(image.disk.with_extension("json"), "").unwrap();
         let error = store.0.find(name).unwrap_err();
         assert!(matches!(error, StoreError::NotFound(_)), "{error:?}");
-        assert_eq!(store.0.remove(name, &unused).unwrap(), Removed::Image);
+        assert_eq!(store.0.remove(name, unused).unwrap(), Removed::Image);
         assert_eq!(store.files(), ["names.json"]);
     }
 }
@@ -213,7 +215,7 @@ fn an_image_is_removed_with_its_disks_in_all_formats() {
         fs::copy(&file, name).unwrap();
     }
     assert_eq!(store.names(), ["one:latest", "one:latest"]);
-    store.0.remove(&image.digest.to_string(), &unused).unwrap();
+    store.0.remove(&image.digest.to_string(), unused).unwrap();
     assert_eq!(store.files(), ["names.json"]);
 }
 
@@ -237,8 +239,11 @@ fn unfinished_documents_do_not_remain() {
 fn an_image_in_use_is_not_removed() {
     let store = TestStore::new();
     let image = store.add("one", &["one"]).unwrap();
-    let user = |path: &Path| (path == image.disk).then(|| "a test".to_owned());
-    let error = store.0.remove("one", &user).unwrap_err();
+    let user = |path: &Path| {
+        let user = (path == image.disk).then(|| "a test".to_owned());
+        Ok::<_, StoreError>(user)
+    };
+    let error = store.0.remove("one", user).unwrap_err();
     assert!(
         matches!(&error, StoreError::InUse { user, .. } if user == "a test"),
         "{error:?}"
@@ -247,10 +252,45 @@ fn an_image_in_use_is_not_removed() {
     // A running VM has this lock, also that of another user.
     let disk = File::open(&image.disk).unwrap();
     disk.lock_shared().unwrap();
-    let error = store.0.remove("one", &unused).unwrap_err();
+    let error = store.0.remove("one", unused).unwrap_err();
     assert!(matches!(error, StoreError::InUse { .. }), "{error:?}");
     drop(disk);
-    assert_eq!(store.0.remove("one", &unused).unwrap(), Removed::Image);
+    assert_eq!(store.0.remove("one", unused).unwrap(), Removed::Image);
+}
+
+/// Otherwise, a VM could be created and stopped after the search, and lose its disk.
+#[test]
+fn users_are_searched_after_the_disk_is_locked() {
+    let store = TestStore::new();
+    store.add("one", &["one"]).unwrap();
+    let user = |path: &Path| {
+        let locked = File::open(path).unwrap().try_lock_shared();
+        assert!(matches!(locked, Err(TryLockError::WouldBlock)));
+        Ok::<_, StoreError>(None)
+    };
+    assert_eq!(store.0.remove("one", user).unwrap(), Removed::Image);
+}
+
+#[test]
+fn an_image_for_a_new_vm_is_not_removed() {
+    let store = TestStore::new();
+    let image = store.add("one", &["one"]).unwrap();
+    let locks = [(); 2].map(|()| store.0.lock(&image).unwrap().unwrap());
+    let error = store.0.remove("one", unused).unwrap_err();
+    assert!(matches!(error, StoreError::InUse { .. }), "{error:?}");
+    drop(locks);
+
+    // A removal that fails for another reason only delays the lock.
+    let removal = claim(&image.disk).unwrap().unwrap();
+    thread::scope(|scope| {
+        let lock = scope.spawn(|| store.0.lock(&image).unwrap());
+        thread::sleep(std::time::Duration::from_millis(50));
+        drop(removal);
+        assert!(lock.join().unwrap().is_some());
+    });
+
+    store.0.remove("one", unused).unwrap();
+    assert!(store.0.lock(&image).unwrap().is_none());
 }
 
 #[test]
@@ -267,7 +307,7 @@ fn damaged_names_are_reported_before_the_conversion() {
         let errors = [
             result.unwrap_err(),
             store.0.find("one").unwrap_err(),
-            store.0.remove("one", &unused).unwrap_err(),
+            store.0.remove("one", unused).unwrap_err(),
         ];
         for error in errors {
             assert!(matches!(error, StoreError::Names { .. }), "{error:?}");
@@ -327,7 +367,7 @@ fn a_removal_does_not_disturb_an_import_of_the_same_image() {
     thread::scope(|scope| {
         scope.spawn(|| {
             while !is_done.load(Ordering::Relaxed) {
-                let removed = store.0.remove("one", &unused);
+                let removed = store.0.remove("one", unused);
                 assert!(
                     matches!(removed, Ok(_) | Err(StoreError::NotFound(_))),
                     "{removed:?}"
@@ -401,8 +441,8 @@ fn files_of_the_user_stay() {
         fs::create_dir(directory.join(name)).unwrap();
     }
     drop(store.0.partial_file().unwrap());
-    store.0.remove("missing", &unused).unwrap_err();
-    store.0.remove("one", &unused).unwrap();
+    store.0.remove("missing", unused).unwrap_err();
+    store.0.remove("one", unused).unwrap();
     for name in files.iter().chain(&directories) {
         assert!(directory.join(name).exists(), "{name}");
     }

@@ -19,4 +19,4 @@ mod store;
 pub use error::StoreError;
 pub use pull::PullStep;
 pub use source::{ImageSource, Imported};
-pub use store::{ImageStore, Removed, StoredImage};
+pub use store::{ImageLock, ImageStore, Removed, StoredImage};
