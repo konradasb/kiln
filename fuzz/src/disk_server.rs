@@ -1,14 +1,14 @@
 //! The messages of a disk server, which is an external program, and reads of a guest between them.
 
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{self, File};
 use std::ops::Range;
 use std::os::fd::BorrowedFd;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use arbitrary::Arbitrary;
+use arbitrary::{Arbitrary, Unstructured};
 use kiln_disk_protocol::{
     Client, DiskServer, Failure, KilnMessage, Part, Pieces, ServerMessage, VERSION,
 };
@@ -17,6 +17,9 @@ use kiln_event_loop::{Step, Worker};
 use kiln_served_image::{OnTimeout, Outcome, ServedImage, ServerSettings, Want};
 use kiln_test_files::TestDirectory;
 use rustix::fs::{MemfdFlags, memfd_create};
+
+use crate::Rest;
+use crate::reached::reached;
 
 /// The minimum size of a piece in bytes.
 const PIECE: u64 = 4096;
@@ -33,15 +36,16 @@ struct Input {
     /// The answer to `hello`.
     welcome: Welcome,
     /// The actions after a valid answer.
-    acts: Vec<Act>,
+    acts: Rest<Act>,
 }
 
 /// The answer to `hello`.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Welcome {
     /// A valid answer.
     Valid {
-        /// The binary logarithm of the piece size in units of 4 KiB.
+        /// The binary logarithm of the piece size in units of 4 KiB. Few pieces are larger than
+        /// the disk.
         shift: u8,
     },
     /// An answer with arbitrary numbers.
@@ -50,8 +54,26 @@ enum Welcome {
     Packet(Vec<u8>, bool),
 }
 
+impl Arbitrary<'_> for Welcome {
+    /// Chooses a valid answer in most cases, because nothing follows any other one.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=15)? {
+            0..=13 => Self::Valid {
+                shift: input.arbitrary()?,
+            },
+            14 => Self::Numbers(
+                input.arbitrary()?,
+                input.arbitrary()?,
+                input.arbitrary()?,
+                input.arbitrary()?,
+            ),
+            _ => Self::Packet(input.arbitrary()?, input.arbitrary()?),
+        })
+    }
+}
+
 /// An action of the server or the guest.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Act {
     /// The server reports ready pieces.
     Ready(u8, u8),
@@ -65,6 +87,26 @@ enum Act {
     Packet(Vec<u8>, bool),
     /// The guest reads this many sectors.
     Read(u8, u8),
+    /// The VM is forked, and the server answers the `hello` of the child. The parent ends.
+    Fork(Welcome),
+}
+
+impl Arbitrary<'_> for Act {
+    /// Chooses an action with one byte. Most messages are valid, because Kiln ignores the server
+    /// after a violation of the protocol.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=31)? {
+            0..=9 => Self::Ready(input.arbitrary()?, input.arbitrary()?),
+            10..=14 => {
+                Self::Unavailable(input.arbitrary()?, input.arbitrary()?, input.arbitrary()?)
+            }
+            15..=26 => Self::Read(input.arbitrary()?, input.arbitrary()?),
+            27 | 28 => Self::Fork(input.arbitrary()?),
+            29 => Self::Numbers(input.arbitrary()?, input.arbitrary()?),
+            30 => Self::Fail(input.arbitrary()?),
+            _ => Self::Packet(input.arbitrary()?, input.arbitrary()?),
+        })
+    }
 }
 
 /// A read of the guest, with its expected result.
@@ -142,6 +184,50 @@ impl Model {
                 read.expected = Some(Outcome::Ready);
             }
             assert_eq!(read.want.outcome(), read.expected);
+            match read.expected {
+                Some(Outcome::Ready) => reached("a successful read"),
+                Some(Outcome::Failed) => reached("a failed read"),
+                None => {}
+            }
+        }
+    }
+}
+
+/// A VM with a connection to the server.
+struct Vm {
+    /// The image.
+    image: ServedImage,
+    /// The worker that maintains the connection.
+    worker: Arc<Worker>,
+}
+
+impl Vm {
+    /// Starts to maintain the connection of an image.
+    fn start(image: ServedImage) -> Self {
+        let worker = Arc::new(Worker::stepped().unwrap());
+        let stop_vm = Box::new(|error| unreachable!("{error}"));
+        let connector = Box::new(|_: BorrowedFd<'_>, _: &OsStr| unreachable!("no directory"));
+        image
+            .start_stepped(Arc::clone(&worker), stop_vm, connector)
+            .unwrap();
+        let vm = Self { image, worker };
+        vm.settle();
+        vm
+    }
+
+    /// Processes all messages and reads.
+    fn settle(&self) {
+        while self.worker.step(Duration::ZERO) == Step::Busy {}
+    }
+
+    /// Ends the VM, and checks what the server has received from it.
+    fn end(self, mut client: Client, pieces: &Pieces) {
+        // The connection closes only when the worker drops the task.
+        drop(self);
+        while let Some(message) = client.receive().unwrap() {
+            if let KilnMessage::Want(part) = message {
+                assert!(pieces.numbers(part).is_some(), "{part:?}");
+            }
         }
     }
 }
@@ -154,15 +240,11 @@ pub fn disk_server(data: &[u8]) {
     };
     let cache = File::from(memfd_create("kiln-fuzz", MemfdFlags::CLOEXEC).unwrap());
     cache.set_len(DISK).unwrap();
-    let Some((image, mut client, pieces)) = connect(&input.welcome, &cache) else {
+    let directory = TestDirectory::new("fuzz");
+    let Some((image, mut client, pieces)) = connect(&directory, &input.welcome, &cache) else {
         return;
     };
-    let worker = Arc::new(Worker::stepped().unwrap());
-    let stop_vm = Box::new(|error| unreachable!("{error}"));
-    let connector = Box::new(|_: BorrowedFd<'_>, _: &OsStr| unreachable!("no directory"));
-    image
-        .start_stepped(Arc::clone(&worker), stop_vm, connector)
-        .unwrap();
+    let mut vm = Vm::start(image);
     let event = Arc::new(Event::new().unwrap());
     let mut model = Model {
         pieces,
@@ -170,36 +252,47 @@ pub fn disk_server(data: &[u8]) {
         reads: Vec::new(),
         is_over: false,
     };
-    for act in &input.acts {
+    for act in &input.acts.0 {
         if let Act::Read(sector, count) = *act {
             let start = u64::from(sector) * 512 % DISK;
             let positions = start..DISK.min(start + (u64::from(count) + 1) * 512);
             model.reads.push(Read {
-                want: image.want(&positions, &event),
+                want: vm.image.want(&positions, &event),
                 positions,
                 expected: None,
             });
+        } else if let Act::Fork(welcome) = act {
+            // A VM without missing pieces needs no server.
+            if model.ready.iter().all(|is_ready| *is_ready) {
+                continue;
+            }
+            let child = vm.image.share();
+            vm.end(client, &pieces);
+            (vm, client) = connect_child(child, welcome, &cache);
+            let (packet, has_file) = welcome.packet();
+            model.is_over = !has_file || agreed_pieces(&packet) != Some(pieces);
+            model.reads.clear();
+            if !model.is_over {
+                reached("a child with a connection");
+            }
         } else if let Some((packet, has_file)) = act.packet(&pieces) {
             let sent = client.send_packet(&packet, has_file.then_some(&cache));
             // Kiln closes the connection after a violation.
             assert!(sent.is_ok() || model.is_over);
             model.receive(&packet, has_file);
         }
-        while worker.step(Duration::ZERO) == Step::Busy {}
-        model.check(&image);
+        vm.settle();
+        model.check(&vm.image);
     }
-    // The connection closes only when the worker drops the task.
-    drop((image, worker));
-    while let Some(message) = client.receive().unwrap() {
-        if let KilnMessage::Want(part) = message {
-            assert!(pieces.numbers(part).is_some(), "{part:?}");
-        }
-    }
+    vm.end(client, &pieces);
 }
 
 /// Connects an image to a server that sends this answer. Returns `None` if the answer is invalid.
-fn connect(welcome: &Welcome, cache: &File) -> Option<(ServedImage, Client, Pieces)> {
-    let directory = TestDirectory::new("fuzz");
+fn connect(
+    directory: &TestDirectory,
+    welcome: &Welcome,
+    cache: &File,
+) -> Option<(ServedImage, Client, Pieces)> {
     let settings = ServerSettings {
         socket: directory.join("socket"),
         image: "fuzz".to_owned(),
@@ -208,15 +301,33 @@ fn connect(welcome: &Welcome, cache: &File) -> Option<(ServedImage, Client, Piec
     };
     let server = DiskServer::listen(&settings.socket).unwrap();
     let connecting = thread::spawn(move || ServedImage::connect(settings));
-    let mut client = server.accept().unwrap();
+    let client = server.accept().unwrap();
+    let client = answer(client, welcome, cache);
+    let image = connecting.join().unwrap().ok();
+    let (packet, has_file) = welcome.packet();
+    let pieces = agreed_pieces(&packet).filter(|_| has_file);
+    assert_eq!(image.is_some(), pieces.is_some());
+    Some((image?.0, client, pieces?))
+}
+
+/// Starts the child of a forked VM, whose image lacks pieces, and answers its `hello`.
+fn connect_child(child: ServedImage, welcome: &Welcome, cache: &File) -> (Vm, Client) {
+    // The queue of the previous listener can contain a later connection of the parent.
+    let _ = fs::remove_file(child.socket());
+    let server = DiskServer::listen(child.socket()).unwrap();
+    let vm = Vm::start(child);
+    let client = answer(server.accept().unwrap(), welcome, cache);
+    vm.settle();
+    (vm, client)
+}
+
+/// Sends an answer to `hello`.
+fn answer(mut client: Client, welcome: &Welcome, cache: &File) -> Client {
     let (packet, has_file) = welcome.packet();
     client
         .send_packet(&packet, has_file.then_some(cache))
         .unwrap();
-    let image = connecting.join().unwrap().ok();
-    let pieces = agreed_pieces(&packet).filter(|_| has_file);
-    assert_eq!(image.is_some(), pieces.is_some());
-    Some((image?.0, client, pieces?))
+    client
 }
 
 /// Returns the pieces of the disk if this packet is a valid answer to `hello`.
@@ -245,7 +356,10 @@ impl Welcome {
     /// Returns the packet, and whether a file is sent with it.
     fn packet(&self) -> (Vec<u8>, bool) {
         let (version, disk_bytes, piece_bytes, has_file) = match *self {
-            Self::Valid { shift } => (VERSION, DISK, PIECE << (shift % 13), true),
+            Self::Valid { shift } => {
+                let shift = if shift < 0xe0 { shift % 4 } else { shift % 13 };
+                (VERSION, DISK, PIECE << shift, true)
+            }
             Self::Numbers(version, disk_bytes, piece_bytes, has_file) => {
                 (version, disk_bytes, piece_bytes, has_file)
             }
@@ -261,7 +375,8 @@ impl Welcome {
 }
 
 impl Act {
-    /// Returns the packet of the server, and whether a file is sent with it. A read has none.
+    /// Returns the packet of the server, and whether a file is sent with it. An action of the VM
+    /// has none.
     fn packet(&self, pieces: &Pieces) -> Option<(Vec<u8>, bool)> {
         let part = |first: u8, count: u8| {
             let first = u64::from(first) % pieces.count();
@@ -283,7 +398,7 @@ impl Act {
                 message: message.clone(),
             }),
             Self::Packet(ref packet, has_file) => return Some((packet.clone(), has_file)),
-            Self::Read(..) => return None,
+            Self::Read(..) | Self::Fork(_) => return None,
         };
         Some((serde_json::to_vec(&message).unwrap(), false))
     }

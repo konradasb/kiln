@@ -16,6 +16,7 @@ use kiln_units::ByteSize;
 
 use self::model::Model;
 use crate::device_session::{self, Request, any_request};
+use crate::reached::reached;
 
 /// The number of complete sectors of the disk image.
 const SECTOR_COUNT: u64 = 64;
@@ -58,7 +59,7 @@ enum DiskRequest {
 }
 
 /// A range of sectors. It can exceed the disk.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 struct Sectors {
     /// The position of the range.
     place: Place,
@@ -68,11 +69,31 @@ struct Sectors {
     extra: Option<u8>,
 }
 
+impl Arbitrary<'_> for Sectors {
+    /// Chooses a valid range in most cases. Otherwise, the device refuses almost all requests.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(Self {
+            place: match input.int_in_range(0..=15)? {
+                0..=13 => Place::Within(input.arbitrary()?),
+                14 => Place::PastEnd(input.arbitrary()?),
+                _ => Place::BeforeOverflow(input.arbitrary()?),
+            },
+            count: input.arbitrary()?,
+            extra: if input.ratio(1, 16)? {
+                Some(input.arbitrary()?)
+            } else {
+                None
+            },
+        })
+    }
+}
+
 /// The position of a range of sectors.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Place {
-    /// The range begins at this sector.
-    From(u8),
+    /// The range is within the disk. It ends at the end of the disk if there is no room for it at
+    /// this sector.
+    Within(u8),
     /// The range ends this many sectors after the end of the disk.
     PastEnd(u8),
     /// The range begins this many sectors before the maximum sector number.
@@ -84,7 +105,10 @@ impl Sectors {
     fn range(&self) -> (u64, u32) {
         let count = self.count % 80;
         let first = match self.place {
-            Place::From(first) => first.into(),
+            Place::Within(first) => {
+                let last_start = SECTOR_COUNT.saturating_sub(count.into());
+                u64::from(first).min(last_start)
+            }
             Place::PastEnd(distance) => {
                 let end = SECTOR_COUNT + u64::from(distance % 32);
                 end.saturating_sub(count.into())
@@ -240,6 +264,9 @@ fn run(data: &[u8], directory: &TestDirectory, page_cache: PageCache) {
 
     let content = fs::read(&image).unwrap();
     assert_eq!(content.len(), size);
+    if !is_valid_driver && content[..SECTORS_SIZE].iter().any(|byte| *byte != CONTENT) {
+        reached("a change by any driver");
+    }
     let changed = match writable {
         Writable::Disk => SECTORS_SIZE,
         Writable::Nothing | Writable::Overlay => 0,

@@ -9,6 +9,7 @@ use kiln_test_files::TestDirectory;
 use kiln_unified_kernel::files::efi_program;
 use kiln_units::ByteSize;
 
+use crate::reached::reached;
 use image_content::{ImageContent, write_file};
 
 #[cfg(target_arch = "aarch64")]
@@ -110,7 +111,9 @@ pub fn kernel(data: &[u8]) {
                 assert!(is_compressed, "{error}");
                 return;
             }
+            reached("a loaded guest");
             if !input.is_loaded_early && !is_compressed {
+                reached("a guest with late images");
                 check_late_loading(&guest.images, &layout, &memory);
             }
             for range in guest.early_memory {

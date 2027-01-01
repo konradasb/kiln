@@ -3,8 +3,16 @@
 use arbitrary::{Arbitrary, Unstructured};
 use rustix::process::{getegid, geteuid};
 
+use super::{READ, RENAME, RENAME_WITH_FLAGS};
+
 /// `FUSE_FALLOCATE`, which can exhaust the memory of the host.
 const ALLOCATE: u32 = 43;
+
+/// `FUSE_READDIR`.
+const READ_DIRECTORY: u32 = 28;
+
+/// `FUSE_READDIRPLUS`.
+const READ_DIRECTORY_PLUS: u32 = 44;
 
 /// The maximum allocation of a request, minus one.
 const MAX_ALLOCATION: u64 = 0xf_ffff;
@@ -15,8 +23,9 @@ const NUMBER_COUNT: u8 = 8;
 /// The maximum size of a reply: the largest content, and a page for the rest.
 pub(super) const MAX_ROOM: u32 = (1 << 20) + 4096;
 
-/// The names of files and extended attributes that requests use. Some of the files exist.
-const NAMES: [&[u8]; 10] = [
+/// The names of files and extended attributes that requests use. Some of the files exist, and are
+/// more frequent, because only they lead to further states.
+const NAMES: [&[u8]; 16] = [
     b"file",
     b"new",
     b"tree",
@@ -27,6 +36,12 @@ const NAMES: [&[u8]; 10] = [
     b"",
     b"user.a",
     b"security.a",
+    b"file",
+    b"file",
+    b"file",
+    b"file",
+    b"tree",
+    b"new",
 ];
 
 /// The operations of most requests: those that the server supports, without the slow
@@ -36,10 +51,15 @@ const OPERATIONS: [u8; 29] = [
     43, 44, 45,
 ];
 
+/// The operations of half of the requests: `FUSE_LOOKUP`, `FUSE_OPEN`, `FUSE_READ` and
+/// `FUSE_RENAME`. They read a file, or rename one that the server knows, only in the right order.
+const SEQUENCES: [u8; 4] = [1, 14, 15, 12];
+
 /// A request.
 #[derive(Debug)]
 pub(super) struct Request {
-    /// The opcode, as an index into the list, or any opcode from 192.
+    /// The opcode: an index into the list of all operations, an index into the one of sequences
+    /// from 64, or any opcode from 192.
     pub(super) operation: u8,
     /// The node number.
     pub(super) node: u8,
@@ -65,8 +85,13 @@ impl Arbitrary<'_> for Request {
         let (operation, node) = (input.arbitrary()?, input.int_in_range(0..=15)?);
         Ok(Self {
             operation,
-            // The root of the shared directory, for half of the numbers.
-            node: if node < NUMBER_COUNT { node } else { 1 },
+            // Mostly the root of the shared directory, or the first file that the guest has looked
+            // up.
+            node: match node {
+                0..NUMBER_COUNT => node,
+                8..=11 => 1,
+                _ => 2,
+            },
             caller: input.arbitrary()?,
             arguments: input.arbitrary()?,
             has_any_form: input.ratio(1, 8)?,
@@ -94,8 +119,16 @@ impl Request {
     pub(super) fn operation(&self) -> u32 {
         match self.operation {
             192.. => u32::from(self.operation % 64),
+            64.. => SEQUENCES[usize::from(self.operation) % SEQUENCES.len()].into(),
             index => OPERATIONS[usize::from(index) % OPERATIONS.len()].into(),
         }
+    }
+
+    /// Returns the number of the directory and the name of the file that the request refers to, if
+    /// its operation has a name.
+    pub(super) fn file(&self) -> (u8, &'static [u8]) {
+        let name = NAMES[usize::from(self.names[0]) % NAMES.len()];
+        (self.node % NUMBER_COUNT, name)
     }
 
     /// Returns the size of the reply buffer.
@@ -111,6 +144,10 @@ impl Request {
         }
         let mut name_count = self.names.len();
         if !self.has_any_form {
+            let defaults = default_arguments(self.operation());
+            if body.is_empty() {
+                body.extend(defaults.iter().copied().flat_map(u64::to_ne_bytes));
+            }
             body.resize(size_of_arguments(self.operation()), 0);
             name_count = name_count_of(self.operation());
         }
@@ -120,6 +157,18 @@ impl Request {
         }
         body.extend(self.rest.iter().flatten());
         body
+    }
+}
+
+/// Returns the first arguments of a request without arguments in the input. Zeros would be invalid,
+/// or have no effect.
+fn default_arguments(operation: u32) -> &'static [u64] {
+    match operation {
+        // The shared directory itself as the new directory.
+        RENAME | RENAME_WITH_FLAGS => &[1],
+        // The first handle, the position and the size.
+        READ | READ_DIRECTORY | READ_DIRECTORY_PLUS => &[0, 0, 64],
+        _ => &[],
     }
 }
 

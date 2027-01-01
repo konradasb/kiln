@@ -13,6 +13,7 @@ use kiln_tls_gateway::{Gateway, VmPresence};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
+use crate::reached::reached;
 use connection::{Certificate, Connection, PIECE_SIZE, host_credentials};
 
 /// The time in which sent data must arrive. The sockets are local.
@@ -256,8 +257,12 @@ pub fn tls_gateway(data: &[u8]) {
     for step in &input.steps {
         host.perform(&mut connection, step);
     }
+    if connection.vm.is_some() && connection.to_vm.sent > 0 {
+        reached("a client with data for the VM");
+    }
     if connection.is_intact {
         host.settle(&mut connection);
+        reached("an intact connection");
     } else if connection.client.is_none() {
         host.remove(&mut connection, others);
     }

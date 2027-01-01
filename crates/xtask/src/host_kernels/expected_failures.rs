@@ -150,7 +150,13 @@ const LAZY_MEMORY: &[(&str, &[&str])] = &[
             "guest_images::tests::unused_zero_pieces_are_skipped",
         ],
     ),
-    ("kiln_fuzz", &["tests::every_target_takes_any_bytes"]),
+    (
+        "kiln_fuzz",
+        &[
+            "tests::every_target_takes_any_bytes",
+            "tests::generated_inputs_reach_each_state",
+        ],
+    ),
     (
         "kiln_memory",
         &[

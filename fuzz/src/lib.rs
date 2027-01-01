@@ -42,6 +42,7 @@ mod overlay;
 mod packet_filter;
 mod passthrough;
 mod pmem;
+mod reached;
 mod registers;
 mod registry;
 mod server_starter;
@@ -92,6 +93,21 @@ pub use trace::trace;
 pub use vhost_user::vhost_user;
 pub use virtqueue::virtqueue;
 pub use vsock::vsock;
+
+/// The actions of a target, which take the rest of the input. A `Vec` would end with a probability
+/// of one half after each action, so long sequences of actions would be rare.
+#[derive(Debug)]
+struct Rest<T>(Vec<T>);
+
+impl<'data, T: Arbitrary<'data>> Arbitrary<'data> for Rest<T> {
+    fn arbitrary(input: &mut Unstructured<'data>) -> arbitrary::Result<Self> {
+        let mut actions = Vec::new();
+        while !input.is_empty() {
+            actions.push(input.arbitrary()?);
+        }
+        Ok(Self(actions))
+    }
+}
 
 /// Converts arbitrary bytes to the input of a target, or returns `None` if there are too few.
 fn input<'data, T: Arbitrary<'data>>(data: &'data [u8]) -> Option<T> {

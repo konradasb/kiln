@@ -9,6 +9,8 @@ use kiln_interrupts::{InterruptError, LevelInterruptController, LevelSource};
 use kiln_memory::DeviceMemory;
 use kiln_units::GuestAddress;
 
+use crate::reached::reached;
+
 /// The registers that are mapped into the guest: their sizes by address.
 #[derive(Debug, Default)]
 pub(super) struct MappedRegisters(Mutex<BTreeMap<u64, u64>>);
@@ -40,6 +42,7 @@ impl DeviceMemoryController for MappedRegisters {
             });
         }
         mapped.insert(start, size);
+        reached("registers that the guest accesses directly");
         Ok(())
     }
 

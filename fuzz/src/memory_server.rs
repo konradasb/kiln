@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use std::thread;
 use std::time::Duration;
 
-use arbitrary::Arbitrary;
+use arbitrary::{Arbitrary, Unstructured};
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_memory_protocol::{
     Client, FIRST_VERSION, Failure, KilnMessage, MemoryIdentity, MemoryServer, Part,
@@ -25,11 +25,16 @@ use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket, socketpair,
 };
 
+use crate::reached::reached;
+
 /// The page size.
 const PAGE_SIZE: u64 = 4096;
 
 /// The number of guest pages. The first RAM range is slightly larger than a huge page.
 const PAGE_COUNT: u64 = 512 + 16 + 16;
+
+/// The number of the last page.
+const LAST_PAGE: u16 = 512 + 16 + 16 - 1;
 
 /// The number of pages in the file from which the server offers ranges.
 const FILE_PAGE_COUNT: u64 = 2 * PAGE_COUNT;
@@ -69,7 +74,7 @@ const TOO_LONG: u8 = 1;
 const NO_FILE: u8 = 2;
 
 /// The input.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug, Default)]
 struct Input {
     /// The actions of the first server.
     acts: Vec<Act>,
@@ -77,8 +82,28 @@ struct Input {
     later: Vec<Session>,
 }
 
+impl Arbitrary<'_> for Input {
+    /// Takes the whole input for the actions of all servers.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        let mut all = Self::default();
+        while !input.is_empty() {
+            if input.ratio(1, 16)? {
+                all.later.push(Session {
+                    welcome: input.arbitrary()?,
+                    acts: Vec::new(),
+                });
+            } else {
+                let current = all.later.last_mut().map(|session| &mut session.acts);
+                let act = input.arbitrary()?;
+                current.unwrap_or(&mut all.acts).push(act);
+            }
+        }
+        Ok(all)
+    }
+}
+
 /// The actions of a restarted server.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 struct Session {
     /// The answer to `hello`.
     welcome: Welcome,
@@ -87,7 +112,7 @@ struct Session {
 }
 
 /// The answer of a restarted server to `hello`.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Welcome {
     /// The same memory.
     Same,
@@ -95,6 +120,17 @@ enum Welcome {
     Values(u32, Option<(u64, String)>),
     /// An arbitrary packet.
     Packet(Vec<u8>),
+}
+
+impl Arbitrary<'_> for Welcome {
+    /// Chooses the valid answer in most cases.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=7)? {
+            0..=5 => Self::Same,
+            6 => Self::Values(input.arbitrary()?, input.arbitrary()?),
+            _ => Self::Packet(input.arbitrary()?),
+        })
+    }
 }
 
 impl Welcome {
@@ -129,7 +165,7 @@ fn same_memory() -> ServerMessage {
 }
 
 /// An action of the server.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Act {
     /// Sends a valid or almost valid offer.
     Provide {
@@ -157,6 +193,42 @@ enum Act {
     Fail(String),
     /// Sends arbitrary bytes.
     Send(Vec<u8>, bool),
+}
+
+impl Arbitrary<'_> for Act {
+    /// Chooses an action with one byte. Most messages are valid, because Kiln closes the connection
+    /// after any other one.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=31)? {
+            0..=16 => Self::Provide {
+                id: input.arbitrary()?,
+                page: input.arbitrary()?,
+                count: input.arbitrary()?,
+                offset: input.arbitrary()?,
+                flaw: input.int_in_range(0..=31)?,
+            },
+            // The memory is complete only if the ranges of all messages cover it.
+            17..=20 => Self::Provide {
+                id: input.arbitrary()?,
+                page: 0,
+                count: LAST_PAGE,
+                offset: input.arbitrary()?,
+                flaw: 0,
+            },
+            21..=28 => Self::Zeros {
+                page: input.arbitrary()?,
+                count: input.arbitrary()?,
+            },
+            29 => Self::Numbers(
+                input.arbitrary()?,
+                input.arbitrary()?,
+                input.arbitrary()?,
+                input.arbitrary()?,
+            ),
+            30 => Self::Fail(input.arbitrary()?),
+            _ => Self::Send(input.arbitrary()?, input.arbitrary()?),
+        })
+    }
 }
 
 impl Act {
@@ -244,6 +316,9 @@ fn one_server(acts: &[Act]) {
     let memory = GuestMemory::new(&LAYOUT, Backing::Private).unwrap();
     let agreed = ServedMemory::connect(&memory, "fuzz", ServerSocket::Connection(kiln), SILENCE);
     let result = agreed.unwrap().provide_all();
+    if result.is_ok() {
+        reached("a complete memory");
+    }
     check(&memory, &said, result.is_ok());
 }
 
@@ -281,6 +356,9 @@ fn restarted_servers(first: &[Act], later: &[Session]) {
         end_wait(&path);
         (servers.join().unwrap(), result.is_ok())
     });
+    if is_complete {
+        reached("a complete memory with restarts");
+    }
     check(&memory, &said, is_complete);
 }
 

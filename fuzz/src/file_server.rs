@@ -5,6 +5,7 @@
 
 mod request;
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -25,6 +26,7 @@ use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{OFlags, fcntl_getfl};
 use rustix::io::Errno;
 
+use crate::reached::reached;
 use request::{Request, request_of};
 
 /// The size of the largest file at the start, which exceeds the buffer of a socket.
@@ -32,6 +34,18 @@ const FILE_SIZE: u64 = 600 << 10;
 
 /// The maximum size of the nodes in a state. The few files of a run take less.
 const MAX_NODES_SIZE: ByteSize = ByteSize::from_mib(1);
+
+/// `FUSE_LOOKUP`.
+const LOOKUP: u32 = 1;
+
+/// `FUSE_RENAME`.
+const RENAME: u32 = 12;
+
+/// `FUSE_RENAME2`.
+const RENAME_WITH_FLAGS: u32 = 45;
+
+/// `FUSE_READ`.
+const READ: u32 = 15;
 
 /// An action of the device.
 #[derive(Debug)]
@@ -60,10 +74,11 @@ impl Arbitrary<'_> for Step {
 struct Server(Connection);
 
 impl Server {
-    /// Starts a server for a directory.
-    fn start(directory: &TestDirectory, access: Access) -> Self {
+    /// Starts a server for an open directory. An earlier guest can have removed the permission to
+    /// open it again.
+    fn start(root: &File, access: Access) -> Self {
         let (near, far) = UnixStream::pair().unwrap();
-        let root = File::open(directory.join("shared")).unwrap();
+        let root = root.try_clone().unwrap();
         thread::spawn(move || {
             let confinement = Confinement::new(ThreadKind::FileServer).unwrap();
             let confinement = confinement.allow_files(FileAccess::ReadWrite, root.as_fd());
@@ -166,8 +181,10 @@ pub fn file_server(data: &[u8]) {
         _ => Access::ReadWrite,
     };
     let initial = entries(&shared);
-    let mut server = Server::start(&directory, access);
+    let open_directory = File::open(&shared).unwrap();
+    let mut server = Server::start(&open_directory, access);
     server.0.restore(None).unwrap();
+    let mut known_files = BTreeSet::new();
     for number in 0.. {
         if input.is_empty() {
             break;
@@ -179,20 +196,21 @@ pub fn file_server(data: &[u8]) {
             Step::Request(step) => {
                 let (operation, room) = (step.operation(), step.room());
                 let request = request_of(number, operation, step.node, step.caller, &step.body());
-                let (_, files) = server.request(&request, room, step.wants_file);
+                let (reply, files) = server.request(&request, room, step.wants_file);
+                count_success(operation, step.file(), &reply, &mut known_files);
                 for file in files {
                     check_attached(file, &shared, access);
                 }
             }
             Step::SaveAndRestore => {
                 let state = server.0.save(MAX_NODES_SIZE).unwrap();
-                server = Server::start(&directory, access);
+                server = Server::start(&open_directory, access);
                 server.0.restore(Some(&state)).unwrap();
                 assert_eq!(server.0.save(MAX_NODES_SIZE).unwrap(), state);
             }
             Step::Restore(state) => {
                 if let Ok(state) = serde_json::from_slice::<SavedFiles>(&state) {
-                    server = Server::start(&directory, access);
+                    server = Server::start(&open_directory, access);
                     if server.0.restore(Some(&state)).is_err() {
                         break;
                     }
@@ -207,6 +225,28 @@ pub fn file_server(data: &[u8]) {
         let (start, rest) = content.split_at(7);
         assert!(start == b"content" && rest.iter().all(|byte| *byte == 0));
         assert_eq!(entries(&shared), initial);
+    }
+}
+
+/// Counts the successful requests that depend on earlier ones. `known_files` contains the files
+/// that the guest has looked up, each with its directory and its name.
+fn count_success(
+    operation: u32,
+    file: (u8, &'static [u8]),
+    reply: &[u8],
+    known_files: &mut BTreeSet<(u8, &'static [u8])>,
+) {
+    let Some((header, content)) = reply.split_first_chunk::<16>() else {
+        return;
+    };
+    if header[4..8] != [0; 4] {
+        return;
+    }
+    match operation {
+        LOOKUP => drop(known_files.insert(file)),
+        RENAME | RENAME_WITH_FLAGS if known_files.remove(&file) => reached("a renamed known file"),
+        READ if !content.is_empty() => reached("content of an open file"),
+        _ => {}
     }
 }
 
@@ -252,12 +292,11 @@ mod tests {
     /// Detects a target whose requests all fail.
     #[test]
     fn a_process_of_the_guest_creates_a_directory_and_reads_a_large_file() {
-        const LOOKUP: u32 = 1;
         const MAKE_DIRECTORY: u32 = 9;
         const OPEN: u32 = 14;
-        const READ: u32 = 15;
         let directory = directory();
-        let server = Server::start(&directory, Access::ReadWrite);
+        let root = File::open(directory.join("shared")).unwrap();
+        let server = Server::start(&root, Access::ReadWrite);
         server.0.restore(None).unwrap();
         let ask = |operation, node, body: &[u8]| {
             let request = request_of(1, operation, node, Caller::Own, body);
@@ -274,6 +313,13 @@ mod tests {
         assert_eq!(header[4..8], [0; 4], "the read has failed");
         assert_eq!(content.len(), usize::try_from(FILE_SIZE).unwrap());
         assert!(content.starts_with(b"content\0"));
+
+        let request = request_of(1, READ, 1, Caller::Own, &body);
+        // The server does not attach the file to the reply of the first such request.
+        server.request(&request, MAX_ROOM, true);
+        let (_, mut files) = server.request(&request, MAX_ROOM, true);
+        let shared = directory.join("shared");
+        check_attached(files.pop().unwrap(), &shared, Access::ReadWrite);
     }
 
     /// Detects arguments of another size than the server requires.
@@ -283,7 +329,8 @@ mod tests {
         const OPEN_DIRECTORY: u8 = 27;
         const READ_DIRECTORY: u8 = 28;
         let directory = directory();
-        let server = Server::start(&directory, Access::ReadWrite);
+        let root = File::open(directory.join("shared")).unwrap();
+        let server = Server::start(&root, Access::ReadWrite);
         server.0.restore(None).unwrap();
         let ask = |operation, arguments| {
             let request = Request {

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
 
-use arbitrary::Arbitrary;
+use arbitrary::{Arbitrary, Unstructured};
 use kiln_event::Event;
 use kiln_memory::DeviceMemory;
 use kiln_passthrough::{HostFunction, InterruptKind, RegisterArea, Registers};
@@ -14,6 +14,7 @@ use rustix::fs::{MemfdFlags, memfd_create};
 
 use super::guest::MappedRegisters;
 use super::map;
+use crate::reached::reached;
 
 /// The part of each BAR with a content. The guest can also access the rest, but the device does not
 /// respond there.
@@ -27,6 +28,19 @@ const COMMAND: u64 = 4;
 
 /// The command bit that enables the BARs.
 const COMMAND_MEMORY: u8 = 1 << 1;
+
+/// The offsets of the capabilities.
+const CAPABILITIES: Range<u8> = 0x40..0xf0;
+
+/// The distance between two capabilities.
+const CAPABILITY_SIZE: u8 = 0x10;
+
+/// Returns the offset of the control register of a capability, which may not exist.
+pub(super) fn control_register(index: u8) -> u64 {
+    let count = CAPABILITIES.len() / usize::from(CAPABILITY_SIZE);
+    let count = u8::try_from(count).unwrap();
+    u64::from(CAPABILITIES.start + index % count * CAPABILITY_SIZE) + 2
+}
 
 /// The description of a device.
 #[derive(Arbitrary, Debug)]
@@ -44,7 +58,7 @@ pub(super) struct Description {
 }
 
 /// A BAR.
-#[derive(Arbitrary, Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Bar {
     /// The type bits.
     kind: u8,
@@ -54,8 +68,23 @@ struct Bar {
     mappable: [(u8, u8); 2],
 }
 
+impl Arbitrary<'_> for Bar {
+    /// Creates a usable BAR in most cases. Kiln refuses a device if a single BAR does not fit.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(Self {
+            kind: input.arbitrary::<u8>()? & if input.ratio(1, 8)? { 0b1111 } else { 0b1100 },
+            size: match input.int_in_range(0..=15)? {
+                0..=4 => None,
+                5..=14 => Some(input.int_in_range(12..=21)?),
+                _ => Some(input.arbitrary()?),
+            },
+            mappable: input.arbitrary()?,
+        })
+    }
+}
+
 /// A capability.
-#[derive(Arbitrary, Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum Capability {
     /// MSI-X.
     Msix {
@@ -78,6 +107,32 @@ enum Capability {
         /// The content.
         content: [u8; 6],
     },
+}
+
+impl Arbitrary<'_> for Capability {
+    /// Creates tables of MSI-X that are in a BAR in most cases. Kiln hides the capability
+    /// otherwise.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=7)? {
+            0..=2 => Self::Msix {
+                control: input.int_in_range(0..=63)?,
+                table: (input.int_in_range(0..=5)?, input.arbitrary()?),
+                pending: (input.int_in_range(0..=5)?, input.arbitrary()?),
+            },
+            3 => Self::Msix {
+                control: input.arbitrary()?,
+                table: input.arbitrary()?,
+                pending: input.arbitrary()?,
+            },
+            4..=6 => Self::Msi {
+                control: input.arbitrary()?,
+            },
+            _ => Self::Any {
+                id: input.arbitrary()?,
+                content: input.arbitrary()?,
+            },
+        })
+    }
 }
 
 /// A device.
@@ -139,7 +194,7 @@ impl Description {
         }
         set(0x3d, &[1]);
         let mut link = 0x34;
-        let offsets = (0x40..0xf0_u8).step_by(0x10);
+        let offsets = CAPABILITIES.step_by(CAPABILITY_SIZE.into());
         for (offset, capability) in offsets.zip(&self.capabilities) {
             set(link, &[offset]);
             link = usize::from(offset) + 1;
@@ -222,7 +277,10 @@ impl HostFunction for Hardware {
 
     fn read(&self, registers: Registers, offset: u64, data: &mut [u8]) -> io::Result<()> {
         match registers {
-            Registers::Bar(bar) => self.content[bar].read_exact_at(data, offset),
+            Registers::Bar(bar) => {
+                reached("an access to a register through Kiln");
+                self.content[bar].read_exact_at(data, offset)
+            }
             Registers::Configuration => {
                 let space = self.space.lock().unwrap();
                 let start = usize::try_from(offset).unwrap();
@@ -281,6 +339,13 @@ impl HostFunction for Hardware {
             assert_eq!(*other, kind, "VFIO enables only one type at a time");
         }
         *enabled = (!events.is_empty()).then(|| (kind, events.to_vec()));
+        if enabled.is_some() {
+            reached(match kind {
+                InterruptKind::Msix => "enabled MSI-X interrupts",
+                InterruptKind::Msi => "an enabled MSI interrupt",
+                InterruptKind::Pin => "an enabled interrupt over the pin",
+            });
+        }
         Ok(())
     }
 

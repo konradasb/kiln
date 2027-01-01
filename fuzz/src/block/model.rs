@@ -13,6 +13,7 @@ use kiln_event_loop::{Step, Worker};
 use kiln_virtio::{Device, DeviceUnderTest, SessionOrigin};
 
 use crate::device_session::buffers;
+use crate::reached::reached;
 
 /// The size of a sector.
 const SECTOR: usize = 512;
@@ -349,6 +350,9 @@ impl<'run> Session<'run> {
             "status {status} of {:?} {:?}",
             pending.kind, pending.sectors
         );
+        if status == OK && pending.kind.is_change() {
+            reached("a change by a valid driver");
+        }
         if pending.kind == Kind::Read {
             let size = pending.sectors.len() * SECTOR;
             let bytes = self.device.read(pending.data, size);

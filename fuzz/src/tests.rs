@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::reached::take_counts;
+
 /// A target, and the name of its directory.
 type Target = (&'static str, fn(&[u8]));
 
@@ -68,6 +70,79 @@ fn every_target_takes_any_bytes() {
         for seed in 0..64 {
             target(&noise(seed));
         }
+    }
+}
+
+/// The maximum number of generated inputs until a target has reached all of its states. All of
+/// these inputs together reach each state several times.
+const INPUT_COUNT: u64 = 4000;
+
+/// The states that generated inputs must reach.
+const STATES: &[(&str, &[&str])] = &[
+    (
+        "block",
+        &["a change by a valid driver", "a change by any driver"],
+    ),
+    (
+        "direct_block",
+        &["a change by a valid driver", "a change by any driver"],
+    ),
+    (
+        "disk_server",
+        &[
+            "a child with a connection",
+            "a failed read",
+            "a successful read",
+        ],
+    ),
+    (
+        "file_server",
+        &["a renamed known file", "content of an open file"],
+    ),
+    ("kernel", &["a guest with late images", "a loaded guest"]),
+    (
+        "memory_server",
+        &["a complete memory", "a complete memory with restarts"],
+    ),
+    (
+        "network",
+        &["a frame to a stream", "a frame to a tap device"],
+    ),
+    (
+        "passthrough",
+        &[
+            "a reboot with BARs",
+            "an access to a register through Kiln",
+            "an enabled MSI interrupt",
+            "an enabled interrupt over the pin",
+            "enabled MSI-X interrupts",
+            "registers that the guest accesses directly",
+        ],
+    ),
+    (
+        "tls_gateway",
+        &["a client with data for the VM", "an intact connection"],
+    ),
+    ("vsock", &["a connection of the guest", "data of the guest"]),
+];
+
+/// Detects a target that no longer tests its library, for example because all of its inputs are
+/// refused. The inputs are random. libFuzzer finds better ones, so it reaches each of these states
+/// quickly.
+#[test]
+fn generated_inputs_reach_each_state() {
+    for (name, states) in STATES {
+        let (_, target) = TARGETS.iter().find(|(other, _)| other == name).unwrap();
+        let mut missing = states.to_vec();
+        for seed in 0..INPUT_COUNT {
+            target(&noise(seed)[..64 << (seed % 4)]);
+            let counts = take_counts();
+            missing.retain(|state| !counts.contains_key(state));
+            if missing.is_empty() {
+                break;
+            }
+        }
+        assert!(missing.is_empty(), "{name} never reaches {missing:?}");
     }
 }
 

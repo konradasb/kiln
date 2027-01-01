@@ -13,6 +13,7 @@ use kiln_unix_socket::GuestDescriptors;
 use kiln_vsock::{GuestCid, Vsock, VsockSettings, VsockSocket};
 
 use crate::device_session::{self, HostSide, Request, any_request};
+use crate::reached::reached;
 
 /// The guest CID.
 const CID: u32 = 3;
@@ -32,7 +33,7 @@ const PROGRAM_PORT_COUNT: u8 = 4;
 
 /// The operations of half of the packets. Most packets of a real guest contain data.
 const USUAL_OPERATIONS: [u16; 10] = [
-    DATA, DATA, REQUEST, RESPONSE, SHUTDOWN, DATA, DATA, REQUEST, DATA, DATA,
+    DATA, DATA, REQUEST, RESPONSE, SHUTDOWN, DATA, DATA, REQUEST, DATA, RESET,
 ];
 
 /// `VIRTIO_VSOCK_OP_REQUEST`.
@@ -40,6 +41,9 @@ const REQUEST: u16 = 1;
 
 /// `VIRTIO_VSOCK_OP_RESPONSE`.
 const RESPONSE: u16 = 2;
+
+/// `VIRTIO_VSOCK_OP_RST`.
+const RESET: u16 = 3;
 
 /// `VIRTIO_VSOCK_OP_SHUTDOWN`.
 const SHUTDOWN: u16 = 4;
@@ -169,12 +173,15 @@ impl HostSide<Vsock> for Programs {
 
     fn take(&mut self) {
         while let Ok((stream, _)) = self.listener.accept() {
+            reached("a connection of the guest");
             stream.set_nonblocking(true).unwrap();
             self.connections.push(stream);
         }
         let mut bytes = [0; 4096];
         for stream in &mut self.connections {
-            while stream.read(&mut bytes).is_ok_and(|count| count > 0) {}
+            while stream.read(&mut bytes).is_ok_and(|count| count > 0) {
+                reached("data of the guest");
+            }
         }
     }
 }

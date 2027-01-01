@@ -5,7 +5,7 @@ use std::io;
 use std::ops::Range;
 use std::sync::Arc;
 
-use arbitrary::Arbitrary;
+use arbitrary::{Arbitrary, Unstructured};
 use kiln_bus::{Bus, BusDevice, BusRange};
 use kiln_interrupts::{InterruptRouter, RecordingController};
 use kiln_passthrough::{
@@ -16,6 +16,8 @@ use kiln_pci::{BarRanges, BarWidth, BarWindow, ConfigurationMemory, Function, Pc
 mod guest;
 mod hardware;
 
+use crate::Rest;
+use crate::reached::reached;
 use guest::{Line, MappedRegisters};
 use hardware::{Description, Hardware};
 
@@ -31,11 +33,11 @@ struct Input {
     /// Whether the guest has lines for interrupt pins.
     has_pins: bool,
     /// The actions.
-    actions: Vec<Action>,
+    actions: Rest<Action>,
 }
 
 /// An action of the guest or the device.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Action {
     /// Accesses the configuration space.
     Configuration {
@@ -46,7 +48,14 @@ enum Action {
     },
     /// Writes the command register, which enables the BARs.
     Command(u8),
-    /// Accesses the registers behind a BAR.
+    /// Writes the control register of a capability, which enables the interrupts of MSI and MSI-X.
+    Control {
+        /// The index of the capability.
+        capability: u8,
+        /// The value.
+        value: u16,
+    },
+    /// Accesses the registers behind a BAR, or the addresses after it.
     Bar {
         /// The BAR.
         bar: u8,
@@ -70,6 +79,43 @@ enum Action {
     EndInterrupt,
     /// Reboots the guest, which gets the device again.
     Reboot,
+}
+
+impl Arbitrary<'_> for Action {
+    /// Chooses an action with one byte. The derived implementation takes four, and libFuzzer then
+    /// needs much longer for a sequence of useful actions.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=15)? {
+            0 | 1 => Self::Configuration {
+                offset: input.arbitrary()?,
+                access: input.arbitrary()?,
+            },
+            2 => Self::Command(input.arbitrary()?),
+            3 | 4 => Self::Control {
+                capability: input.arbitrary()?,
+                value: input.arbitrary()?,
+            },
+            5..=8 => Self::Bar {
+                bar: input.arbitrary()?,
+                // The tables of MSI-X and the directly accessible pages are at the start.
+                offset: input.arbitrary::<u16>()?.into(),
+                access: input.arbitrary()?,
+            },
+            9 => Self::Bar {
+                bar: input.arbitrary()?,
+                offset: input.arbitrary()?,
+                access: input.arbitrary()?,
+            },
+            10 => Self::Memory {
+                address: input.arbitrary()?,
+                access: input.arbitrary()?,
+            },
+            11 | 12 => Self::Signal(input.arbitrary()?),
+            13 => Self::SetLine(input.arbitrary()?),
+            14 => Self::EndInterrupt,
+            _ => Self::Reboot,
+        })
+    }
 }
 
 /// An access to a register.
@@ -212,6 +258,10 @@ impl Guest {
                 access.make_on(&self.memory, address);
             }
             Action::Command(value) => self.configure(4, &[value]),
+            Action::Control { capability, value } => {
+                let offset = hardware::control_register(capability);
+                self.configure(offset, &value.to_le_bytes());
+            }
             Action::Bar {
                 bar,
                 offset,
@@ -243,6 +293,9 @@ impl Guest {
         self.function = connect(&self.hardware, self.slot, &self.side, &mut self.space).unwrap();
         self.bus.insert(self.slot, self.function.clone()).unwrap();
         assert_eq!(self.enabled_bars(), self.initial_bars);
+        if self.initial_bars.iter().any(Option::is_some) {
+            reached("a reboot with BARs");
+        }
     }
 }
 
@@ -269,7 +322,8 @@ pub fn passthrough(data: &[u8]) {
     let Ok(mut guest) = Guest::new(&input) else {
         return;
     };
-    for action in &input.actions {
+    reached("a device in a guest");
+    for action in &input.actions.0 {
         guest.act(action);
     }
     let mapped = guest.mapped.clone();
