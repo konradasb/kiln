@@ -39,6 +39,11 @@ pub trait DiskSource: Send + Sync {
 
     /// Returns whether the cache file already contains a piece. This includes pieces of zeros, for
     /// which the file can have a hole. [`Image::new`] calls it once for each piece.
+    ///
+    /// A guest reads a wrong answer as zeros or as old data. [`Self::fetch`] returns before the
+    /// piece is written, so its calls do not prove that the file contains the piece. After a crash
+    /// of the host, the file can also lack pieces that were written. Compare the content with a
+    /// checksum, for example.
     fn is_ready(&self, piece: u64) -> bool {
         let _ = piece;
         false

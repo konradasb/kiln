@@ -49,6 +49,11 @@ type Source struct {
 	// IsReady returns whether the cache file already contains a piece. This
 	// includes pieces of zeros, for which the file can have a hole. IsReady is
 	// called once for each piece, and can be nil.
+	//
+	// A guest reads a wrong answer as zeros or as old data. Fetch returns before the
+	// piece is written, so its calls do not prove that the file contains the piece.
+	// After a crash of the host, the file can also lack pieces that were written.
+	// Compare the content with a checksum, for example.
 	IsReady func(index int) bool
 	// Ahead contains the pieces to prefetch, in descending order of priority. They
 	// are fetched while a VM uses the image. Ahead can be empty.
