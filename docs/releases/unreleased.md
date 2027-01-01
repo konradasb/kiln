@@ -1162,3 +1162,6 @@ the release page on GitHub shows this text.
   [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104) if the process
   of the VM has too many open files to receive them. Before, the process closed the connection
   without a reason.
+- A lack of open files or memory on the host always has the error code
+  [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104). Before, the
+  code depended on the operation, and could mean an error in Kiln or a missing disk server.

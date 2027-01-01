@@ -65,7 +65,7 @@ pub(crate) use debugging::DebuggedGuest;
 pub(crate) use disk_files::receive_overlay;
 pub use disk_files::{DiskFiles, OverlayFiles};
 pub use error::MachineError;
-pub(crate) use error_code::of_disk as code_of_disk_error;
+pub(crate) use error_code::{is_host_exhausted, of_disk as code_of_disk_error};
 pub use forking::{Child, ChildMain, ChildNetwork, ChildVsock};
 #[cfg(target_os = "macos")]
 pub use forking::{MainOfChildren, set_main_of_children};

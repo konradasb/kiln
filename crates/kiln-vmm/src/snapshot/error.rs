@@ -12,7 +12,7 @@ use kiln_snapshot::{ReadError, SnapshotId, StreamError, WriteError};
 use thiserror::Error;
 
 use super::SnapshotFile;
-use crate::machine::code_of_disk_error;
+use crate::machine::{code_of_disk_error, is_host_exhausted};
 use crate::{MachineError, VmState};
 
 /// An error of a snapshot or of a merge of disk layers. The VM is unchanged.
@@ -315,6 +315,7 @@ impl RestoreError {
     #[must_use]
     pub fn code(&self) -> ErrorCode {
         match self {
+            Self::Open { .. } if is_host_exhausted(self) => ErrorCode::HostExhausted,
             Self::Open { .. } | Self::Memory(MemoryError::File { .. }) => {
                 ErrorCode::SnapshotNotRead
             }

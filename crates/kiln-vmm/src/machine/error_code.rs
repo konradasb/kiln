@@ -22,10 +22,24 @@ use super::host_support::HostFeature;
 use super::pmem_files::PmemError;
 use crate::VcpuThreadError;
 
+mod shortage;
+
+pub(crate) use shortage::is_host_exhausted;
+
 impl MachineError {
-    /// Returns the error code.
+    /// Returns the error code. Whatever failed, a lack of files or memory on the host is the cause
+    /// to fix. The code for `io_uring` is an exception, because its documentation covers this lack.
     #[must_use]
     pub fn code(&self) -> ErrorCode {
+        match self.code_of_operation() {
+            ErrorCode::NoIoUring => ErrorCode::NoIoUring,
+            _ if is_host_exhausted(self) => ErrorCode::HostExhausted,
+            code => code,
+        }
+    }
+
+    /// Returns the code for the failed operation, without regard to a lack of resources.
+    fn code_of_operation(&self) -> ErrorCode {
         match self {
             Self::Spec(error) => error.code(),
             Self::Hypervisor(HypervisorError::CounterFrequency { .. })
@@ -113,6 +127,12 @@ impl MachineError {
     pub fn fix(&self) -> Option<String> {
         match self {
             Self::Spec(error) => error.fix(),
+            // The other fixes are for different causes.
+            Self::Disk { .. } | Self::Overlay { .. } | Self::BackEnd { .. }
+                if is_host_exhausted(self) =>
+            {
+                None
+            }
             Self::DiskChanged { .. } | Self::PmemChanged { .. } => Some(
                 "use the image in its state at the time of the snapshot, because the guest depends \
                  on its contents"

@@ -59,7 +59,11 @@ your distribution's.
 
 **The host is short of resources**
 
-The host refused to give Kiln memory, a thread or a file. The error says which.
+The host refused to give Kiln memory, a thread or a file. The error says which. `Too many open files`
+means the limit of the process, and `Too many open files in system` the limit `fs.file-max` of the
+host. Kiln reports this code for any operation that fails for this reason, such as opening a disk.
+After a failed request to a running VM, such as a fork or a snapshot, repeat the request once the
+resource is back.
 
 - Memory: give the VM less with `--memory`, or stop something else. In a control group, raise its
   limit.
