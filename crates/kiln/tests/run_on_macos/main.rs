@@ -15,6 +15,7 @@ mod images;
 mod incremental_snapshots;
 mod migration;
 mod networks;
+mod resources;
 mod shares;
 mod snapshots;
 mod traces;
