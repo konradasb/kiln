@@ -1222,3 +1222,6 @@ the release page on GitHub shows this text.
 - A snapshot or crash dump to a stream fails if the reader accepts no data for 5 minutes, and the VM
   resumes. Before, a suspended or stopped reader kept the VM paused without a limit. See
   [streams](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#streams).
+- `kiln image pull` and `kiln run IMAGE` download with fewer threads if the host permits no more.
+  Before, the command ended with a panic. `kiln debug` and `kiln relay` report this lack as
+  [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104).

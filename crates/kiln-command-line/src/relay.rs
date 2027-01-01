@@ -25,6 +25,7 @@ use crate::Error;
 use crate::failure::{Failure, host_failure};
 use crate::inherited_files::duplicates;
 use crate::network::{NetworksToPass, parse_card};
+use crate::session_threads::start_thread;
 use crate::signals::CancelSignal;
 
 /// The size of a single read in bytes.
@@ -251,7 +252,7 @@ impl Relay {
             cancelled.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
         // This process waits for neither thread: the input can stay open after the response, and
         // usually no signal arrives.
-        thread::spawn(move || {
+        start_thread("signals", move || {
             if cancellation.wait().is_ok() {
                 // This fails if the VM has closed the connection.
                 let _ = cancelled.shutdown(Shutdown::Write);
@@ -260,8 +261,11 @@ impl Relay {
                     thread::park();
                 }
             }
-        });
-        thread::spawn(move || io::copy(&mut input, &mut &sender));
+        })?;
+        start_thread("input", move || {
+            // An error ends the connection, or the VM has already responded.
+            let _ = io::copy(&mut input, &mut &sender);
+        })?;
         let mut connection = BlockingReader(&connection);
         loop {
             let size = read_some(&mut connection, &mut piece)?;

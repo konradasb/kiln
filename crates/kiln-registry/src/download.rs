@@ -74,23 +74,41 @@ impl Registry {
                 }
             }
         };
-        thread::scope(|scope| {
-            let threads: Vec<_> = (1..layers.len().min(MAX_DOWNLOADS))
-                .map(|_| scope.spawn(work))
-                .collect();
-            work();
-            for thread in threads {
-                if let Err(panic) = thread.join() {
-                    panic::resume_unwind(panic);
-                }
-            }
-        });
+        let others = layers.len().min(MAX_DOWNLOADS).saturating_sub(1);
+        work_together(others, thread::Builder::new, work);
         let failure = first_failure.into_inner();
         match failure.unwrap_or_else(PoisonError::into_inner) {
             Some(failure) => Err(self.explain(failure)),
             None => Ok(()),
         }
     }
+}
+
+/// Runs `work` on this thread and on `others` more threads, and waits for all of them. `builder`
+/// returns the properties of a new thread. If the host permits fewer threads, they do all the work.
+fn work_together(
+    others: usize,
+    builder: impl Fn() -> thread::Builder,
+    work: impl Fn() + Copy + Send,
+) {
+    thread::scope(|scope| {
+        let mut threads = Vec::new();
+        for _ in 0..others {
+            match builder().spawn_scoped(scope, work) {
+                Ok(thread) => threads.push(thread),
+                Err(error) => {
+                    log::debug!("cannot start another thread for downloads: {error}");
+                    break;
+                }
+            }
+        }
+        work();
+        for thread in threads {
+            if let Err(panic) = thread.join() {
+                panic::resume_unwind(panic);
+            }
+        }
+    });
 }
 
 /// The download of one layer.
@@ -284,6 +302,19 @@ fn range_start(header: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lack_of_threads_does_not_prevent_the_work() {
+        // The address space of a process is too small for the larger stack.
+        for (stack_size, expected) in [(1 << 20, 3), (1 << 48, 1)] {
+            let count = AtomicUsize::new(0);
+            let builder = || thread::Builder::new().stack_size(stack_size);
+            work_together(2, builder, || {
+                count.fetch_add(1, Ordering::Relaxed);
+            });
+            assert_eq!(count.into_inner(), expected);
+        }
+    }
 
     #[test]
     fn a_range_has_a_start() {

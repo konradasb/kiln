@@ -2,7 +2,6 @@
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::net::Shutdown;
-use std::thread;
 
 use clap::Args;
 use kiln_unix_socket::BlockingReader;
@@ -11,6 +10,7 @@ use crate::Error;
 use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
+use crate::session_threads::start_thread;
 
 /// The size of a single read in bytes.
 const PIECE_SIZE: usize = 16 << 10;
@@ -51,11 +51,11 @@ impl Debug {
         let commands =
             commands.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
         // The VM can end the session first, so this process does not wait for the thread.
-        thread::spawn(move || {
+        start_thread("input", move || {
             // An error of either side ends the session like the end of the input.
             let _ = io::copy(&mut io::stdin(), &mut &commands);
             let _ = commands.shutdown(Shutdown::Write);
-        });
+        })?;
         let mut connection = BlockingReader(&connection);
         let mut piece = [0; PIECE_SIZE];
         loop {
