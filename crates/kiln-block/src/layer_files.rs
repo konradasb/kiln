@@ -238,5 +238,38 @@ fn end_interrupted_freeze(path: &Path) -> Result<(), DiskError> {
         "completing the interrupted freeze of the layer {}",
         path.display()
     );
-    Ok(Layers::end_interrupted_freeze(&file)?)
+    complete_freeze(&file)
+}
+
+/// Completes the freeze of a layer that this process has locked as its only user, and unlocks it.
+/// The caller locks the layer again without a wait, so the lock must not depend on the end of all
+/// copies of the file.
+fn complete_freeze(file: &File) -> Result<(), DiskError> {
+    Layers::end_interrupted_freeze(file)?;
+    Ok(file.unlock().map_err(ImageError::Lock)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_overlay::{Overlay, WhenNew};
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn a_child_process_does_not_keep_a_completed_layer_locked() {
+        let directory = TestDirectory::new("layer");
+        let path = directory.join("overlay");
+        let mut options = File::options();
+        let options = options.read(true).write(true).create(true).truncate(false);
+        let file = options.open(&path).unwrap();
+        Overlay::open(&file, 8, Layers::none(8), WhenNew::Create).unwrap();
+        lock(&file, ImageAccess::ReadWrite).unwrap();
+        // A new process has a copy of each open file until its program runs.
+        let copy = file.try_clone().unwrap();
+        complete_freeze(&file).unwrap();
+        drop(file);
+        lock(&File::open(&path).unwrap(), ImageAccess::ReadOnly).unwrap();
+        drop(copy);
+    }
 }
