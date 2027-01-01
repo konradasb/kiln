@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::channel;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_hypervisor::{
     ClockReading, HypervisorError, InterruptControllerState, InterruptMessage, RegisterId,
@@ -175,12 +175,26 @@ fn restore_interrupts(
 
 /// Runs a guest in this thread for some time, and returns its accesses.
 fn run_for(guest: &mut Guest, time: Duration) -> Vec<Access> {
+    run_while(guest, |_| thread::sleep(time))
+}
+
+/// Runs a guest in this thread until it has made this many accesses, and returns them.
+fn run_until(guest: &mut Guest, count: usize) -> Vec<Access> {
+    run_while(guest, |devices| {
+        devices.wait_for(count);
+        // An unexpected further access follows soon.
+        thread::sleep(Duration::from_millis(20));
+    })
+}
+
+/// Runs a guest in this thread until another thread has executed `wait`, and returns its accesses.
+fn run_while(guest: &mut Guest, wait: impl FnOnce(&Recorder) + Send) -> Vec<Access> {
     let vcpu = guest.vcpu();
     let interrupter = vcpu.attach_to_thread().unwrap();
     let devices = Recorder::default();
     thread::scope(|scope| {
-        scope.spawn(move || {
-            thread::sleep(time);
+        scope.spawn(|| {
+            wait(&devices);
             interrupter.interrupt().unwrap();
         });
         assert_eq!(vcpu.run(&devices).unwrap(), VcpuStop::Interrupted);
@@ -194,10 +208,7 @@ fn registers_of_all_kinds_survive_a_restore() {
     const REPORT: u64 = RAM + 0x1000;
     let mut original = guest(&[change_registers(), wait_for_interrupts()]);
     original.load(REPORT, &[report_changed_registers(), power_off()]);
-    assert_eq!(
-        run_for(&mut original, Duration::from_millis(20)),
-        [write(DEVICE, 0)]
-    );
+    assert_eq!(run_until(&mut original, 1), [write(DEVICE, 0)]);
     let vcpu = original.vcpu();
     vcpu.set_register(RegisterId::PROGRAM_COUNTER, REPORT)
         .unwrap();
@@ -219,8 +230,7 @@ fn registers_of_all_kinds_survive_a_restore() {
 fn pending_interrupts_survive_a_restore() {
     let code = [enable_interrupts(), wait_for_interrupts()];
     let mut original = guest(&code);
-    let moment = Duration::from_millis(20);
-    assert_eq!(run_for(&mut original, moment), [write(DEVICE, 0)]);
+    assert_eq!(run_until(&mut original, 1), [write(DEVICE, 0)]);
     original.vm.raise_pin(3);
     original.vm.raise_interrupt(InterruptMessage {
         address: ADDRESSES.message_controller.as_u64() + 0x40,
@@ -233,9 +243,9 @@ fn pending_interrupts_survive_a_restore() {
     for _ in 0..2 {
         let mut restored = saved.restore(&code);
         let pending = [35, 70].map(|interrupt| write(DEVICE, interrupt));
-        assert_eq!(run_for(&mut restored, moment), pending);
+        assert_eq!(run_until(&mut restored, 2), pending);
         restored.vm.raise_pin(4);
-        assert_eq!(run_for(&mut restored, moment), [write(DEVICE, 36)]);
+        assert_eq!(run_until(&mut restored, 1), [write(DEVICE, 36)]);
     }
 }
 
@@ -249,14 +259,22 @@ fn the_timer_continues_after_a_restore() {
     ];
     let mut original = guest(&code);
     let period = Duration::from_secs(0x40_0000) / u32::try_from(counter_frequency()).unwrap();
-    assert_eq!(run_for(&mut original, period / 4), [write(DEVICE, 0)]);
+    let started = Instant::now();
+    let mut accesses = run_until(&mut original, 1);
+    let first_run = started.elapsed();
     let saved = Saved::of(original);
     // The counter of the guest stops, so its timer does not expire during this time.
     thread::sleep(period);
 
     let mut restored = saved.restore(&code);
-    assert_eq!(run_for(&mut restored, period / 4), []);
-    assert_eq!(run_for(&mut restored, period), [write(DEVICE, 27)]);
+    let started = Instant::now();
+    accesses.extend(run_for(&mut restored, period / 4));
+    // On a busy host, the guest can run for longer than requested.
+    let is_early = first_run + started.elapsed() < period;
+    assert!(!is_early || accesses.len() == 1, "{accesses:?}");
+    let missing = 2_usize.saturating_sub(accesses.len());
+    accesses.extend(run_until(&mut restored, missing));
+    assert_eq!(accesses, [0, 27].map(|value| write(DEVICE, value)));
 }
 
 /// The interrupt of the timer can be pending or active in the saved state, with the timer expired
@@ -282,7 +300,7 @@ fn a_periodic_timer_continues_from_every_step() {
         let saved = Saved::of(original);
         let mut restored = start(4);
         saved.write_to(&mut restored);
-        let accesses = run_for(&mut restored, Duration::from_millis(200));
+        let accesses = run_until(&mut restored, 5);
         if accesses.len() < 5 || accesses.iter().any(|access| *access != write(DEVICE, 27)) {
             failed.push(closed);
         }
@@ -301,7 +319,7 @@ fn each_vcpu_keeps_its_interrupts() {
         wait_for_interrupts(),
     ];
     // Runs a guest whose second vCPU has a thread before the first one.
-    let run = |saved: Option<&Saved>, time: Duration| {
+    let run = |saved: Option<&Saved>| {
         let mut guest = Guest::without_interrupt_controller(&code);
         guest.load(VECTORS + 0x280, &[report_interrupt()]);
         let mut second = guest.vm.create_vcpu(1).unwrap();
@@ -312,20 +330,21 @@ fn each_vcpu_keeps_its_interrupts() {
             second.attach_to_thread().unwrap();
             let _ = ended.recv();
         });
+        // The attachment of the second vCPU waits for that of the first one.
         thread::sleep(Duration::from_millis(20));
         guest.vcpu().attach_to_thread().unwrap();
         if let Some(saved) = saved {
             saved.write_to(&mut guest);
         }
-        let accesses = run_for(&mut guest, time);
+        let accesses = run_until(&mut guest, 1);
         drop(end);
         thread.join().unwrap();
         (guest, accesses)
     };
-    let (original, accesses) = run(None, Duration::from_millis(20));
+    let (original, accesses) = run(None);
     assert_eq!(accesses, [write(DEVICE, 0)]);
     let saved = Saved::of(original);
-    let (_, accesses) = run(Some(&saved), Duration::from_millis(400));
+    let (_, accesses) = run(Some(&saved));
     assert_eq!(accesses, [write(DEVICE, 27)]);
 }
 
@@ -334,8 +353,7 @@ fn each_vcpu_keeps_its_interrupts() {
 fn an_invalid_interrupt_controller_is_refused() {
     let code = [enable_interrupts(), wait_for_interrupts()];
     let mut original = guest(&code);
-    let moment = Duration::from_millis(20);
-    run_for(&mut original, moment);
+    run_until(&mut original, 1);
     let saved = Saved::of(original);
     let state = saved.interrupts.opaque.as_ref().unwrap().as_bytes();
 
@@ -361,5 +379,5 @@ fn an_invalid_interrupt_controller_is_refused() {
 
     // The VM still has its previous state.
     restored.vm.raise_pin(3);
-    assert_eq!(run_for(&mut restored, moment), [write(DEVICE, 35)]);
+    assert_eq!(run_until(&mut restored, 1), [write(DEVICE, 35)]);
 }

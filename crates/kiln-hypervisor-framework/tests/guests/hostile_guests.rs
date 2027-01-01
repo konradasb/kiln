@@ -113,7 +113,9 @@ fn an_execution_without_memory_is_aborted() {
     let mut guest = Guest::new(&[execute_device()]);
     // The handler continues with the next address of the device, and so on. The test therefore
     // interrupts the guest.
-    let (stop, accesses) = guest.run_on_thread().interrupt();
+    let running = guest.run_on_thread();
+    running.wait_for(4);
+    let (stop, accesses) = running.interrupt();
     assert_eq!(stop, VcpuStop::Interrupted);
     let expected = [
         exception(0x8600_0010, DEVICE),

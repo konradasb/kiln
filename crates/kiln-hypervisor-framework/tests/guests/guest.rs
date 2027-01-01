@@ -1,7 +1,8 @@
 //! A minimal guest, and the devices and pieces of code that the tests share.
 
+use std::mem;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -31,6 +32,9 @@ pub(crate) const ADDRESSES: GicAddresses = GicAddresses {
 
 /// The time after which a test ends the process. No VM can therefore outlive its test.
 const TIME_LIMIT_SECONDS: u32 = 30;
+
+/// The maximum time until a guest has made an expected access.
+const ACCESS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Defines functions that return the machine code of assembly instructions. The code must not
 /// depend on its address.
@@ -109,7 +113,11 @@ pub(crate) fn exception(syndrome: u64, address: u64) -> [Access; 2] {
 
 /// Devices that record each access. They return bytes from 0x80 for reads.
 #[derive(Default)]
-pub(crate) struct Recorder(Mutex<Vec<Access>>);
+pub(crate) struct Recorder {
+    accesses: Mutex<Vec<Access>>,
+    /// Signals each new access.
+    added: Condvar,
+}
 
 impl DeviceAccess for Recorder {
     fn read_port(&self, _port: u16, _data: &mut [u8]) {
@@ -122,7 +130,7 @@ impl DeviceAccess for Recorder {
 
     fn read_memory(&self, address: GuestAddress, data: &mut [u8]) {
         let access = Access::Read(address.as_u64(), data.len());
-        self.0.lock().unwrap().push(access);
+        self.record(access);
         for (byte, value) in data.iter_mut().zip(0x80..) {
             *byte = value;
         }
@@ -130,16 +138,38 @@ impl DeviceAccess for Recorder {
 
     fn write_memory(&self, address: GuestAddress, data: &[u8]) {
         let access = Access::Write(address.as_u64(), data.to_vec());
-        self.0.lock().unwrap().push(access);
+        self.record(access);
     }
 
     fn end_interrupt(&self, _vector: u8) {}
 }
 
 impl Recorder {
+    /// Adds an access.
+    fn record(&self, access: Access) {
+        self.accesses.lock().unwrap().push(access);
+        self.added.notify_all();
+    }
+
+    /// Waits until the guest has made this many accesses. After a timeout, the test fails when it
+    /// compares the accesses.
+    pub(crate) fn wait_for(&self, count: usize) {
+        let accesses = self.accesses.lock().unwrap();
+        let is_missing = |accesses: &mut Vec<Access>| accesses.len() < count;
+        let _ = self
+            .added
+            .wait_timeout_while(accesses, ACCESS_TIMEOUT, is_missing)
+            .unwrap();
+    }
+
     /// Returns the accesses.
     pub(crate) fn into_accesses(self) -> Vec<Access> {
-        self.0.into_inner().unwrap()
+        self.accesses.into_inner().unwrap()
+    }
+
+    /// Removes the accesses, and returns them.
+    fn take_accesses(&self) -> Vec<Access> {
+        mem::take(&mut self.accesses.lock().unwrap())
     }
 }
 
@@ -230,6 +260,8 @@ impl Guest {
 pub(crate) struct RunningVcpu {
     /// Interrupts the vCPU.
     pub(crate) interrupter: Box<dyn VcpuInterrupter>,
+    /// The devices of the guest.
+    devices: Arc<Recorder>,
     /// The thread, which returns the reason for the stop, and the accesses.
     thread: JoinHandle<(VcpuStop, Vec<Access>)>,
 }
@@ -238,16 +270,23 @@ impl RunningVcpu {
     /// Starts a thread that runs a vCPU once.
     pub(crate) fn start(mut vcpu: Box<dyn Vcpu>) -> Self {
         let (sender, interrupter) = channel();
+        let devices = Arc::new(Recorder::default());
+        let recorder = devices.clone();
         let thread = thread::spawn(move || {
             sender.send(vcpu.attach_to_thread().unwrap()).unwrap();
-            let devices = Recorder::default();
-            let stop = vcpu.run(&devices).unwrap();
-            (stop, devices.into_accesses())
+            let stop = vcpu.run(&*recorder).unwrap();
+            (stop, recorder.take_accesses())
         });
         Self {
             interrupter: interrupter.recv().unwrap(),
+            devices,
             thread,
         }
+    }
+
+    /// Waits until the guest has made this many accesses.
+    pub(crate) fn wait_for(&self, count: usize) {
+        self.devices.wait_for(count);
     }
 
     /// Waits for the end of the run.

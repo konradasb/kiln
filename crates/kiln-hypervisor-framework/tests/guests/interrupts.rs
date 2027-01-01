@@ -1,8 +1,5 @@
 //! Interrupts from pins, messages and the virtual timer.
 
-use std::thread;
-use std::time::Duration;
-
 use kiln_hypervisor::{InterruptMessage, VcpuStop};
 
 use crate::guest::{ADDRESSES, DEVICE, Guest, VECTORS, guest_code, write};
@@ -95,7 +92,9 @@ fn message(address: u64, data: u32) -> InterruptMessage {
 #[ignore = "needs Hypervisor.framework"]
 fn the_timer_interrupts_the_guest() {
     let mut guest = guest(&[enable_interrupts(), start_timer(), wait_for_interrupts()]);
-    let (stop, accesses) = guest.run_on_thread().interrupt();
+    let running = guest.run_on_thread();
+    running.wait_for(2);
+    let (stop, accesses) = running.interrupt();
     assert_eq!(stop, VcpuStop::Interrupted);
     assert!(accesses.contains(&write(DEVICE, 27)), "{accesses:?}");
 }
@@ -105,12 +104,12 @@ fn the_timer_interrupts_the_guest() {
 fn pins_and_messages_interrupt_the_guest() {
     let mut guest = guest(&[enable_interrupts(), wait_for_interrupts()]);
     let running = guest.run_on_thread();
-    thread::sleep(Duration::from_millis(20));
+    running.wait_for(1);
     let register = ADDRESSES.message_controller.as_u64() + 0x40;
     guest.vm.raise_pin(3);
-    thread::sleep(Duration::from_millis(5));
+    running.wait_for(2);
     guest.vm.raise_interrupt(message(register, 70));
-    thread::sleep(Duration::from_millis(5));
+    running.wait_for(3);
     // The guest can program any of these messages.
     let lost = [
         (register, 35),
@@ -124,6 +123,7 @@ fn pins_and_messages_interrupt_the_guest() {
     }
     guest.vm.raise_pin(32);
     guest.vm.raise_pin(3);
+    running.wait_for(4);
     let (_, accesses) = running.interrupt();
     let expected = [0, 35, 70, 35].map(|value| write(DEVICE, value));
     assert_eq!(accesses, expected);
@@ -134,7 +134,9 @@ fn pins_and_messages_interrupt_the_guest() {
 fn a_reset_disables_the_interrupts() {
     let mut guest = guest(&[enable_interrupts(), wait_for_interrupts()]);
     assert!(!guest.vm.is_interrupt_enabled(3).unwrap());
-    let (stop, _) = guest.run_on_thread().interrupt();
+    let running = guest.run_on_thread();
+    running.wait_for(1);
+    let (stop, _) = running.interrupt();
     assert_eq!(stop, VcpuStop::Interrupted);
     assert!(guest.vm.is_interrupt_enabled(3).unwrap());
     assert!(!guest.vm.is_interrupt_enabled(64).unwrap());
