@@ -1,15 +1,15 @@
 //! `kiln device add`: adds devices to a running VM.
 
-use std::env;
 use std::io::Write;
 
 use clap::{ArgGroup, Args};
 use kiln_spec::VmSpec;
 
 use crate::Error;
+use crate::absolute_paths::current_directory;
 use crate::background::BackgroundVm;
 use crate::device_flags::DeviceFlags;
-use crate::failure::{Failure, host_failure};
+use crate::failure::Failure;
 use crate::field_flags::Fields;
 use crate::printed_names::PrintedNames;
 use crate::vm_at_socket;
@@ -91,10 +91,7 @@ impl Add {
             host_devices: &self.host_devices,
         };
         let mut spec = VmSpec::from_value(flags.lists().into_iter().collect())?;
-        let directory = env::current_dir();
-        let directory = directory
-            .map_err(|error| host_failure("to determine the current directory", &error))?;
-        spec.resolve_paths(&directory);
+        spec.resolve_paths(&current_directory()?);
         // The path of a request contains the ID, so the errors of the VM process would be obscure.
         spec.check_device_ids()?;
         spec.absolute_descriptors()?;
@@ -137,7 +134,7 @@ mod tests {
         let words = ["add", "web", "--disk=a", "--share=path=data,read_only=true"];
         let spec = Program::try_parse_from(words).unwrap().add.devices();
         let spec = spec.unwrap();
-        let directory = env::current_dir().unwrap();
+        let directory = current_directory().unwrap();
         assert_eq!(spec.disks[0].path, directory.join("a"));
         assert_eq!(spec.shares[0].path, directory.join("data"));
         assert!(spec.shares[0].read_only);

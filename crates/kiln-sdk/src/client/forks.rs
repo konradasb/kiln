@@ -6,9 +6,10 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use kiln_api::{CreateForks, ForkedChild, Forks, PassedFile};
+use kiln_api::{CreateForks, ForkedChild, Forks};
 
 use super::Client;
+use super::devices::position;
 use super::requests::{check_file_count, path_of, read, to_json};
 use crate::endpoint::Endpoint;
 use crate::fork_files::{OverlayNames, without_unaccepted_vhost};
@@ -209,12 +210,8 @@ impl Client {
         request: CreateForks<OwnedFd>,
     ) -> Result<Forks, Error> {
         let mut files = Vec::new();
-        let request = request.try_map_files(|file, _| {
-            files.push(file);
-            Ok::<_, Error>(PassedFile {
-                fd: files.len().saturating_sub(1),
-            })
-        })?;
+        let request =
+            request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
         let files: Vec<_> = files.iter().map(AsFd::as_fd).collect();
         let path = format!("{}/forks", path_of(name));
         let response = self.send_with_files("POST", &path, &to_json(&request)?, &files)?;

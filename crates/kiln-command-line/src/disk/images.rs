@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap::Args;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use kiln_units::ByteSize;
-use kiln_vmm::{ImageFileError, ImageFormat, convert_image, inspect_image};
+use kiln_vmm::{ImageFormat, convert_image, inspect_image};
 use serde::Serialize;
 
 use crate::Error;
@@ -84,7 +84,7 @@ impl Convert {
         let is_wanted = || signals.are_absent();
         let referenced = &self.referenced_files;
         let converted = convert_image(&self.image, self.from, referenced, &self.output, is_wanted);
-        Ok(converted.map_err(|error| failure(&error))?)
+        Ok(converted.map_err(Failure::from)?)
     }
 }
 
@@ -92,7 +92,7 @@ impl Inspect {
     /// Prints the properties.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let inspected = inspect_image(&self.image, self.format);
-        let (format, outline) = inspected.map_err(|error| failure(&error))?;
+        let (format, outline) = inspected.map_err(Failure::from)?;
         let properties = Properties {
             format: format.name(),
             size: outline.size,
@@ -111,13 +111,4 @@ fn format_parser() -> impl TypedValueParser<Value = ImageFormat> {
         let format = formats.find(|format| format.name() == name);
         format.ok_or("the format is unknown")
     })
-}
-
-/// Returns the failure for an error.
-fn failure(error: &ImageFileError) -> Failure {
-    Failure {
-        code: error.code(),
-        detail: error.to_string(),
-        fix: None,
-    }
 }

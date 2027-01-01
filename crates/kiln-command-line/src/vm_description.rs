@@ -2,13 +2,13 @@
 
 mod flags;
 
-use std::env;
 use std::path::PathBuf;
 
 use clap::Args;
 use kiln_spec::VmSpec;
 
-use crate::failure::{Failure, host_failure};
+use crate::absolute_paths::current_directory;
+use crate::failure::Failure;
 use crate::runtime_directory::VmDirectory;
 use crate::spec_file;
 use flags::SpecFlags;
@@ -30,10 +30,7 @@ impl VmDescription {
     pub(crate) fn spec(&self) -> Result<VmSpec, Failure> {
         let from_file = self.file.as_deref().map(spec_file::read).transpose()?;
         let mut spec = self.flags.put_over(from_file.unwrap_or_default())?;
-        let directory = env::current_dir();
-        let directory = directory
-            .map_err(|error| host_failure("to determine the current directory", &error))?;
-        spec.resolve_paths(&directory);
+        spec.resolve_paths(&current_directory()?);
         spec.name_devices();
         if spec.name.is_none() {
             spec.name = Some(kiln_vmm::random_name()?);

@@ -78,6 +78,20 @@ impl Fields {
     }
 }
 
+/// Inserts the host sides of the vsock device and the serial console into the document of a spec or
+/// of overrides.
+pub(crate) fn put_host_sides(
+    document: &mut Value,
+    vsock: Option<&Fields>,
+    serial: Option<&Fields>,
+) {
+    for (table, main, fields) in [("vsock", "socket", vsock), ("serial", "output", serial)] {
+        if let Some(fields) = fields {
+            fields.put_into(child(document, table), main);
+        }
+    }
+}
+
 /// Sets the value at a path in a document.
 pub(crate) fn put(document: &mut Value, path: &[impl AsRef<str>], value: Value) {
     let place = path

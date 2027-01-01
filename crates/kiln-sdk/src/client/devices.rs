@@ -326,11 +326,10 @@ impl Client {
 }
 
 /// Appends a file to those of a request, and returns its position.
-fn position(file: OwnedFd, files: &mut Vec<OwnedFd>) -> PassedFile {
+pub(super) fn position(file: OwnedFd, files: &mut Vec<OwnedFd>) -> PassedFile {
+    let fd = files.len();
     files.push(file);
-    PassedFile {
-        fd: files.len().saturating_sub(1),
-    }
+    PassedFile { fd }
 }
 
 /// Returns the path of a device in the API.

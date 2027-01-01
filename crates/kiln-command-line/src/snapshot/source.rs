@@ -16,8 +16,8 @@ use kiln_spec::{VmSpec, descriptor_in};
 use kiln_thread::thread;
 use kiln_vmm::{MachineState, PassedFiles, SavedVm};
 
-use super::restore::absolute;
 use super::stream_file::{about_stream, enlarge_pipe, open_stream};
+use crate::absolute_paths::absolute;
 use crate::failure::{Failure, host_failure};
 use crate::inherited_files::duplicates;
 

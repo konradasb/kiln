@@ -6,6 +6,7 @@
 // Messages must have the format that the user requested. The module `diagnostics` writes them.
 #![deny(clippy::print_stderr)]
 
+mod absolute_paths;
 mod attach;
 mod background;
 mod balloon;

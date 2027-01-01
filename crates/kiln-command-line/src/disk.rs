@@ -3,15 +3,16 @@
 mod images;
 
 use std::io::Write;
-use std::path::{PathBuf, absolute};
+use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 use kiln_vmm::merge_layers;
 
 use crate::Error;
+use crate::absolute_paths::absolute;
 use crate::background::BackgroundVm;
 use crate::deferred_signals::DeferredSignals;
-use crate::failure::{Failure, host_failure};
+use crate::failure::Failure;
 use crate::vm_at_socket;
 use images::{Convert, Inspect};
 
@@ -102,17 +103,10 @@ impl Merge {
             )?;
             let vm = BackgroundVm::named(name)?;
             // The spec of the VM requires an absolute path.
-            let output = absolute(&self.output)
-                .map_err(|error| host_failure("to determine the current directory", &error))?;
-            vm.merge_disk_layers(self.disk.as_deref(), &output, &signals)?;
+            vm.merge_disk_layers(self.disk.as_deref(), &absolute(&self.output)?, &signals)?;
             return Ok(());
         }
-        let merged = merge_layers(&self.layers, &self.output, || signals.are_absent());
-        merged.map_err(|error| Failure {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: None,
-        })?;
+        merge_layers(&self.layers, &self.output, || signals.are_absent()).map_err(Failure::from)?;
         Ok(())
     }
 }

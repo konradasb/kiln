@@ -1,14 +1,13 @@
 //! The flags for the host resources of a restored or migrated VM.
 
-use std::env;
-
 use clap::Args;
 use kiln_spec::SpecOverrides;
 use serde_json::{Map, Value};
 
+use crate::absolute_paths::current_directory;
 use crate::disk_flag::DISK_LISTS;
-use crate::failure::{Failure, host_failure};
-use crate::field_flags::{Field, Fields, NoField, child, put, split_lists};
+use crate::failure::Failure;
+use crate::field_flags::{Field, Fields, NoField, child, put, put_host_sides, split_lists};
 use crate::network_flag::NETWORK_LISTS;
 
 /// The host resources of a restored or migrated VM that differ from those of the original.
@@ -71,10 +70,7 @@ impl OverrideFlags {
     /// Returns the overrides, with absolute paths.
     pub(crate) fn overrides(&self) -> Result<SpecOverrides, Failure> {
         let mut overrides = SpecOverrides::from_value(self.document())?;
-        let directory = env::current_dir();
-        let directory = directory
-            .map_err(|error| host_failure("to determine the current directory", &error))?;
-        overrides.resolve_paths(&directory);
+        overrides.resolve_paths(&current_directory()?);
         overrides.require_absolute_paths()?;
         Ok(overrides)
     }
@@ -102,14 +98,7 @@ impl OverrideFlags {
                 }
             }
         }
-        for (table, main, fields) in [
-            ("vsock", "socket", &self.vsock),
-            ("serial", "output", &self.serial),
-        ] {
-            if let Some(fields) = fields {
-                fields.put_into(child(&mut document, table), main);
-            }
-        }
+        put_host_sides(&mut document, self.vsock.as_ref(), self.serial.as_ref());
         for Field { path, value } in &self.settings {
             put(&mut document, path, value.clone());
         }
@@ -179,7 +168,7 @@ mod tests {
         let path = relative["disks"]["a"]["path"].as_str().unwrap().to_owned();
         assert_eq!(
             path,
-            env::current_dir().unwrap().join("b.img").to_str().unwrap()
+            current_directory().unwrap().join("b.img").to_str().unwrap()
         );
     }
 

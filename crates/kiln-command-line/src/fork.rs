@@ -3,15 +3,16 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::num::NonZeroU32;
-use std::path::{self, PathBuf};
+use std::path::PathBuf;
 
 use clap::Args;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::InvalidPublishedPort;
 
 use crate::Error;
+use crate::absolute_paths::absolute;
 use crate::background::{BackgroundVm, ChildNames, ChildNetworks, ForkOptions};
-use crate::failure::{Failure, host_failure};
+use crate::failure::Failure;
 use crate::printed_names::PrintedNames;
 use crate::vm_at_socket;
 
@@ -110,8 +111,7 @@ fn parse_networks(text: &str) -> Result<(String, ChildNetworks), String> {
 impl Fork {
     /// Creates the children, and prints their names. A failed child does not affect the others.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        let directory = self.temporary_overlays.as_deref().map(path::absolute);
-        let directory = directory.transpose();
+        let directory = self.temporary_overlays.as_deref().map(absolute);
         let options = ForkOptions {
             names: if self.names.is_empty() {
                 ChildNames::Numbered(self.count)
@@ -119,8 +119,7 @@ impl Fork {
                 ChildNames::Given(self.names.clone())
             },
             start: !self.paused,
-            temporary_overlays: directory
-                .map_err(|error| host_failure("to resolve a path", &error))?,
+            temporary_overlays: directory.transpose()?,
             networks: self.networks()?,
         };
         vm_at_socket::refuse(

@@ -226,11 +226,7 @@ fn check_paths(disk: &DiskSpec) -> Result<(), Failure> {
 
 /// Merges layers into a new file, until a signal arrives.
 fn merge(layers: &[PathBuf], merged: &Path, signals: &DeferredSignals) -> Result<(), Failure> {
-    merge_layers(layers, merged, || signals.are_absent()).map_err(|error| Failure {
-        code: error.code(),
-        detail: error.to_string(),
-        fix: None,
-    })
+    Ok(merge_layers(layers, merged, || signals.are_absent())?)
 }
 
 /// Returns the failure for a disk whose layers cannot be merged.

@@ -2,7 +2,7 @@
 
 use std::io::Write;
 use std::num::NonZeroU32;
-use std::path::{self, Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 use kiln_spec::{
@@ -12,8 +12,9 @@ use kiln_spec::{
 
 use super::source::SnapshotSource;
 use crate::Error;
+use crate::absolute_paths::absolute;
 use crate::background::BackgroundVm;
-use crate::failure::{Failure, host_failure};
+use crate::failure::Failure;
 use crate::override_flags::OverrideFlags;
 
 /// The number of milliseconds in a second.
@@ -226,11 +227,6 @@ fn parse_file(text: &str) -> Result<(PathBuf, PathBuf), String> {
 /// Converts a number of seconds to milliseconds.
 fn milliseconds(seconds: NonZeroU32) -> NonZeroU32 {
     seconds.saturating_mul(MILLISECONDS)
-}
-
-/// Returns an absolute path, because the VM process has another working directory.
-pub(super) fn absolute(path: &Path) -> Result<PathBuf, Failure> {
-    path::absolute(path).map_err(|error| host_failure("to resolve a path", &error))
 }
 
 #[cfg(test)]

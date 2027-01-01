@@ -5,8 +5,9 @@ use kiln_error_codes::ErrorCode;
 use kiln_snapshot::FileError;
 use kiln_tls_gateway::GatewayError;
 use kiln_vmm::{
-    ActionError, DebuggerError, ForkError, GuestResourceError, HotplugError, MachineError,
-    MergedLayerError, RecordError, RestoreError, SnapshotError, SnapshotMergeError,
+    ActionError, DebuggerError, ForkError, GuestResourceError, HotplugError, ImageFileError,
+    MachineError, MergeError, MergedLayerError, RecordError, RestoreError, SnapshotError,
+    SnapshotMergeError,
 };
 
 use super::{Failure, fix_of_output};
@@ -45,6 +46,19 @@ convert!(
     RestoreError,
     SnapshotError,
 );
+
+/// Implements the conversion from errors without a fix.
+macro_rules! convert_without_fix {
+    ($($error:ty),+ $(,)?) => {
+        $(impl From<$error> for Failure {
+            fn from(error: $error) -> Self {
+                Self::of(error.code(), &error, None)
+            }
+        })+
+    };
+}
+
+convert_without_fix!(ImageFileError, MergeError);
 
 impl From<SnapshotMergeError> for Failure {
     fn from(error: SnapshotMergeError) -> Self {

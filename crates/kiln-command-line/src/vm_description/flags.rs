@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::cpu;
 use crate::device_flags::DeviceFlags;
 use crate::failure::Failure;
-use crate::field_flags::{Field, Fields, child, put};
+use crate::field_flags::{Field, Fields, child, put, put_host_sides};
 
 /// The flags that describe a VM.
 #[derive(Debug, Default, Args)]
@@ -136,14 +136,7 @@ impl SpecFlags {
                 none => *none = entries.into(),
             }
         }
-        for (table, main, fields) in [
-            ("vsock", "socket", &self.vsock),
-            ("serial", "output", &self.serial),
-        ] {
-            if let Some(fields) = fields {
-                fields.put_into(child(&mut document, table), main);
-            }
-        }
+        put_host_sides(&mut document, self.vsock.as_ref(), self.serial.as_ref());
         for Field { path, value } in &self.settings {
             put(&mut document, path, value.clone());
         }
