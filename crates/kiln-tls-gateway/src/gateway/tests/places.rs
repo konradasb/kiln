@@ -38,6 +38,21 @@ impl Fixture {
         (0..FEW.places).map(|_| self.pair()).collect()
     }
 
+    /// Sends data from the VM to a client that reads nothing, until another client is connected.
+    ///
+    /// A pause in the transfer does not prove that all buffers are full: the thread of the gateway
+    /// may have to wait for a CPU, and the kernel can enlarge the buffers.
+    fn fill_buffers_until_connection(&self, vm: &mut UnixStream) {
+        vm.set_nonblocking(true).unwrap();
+        let started = Instant::now();
+        let pause = Timespec::try_from(Duration::from_millis(10)).unwrap();
+        while poll(&mut [PollFd::new(&self.vm, PollFlags::IN)], Some(&pause)).unwrap() == 0 {
+            assert!(started.elapsed() < PATIENCE, "the client keeps its place");
+            // The write fails when the gateway has closed the connection.
+            while vm.write(&[7; 4096]).is_ok() {}
+        }
+    }
+
     /// Connects clients that do not begin a handshake, more than the gateway keeps.
     fn silent_clients(&self) -> Vec<TcpStream> {
         let connect = |_| TcpStream::connect(self.address).unwrap();
@@ -173,9 +188,9 @@ fn a_client_that_reads_nothing_can_be_replaced() {
     let stall_time = Duration::from_millis(300);
     let fixture = Fixture::with_limits(Limits { stall_time, ..FEW });
     let mut pairs = fixture.fill();
-    say_all_that_fits(&mut pairs[1].1);
     let mut next = fixture.client();
     request(&mut next);
+    fixture.fill_buffers_until_connection(&mut pairs[1].1);
     assert_eq!(read_exactly(&mut fixture.accept(), 1), b"2");
     pairs.remove(1);
     pairs.iter_mut().for_each(converse);
