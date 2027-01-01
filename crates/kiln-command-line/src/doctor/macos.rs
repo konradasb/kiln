@@ -1,5 +1,7 @@
 //! The checks of a Mac.
 
+use std::io::ErrorKind;
+
 use kiln_error_codes::ErrorCode;
 use kiln_hypervisor::HypervisorError;
 use kiln_user_network::{INSTALLATION, Installation};
@@ -24,13 +26,24 @@ fn hypervisor(result: Result<(), HypervisorError>) -> Finding {
     const SUBJECT: &str = "hypervisor";
     match result {
         Ok(()) => Finding::good(SUBJECT, "Hypervisor.framework can create a VM"),
-        Err(error) => Finding::failed(
-            SUBJECT,
-            ErrorCode::NoKvm,
-            error.to_string(),
-            "use a Mac with Apple silicon and macOS 26 or newer, and a program with the \
-             entitlement com.apple.security.hypervisor",
-        ),
+        Err(error) => {
+            let (code, fix) = match &error {
+                HypervisorError::Open { source, .. }
+                    if source.kind() == ErrorKind::PermissionDenied =>
+                {
+                    (
+                        ErrorCode::KvmNotAllowed,
+                        "use the program of a release, or sign your own with the entitlement \
+                         com.apple.security.hypervisor",
+                    )
+                }
+                _ => (
+                    ErrorCode::NoKvm,
+                    "use a Mac with Apple silicon and macOS 26 or newer",
+                ),
+            };
+            Finding::failed(SUBJECT, code, error.to_string(), fix)
+        }
     }
 }
 
@@ -66,6 +79,13 @@ mod tests {
         };
         let finding = hypervisor(Err(error));
         assert_eq!(failure(&[finding]).unwrap().code, ErrorCode::NoKvm);
+        let error = HypervisorError::Open {
+            interface: "Hypervisor.framework",
+            source: ErrorKind::PermissionDenied.into(),
+        };
+        let unsigned = hypervisor(Err(error));
+        assert!(unsigned.fix.as_ref().unwrap().contains("sign your own"));
+        assert_eq!(failure(&[unsigned]).unwrap().code, ErrorCode::KvmNotAllowed);
         assert!(failure(&[hypervisor(Ok(()))]).is_none());
     }
 

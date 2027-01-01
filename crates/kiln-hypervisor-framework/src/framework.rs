@@ -9,7 +9,7 @@ mod functions;
 mod thread_vcpu;
 mod virtual_machine;
 
-use std::io;
+use std::io::{self, ErrorKind};
 
 use kiln_hypervisor::HypervisorError;
 use thiserror::Error;
@@ -20,6 +20,9 @@ pub(crate) use virtual_machine::{GuestAccess, VirtualMachine};
 
 /// The name of the interface in error messages.
 const NAME: &str = "Hypervisor.framework";
+
+/// The error code of the framework for a program without the entitlement.
+const DENIED: u32 = 0xfae9_4007;
 
 /// An error code of the framework (`hv_return_t`).
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
@@ -35,7 +38,7 @@ impl FrameworkError {
             0xfae9_4004 => "the state of the guest is invalid",
             0xfae9_4005 => "a resource is exhausted",
             0xfae9_4006 => "no VM exists",
-            0xfae9_4007 => {
+            DENIED => {
                 "the program is not signed with the entitlement com.apple.security.hypervisor"
             }
             0xfae9_4008 => "the resource exists already",
@@ -49,6 +52,12 @@ impl FrameworkError {
 fn check(action: &'static str, result: i32) -> Result<(), HypervisorError> {
     if result == 0 {
         return Ok(());
+    }
+    if result.cast_unsigned() == DENIED {
+        return Err(HypervisorError::Open {
+            interface: NAME,
+            source: io::Error::new(ErrorKind::PermissionDenied, FrameworkError(result)),
+        });
     }
     Err(refused(action, FrameworkError(result)))
 }
@@ -70,11 +79,10 @@ mod tests {
 
     #[test]
     fn a_missing_entitlement_is_named() {
-        let denied = 0xfae9_4007_u32.cast_signed();
-        let message = check("create a VM", denied).unwrap_err().to_string();
+        let error = check("create a VM", DENIED.cast_signed()).unwrap_err();
         assert_eq!(
-            message,
-            "the hypervisor cannot create a VM: the program is not signed with the entitlement \
+            error.to_string(),
+            "cannot open Hypervisor.framework: the program is not signed with the entitlement \
              com.apple.security.hypervisor (error 0xfae94007 of Hypervisor.framework)"
         );
     }

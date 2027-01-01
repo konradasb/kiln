@@ -22,6 +22,9 @@ sudo usermod -aG kvm $USER
 
 A container also needs the device passed in, for example with Docker's `--device /dev/kvm`.
 
+On a Mac, the program needs a signature with the entitlement `com.apple.security.hypervisor`. The
+releases have one. [Sign a program](macos.md#build-from-source) that you have built yourself.
+
 ## KILN-E0102
 
 **KVM is not available on this host**
