@@ -91,9 +91,10 @@ type remoteHost struct {
 // URL is 443.
 //
 // All paths in requests are those of the host of the VM, except for the directory
-// of [Client.Snapshot]. A TCP connection cannot carry open files, so [Client.Fork],
-// [Client.RecordWorkingSet] and paths such as "/dev/fd/5" fail with
-// [ErrNotPossibleRemotely].
+// of [Client.Snapshot]. A TCP connection cannot carry open files. Requests that
+// need them fail with [ErrNotPossibleRemotely]: [Client.Fork], [Client.Migrate],
+// [Client.RecordWorkingSet], the addition of devices, the merge of disk layers,
+// and paths such as "/dev/fd/5".
 //
 // If the host refuses the certificate of the client, the first request fails with
 // [ErrInterrupted].

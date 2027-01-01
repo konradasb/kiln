@@ -25,7 +25,7 @@ def direct_flag(disk: models.DiskSpec) -> int:
     """Returns the flag that every open of a file of the disk needs.
 
     The process of a VM cannot change the flags of a file that it receives. Only Linux has
-    ``O_DIRECT``, and VMs run only there.
+    ``O_DIRECT``, and Kiln supports direct I/O only there.
     """
     return getattr(os, "O_DIRECT", 0) if disk.direct_io else 0
 

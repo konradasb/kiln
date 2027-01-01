@@ -1471,10 +1471,10 @@ const client = await Client.remote("10.0.0.2:7443", {
 ```
 
 All paths in requests are those of the host of the VM, except for the directory of
-[snapshot](#snapshot). A TCP connection cannot carry open files, so [fork](#fork), [addDisk](#adddisk),
-[addNetwork](#addnetwork), [recordWorkingSet](#recordworkingset) and paths such as `/dev/fd/5` reject with a
-[NotPossibleRemotelyError](#notpossibleremotelyerror). If the host refuses the certificate of the client, the first
-request rejects with a [ConnectionLostError](#connectionlosterror).
+[snapshot](#snapshot). A TCP connection cannot carry open files. Requests that need them reject with
+a [NotPossibleRemotelyError](#notpossibleremotelyerror): [fork](#fork), [migrate](#migrate), [recordWorkingSet](#recordworkingset), the
+addition of devices, the merge of disk layers, and paths such as `/dev/fd/5`. If the host refuses
+the certificate of the client, the first request rejects with a [ConnectionLostError](#connectionlosterror).
 
 The address can also be a URL with a path, which precedes that of the API. Its default port is
 443. A gateway can identify its clients by access tokens:

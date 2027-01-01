@@ -13,10 +13,11 @@ from .errors import ConnectionLostError, KilnError, PortClosedError
 Vsock: TypeAlias = Callable[[Deadline], Connection]
 """A function that opens a connection for the request of a guest port."""
 
-_INTERVAL = 0.002
+INTERVAL = 0.002
+"""The delay between attempts or checks."""
 
-_REMOTE_INTERVAL = 0.02
-"""The delay between attempts for a VM on another host, each of which needs a TLS handshake."""
+REMOTE_INTERVAL = 0.02
+"""The delay for a VM on another host, where each attempt needs a TLS handshake."""
 
 _MAX_RESPONSE_SIZE = 256
 
@@ -71,7 +72,7 @@ def open_port(vsock: Vsock, port: int, deadline: Deadline) -> Connection:
             return connection
         is_remote = connection is not None and isinstance(connection.socket, ssl.SSLSocket)
         try:
-            deadline.sleep(_REMOTE_INTERVAL if is_remote else _INTERVAL)
+            deadline.sleep(REMOTE_INTERVAL if is_remote else INTERVAL)
         except TimeoutError:
             raise closed from None
 

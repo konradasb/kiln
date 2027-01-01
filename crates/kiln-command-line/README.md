@@ -169,7 +169,7 @@ $ echo $?
 | The spec is invalid | Exit code 2, before a process or a directory is created |
 | The VM process fails during its start | The error contains the end of its log, and the directory is removed |
 | The VM process is killed, or the host restarts | The VM is listed as `stopped (failed)` |
-| The record of a VM is damaged | `kiln ps` prints a warning and lists the other VMs. The file stays unchanged |
+| The record of a VM is damaged | `kiln ps` prints a warning and lists the other VMs. The file stays unchanged, and `kiln rm` removes the VM |
 | Ctrl-C ends `create`, `start`, `fork` or `rm` | The command first completes its current step, or undoes it. No process without a VM remains |
 | Another command changes the VM | The command waits for up to 60 s, and then exits with code 5 |
 | A command fails for one of several VMs | The command continues with the others, and exits with the code of the first failure |
@@ -212,7 +212,7 @@ $ echo $?
 | `named_vm.rs`, `vm_client.rs`, `vm_at_socket.rs`, `remote_vm.rs` | The VM that a command refers to, by name, by the path of its API socket, or by URL |
 | `change_state.rs`, `removable.rs` | `start`, `pause`, `resume` and `rm`, and the states in which `rm` removes a VM |
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed or does not respond |
-| `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |
+| `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs`, `absolute_paths.rs` | Specs from flags and files, with absolute paths |
 | `output_format.rs`, `printed_names.rs` | Tables, JSON documents, and names that a command prints |
 | `terminal.rs`, `terminal_text.rs`, `console.rs` | Raw mode, escaping, and the attached console |
 | `session_threads.rs` | The threads for output, input and signals of `console`, `exec` and `attach` |

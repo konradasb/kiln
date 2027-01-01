@@ -121,6 +121,9 @@ contains an existing location.
 |---|---|
 | [`src/vm.rs`](src/vm.rs) | `VmSpec`, the complete document |
 | `src/boot.rs`, `src/cpu.rs`, `src/memory.rs`, `src/balloon.rs`, `src/devices.rs`, `src/share.rs`, `src/rate_limit.rs`, `src/metadata.rs`, `src/published_port.rs` | the parts of the document |
+| `src/pmem.rs`, `src/vhost_user.rs`, `src/host_device.rs`, `src/device_kind.rs` | devices other than disks and network cards, and the kinds of devices that have an ID |
+| `src/disk_format.rs`, `src/disk_server.rs`, `src/layer_server.rs`, `src/direct_io.rs` | images that are not raw, disk servers, and disks without the page cache |
+| `src/deadline.rs`, `src/panic_files.rs` | the deadline of a VM, and the files that Kiln writes at a panic |
 | [`src/validation.rs`](src/validation.rs) | checks of the complete document |
 | [`src/entry_limits.rs`](src/entry_limits.rs), [`src/metadata/limited_document.rs`](src/metadata/limited_document.rs), [`src/saved_spec.rs`](src/saved_spec.rs) | limits that apply during the parsing |
 | [`src/reader.rs`](src/reader.rs), [`src/reader/tree.rs`](src/reader/tree.rs), [`src/error.rs`](src/error.rs) | the deserializer, the parsed JSON and the errors |

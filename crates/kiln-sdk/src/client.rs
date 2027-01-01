@@ -73,10 +73,10 @@ impl Client {
     /// gateway serves several VMs. The client then sends its requests to paths such as
     /// `/team/v1/vms`. The default port of a URL is 443.
     ///
-    /// All requests work as on the same host, except those that pass open files: a fork, a working
-    /// set, and paths such as `/dev/fd/5`. These fail with [`Error::FilesNotSent`]. Paths in a spec
-    /// refer to the other host. The directory of [`create_snapshot`](Self::create_snapshot) is on
-    /// this host.
+    /// All requests work as on the same host, except those that pass open files: a fork, a
+    /// migration, a working set, the addition of devices, the merge of disk layers, and paths such
+    /// as `/dev/fd/5`. These fail with [`Error::FilesNotSent`]. Paths in a spec refer to the other
+    /// host. The directory of [`create_snapshot`](Self::create_snapshot) is on this host.
     ///
     /// ```no_run
     /// use std::path::Path;

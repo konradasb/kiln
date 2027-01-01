@@ -879,7 +879,7 @@ NewRemoteClient returns a client of the VM that "kiln expose" serves at an addre
 
 The address can also be a URL with a path, such as "[https://gateway.example/team](https://gateway.example/team)", if a gateway serves several VMs. The client then sends its requests to paths such as "/team/v1/vms". The default port of a URL is 443.
 
-All paths in requests are those of the host of the VM, except for the directory of [Client.Snapshot](#kiln.Client.Snapshot). A TCP connection cannot carry open files, so [Client.Fork](#kiln.Client.Fork), [Client.RecordWorkingSet](#kiln.Client.RecordWorkingSet) and paths such as "/dev/fd/5" fail with [ErrNotPossibleRemotely](#kiln.ErrNotPossibleRemotely).
+All paths in requests are those of the host of the VM, except for the directory of [Client.Snapshot](#kiln.Client.Snapshot). A TCP connection cannot carry open files. Requests that need them fail with [ErrNotPossibleRemotely](#kiln.ErrNotPossibleRemotely): [Client.Fork](#kiln.Client.Fork), [Client.Migrate](#kiln.Client.Migrate), [Client.RecordWorkingSet](#kiln.Client.RecordWorkingSet), the addition of devices, the merge of disk layers, and paths such as "/dev/fd/5".
 
 If the host refuses the certificate of the client, the first request fails with [ErrInterrupted](#kiln.ErrInterrupted).
 

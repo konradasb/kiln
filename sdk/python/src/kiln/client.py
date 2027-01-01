@@ -84,7 +84,7 @@ from .errors import (
     ProblemError,
 )
 from .forks import Child, ChildNetwork, Forks, Overlay
-from .guest import Vsock, connect_to_port
+from .guest import INTERVAL, REMOTE_INTERVAL, Vsock, connect_to_port
 
 T = TypeVar("T")
 
@@ -92,9 +92,6 @@ StrPath = str | os.PathLike[str]
 
 
 _TRACE_CONTEXT = re.compile("[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}")
-
-_INTERVAL = 0.005
-"""The interval between two checks whether a guest has released a device."""
 
 
 class SupportsFileno(Protocol):
@@ -146,10 +143,11 @@ class Client:
             ))
 
         All paths in requests are those of the host of the VM, except for the directory of
-        :meth:`snapshot`. A TCP connection cannot carry open files, so :meth:`fork`,
-        :meth:`add_disk`, :meth:`add_network`, :meth:`record_working_set` and paths such as
-        ``/dev/fd/5`` raise a :class:`NotPossibleRemotelyError`. If the host refuses the certificate
-        of the client, the first request raises a :class:`ConnectionLostError`.
+        :meth:`snapshot`. A TCP connection cannot carry open files. Requests that need them raise
+        a :class:`NotPossibleRemotelyError`: :meth:`fork`, :meth:`migrate`,
+        :meth:`record_working_set`, the addition of devices, the merge of disk layers, and paths
+        such as ``/dev/fd/5``. If the host refuses the certificate of the client, the first request
+        raises a :class:`ConnectionLostError`.
 
         A gateway can identify its clients by access tokens instead::
 
@@ -995,7 +993,7 @@ class Client:
         while vm.state != VmState.STOPPED and is_present(vm, device):
             if timeout is not None and time.monotonic() - started >= timeout:
                 raise TimeoutError(f"the guest has not released {device} within {timeout} s")
-            time.sleep(_INTERVAL)
+            time.sleep(REMOTE_INTERVAL if self.socket is None else INTERVAL)
             vm = self._ask("GET", _path(name), Vm, limit=limit)
         problem = vm.lost_writes.get(device)
         if problem is not None and kind != "shares":

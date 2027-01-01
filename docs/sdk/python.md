@@ -705,10 +705,11 @@ client = kiln.Client.remote("10.0.0.2:7443", kiln.Credentials(
 ```
 
 All paths in requests are those of the host of the VM, except for the directory of
-[`Client.snapshot`](#Client.snapshot). A TCP connection cannot carry open files, so [`Client.fork`](#Client.fork),
-[`Client.add_disk`](#Client.add_disk), [`Client.add_network`](#Client.add_network), [`Client.record_working_set`](#Client.record_working_set) and paths such as
-`/dev/fd/5` raise a [`NotPossibleRemotelyError`](#NotPossibleRemotelyError). If the host refuses the certificate
-of the client, the first request raises a [`ConnectionLostError`](#ConnectionLostError).
+[`Client.snapshot`](#Client.snapshot). A TCP connection cannot carry open files. Requests that need them raise
+a [`NotPossibleRemotelyError`](#NotPossibleRemotelyError): [`Client.fork`](#Client.fork), [`Client.migrate`](#Client.migrate),
+[`Client.record_working_set`](#Client.record_working_set), the addition of devices, the merge of disk layers, and paths
+such as `/dev/fd/5`. If the host refuses the certificate of the client, the first request
+raises a [`ConnectionLostError`](#ConnectionLostError).
 
 A gateway can identify its clients by access tokens instead:
 

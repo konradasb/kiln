@@ -2,7 +2,8 @@
 
 A Go SDK for running virtual machines with [Kiln](../../README.md): start, snapshot, restore and
 fork VMs, and run commands in their guests. It requires Go 1.25, depends only on the standard
-library, and needs the `kiln` binary on a Linux host.
+library, and needs the `kiln` program on the host of the VMs, which runs Linux or
+[macOS](../../docs/macos.md).
 
 ```bash
 go get github.com/konradasb/kiln/sdk/go

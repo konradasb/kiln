@@ -121,10 +121,10 @@ export class Client {
    * ```
    *
    * All paths in requests are those of the host of the VM, except for the directory of
-   * {@link snapshot}. A TCP connection cannot carry open files, so {@link fork}, {@link addDisk},
-   * {@link addNetwork}, {@link recordWorkingSet} and paths such as `/dev/fd/5` reject with a
-   * {@link NotPossibleRemotelyError}. If the host refuses the certificate of the client, the first
-   * request rejects with a {@link ConnectionLostError}.
+   * {@link snapshot}. A TCP connection cannot carry open files. Requests that need them reject with
+   * a {@link NotPossibleRemotelyError}: {@link fork}, {@link migrate}, {@link recordWorkingSet}, the
+   * addition of devices, the merge of disk layers, and paths such as `/dev/fd/5`. If the host refuses
+   * the certificate of the client, the first request rejects with a {@link ConnectionLostError}.
    *
    * The address can also be a URL with a path, which precedes that of the API. Its default port is
    * 443. A gateway can identify its clients by access tokens:

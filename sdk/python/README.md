@@ -2,7 +2,8 @@
 
 Runs virtual machines with [Kiln](https://github.com/konradasb/kiln): start, snapshot, restore and
 fork them, and run commands in their guests. It requires Python 3.11 or later, has no other
-dependencies, and needs the `kiln` program on a Linux host.
+dependencies, and needs the `kiln` program on the host of the VMs, which runs Linux or
+[macOS](../../docs/macos.md).
 
 Each [release](https://github.com/konradasb/kiln/releases) includes a wheel. To install the latest
 source:

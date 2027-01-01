@@ -2,8 +2,8 @@
 
 Runs virtual machines with [Kiln](https://github.com/konradasb/kiln): start, snapshot, restore and
 fork them, and run commands in their guests. The package requires Node.js 22.2 or later, has no
-dependencies, and needs the `kiln` program on a Linux host. It includes the type declarations, and
-also works from JavaScript.
+dependencies, and needs the `kiln` program on the host of the VMs, which runs Linux or
+[macOS](../../docs/macos.md). It includes the type declarations, and also works from JavaScript.
 
 Each [release](https://github.com/konradasb/kiln/releases) includes the package:
 
