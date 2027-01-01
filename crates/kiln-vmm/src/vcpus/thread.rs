@@ -1,55 +1,28 @@
 //! The thread of one vCPU, and its handle.
 
+mod requests;
+mod running;
 mod vcpu_loop;
 
 use std::convert::Infallible;
 use std::fmt::{self, Debug, Formatter};
-use std::hint::spin_loop;
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kiln_confinement::Confinement;
 use kiln_hypervisor::{ClockReading, VcpuAvailability, VcpuClock, VcpuState};
-use kiln_hypervisor::{HypervisorError, StatisticsSource, Vcpu, VcpuInterrupter};
+use kiln_hypervisor::{StatisticsSource, Vcpu, VcpuInterrupter};
 use kiln_thread::{IdleThread, processor_time_of_thread};
 
-use super::{EventListener, PAUSE_DELAY, PAUSE_POLL_TIME};
-use super::{Preparation, Visit};
+use super::{EventListener, Preparation};
 use super::{VcpuActivity, VcpuEvent, VcpuEventKind, VcpuThreadError};
 use crate::Devices;
 use crate::prepared_threads::start_thread;
+use requests::{Request, Requests, SavedState};
 use vcpu_loop::VcpuLoop;
-
-/// A request to a vCPU thread. The thread ends when no more requests are possible.
-enum Request {
-    /// Run the vCPU.
-    Resume,
-    /// Pause the vCPU, and respond.
-    Pause,
-    /// Pause the vCPU, respond, and then report [`VcpuEventKind::Excluded`].
-    Exclude,
-    /// Restore the initial state, prepare the vCPU, and respond.
-    Reset(Option<Preparation>),
-    /// Send the state, and the clock at this time.
-    Save(Sender<SavedState>, ClockReading),
-    /// Restore this state, and respond.
-    Restore(Box<VcpuState>),
-    /// Withhold the vCPU from the guest, or make it available again, and respond.
-    SetAvailability(VcpuAvailability),
-    /// Set the clock to the value that it had at this time, and respond.
-    SetClock(VcpuClock, ClockReading),
-    /// Call this function with the vCPU.
-    Visit(Visit),
-}
-
-/// The state of a vCPU and its clock, or the error of the host.
-type SavedState = Result<(VcpuState, VcpuClock), HypervisorError>;
-
-/// The response to a completed request. The vCPU is not running.
-type Response = Result<(), HypervisorError>;
 
 /// Starts a thread.
 type ThreadStart = Box<dyn FnOnce() -> io::Result<JoinHandle<()>> + Send>;
@@ -62,15 +35,10 @@ pub(super) struct StartingThread(VcpuThread);
 pub(super) struct VcpuThread {
     /// The index of the vCPU.
     vcpu_index: usize,
-    /// The sender of requests. It is `None` only during the drop.
-    requests: Option<Sender<Request>>,
-    /// The responses to all requests except [`Request::Resume`], [`Request::Save`] and
-    /// [`Request::Visit`].
-    responses: Receiver<Response>,
+    /// The requests to the thread.
+    requests: Requests,
     /// Receives the interrupter when the thread is ready. It is `None` afterwards.
     ready: Option<Receiver<Result<Box<dyn VcpuInterrupter>, VcpuThreadError>>>,
-    /// Interrupts the vCPU. It is `None` until the thread is ready.
-    interrupter: Option<Box<dyn VcpuInterrupter>>,
     /// Disconnected when the thread has read the initial state of the vCPU, and waits for requests.
     /// It is `None` after the first wait.
     started: Option<Receiver<Infallible>>,
@@ -78,8 +46,6 @@ pub(super) struct VcpuThread {
     start: Option<ThreadStart>,
     /// The source of the statistics of the vCPU, unless the host has none.
     statistics: Option<Box<dyn StatisticsSource>>,
-    /// The last request about the execution of the vCPU.
-    execution: Execution,
     /// Whether the guest can use the vCPU.
     availability: VcpuAvailability,
     /// The thread, if it was started and is responsive.
@@ -87,17 +53,6 @@ pub(super) struct VcpuThread {
     /// The devices of the guest. The thread must not own the last reference to them: some devices
     /// remove files on drop, which the confinement of the thread forbids.
     _devices: Arc<Devices>,
-}
-
-/// The last request about the execution of a vCPU. The vCPU may also have stopped by itself.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Execution {
-    /// The vCPU is paused.
-    Paused,
-    /// The vCPU was resumed.
-    Resumed,
-    /// A pause was requested, and the thread has not responded yet.
-    Pausing,
 }
 
 impl StartingThread {
@@ -111,8 +66,7 @@ impl StartingThread {
         listener: EventListener,
         confinement: Arc<Confinement>,
     ) -> Self {
-        let (request_sender, requests) = channel();
-        let (responses, response_receiver) = channel();
+        let (requests, requested) = Requests::new();
         let (ready_sender, ready) = channel();
         let (started_sender, started) = channel();
         let devices_of_thread = Arc::clone(&devices);
@@ -146,22 +100,18 @@ impl StartingThread {
                 initial_state,
                 devices: devices_of_thread,
                 listener,
-                requests,
-                responses,
+                requested,
             }
             .wait_and_run();
         };
         let start = move || start_thread(idle, &format!("vcpu{vcpu_index}"), body);
         Self(VcpuThread {
             vcpu_index,
-            requests: Some(request_sender),
-            responses: response_receiver,
+            requests,
             ready: Some(ready),
-            interrupter: None,
             started: Some(started),
             start: Some(Box::new(start)),
             statistics,
-            execution: Execution::Paused,
             availability: VcpuAvailability::default(),
             handle: None,
             _devices: devices,
@@ -207,7 +157,7 @@ impl VcpuThread {
         self.start()?;
         if let Some(ready) = &self.ready {
             let interrupter = ready.recv().map_err(|_| self.unresponsive())??;
-            self.interrupter = Some(interrupter);
+            self.requests.set_interrupter(interrupter);
         }
         self.ready = None;
         Ok(())
@@ -236,13 +186,13 @@ impl VcpuThread {
 
     /// Returns whether the vCPU was resumed since the last pause. It may have stopped by itself.
     pub(super) fn is_resumed(&self) -> bool {
-        self.execution != Execution::Paused
+        self.requests.is_resumed()
     }
 
     /// Resumes the vCPU.
     pub(super) fn resume(&mut self) -> Result<(), VcpuThreadError> {
-        self.execution = Execution::Resumed;
-        self.ask(Request::Resume)
+        let is_sent = self.requests.resume();
+        is_sent.then_some(()).ok_or_else(|| self.unresponsive())
     }
 
     /// Requests a pause of the vCPU without waiting for it. Has no effect if the vCPU is paused, or
@@ -258,16 +208,11 @@ impl VcpuThread {
 
     /// Sends a request for a pause, and interrupts the vCPU if it was resumed.
     fn interrupt_for(&mut self, request: Request) -> Result<(), VcpuThreadError> {
-        if self.execution != Execution::Resumed {
-            return Ok(());
-        }
-        self.ask(request)?;
-        self.execution = Execution::Pausing;
-        self.interrupt()
-            .map_err(|source| VcpuThreadError::Interrupt {
-                vcpu_index: self.vcpu_index,
-                source,
-            })
+        let vcpu_index = self.vcpu_index;
+        let interrupted = self.requests.interrupt_for(request);
+        interrupted
+            .ok_or_else(|| self.unresponsive())?
+            .map_err(|source| VcpuThreadError::Interrupt { vcpu_index, source })
     }
 
     /// Waits for the requested pause, if any. After the time limit, the thread counts as
@@ -275,62 +220,19 @@ impl VcpuThread {
     pub(super) fn wait_until_paused(
         &mut self,
         deadline: Instant,
-        mut on_delay: impl FnMut(),
+        on_delay: impl FnMut(),
     ) -> Result<(), VcpuThreadError> {
-        if self.execution != Execution::Pausing {
+        if self.requests.wait_until_paused(deadline, on_delay) {
             return Ok(());
         }
-        if self.has_paused_soon() {
-            self.execution = Execution::Paused;
-            return Ok(());
-        }
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match self.responses.recv_timeout(left.min(PAUSE_DELAY)) {
-                // A pause cannot fail.
-                Ok(_) => {
-                    self.execution = Execution::Paused;
-                    return Ok(());
-                }
-                Err(RecvTimeoutError::Timeout) if left > PAUSE_DELAY => on_delay(),
-                Err(_) => {
-                    self.handle = None;
-                    return Err(self.unresponsive());
-                }
-            }
-        }
+        self.handle = None;
+        Err(self.unresponsive())
     }
 
     /// Waits for the requested pause until this time, and returns whether the thread still has to
     /// respond. A thread that has ended does not: [`Self::wait_until_paused`] returns its error.
     pub(super) fn is_pausing_after(&mut self, time: Instant) -> bool {
-        if self.execution != Execution::Pausing {
-            return false;
-        }
-        let left = time.saturating_duration_since(Instant::now());
-        if !left.is_zero() && self.has_paused_soon() {
-            self.execution = Execution::Paused;
-            return false;
-        }
-        let response = self.responses.recv_timeout(left);
-        if response.is_ok() {
-            // A pause cannot fail.
-            self.execution = Execution::Paused;
-        }
-        matches!(response, Err(RecvTimeoutError::Timeout))
-    }
-
-    /// Polls for the response to a pause request. Returns whether it has arrived.
-    fn has_paused_soon(&self) -> bool {
-        let start = Instant::now();
-        while start.elapsed() < PAUSE_POLL_TIME {
-            // A pause cannot fail.
-            if self.responses.try_recv().is_ok() {
-                return true;
-            }
-            spin_loop();
-        }
-        false
+        self.requests.is_pausing_after(time)
     }
 
     /// Requests the initial state of a paused vCPU without waiting for it.
@@ -344,7 +246,10 @@ impl VcpuThread {
     /// Waits for the requested reset, which does not depend on other threads and is therefore
     /// short.
     pub(super) fn wait_until_reset(&self) -> Result<(), VcpuThreadError> {
-        let response = self.responses.recv().map_err(|_| self.unresponsive())?;
+        let response = self
+            .requests
+            .wait_for_response()
+            .ok_or_else(|| self.unresponsive())?;
         response.map_err(|source| VcpuThreadError::Reset {
             vcpu_index: self.vcpu_index,
             source,
@@ -403,7 +308,10 @@ impl VcpuThread {
 
     /// Waits for the requested change of the availability.
     pub(super) fn wait_for_availability(&self) -> Result<(), VcpuThreadError> {
-        let response = self.responses.recv().map_err(|_| self.unresponsive())?;
+        let response = self
+            .requests
+            .wait_for_response()
+            .ok_or_else(|| self.unresponsive())?;
         response.map_err(|source| VcpuThreadError::Withhold {
             vcpu_index: self.vcpu_index,
             source,
@@ -421,7 +329,10 @@ impl VcpuThread {
 
     /// Waits for the requested restore of the state or the clock.
     pub(super) fn wait_until_restored(&self) -> Result<(), VcpuThreadError> {
-        let response = self.responses.recv().map_err(|_| self.unresponsive())?;
+        let response = self
+            .requests
+            .wait_for_response()
+            .ok_or_else(|| self.unresponsive())?;
         response.map_err(|source| VcpuThreadError::Restore {
             vcpu_index: self.vcpu_index,
             source,
@@ -431,23 +342,14 @@ impl VcpuThread {
     /// Ends the thread. All later requests fail.
     #[cfg(test)]
     pub(super) fn end(&mut self) {
-        self.requests = None;
-        self.interrupt().unwrap();
+        self.requests.close();
+        self.requests.interrupt().unwrap();
     }
 
     /// Sends a request to the thread.
     fn ask(&self, request: Request) -> Result<(), VcpuThreadError> {
-        self.requests
-            .as_ref()
-            .and_then(|requests| requests.send(request).ok())
-            .ok_or_else(|| self.unresponsive())
-    }
-
-    /// Interrupts the thread, so that it checks for requests.
-    fn interrupt(&self) -> Result<(), HypervisorError> {
-        self.interrupter
-            .as_ref()
-            .map_or(Ok(()), |interrupter| interrupter.interrupt())
+        let is_sent = self.requests.send(request);
+        is_sent.then_some(()).ok_or_else(|| self.unresponsive())
     }
 
     /// Returns the error for a thread that does not respond.
@@ -472,8 +374,8 @@ impl Drop for VcpuThread {
     fn drop(&mut self) {
         // The thread ends when it next checks for a request. A thread that is not ready yet does so
         // without an interruption, because it does not run the guest.
-        self.requests = None;
-        if (self.ready.is_some() || self.interrupt().is_ok())
+        self.requests.close();
+        if (self.ready.is_some() || self.requests.interrupt().is_ok())
             && let Some(handle) = self.handle.take()
         {
             // This fails if the thread has panicked, which has already been reported.

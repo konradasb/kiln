@@ -10,6 +10,8 @@
 #[cfg(loom)]
 mod atomics;
 #[cfg(loom)]
+mod channels;
+#[cfg(loom)]
 mod condvar;
 #[cfg(loom)]
 mod event;
@@ -18,6 +20,8 @@ mod exploration;
 
 #[cfg(loom)]
 pub use atomics::{AtomicBool, AtomicU64, AtomicUsize, SwappedBool};
+#[cfg(loom)]
+pub use channels::{Receiver, Sender, channel};
 #[cfg(loom)]
 pub use condvar::Condvar;
 #[cfg(loom)]

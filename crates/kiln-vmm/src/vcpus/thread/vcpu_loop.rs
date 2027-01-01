@@ -1,11 +1,11 @@
 //! The side of a vCPU thread that runs the vCPU, and processes the requests of its handle.
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 
-use kiln_hypervisor::{ClockReading, Vcpu, VcpuState, VcpuStop};
+use kiln_hypervisor::{ClockReading, Vcpu, VcpuState};
 
-use super::{Request, Response, SavedState};
+use super::requests::{Request, Response, SavedState};
+use super::running::{Pause, Requested};
 use crate::Devices;
 use crate::vcpus::{EventListener, Preparation, VcpuEvent, VcpuEventKind};
 
@@ -21,30 +21,20 @@ pub(super) struct VcpuLoop {
     pub(super) devices: Arc<Devices>,
     /// The receiver of vCPU events.
     pub(super) listener: EventListener,
-    /// The receiver of requests.
-    pub(super) requests: Receiver<Request>,
-    /// The sender of responses.
-    pub(super) responses: Sender<Response>,
-}
-
-/// The reason why a vCPU is not running.
-enum Pause {
-    /// A request was completed, with this response.
-    Requested(Response),
-    /// The guest may no longer use the vCPU.
-    Excluded,
-    /// The vCPU stopped by itself.
-    ByItself(VcpuEventKind),
-    /// No more requests are possible.
-    Ended,
+    /// The requests to the thread.
+    pub(super) requested: Requested,
 }
 
 impl VcpuLoop {
     /// Processes requests until no more are possible.
     pub(super) fn wait_and_run(mut self) {
-        while let Ok(request) = self.requests.recv() {
+        while let Some(request) = self.requested.next() {
             let pause = match request {
-                Request::Resume => self.run(),
+                Request::Resume => {
+                    self.vcpu.report_pause();
+                    let (vcpu, devices) = (&mut self.vcpu, &*self.devices);
+                    self.requested.run_until_pause(|| vcpu.run(devices))
+                }
                 // The vCPU had already stopped by itself.
                 Request::Pause => Pause::Requested(Ok(())),
                 Request::Exclude => Pause::Excluded,
@@ -68,18 +58,8 @@ impl VcpuLoop {
                 }
                 Request::SetClock(clock, at) => Pause::Requested(self.vcpu.set_clock(&clock, &at)),
             };
-            match pause {
-                Pause::Requested(response) => {
-                    // There is no receiver if another vCPU did not respond.
-                    let _ = self.responses.send(response);
-                }
-                Pause::Excluded => {
-                    // The receiver of the event expects the response.
-                    let _ = self.responses.send(Ok(()));
-                    self.report(VcpuEventKind::Excluded);
-                }
-                Pause::ByItself(kind) => self.report(kind),
-                Pause::Ended => return,
+            if !self.requested.end(pause, |kind| self.report(kind)) {
+                return;
             }
         }
     }
@@ -106,27 +86,5 @@ impl VcpuLoop {
         // waits for the timer would hang.
         let clock = self.vcpu.clock(at)?;
         Ok((self.vcpu.state()?, clock))
-    }
-
-    /// Runs the vCPU until a request or until it stops by itself.
-    fn run(&mut self) -> Pause {
-        self.vcpu.report_pause();
-        loop {
-            match self.vcpu.run(&*self.devices) {
-                Ok(VcpuStop::Interrupted) => match self.requests.try_recv() {
-                    Ok(Request::Pause) => return Pause::Requested(Ok(())),
-                    Ok(Request::Exclude) => return Pause::Excluded,
-                    Err(TryRecvError::Disconnected) => return Pause::Ended,
-                    // The interruption was for a request that has already been processed. There are
-                    // no other requests while the vCPU is running.
-                    Ok(_) | Err(TryRecvError::Empty) => {}
-                },
-                Ok(VcpuStop::Reset) => return Pause::ByItself(VcpuEventKind::Reset),
-                Ok(VcpuStop::TripleFault) => return Pause::ByItself(VcpuEventKind::TripleFault),
-                Ok(VcpuStop::PowerOff) => return Pause::ByItself(VcpuEventKind::PowerOff),
-                Ok(VcpuStop::Trap(trap)) => return Pause::ByItself(VcpuEventKind::Trap(trap)),
-                Err(error) => return Pause::ByItself(VcpuEventKind::Failed(error)),
-            }
-        }
     }
 }
