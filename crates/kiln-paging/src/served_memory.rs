@@ -196,7 +196,7 @@ impl ServedMemory {
         loop {
             self.settle();
             if self.missing.is_empty() {
-                self.memory.declare_whole();
+                self.memory.declare_complete();
                 self.link.queue(KilnMessage::Complete {});
                 self.link.flush_within(FAREWELL);
                 return Ok(Progress::Complete);

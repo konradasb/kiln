@@ -64,11 +64,24 @@ impl GuestMemory {
     }
 
     /// Records that content of this size has arrived. Only the provider of the content calls this
-    /// method, and [`Self::declare_whole`] after the last part.
+    /// method, and [`Self::declare_complete`] after the last part.
     pub fn declare_provided(&self, size: ByteSize) {
         let missing = &self.shared.content.missing;
         let rest = missing.load(Ordering::Relaxed);
         missing.store(rest.saturating_sub(size.as_u64()), Ordering::Relaxed);
+    }
+
+    /// Records that all missing content has arrived. An earlier loss remains, because it can be one
+    /// of an attached file, which was never missing.
+    pub fn declare_complete(&self) {
+        self.shared.sizes.forget();
+        let content = &self.shared.content;
+        content.missing.store(0, Ordering::Relaxed);
+        // `declare_lost` sets the flag after it has released this lock.
+        let loss = self.loss();
+        if loss.is_none() {
+            content.is_withheld.store(false, Ordering::Release);
+        }
     }
 
     /// Returns the location of the content.
@@ -88,7 +101,7 @@ impl GuestMemory {
         }
     }
 
-    /// Records that all content is present, or that the previous content is no longer needed.
+    /// Records that the previous content is no longer needed, including a loss of it.
     pub fn declare_whole(&self) {
         for region in &self.shared.regions {
             region.mapping.forget_lost_pages();
@@ -176,5 +189,40 @@ impl GuestMemory {
         let loss = self.shared.content.loss.lock();
         // Every update is a single assignment, so the value is valid even after a panic.
         loss.unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_units::GuestAddress;
+
+    use super::*;
+    use crate::{Backing, RamRange};
+
+    /// A vCPU can find that an attached file was lost before the last page of the RAM arrives.
+    #[test]
+    fn a_loss_remains_after_the_arrival_of_the_last_missing_content() {
+        const SIZE: ByteSize = ByteSize::from_mib(2);
+        let ram = RamRange {
+            start: GuestAddress::new(0),
+            size: SIZE,
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        memory.declare_missing(SIZE);
+        memory.declare_lost(Arc::new(MemoryError::AttachedFileLost));
+        memory.declare_provided(SIZE);
+        memory.declare_complete();
+        memory.check_content().unwrap_err();
+        assert_eq!(memory.state(), MemoryState::Resident);
+
+        // The next guest after a reboot does not need the content.
+        memory.declare_whole();
+        memory.check_content().unwrap();
+
+        memory.declare_missing(SIZE);
+        memory.declare_provided(SIZE);
+        memory.declare_complete();
+        memory.check_content().unwrap();
+        assert!(!memory.is_withheld());
     }
 }

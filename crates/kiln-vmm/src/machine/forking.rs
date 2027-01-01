@@ -181,7 +181,7 @@ impl RestingMachine {
             self.memory().check_content()?;
             // Pages that the guest has returned since the restore may still be missing. Their
             // contents are irrelevant.
-            self.memory().declare_whole();
+            self.memory().declare_complete();
         }
         self.memory().check_content()
     }

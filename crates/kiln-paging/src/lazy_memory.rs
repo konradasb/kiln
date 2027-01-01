@@ -85,7 +85,7 @@ impl LazyMemory {
     pub fn provide_until(&mut self, stop: impl AsFd) -> Result<Progress, Arc<MemoryError>> {
         let result = self.provide_wanted(stop).map_err(Arc::new);
         match &result {
-            Ok(Progress::Complete) => self.memory.declare_whole(),
+            Ok(Progress::Complete) => self.memory.declare_complete(),
             Ok(Progress::Stopped) => {}
             Err(cause) => self.memory.declare_lost(Arc::clone(cause)),
         }
