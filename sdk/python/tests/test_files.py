@@ -258,9 +258,11 @@ class DeviceTest(FakeTest):
     def test_an_overlay_without_direct_io_leaves_no_file(self) -> None:
         original, flag = os.open, 1 << 40
 
-        def refuse_late(path: str, flags: int, mode: int = 0o777) -> int:
+        def refuse_late(
+            path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None
+        ) -> int:
             """Opens a file like a tmpfs before Linux 6.6, which first creates it."""
-            file = original(path, flags & ~flag, mode)
+            file = original(path, flags & ~flag, mode, dir_fd=dir_fd)
             if flags & flag and "image" not in str(path):
                 os.close(file)
                 raise OSError(errno.EINVAL, "no direct I/O")

@@ -124,8 +124,9 @@ A process of root keeps at most the capabilities `CAP_IPC_LOCK` and `CAP_DAC_OVE
 second one, the permissions of files and sockets do not apply to it.
 
 A [jail](jail.md) with a separate user for each VM limits both. The process can then reach only the
-sockets and files in its root directory, and its own network namespace. Kiln's commands check the
-user of the process behind an API socket, and do not follow the symbolic links of other users
+sockets and files in its root directory, and its own network namespace. Kiln's commands and the
+SDKs for Rust, Go and Python check the user of the process behind an API socket, and do not follow
+the symbolic links of other users. The SDK for TypeScript checks only the links
 ([0275](decisions/0275-commands-for-vms-at-an-api-socket.md)).
 
 ### VMs on macOS

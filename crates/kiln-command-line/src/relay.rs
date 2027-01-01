@@ -18,7 +18,7 @@ use clap::Args;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{connect_to_disk_server, open_vhost_user};
 use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, VhostUserSpec, descriptor_in};
-use kiln_unix_socket::{BlockingReader, SocketPath, listen, send_with_files};
+use kiln_unix_socket::{BlockingReader, SocketOwner, SocketPath, listen, send_with_files};
 use kiln_vmm::{MachineError, Tap, TapError};
 
 use crate::Error;
@@ -218,11 +218,20 @@ impl PassedFiles {
     }
 }
 
+/// Connects to a socket, if its process has the user of the socket. The clients that start this
+/// program, such as the SDK for TypeScript, cannot check all of this.
+fn connect(socket: &Path) -> io::Result<UnixStream> {
+    let owner = SocketOwner::of(socket)?;
+    let connection = UnixStream::connect(socket)?;
+    owner.check(&connection)?;
+    Ok(connection)
+}
+
 impl Relay {
     /// Transfers data until the VM closes the connection.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let files = PassedFiles::open(&self.files)?;
-        let connection = UnixStream::connect(&self.socket);
+        let connection = connect(&self.socket);
         let connection = connection.map_err(|source| {
             Failure::from(ClientError::NotConnected {
                 socket: self.socket.clone(),

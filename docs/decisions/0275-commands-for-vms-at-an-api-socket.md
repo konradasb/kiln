@@ -32,8 +32,13 @@ process the client reaches.
   the connection (`SO_PEERCRED`, `LOCAL_PEERCRED`).
 
 `kiln-unix-socket` implements the last two rules. The Rust SDK applies them to each connection, and
-so do all commands, including `kiln metrics --socket` and both sides of `kiln migrate`. `kiln expose`
-determines the owner before it confines itself, and checks each connection to the VM.
+so do all commands, including `kiln metrics --socket`, `kiln relay` and both sides of `kiln migrate`.
+`kiln expose` determines the owner before it confines itself, and checks each connection to the VM.
+The SDKs for Go and Python implement the same rules.
+
+The SDK for TypeScript applies only the rule for symbolic links. Node.js does not report the user of a
+process at a socket, and cannot open a file relative to an open directory. Requests with open files
+go through `kiln relay`, which applies both rules.
 
 **Rejected.**
 
@@ -44,9 +49,14 @@ determines the owner before it confines itself, and checks each connection to th
 - *No symbolic links at all.* `/var/run` is one on most distributions, and so are `/tmp` and `/var` on
   a Mac.
 - *A connection only to processes of the current user.* Root could not control a jailed VM.
+- *All requests of the SDK for TypeScript through `kiln relay`.* Each request would start a process,
+  and programs without open files would need the `kiln` program.
 
 **Consequences.**
 
 - A command first requests the name of the VM, and then sends its own request.
-- The rules do not apply to `curl` or to the SDKs for Go, Python and TypeScript.
+- The rules do not apply to `curl`.
+- The SDK for TypeScript cannot detect a process of another user than the owner of the socket, or a
+  path that its owner changes during the check. A program that controls the VMs of other users as root
+  should use another SDK or the commands.
 - The rules do not distinguish two processes of one user. Each jail needs a user of its own.

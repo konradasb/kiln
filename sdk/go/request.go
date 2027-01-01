@@ -226,8 +226,25 @@ func (c *Client) dial(ctx context.Context, r request) (net.Conn, error) {
 	return &fileConn{UnixConn: conn, files: r.files, descriptors: r.descriptors}, nil
 }
 
-// dialUnix connects to a Unix socket.
+// dialUnix connects to a Unix socket, if its process has the user of the socket.
 func dialUnix(ctx context.Context, socket string) (*net.UnixConn, error) {
+	owner, err := ownerOfSocket(socket)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrNotConnected, socket, err)
+	}
+	conn, err := dialBusy(ctx, socket)
+	if err != nil {
+		return nil, err
+	}
+	if err := owner.check(conn); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("%w: %s: %w", ErrNotConnected, socket, err)
+	}
+	return conn, nil
+}
+
+// dialBusy connects to a Unix socket, whose process may have a full accept queue.
+func dialBusy(ctx context.Context, socket string) (*net.UnixConn, error) {
 	for {
 		conn, err := new(net.Dialer).DialContext(ctx, "unix", socket)
 		switch {

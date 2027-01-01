@@ -377,9 +377,9 @@ the release page on GitHub shows this text.
   /srv/kiln/web/run/api.sock -- uptime`. They thus work with jailed VMs and other VMs of `kiln serve
   --socket`. See [commands for jailed
   VMs](https://github.com/konradasb/kiln/blob/main/docs/operations.md#commands-for-jailed-vms).
-- The CLI and the Rust SDK connect to a Unix socket only if the process has the user that owns the
-  socket, unless this is root or the current user. They follow a symbolic link in the path only if
-  root or the current user controls the link. See [decision
+- The CLI and the SDKs for Rust, Go and Python connect to a Unix socket only if the process has the
+  user that owns the socket, unless this is root or the current user. They and the SDK for TypeScript
+  follow a symbolic link in the path only if root or the current user controls the link. See [decision
   0275](https://github.com/konradasb/kiln/blob/main/docs/decisions/0275-commands-for-vms-at-an-api-socket.md).
 - The packages install the systemd template `kiln@.service` for jailed VMs, and `kiln-metrics.timer`,
   which writes the metrics for the node exporter. Both are disabled. See

@@ -668,6 +668,10 @@ used by several threads. [`launch`](#launch) starts a process, and [`Client.remo
 another host. The socket of a VM that `kiln run --detach` has created is
 `$XDG_RUNTIME_DIR/kiln/NAME/api.sock` or `/run/kiln/NAME/api.sock`.
 
+If the socket belongs to a user other than root and the current one, its process must have this
+user. The path may contain a symbolic link only if root or the current user controls the link.
+Otherwise requests raise a [`NotConnectedError`](#NotConnectedError).
+
 A request that exceeds the timeout raises a `TimeoutError`. The operation may
 nevertheless have taken effect.
 

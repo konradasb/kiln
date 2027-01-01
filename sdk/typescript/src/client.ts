@@ -86,6 +86,11 @@ const TRACE_CONTEXT = /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
  * concurrently. {@link launch} starts a process, and {@link Client.remote} connects to another host.
  * The socket of a VM that `kiln run --detach` has created is `$XDG_RUNTIME_DIR/kiln/NAME/api.sock` or
  * `/run/kiln/NAME/api.sock`.
+ *
+ * The path of the socket may contain a symbolic link only if root or the current user controls the
+ * link. Otherwise requests fail with a {@link NotConnectedError}. Node.js cannot report the user of the
+ * process at the socket. A program that controls the VMs of other users as root should use the SDK for
+ * another language, which checks that the process belongs to the owner of the socket.
  */
 export class Client {
   readonly #server: string | RemoteHost;

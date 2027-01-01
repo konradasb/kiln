@@ -866,6 +866,8 @@ func NewClient(socket string) *Client
 
 NewClient returns a client of the Kiln process with this API socket. It does not connect yet. The socket of a VM that "kiln run --detach" has created is $XDG\_RUNTIME\_DIR/kiln/NAME/api.sock or /run/kiln/NAME/api.sock.
 
+If the socket belongs to a user other than root and the current one, its process must have this user. The path may contain a symbolic link only if root or the current user controls the link. Otherwise requests fail with [ErrNotConnected](#kiln.ErrNotConnected).
+
 <a name="kiln.NewRemoteClient"></a>
 #### func NewRemoteClient
 

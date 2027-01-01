@@ -19,6 +19,7 @@ import {
 import { ReceivedBytes } from "./received-bytes.js";
 import { openRelay, type PassedFile, type Relay } from "./relay.js";
 import { connectToHost, type RemoteHost } from "./remote.js";
+import { checkLinks } from "./socket-path.js";
 import { pause } from "./time-limit.js";
 
 /** The maximum size of a response, in bytes. The process may be under the control of its guest. */
@@ -68,11 +69,12 @@ export interface HttpRequest {
   onNotSent?: () => void;
 }
 
-/** Connects to a Unix socket. */
+/** Connects to a Unix socket, unless another user controls a symbolic link in its path. */
 export async function connectToSocket(path: string, signal?: AbortSignal): Promise<Socket> {
   while (true) {
     signal?.throwIfAborted();
     try {
+      checkLinks(path);
       return await connectOnce(path, signal);
     } catch (error) {
       signal?.throwIfAborted();

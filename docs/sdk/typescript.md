@@ -455,6 +455,11 @@ concurrently. [launch](#launch) starts a process, and [Client.remote](#remote) c
 The socket of a VM that `kiln run --detach` has created is `$XDG_RUNTIME_DIR/kiln/NAME/api.sock` or
 `/run/kiln/NAME/api.sock`.
 
+The path of the socket may contain a symbolic link only if root or the current user controls the
+link. Otherwise requests fail with a [NotConnectedError](#notconnectederror). Node.js cannot report the user of the
+process at the socket. A program that controls the VMs of other users as root should use the SDK for
+another language, which checks that the process belongs to the owner of the socket.
+
 #### Extended by
 
 - [`Process`](#process)

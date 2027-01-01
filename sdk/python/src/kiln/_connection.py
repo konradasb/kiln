@@ -17,6 +17,7 @@ from ._created_socket import CreatedSocket
 from ._documents import from_json
 from ._models import Problem
 from ._remote import RemoteHost
+from ._socket_owner import SocketOwner
 from .errors import (
     AccessDeniedError,
     ConnectionLostError,
@@ -333,6 +334,24 @@ class _Reader(io.RawIOBase):
 
 
 def _connect(path: str, deadline: Deadline) -> socket.socket:
+    """Connects to a Unix socket, if its process has the user of the socket."""
+    try:
+        owner = SocketOwner.of(path)
+        connection = _connect_to_busy(path, deadline)
+        try:
+            owner.check(connection)
+        except BaseException:
+            connection.close()
+            raise
+    except TimeoutError:
+        raise
+    except OSError as error:
+        raise NotConnectedError(f"cannot connect to {path}: {error}") from error
+    return connection
+
+
+def _connect_to_busy(path: str, deadline: Deadline) -> socket.socket:
+    """Connects to a Unix socket, whose process may have a full accept queue."""
     while True:
         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
@@ -344,7 +363,7 @@ def _connect(path: str, deadline: Deadline) -> socket.socket:
         except OSError as error:
             connection.close()
             if error.errno != errno.EAGAIN:
-                raise NotConnectedError(f"cannot connect to {path}: {error}") from error
+                raise
             # The process serves many other clients. Linux blocks in connect only for a socket
             # without a deadline.
             deadline.sleep(_BUSY_INTERVAL)
