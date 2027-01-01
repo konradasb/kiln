@@ -1,13 +1,21 @@
 //! A running guest on a host that has no free file descriptors for a while.
 
+use std::fs::File;
+use std::io::pipe;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixListener;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_vmm::{Vm, VmState};
+use kiln_error_codes::ErrorCode;
+use kiln_units::ByteSize;
+use kiln_vmm::{Child, ChildVsock, NewOverlay, Vm, VmState};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
+use crate::forks::{child, end, no_console};
 use crate::overlays::{READ, empty_disk, serving, start, write};
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
+use crate::saved_disks::{change, content};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome};
 use crate::vsock::ask;
@@ -60,4 +68,60 @@ fn a_guest_keeps_its_disks_after_a_snapshot_without_free_files() {
     let written = ask(socket.path(), &write("another"));
     assert!(written.ends_with("exit 0\n"), "{written}");
     vm.kill();
+}
+
+/// The fork fails after the host has prepared a part of the child. The guest keeps its data, and
+/// the same fork succeeds later.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_fork_succeeds_once_there_are_free_files() {
+    if has_run_alone() {
+        return;
+    }
+    let base = empty_disk("unforked-base");
+    let directory = Directory::new("unforked");
+    let at = |name: &str| directory.0.join(name);
+    let mut spec = serving(base.path(), &at("first.overlay"), &at("parent"));
+    spec.memory.size = ByteSize::from_mib(128);
+    spec.lifecycle.forkable = true;
+    let mut vm = start(spec);
+    change(&at("parent"), "earlier");
+
+    let (end_reader, end_writer) = pipe().unwrap();
+    let overlay = |name: &str| NewOverlay::create(&at(name)).unwrap();
+    // The process of the VM receives all these files before the fork.
+    let new_child = |name: &str| Child {
+        vsock: Some(ChildVsock {
+            listener: UnixListener::bind(at(name)).unwrap(),
+            path: at(name),
+            guest_cid: None,
+        }),
+        overlays: vec![overlay(&format!("{name}.overlay"))],
+        ..child(name, no_console(), end_reader.try_clone().unwrap().into())
+    };
+    let (refused, of_parent) = (new_child("refused"), overlay("second.overlay"));
+    let next = File::open("/dev/null").unwrap().as_raw_fd();
+    let limit = getrlimit(Resource::Nofile);
+    let exhausted = Rlimit {
+        current: Some(u64::try_from(next).unwrap()),
+        ..limit
+    };
+    setrlimit(Resource::Nofile, exhausted).unwrap();
+    let error = fork(&mut vm, vec![refused], vec![of_parent]).map(drop);
+    setrlimit(Resource::Nofile, limit).unwrap();
+    let error = error.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::HostExhausted, "{error}");
+    assert_eq!(vm.state(), VmState::Running);
+    wait_for_devices(&mut vm);
+    assert_eq!(content(&at("parent")), "earlier");
+    change(&at("parent"), "another");
+
+    let (accepted, of_parent) = (new_child("accepted"), overlay("third.overlay"));
+    let forked = fork(&mut vm, vec![accepted], vec![of_parent]).unwrap();
+    let children = forked.children.into_iter().map(Result::unwrap);
+    let processes = children.chain(forked.settler).collect();
+    change(&at("parent"), "changed");
+    assert_eq!(content(&at("accepted")), "another");
+    drop(vm);
+    end(processes, end_writer);
 }
