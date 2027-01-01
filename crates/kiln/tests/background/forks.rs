@@ -52,7 +52,7 @@ fn a_command_changes_several_vms() {
     // The names are resolved before the first removal, after which `web` would be unique.
     let outcome = user.try_kiln(&["rm", "--force", "web-1", "web", "absent"]);
     assert_eq!(outcome.code, Some(4), "{outcome:?}");
-    for error in ["web: `web` is ambiguous", "absent: "] {
+    for error in ["`web` is ambiguous", "VM `absent` does not exist"] {
         assert!(outcome.error.contains(error), "{outcome:?}");
     }
     let children = (1..=40).map(|number| format!("base-{number}"));
