@@ -95,6 +95,9 @@ fn a_vm_answers_while_a_pause_waits_for_the_memory_server() {
         "--memory-server",
         &socket,
         "--memory-timeout=15",
+        // Otherwise, the resume itself waits for memory if the snapshot is older than 1 s: Kiln
+        // then reports the time since the snapshot in the memory of the guest.
+        "--clock=continue",
         "--paused",
         &snapshot,
     ]);
