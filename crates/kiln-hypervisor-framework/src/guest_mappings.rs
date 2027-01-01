@@ -44,6 +44,8 @@ struct Mapping {
     /// The record of the writes of the guest. Without it, the guest can write all pages that
     /// `access` permits.
     log: Option<WriteLog>,
+    /// Whether the guest lacks the range because the framework has refused to map it again.
+    is_missing: bool,
 }
 
 impl Mapping {
@@ -60,6 +62,23 @@ impl Mapping {
         } else {
             self.access
         }
+    }
+
+    /// Maps guest memory again that is missing.
+    fn map_if_missing(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
+        let Owner::Memory(memory) = &self.owner else {
+            return Ok(());
+        };
+        if !self.is_missing {
+            return Ok(());
+        }
+        let RamRange { start, size } = self.range;
+        let host = memory.host_range(start, size)?;
+        // SAFETY: `GuestMappings::insert` has mapped the same range of the same memory, for the
+        // reasons there.
+        unsafe { vm.map(host.as_ptr(), start, size, self.access_when_mapped()) }?;
+        self.is_missing = false;
+        Ok(())
     }
 
     /// Returns the offset of an address in the range.
@@ -168,6 +187,7 @@ impl GuestMappings {
             access,
             owner,
             log: None,
+            is_missing: false,
         };
         // Another vCPU can write to the range as soon as it is mapped.
         if self.is_recording && mapping.is_recordable() {
@@ -206,21 +226,37 @@ impl GuestMappings {
     /// Unmaps all guest memory and maps it again, which discards the page tables of the guest. A
     /// copy-on-write copy otherwise has to protect each page in them: for 1.5 GiB that a guest has
     /// written, it took 139 ms instead of 36 ms.
+    ///
+    /// After an error, the guest can lack a range. [`Self::map_missing`] maps it at the next access
+    /// of the guest.
     pub(crate) fn map_again(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
         for mapping in &mut self.mappings {
-            let Owner::Memory(memory) = &mapping.owner else {
+            if !matches!(mapping.owner, Owner::Memory(_)) {
                 continue;
-            };
-            let RamRange { start, size } = mapping.range;
-            let host = memory.host_range(start, size)?;
-            vm.unmap(start, size)?;
+            }
+            vm.unmap(mapping.range.start, mapping.range.size)?;
+            mapping.is_missing = true;
             if let Some(log) = &mut mapping.log {
                 log.protected();
             }
-            let access = mapping.access_when_mapped();
-            // SAFETY: `insert` has mapped the same range of the same memory, for the reasons there.
-            unsafe { vm.map(host.as_ptr(), start, size, access) }?;
+            mapping.map_if_missing(vm)?;
         }
+        Ok(())
+    }
+
+    /// Returns whether the guest lacks the memory at this address since an error of
+    /// [`Self::map_again`].
+    pub(crate) fn is_missing(&self, address: GuestAddress) -> bool {
+        let mut mappings = self.mappings.iter();
+        mappings.any(|mapping| mapping.is_missing && mapping.offset_of(address.as_u64()).is_some())
+    }
+
+    /// Maps the memory that the guest lacks since an error of [`Self::map_again`].
+    pub(crate) fn map_missing(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
+        let mut mappings = self.mappings.iter_mut();
+        mappings.try_for_each(|mapping| mapping.map_if_missing(vm))?;
+        // Another vCPU can have missed the same memory, and must repeat its access.
+        self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
 
@@ -233,6 +269,8 @@ impl GuestMappings {
         if self.is_recording {
             self.take_written_pages(vm)?;
         }
+        // The framework cannot change the access to memory that is not mapped.
+        self.map_missing(vm)?;
         self.is_recording = true;
         for mapping in &mut self.mappings {
             if mapping.is_recordable() && mapping.log.is_none() {
@@ -250,6 +288,7 @@ impl GuestMappings {
         &mut self,
         vm: &VirtualMachine,
     ) -> Result<(), HypervisorError> {
+        self.map_missing(vm)?;
         // The guest can write to all pages again, so a vCPU must repeat a write that has failed.
         self.generation = self.generation.wrapping_add(1);
         for mapping in &mut self.mappings {
@@ -396,6 +435,40 @@ mod tests {
         unsafe { vm.map(host.as_ptr(), last.start, last.size, access) }.unwrap();
         mappings.track_written_pages(&vm).unwrap();
         assert_eq!(mappings.take_written_pages(&vm).unwrap().len(), 2);
+        vm.destroy().unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs Hypervisor.framework"]
+    fn memory_that_the_framework_did_not_map_again_is_mapped_later() {
+        let _only = only_vm();
+        let vm = VirtualMachine::create(36).unwrap();
+        let ranges = [0x4000_0000, 0x5000_0000].map(|start| RamRange {
+            start: GuestAddress::new(start),
+            size: ByteSize::from_kib(64),
+        });
+        let memory = GuestMemory::new(&ranges, Backing::Private).unwrap();
+        let mut mappings = GuestMappings::default();
+        for range in ranges {
+            let access = GuestAccess::ReadWrite;
+            mappings.add(&vm, &memory, range, access).unwrap();
+        }
+        mappings.track_written_pages(&vm).unwrap();
+        mappings.map_again(&vm.without_maps()).unwrap_err();
+        let missing = ranges.map(|range| mappings.is_missing(range.start));
+        assert_eq!(missing, [true, false]);
+        // The record continues.
+        assert_eq!(mappings.take_written_pages(&vm).unwrap().len(), 2);
+        mappings.map_missing(&vm.without_maps()).unwrap_err();
+        assert!(mappings.is_missing(ranges[0].start));
+
+        mappings.map_missing(&vm).unwrap();
+        assert!(!mappings.is_missing(ranges[0].start));
+        // The framework changes only the access to memory that is mapped.
+        assert!(mappings.record_write(&vm, ranges[0].start).unwrap());
+        mappings.map_again(&vm.without_maps()).unwrap_err();
+        mappings.stop_tracking_written_pages(&vm).unwrap();
+        assert!(!mappings.is_missing(ranges[0].start));
         vm.destroy().unwrap();
     }
 

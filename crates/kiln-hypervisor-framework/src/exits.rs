@@ -80,6 +80,9 @@ impl FrameworkVcpu {
                 physical_address,
             } => (Cause::of(syndrome), virtual_address, physical_address),
         };
+        if let Cause::InstructionAbort { .. } | Cause::DataAbort(_) = cause {
+            self.machine.map_missing(GuestAddress::new(address))?;
+        }
         match cause {
             Cause::Wait => self.skip_instruction()?,
             Cause::FirmwareCall {

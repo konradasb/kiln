@@ -69,8 +69,8 @@ pub trait Vm:
     ///
     /// # Errors
     ///
-    /// Fails if the hypervisor rejects the request. The guest can then lack some of its memory,
-    /// and its next access there stops the VM with [`HypervisorError::MemoryFault`].
+    /// Fails if the hypervisor rejects the request. The guest can continue, because the hypervisor
+    /// tries again at its next access to the memory. A second failure there stops the VM.
     fn prepare_memory_copy(&self) -> Result<(), HypervisorError>;
 
     /// Returns the use of host devices by the VM, if the hypervisor offers it.

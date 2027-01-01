@@ -73,6 +73,19 @@ impl Machine {
         self.mappings_mut().record_write(&self.vm, address)
     }
 
+    /// Maps memory that the guest lacks at this address after a failed preparation of a copy.
+    /// Otherwise, this function has no effect.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the framework refuses the memory again. The guest cannot continue then.
+    pub(crate) fn map_missing(&self, address: GuestAddress) -> Result<(), HypervisorError> {
+        if !self.mappings().is_missing(address) {
+            return Ok(());
+        }
+        self.mappings_mut().map_missing(&self.vm)
+    }
+
     /// Adds all usable ranges of `memory` to the guest.
     fn add(&self, memory: &GuestMemory, access: GuestAccess) -> Result<(), HypervisorError> {
         let mut mappings = self.mappings_mut();

@@ -74,6 +74,23 @@ impl VirtualMachine {
         Ok(Self { functions })
     }
 
+    /// Returns the same VM without the ability to map memory.
+    #[cfg(test)]
+    pub(crate) fn without_maps(&self) -> Self {
+        /// Refuses each request, as if a resource is exhausted.
+        unsafe extern "C" fn refuse(_: *mut c_void, _: u64, _: usize, _: u64) -> i32 {
+            0xfae9_4005_u32.cast_signed()
+        }
+
+        let functions = Functions {
+            hv_vm_map: refuse,
+            ..*self.functions
+        };
+        Self {
+            functions: Box::leak(Box::new(functions)),
+        }
+    }
+
     /// Destroys the VM. The guest cannot access any memory afterwards.
     ///
     /// # Errors
