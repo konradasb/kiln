@@ -141,6 +141,20 @@ impl VmDirectory {
     }
 }
 
+impl VmDirectory {
+    /// Removes the directory of a child without a record if the file about its fork is damaged, and
+    /// returns whether it was. Nothing else releases its name.
+    pub(crate) fn remove_damaged_child(&self) -> Result<bool, Failure> {
+        if self.has_vm() || self.unfinished_fork().is_ok() {
+            return Ok(false);
+        }
+        let Attempt::Acquired(lock) = self.try_lock()? else {
+            return Ok(false);
+        };
+        self.remove(&lock).map(|()| true)
+    }
+}
+
 /// Returns whether a VM has used an overlay. A file that cannot be read may contain data.
 fn is_used(overlay: &Path) -> bool {
     match File::open(overlay) {

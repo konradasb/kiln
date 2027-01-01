@@ -17,15 +17,14 @@ use std::path::{Path, PathBuf};
 use std::{collections::BTreeMap, process};
 
 use kiln_api::{HostProcess, Stop, StopReason, Vm, VmState};
-use kiln_error_codes::ErrorCode;
 use kiln_spec::{UnknownFields, VmSpec};
 use serde::{Deserialize, Serialize};
 
-use super::host_identity;
 use super::process_identity::ProcessIdentity;
 use super::unfinished_fork::UNFINISHED_FORK;
 use super::unfinished_merge::UNFINISHED_MERGE;
 use super::unfinished_migration::UNFINISHED_MIGRATION;
+use super::{damaged_record, host_identity};
 use crate::failure::Failure;
 use crate::runtime_directory::not_usable;
 
@@ -153,15 +152,7 @@ impl RecordPlace {
         let record = kiln_spec::read_json(&text, UnknownFields::Refuse);
         record.map(Some).map_err(|error| {
             let name = self.directory.file_name().unwrap_or_default();
-            Failure {
-                code: ErrorCode::RuntimeDirectoryNotUsable,
-                detail: format!("cannot use the record {}: {error}", path.display()),
-                fix: Some(format!(
-                    "use the version of Kiln that wrote it, or delete the VM and its data with \
-                     `kiln rm {}`",
-                    name.display()
-                )),
-            }
+            damaged_record(&path, &name.to_string_lossy(), &error)
         })
     }
 

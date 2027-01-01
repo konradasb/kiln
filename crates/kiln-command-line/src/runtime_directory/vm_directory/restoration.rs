@@ -16,7 +16,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::vm_record::{RecordPlace, VmRecord, with_suffix};
-use super::{INTERVAL, Lock, PATIENCE, STORE, VM, VmDirectory, not_usable, remove_file_if_present};
+use super::{
+    Attempt, INTERVAL, Lock, PATIENCE, STORE, VM, VmDirectory, damaged_record, not_usable,
+    remove_file_if_present,
+};
 use crate::failure::Failure;
 
 impl VmDirectory {
@@ -188,7 +191,10 @@ impl VmDirectory {
         for path in self.paths_beside_record(file) {
             match fs::read(&path) {
                 Ok(text) => {
-                    return Ok(Some(kiln_spec::read_json(&text, UnknownFields::Ignore)?));
+                    let document = kiln_spec::read_json(&text, UnknownFields::Ignore);
+                    return document
+                        .map(Some)
+                        .map_err(|error| damaged_record(&path, &self.name, &error));
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(not_usable(&path, &error)),
@@ -273,8 +279,9 @@ impl VmDirectory {
         })
     }
 
-    /// Creates the directory again if only the record of the VM still exists.
+    /// Creates the directory again if only the record of the VM still exists, or can still be read.
     pub(crate) fn restore(&self) -> Result<(), Failure> {
+        self.remove_damaged_document()?;
         self.complete_unfinished_child()?;
         if self.is_existing_or_expected() {
             return Ok(());
@@ -299,6 +306,22 @@ impl VmDirectory {
             Self::open_log(&log)?;
         }
         self.write_document(&record.into_vm(&self.name))
+    }
+
+    /// Removes the document of a VM without a process if it is damaged, and the record can replace
+    /// it. On macOS, the directory is on the disk, so a power failure can damage it.
+    fn remove_damaged_document(&self) -> Result<(), Failure> {
+        if !self.has_damaged_document() || !matches!(self.own_record(), Ok(Some(_))) {
+            return Ok(());
+        }
+        // A running process has the lock, and so does another command that restores the VM.
+        let Attempt::Acquired(_lock) = self.try_lock()? else {
+            return Ok(());
+        };
+        if self.has_damaged_document() {
+            remove_file_if_present(&self.path.join(VM))?;
+        }
+        Ok(())
     }
 
     /// Returns the lock of the new directory, or `None` if another command creates it.

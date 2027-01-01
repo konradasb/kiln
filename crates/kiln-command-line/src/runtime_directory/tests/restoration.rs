@@ -185,6 +185,65 @@ fn a_damaged_record_is_reported_and_kept() {
 }
 
 #[test]
+fn a_damaged_document_is_replaced_by_the_record() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let web = host.runtime.0.vm("web");
+    let document = host.runtime.0.path.join("web/vm.json");
+    fs::write(&document, "").unwrap();
+    // The process of the VM has the lock.
+    let lock = web.lock_after_end().unwrap().unwrap();
+    assert!(host.runtime.0.find("web").unwrap().has_damaged_document());
+    drop(lock);
+    let restored = host.runtime.0.find("web").unwrap().read_vm().unwrap();
+    assert_eq!(restored.spec, ended("web").spec);
+
+    // Without a record, only the user can decide.
+    fs::write(&document, "").unwrap();
+    fs::write(host.record("web"), "").unwrap();
+    assert!(host.runtime.0.find("web").unwrap().has_damaged_document());
+}
+
+#[test]
+fn a_damaged_child_releases_its_name() {
+    let host = Host::new();
+    let web = host.runtime.0.vm("web-1");
+    let claim = web.clone().claim().unwrap();
+    fs::write(host.runtime.0.path.join("web-1/vm.json.fork"), "").unwrap();
+    // The process of the child has the lock.
+    assert!(!web.remove_damaged_child().unwrap());
+    claim.keep();
+    web.clone().claim().unwrap_err();
+    assert!(web.remove_damaged_child().unwrap());
+    drop(web.claim().unwrap());
+
+    host.add(&ended("web"));
+    assert!(!host.runtime.0.vm("web").remove_damaged_child().unwrap());
+    assert!(!host.runtime.0.vm("none").remove_damaged_child().unwrap());
+    assert_eq!(host.runtime.names(), ["web"]);
+}
+
+#[test]
+fn a_damaged_file_is_named_with_the_way_to_remove_the_vm() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let web = host.runtime.0.vm("web");
+    for file in ["vm.json.fork", "vm.json.merge"] {
+        fs::write(host.record("web").with_file_name(file), "").unwrap();
+    }
+    fs::write(host.runtime.0.path.join("web/vm.json"), "").unwrap();
+    for (failure, file) in [
+        (web.unfinished_fork().unwrap_err(), "vm.json.fork"),
+        (web.unfinished_merge().unwrap_err(), "vm.json.merge"),
+        (web.read_vm().unwrap_err(), "web/vm.json"),
+    ] {
+        assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
+        assert!(failure.detail.contains(file), "{failure:?}");
+        assert!(failure.fix.unwrap().contains("`kiln rm web`"));
+    }
+}
+
+#[test]
 fn a_vm_whose_process_still_runs_is_not_started_again() {
     let host = Host::new();
     let mut vm = ended("web");

@@ -159,6 +159,10 @@ impl BackgroundVm {
     /// Removes the files of a VM that does not exist, and returns whether there were any. They
     /// remain if the record of the VM is damaged, or if a command was killed.
     pub(crate) fn remove_data_left_behind(name: &str) -> Result<bool, Failure> {
+        let directory = RuntimeDirectory::of_user();
+        if kiln_spec::check_name(name).is_ok() && directory.vm(name).remove_damaged_child()? {
+            return Ok(true);
+        }
         let Some(files) = VmFiles::left_behind(name) else {
             return Ok(false);
         };

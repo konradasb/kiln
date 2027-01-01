@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
-use kiln_spec::UnknownFields;
+use kiln_spec::{SpecError, UnknownFields};
 use rustix::process::Pid;
 
 use super::not_usable;
@@ -188,7 +188,13 @@ impl VmDirectory {
     pub(crate) fn read_vm(&self) -> Result<Vm, Failure> {
         let path = self.path.join(VM);
         let text = fs::read(&path).map_err(|error| not_usable(&path, &error))?;
-        Ok(kiln_spec::read_json(&text, UnknownFields::Ignore)?)
+        let vm = kiln_spec::read_json(&text, UnknownFields::Ignore);
+        vm.map_err(|error| damaged_record(&path, &self.name, &error))
+    }
+
+    /// Returns whether Kiln cannot read the document of the VM in this directory.
+    pub(crate) fn has_damaged_document(&self) -> bool {
+        self.has_vm() && self.read_vm().is_err()
     }
 
     /// Returns the image store that the VM belongs to. It contains the record of the VM, and its
@@ -475,6 +481,18 @@ fn is_from_removal(error: &io::Error) -> bool {
         // macOS returns this error for a new file in a directory that is being removed.
         ErrorKind::InvalidInput => cfg!(target_os = "macos"),
         _ => false,
+    }
+}
+
+/// Returns the failure for a file about the VM `name` with invalid content.
+fn damaged_record(path: &Path, name: &str, error: &SpecError) -> Failure {
+    Failure {
+        code: ErrorCode::RuntimeDirectoryNotUsable,
+        detail: format!("cannot use the record {}: {error}", path.display()),
+        fix: Some(format!(
+            "use the version of Kiln that wrote it, or delete the VM and its data with \
+             `kiln rm {name}`"
+        )),
     }
 }
 

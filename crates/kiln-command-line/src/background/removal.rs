@@ -1,5 +1,6 @@
 //! The removal of background VMs.
 
+use kiln_api::VmState;
 use kiln_error_codes::ErrorCode;
 
 use super::BackgroundVm;
@@ -19,7 +20,7 @@ impl BackgroundVm {
             return Ok(());
         };
         if removable != Removable::Any && !self.is_waiting() {
-            removable.check(self.client.label(), self.vm()?.state)?;
+            removable.check(self.client.label(), self.state_before_removal()?)?;
         }
         let files = match (self.directory.store()?, self.directory.read_vm()) {
             (Some(store), Ok(vm)) => VmFiles::needed_by(&vm.spec, &store),
@@ -43,6 +44,17 @@ impl BackgroundVm {
         // This releases the name. In another order, the files could already be those of a new VM.
         self.directory.remove(&lock)?;
         removed
+    }
+
+    /// Returns the state of the VM, also if Kiln cannot read its document. Without a process, such a
+    /// VM has stopped, and can only be removed.
+    fn state_before_removal(&self) -> Result<VmState, Failure> {
+        match self.vm() {
+            Err(_) if self.directory.has_damaged_document() && self.process()?.is_none() => {
+                Ok(VmState::Stopped)
+            }
+            vm => Ok(vm?.state),
+        }
     }
 
     /// Ends the process, whether or not it has received its VM.
