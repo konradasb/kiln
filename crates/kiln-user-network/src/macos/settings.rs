@@ -1,5 +1,6 @@
 //! The configuration of a gvproxy process, in a temporary directory that only this user can read.
-//! gvproxy reads the files during its start, so the directory lives only until then.
+//! gvproxy reads the files during its start, so the directory lives only until then. If Kiln is
+//! killed before, the next start of a gvproxy removes the directory.
 
 use std::env;
 use std::fmt::Write as _;
@@ -7,9 +8,12 @@ use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::process;
 
 use kiln_net::FrameStream;
 use kiln_spec::{NetworkSpec, PortProtocol, PublishedPort};
+use rustix::io::Errno;
+use rustix::process::{Pid, test_kill_process};
 use serde_json::{Map, Value, json};
 
 /// The network of the guest. gvproxy requires more addresses than the /30 network that the guest
@@ -22,6 +26,9 @@ const HOST_ADDRESS: &str = "198.18.0.6";
 /// An address that no connection can reach. macOS has no route to it.
 const NOWHERE: &str = "0.0.0.1";
 
+/// The beginning of the name of each directory. The ID of the process and random digits follow.
+const PREFIX: &str = "kiln-network-";
+
 /// The files with the settings. Dropping them removes the directory.
 #[derive(Debug)]
 pub(super) struct Settings {
@@ -32,8 +39,10 @@ pub(super) struct Settings {
 impl Settings {
     /// Writes the settings for a network that publishes these ports.
     pub(super) fn new(ports: &[PublishedPort]) -> io::Result<Self> {
-        let name = format!("kiln-network-{}", random_text()?);
-        let directory = env::temp_dir().join(name);
+        let parent = env::temp_dir();
+        remove_abandoned(&parent);
+        let name = format!("{PREFIX}{}-{}", process::id(), random_text()?);
+        let directory = parent.join(name);
         DirBuilder::new().mode(0o700).create(&directory)?;
         let mut settings = Self { directory };
         settings.directory = settings.directory.canonicalize()?;
@@ -63,6 +72,32 @@ impl Drop for Settings {
         // The system also removes old files of this directory.
         let _ = fs::remove_dir_all(&self.directory);
     }
+}
+
+/// Removes the directories of processes that no longer exist. Errors have no effect on the new
+/// directory, and the system also removes old files.
+fn remove_abandoned(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_str().and_then(owner).is_some_and(has_ended) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Returns the process that has created the directory with this name, if it is one of Kiln.
+fn owner(name: &str) -> Option<Pid> {
+    let (process, _) = name.strip_prefix(PREFIX)?.split_once('-')?;
+    Pid::from_raw(process.parse().ok().filter(|id| *id > 0)?)
+}
+
+/// Returns whether a process no longer exists. Another process can have the same ID since then. Its
+/// end permits the removal.
+fn has_ended(process: Pid) -> bool {
+    test_kill_process(process) == Err(Errno::SRCH)
 }
 
 /// Returns the configuration in JSON, which is a subset of the YAML that gvproxy reads.
@@ -137,6 +172,33 @@ mod tests {
             assert_eq!(stack["nat"][address], "0.0.0.1");
         }
         assert_eq!(stack["nat"].as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn directories_of_ended_processes_are_removed() {
+        let mut ended = process::Command::new("/usr/bin/true").spawn().unwrap();
+        ended.wait().unwrap();
+        let random = random_text().unwrap();
+        let directory = |owner: &str| {
+            let directory = env::temp_dir().join(format!("{owner}-{random}"));
+            fs::create_dir(&directory).unwrap();
+            fs::write(directory.join("token"), "").unwrap();
+            directory
+        };
+        let abandoned = directory(&format!("{PREFIX}{}", ended.id()));
+        let others = [
+            format!("{PREFIX}{}", process::id()),
+            format!("{PREFIX}0"),
+            format!("{PREFIX}-1"),
+            format!("other-{}", ended.id()),
+        ];
+        let others = others.map(|owner| directory(&owner));
+        drop(Settings::new(&[]).unwrap());
+        assert!(!abandoned.exists());
+        for other in others {
+            assert!(other.exists(), "{}", other.display());
+            fs::remove_dir_all(other).unwrap();
+        }
     }
 
     #[test]

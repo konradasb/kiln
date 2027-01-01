@@ -20,6 +20,7 @@ rustix = { workspace = true, features = ["event", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 kiln-random.workspace = true
+rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 
 [lints]
