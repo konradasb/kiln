@@ -16,6 +16,7 @@ use kiln_overlay::Overlay;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
+use crate::overlay_file::record_failed_sync;
 use crate::system;
 
 /// The interval between two checks whether the wait is still wanted.
@@ -217,11 +218,14 @@ impl Settler {
         Ok(())
     }
 
-    /// Syncs the overlay through the second descriptor, if there is one.
-    fn check(&self) -> io::Result<()> {
-        self.checked
-            .as_ref()
-            .map_or(Ok(()), kiln_file_sync::sync_all)
+    /// Syncs the overlay through the second descriptor, if there is one. After a failure, no later
+    /// attempt succeeds: this descriptor does not report the error again, and the other one may
+    /// have reported it to the abandoned sync.
+    fn check(&mut self) -> io::Result<()> {
+        let synced = self.checked.as_ref().map(kiln_file_sync::sync_all);
+        synced
+            .unwrap_or(Ok(()))
+            .inspect_err(|_| record_failed_sync(&mut self.overlay))
     }
 }
 
@@ -326,6 +330,9 @@ impl Attempts {
 mod tests {
     use std::thread;
 
+    use kiln_overlay::{Layers, WhenNew};
+    use kiln_test_files::unlinked_file;
+
     use super::*;
 
     #[test]
@@ -370,6 +377,28 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Other);
         let error = attempts.make(WhenFull::Fail, true, full(ErrorKind::StorageFull));
         assert_eq!(error.unwrap_err().kind(), ErrorKind::StorageFull);
+    }
+
+    /// An error of a full file system leads to another attempt, which the host lets succeed.
+    #[test]
+    fn a_layer_with_a_lost_write_is_not_durable_in_a_later_attempt() {
+        let file = Arc::new(unlinked_file(b""));
+        let (sender, settling) = settling().unwrap();
+        let mut settler = Settler {
+            overlay: Overlay::open(&file, 8, Layers::none(8), WhenNew::Create).unwrap(),
+            checked: Some(Arc::clone(&file)),
+            file,
+            below: None,
+            sender,
+        };
+        let synced = settler.checked.take();
+        // The host cannot sync a pipe.
+        let (reader, _writer) = pipe().unwrap();
+        settler.checked = Some(Arc::new(File::from(OwnedFd::from(reader))));
+        settler.finish().unwrap_err();
+        settler.checked = synced;
+        settler.finish().unwrap_err();
+        assert_eq!(settling.settlement(), Settlement::Pending);
     }
 
     #[test]
