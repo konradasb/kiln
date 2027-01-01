@@ -10,6 +10,7 @@ use kiln_oci_image::verification::{ArchiveWriter, Header, MemoryImage};
 use kiln_oci_image::{Architecture, DiskSettings, write_disk};
 use kiln_test_files::TestDirectory;
 
+use super::disk_lock::open_read_only_file_for_writing;
 use super::*;
 
 /// A store in a directory for the test.

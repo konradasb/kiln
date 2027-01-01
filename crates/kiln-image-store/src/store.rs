@@ -17,13 +17,15 @@
 //! usable. All other changes happen while the store is locked. The user can remove any file at any
 //! time, and the next import creates it again.
 
+mod disk_lock;
 mod locks;
 mod names;
 mod partial_file;
 mod partial_layer;
 mod record;
+mod removal;
 
-use std::fs::{self, DirBuilder, File, Metadata, Permissions, TryLockError};
+use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -31,15 +33,14 @@ use std::{env, iter};
 
 use kiln_oci_image::{Digest, FORMAT_VERSION, Image, ImageConfiguration, ImageReference};
 use kiln_units::ByteSize;
-use rustix::io::Errno;
 
 use crate::error::StoreError;
 use locks::Lock;
 use names::Names;
 use partial_file::PartialFile;
-use partial_layer::MAX_KEPT_SIZE;
 pub(crate) use partial_layer::PartialLayer;
 use record::{DiskName, Record};
+pub use removal::Removed;
 
 /// The store of the superuser. Its VMs are services of the host rather than those of a person.
 const SYSTEM_DIRECTORY: &str = "/var/lib/kiln/images";
@@ -80,15 +81,6 @@ pub struct StoredImage {
     pub imported: String,
     /// The settings with which the author of the image wants its program to run.
     pub configuration: ImageConfiguration,
-}
-
-/// The effect of [`ImageStore::remove`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Removed {
-    /// The image has other names, and only this one was removed.
-    Name,
-    /// The image was removed.
-    Image,
 }
 
 impl ImageStore {
@@ -261,58 +253,6 @@ impl ImageStore {
         newest.ok_or_else(|| StoreError::NotFound(name.to_owned()))
     }
 
-    /// Removes a name of an image, or the image itself if this is its only name or a digest.
-    /// `user_of` returns who uses a disk, if anyone does. A disk that a running VM has opened
-    /// cannot be removed in any case.
-    ///
-    /// # Errors
-    ///
-    /// Fails if there is no such image, if several images match, if the image is in use, or if a
-    /// file cannot be removed.
-    pub fn remove(
-        &self,
-        name: &str,
-        user_of: &dyn Fn(&Path) -> Option<String>,
-    ) -> Result<Removed, StoreError> {
-        if !self.directory.is_dir() {
-            return Err(StoreError::NotFound(name.to_owned()));
-        }
-        let _lock = Lock::of_store(&self.directory)?;
-        self.remove_abandoned_files()?;
-        let mut names = self.names()?;
-        let digest = names.resolve(name, &self.images()?)?;
-        if names.remove_one_of_several(name, &digest) {
-            names.write(&self.directory)?;
-            return Ok(Removed::Name);
-        }
-        let mut disks = self.disks()?;
-        disks.retain(|disk| disk.digest == digest);
-        // This also keeps other programs from opening the disks until they are removed.
-        let mut claims = Vec::new();
-        for disk in &disks {
-            let path = disk.disk(&self.directory);
-            let user = user_of(&path);
-            let user = match claim(&path).map_err(StoreError::about(&path))? {
-                Some(claim) => {
-                    claims.push(claim);
-                    user
-                }
-                None => user.or_else(|| Some("a running VM".to_owned())),
-            };
-            if let Some(user) = user {
-                let image = name.to_owned();
-                return Err(StoreError::InUse { image, user });
-            }
-        }
-        names.remove_all(&digest);
-        names.write(&self.directory)?;
-        for disk in &disks {
-            remove_file(&disk.disk(&self.directory))?;
-            remove_file(&disk.record(&self.directory))?;
-        }
-        Ok(Removed::Image)
-    }
-
     /// Returns a new file without a name. Its storage is free as soon as it is closed.
     pub(crate) fn temporary_file(&self) -> Result<File, StoreError> {
         self.create_directory()?;
@@ -333,26 +273,6 @@ impl ImageStore {
         let _lock = Lock::of_store(&self.directory)?;
         self.remove_abandoned_files()?;
         PartialFile::create(&self.directory)
-    }
-
-    /// Removes the files of commands that were killed, except for layers whose download can be
-    /// continued. The caller has locked the store.
-    fn remove_abandoned_files(&self) -> Result<(), StoreError> {
-        for entry in self.entries()? {
-            let path = self.directory.join(&entry);
-            // A disk that cannot be checked still needs its record.
-            let is_orphaned_record = DiskName::of_record(&entry)
-                .is_some_and(|name| matches!(name.disk(&self.directory).try_exists(), Ok(false)));
-            // Only a command that has locked the store writes a document.
-            let is_abandoned = is_orphaned_record
-                || is_unfinished_document(&entry)
-                || PartialFile::is_abandoned(&path, &entry);
-            // The user can select a directory that also contains other things.
-            if is_abandoned && fs::symlink_metadata(&path).is_ok_and(|file| file.is_file()) {
-                remove_file(&path)?;
-            }
-        }
-        self.remove_unused_layers(MAX_KEPT_SIZE)
     }
 
     /// Returns the names of all files in the directory.
@@ -417,56 +337,6 @@ impl ImageStore {
             imported: record.imported,
             configuration: record.configuration,
         }
-    }
-}
-
-/// Locks a disk as its only user. Returns nothing if a VM has opened it.
-fn claim(path: &Path) -> io::Result<Option<File>> {
-    let mut file = open_for_lock(path)?;
-    let mut locked = file.try_lock();
-    if let Err(TryLockError::Error(error)) = &locked
-        && error.raw_os_error() == Some(Errno::BADF.raw_os_error())
-    {
-        // The user of the disk could be on another host.
-        file = open_read_only_file_for_writing(path)?;
-        locked = file.try_lock();
-    }
-    match locked {
-        Err(TryLockError::WouldBlock) => Ok(None),
-        // Not every network file system supports the lock.
-        Ok(()) | Err(TryLockError::Error(_)) => Ok(Some(file)),
-    }
-}
-
-/// Opens a file for a check of its lock. NFS refuses an exclusive lock through a file that is open
-/// only for reading. Disks are read-only, so only root can open them for writing.
-fn open_for_lock(path: &Path) -> io::Result<File> {
-    let file = File::options().read(true).write(true).open(path);
-    file.or_else(|_| File::open(path))
-}
-
-/// Opens a file for writing that not even its owner may write. The file is read-only again
-/// afterwards.
-fn open_read_only_file_for_writing(path: &Path) -> io::Result<File> {
-    let permissions = fs::metadata(path)?.permissions();
-    fs::set_permissions(path, Permissions::from_mode(0o600))?;
-    let file = File::options().read(true).write(true).open(path);
-    fs::set_permissions(path, permissions)?;
-    file
-}
-
-/// Returns whether a file is a document of the store that a command has not completed.
-fn is_unfinished_document(name: &str) -> bool {
-    let document = name.strip_suffix(UNFINISHED);
-    let document = document.map(|start| format!("{start}json"));
-    document.is_some_and(|name| name == names::FILE || DiskName::of_record(&name).is_some())
-}
-
-/// Removes a file, unless the user has already done so.
-fn remove_file(path: &Path) -> Result<(), StoreError> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(StoreError::about(path)(error)),
-        _ => Ok(()),
     }
 }
 

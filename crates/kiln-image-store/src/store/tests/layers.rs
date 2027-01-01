@@ -6,7 +6,7 @@ use std::slice;
 use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::store::partial_layer::MAX_AGE;
+use crate::store::partial_layer::{MAX_AGE, MAX_KEPT_SIZE};
 
 /// Opens the file of the layer with a content.
 fn open(store: &TestStore, content: &str) -> PartialLayer {

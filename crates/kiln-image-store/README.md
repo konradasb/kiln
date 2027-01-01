@@ -179,7 +179,9 @@ Neither has a store for images.
 
 | File | Contents |
 |---|---|
-| `store.rs` | `ImageStore`: add, list, find and remove images |
+| `store.rs` | `ImageStore`: add, list and find images |
+| `store/removal.rs` | the removal of images and of abandoned files |
+| `store/disk_lock.rs` | the locks on disks, which running VMs have too |
 | `store/record.rs`, `store/names.rs` | the documents, and the names of files |
 | `store/partial_file.rs`, `store/locks.rs` | files that are being written, and the locks |
 | `store/partial_layer.rs` | the files of layers, and the limits for interrupted downloads |

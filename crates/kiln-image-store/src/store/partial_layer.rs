@@ -18,9 +18,11 @@ use kiln_oci_image::Digest;
 use kiln_units::ByteSize;
 use nix::libc;
 
+use super::ImageStore;
+use super::disk_lock::open_for_lock;
 use super::locks::Lock;
 use super::partial_file::PartialFile;
-use super::{ImageStore, open_for_lock, remove_file};
+use super::removal::remove_file;
 use crate::error::StoreError;
 
 /// The start of the names.

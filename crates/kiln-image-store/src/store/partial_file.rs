@@ -9,7 +9,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process;
 
-use super::open_for_lock;
+use super::disk_lock::open_for_lock;
 use crate::error::StoreError;
 
 /// The start of the names.
