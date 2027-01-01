@@ -547,6 +547,7 @@ func FuzzSnapshotStream(f *testing.F) {
 }
 
 func TestTheEventsOfARemoteVMEndOnlyWithTheVM(t *testing.T) {
+	t.Parallel()
 	// The server first ends the stream, then cuts it, and finally closes each
 	// connection without a response, like a gateway for a VM without a process.
 	var count atomic.Int32

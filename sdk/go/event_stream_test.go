@@ -84,6 +84,7 @@ func TestEventsHaveTheirProperties(t *testing.T) {
 }
 
 func TestEventsContinueAfterTheLastOneOnAnotherConnection(t *testing.T) {
+	t.Parallel()
 	client, requests := answerInOrder(t,
 		answer{200, startedEvent(5)},
 		answer{503, tooManyStreams},
@@ -150,6 +151,7 @@ func TestEventsEndWithTheProcess(t *testing.T) {
 }
 
 func TestAFullServerIsAskedAgainForALimitedTime(t *testing.T) {
+	t.Parallel()
 	full := answer{503, tooManyStreams}
 	client, _ := answerInOrder(t, full, answer{200, startedEvent(1)})
 	if ids, err := follow(t.Context(), client, 0); err != nil || !slices.Equal(ids, []uint64{1}) {
@@ -178,6 +180,7 @@ func TestAFullServerIsAskedAgainForALimitedTime(t *testing.T) {
 }
 
 func TestALastingFailureEndsTheEvents(t *testing.T) {
+	t.Parallel()
 	full := answer{503, tooManyStreams}
 	client, _ := answerInOrder(t, answer{200, startedEvent(1)}, full, full, full, full, full)
 	ids, err := follow(t.Context(), client, 0)
