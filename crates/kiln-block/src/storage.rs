@@ -10,6 +10,7 @@ use kiln_units::ByteSize;
 
 use crate::disk::Disk;
 use crate::disk_file::DiskFile;
+use crate::joint_flushes::SharedFlushes;
 use crate::memory_files::{self, Executor};
 use crate::ring::Operation;
 use crate::spare_queues::SpareQueues;
@@ -41,6 +42,8 @@ pub(crate) struct Storage {
     pub(crate) rings: Arc<RingSupply>,
     /// The rings, while no driver uses the disk.
     pub(crate) spare_queues: SpareQueues,
+    /// The flushes, if the disk has no overlay.
+    pub(crate) flushes: Arc<SharedFlushes>,
     /// The number of requests in flight that the rings of one queue allow.
     pub(crate) queue_size: u16,
     /// Whether each of the served files is in the memory of the host.
@@ -83,6 +86,7 @@ impl Storage {
             method,
             rings,
             spare_queues: SpareQueues::new(queues),
+            flushes: Arc::new(SharedFlushes::for_queues(queue_count)),
             queue_size,
         })
     }
@@ -142,11 +146,7 @@ impl Storage {
 /// Returns whether an operation is a write that normally only copies a few pages to the page cache.
 fn is_small_write(operation: &Operation<'_>) -> bool {
     match operation {
-        Operation::Write {
-            buffers,
-            is_durable,
-            ..
-        } => !is_durable && buffers.size() <= MAX_SMALL_WRITE,
+        Operation::Write { buffers, .. } => buffers.size() <= MAX_SMALL_WRITE,
         _ => false,
     }
 }

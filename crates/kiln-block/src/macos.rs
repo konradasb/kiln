@@ -7,7 +7,6 @@ use std::io::{self, PipeReader};
 use std::ops::Range;
 use std::os::fd::{AsRawFd, BorrowedFd};
 
-use kiln_memory::IoBuffers;
 use kiln_units::ByteSize;
 use rustix::event::PollFlags;
 use rustix::fs::fstat;
@@ -29,43 +28,6 @@ pub(crate) fn copy_file_range(
     _size: usize,
 ) -> Result<usize, Errno> {
     Err(Errno::NOSYS)
-}
-
-/// Writes bytes at a position of a file. A durable write returns when its data is on the storage.
-pub(crate) fn write(
-    file: BorrowedFd<'_>,
-    bytes: &[u8],
-    position: u64,
-    is_durable: bool,
-) -> io::Result<usize> {
-    let count = pwrite(file, bytes, position)?;
-    if is_durable {
-        kiln_file_sync::sync_data(&file)?;
-    }
-    Ok(count)
-}
-
-/// Writes the content of buffers in guest memory at a position of a file. Returns the number of
-/// bytes.
-#[expect(unsafe_code, reason = "passes addresses in guest memory to the kernel")]
-pub(crate) fn write_from_guest(
-    file: BorrowedFd<'_>,
-    list: &IoBuffers,
-    position: u64,
-    is_durable: bool,
-) -> io::Result<usize> {
-    let vectors = list.vectors();
-    // A chain is much shorter, and an offset is within a file.
-    let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
-    let position = libc::off_t::try_from(position).unwrap_or(libc::off_t::MAX);
-    // SAFETY: the kernel only reads from the vectors, whose addresses are in guest memory, which
-    // `list` keeps mapped.
-    let size = unsafe { libc::pwritev(file.as_raw_fd(), vectors.as_ptr(), count, position) };
-    let size = usize::try_from(size).map_err(|_| io::Error::last_os_error())?;
-    if is_durable {
-        kiln_file_sync::sync_data(&file)?;
-    }
-    Ok(size)
 }
 
 /// Replaces a range of a file with zeros. This system deallocates only whole blocks of the file

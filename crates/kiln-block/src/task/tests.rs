@@ -7,16 +7,17 @@ use std::io::{ErrorKind, pipe};
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
 
+use kiln_event::Event;
 use kiln_image::ImageAccess;
 use kiln_overlay::{Overlay, Step, StepOutcome};
-use kiln_virtio::SessionOrigin;
+use kiln_virtio::{Device, SessionOrigin};
 
 use super::*;
 use crate::overlaid::Next;
 use crate::request::{Demand, Request};
 use crate::ring::Submission;
 use crate::tests::overlays::write;
-use crate::tests::{DATA, DONE, FAILED, FLUSH, Guest, Image, ask};
+use crate::tests::{DATA, DONE, FAILED, FLUSH, Guest, Image, WRITE, ask};
 use crate::{IoMethod, Worker};
 
 /// A guest whose device is stopped, and the task that serves its queue instead.
@@ -29,42 +30,21 @@ impl Steered {
     /// Stops the device of a guest, and creates the task for its next session.
     fn new(guest: Guest) -> Self {
         let queues = guest.stop();
-        let storage = guest.device.storage();
-        let overlay = storage.disk.overlay();
-        let overlaid = overlay.map(|file| Overlaid::for_queues(file, 1, &[]).unwrap());
-        let resources = QueueResources {
-            overlaid: overlaid.and_then(|mut queues| queues.pop()),
-            claims: None,
-            formatted: None,
-            fetching: None,
-            counters: Arc::default(),
-        };
-        let session = Session {
-            origin: SessionOrigin::NewDriver,
-            features: FEATURE_FLUSH,
-            queues,
-            signal: Arc::clone(&guest.signal),
-        };
-        let limits = RateLimits::default();
-        let mut task = None;
-        let refused = Worker::start("test").unwrap().prepare(|sources| {
-            let created = BlockTask::new(session, storage, resources, limits, sources)?;
-            task = Some(created);
-            // The worker must not run the task.
-            Err::<BlockTask, _>(ErrorKind::Other.into())
-        });
-        assert!(refused.is_err());
-        Self {
-            guest,
-            task: task.unwrap(),
-        }
+        let task = create_task(&guest, (0, &[]), queues, FEATURE_FLUSH);
+        Self { guest, task }
     }
 
     /// Takes a flush of the driver.
     fn flush(&mut self) -> Request {
+        self.request(FLUSH, 0)
+    }
+
+    /// Takes a request of the driver with data of this size.
+    fn request(&mut self, kind: u32, size: u64) -> Request {
         self.guest
-            .write(DATA, &[FLUSH.to_le_bytes(), [0; 4]].concat());
-        self.guest.ask(0, &[(DATA, 16)], &[(DATA + 0xfff, 1)]);
+            .write(DATA, &[kind.to_le_bytes(), [0; 4]].concat());
+        let readable = [(DATA, 16), (DATA + 0x1000, size)];
+        self.guest.ask(0, &readable, &[(DATA + 0xfff, 1)]);
         let queue = &mut self.task.queue.active.queue;
         let chain = queue.pop().unwrap().unwrap();
         match Demand::new(queue.memory(), chain, &self.task.storage.disk, false).unwrap() {
@@ -100,6 +80,42 @@ impl Steered {
     }
 }
 
+/// Returns the task for the queue at this position. No worker runs it.
+fn create_task(
+    guest: &Guest,
+    (index, wakeups): (usize, &[Arc<Event>]),
+    queues: Vec<ActiveQueue>,
+    features: u64,
+) -> BlockTask {
+    let storage = guest.device.storage();
+    let overlay = storage.disk.overlay();
+    let overlaid = overlay.map(|file| Overlaid::for_queues(file, 1, &[]).unwrap());
+    let resources = QueueResources {
+        overlaid: overlaid.and_then(|mut queues| queues.pop()),
+        flushes: JointFlushes::new(Arc::clone(&storage.flushes), index, wakeups),
+        claims: None,
+        formatted: None,
+        fetching: None,
+        counters: Arc::default(),
+    };
+    let session = Session {
+        origin: SessionOrigin::NewDriver,
+        features,
+        queues,
+        signal: Arc::clone(&guest.signal),
+    };
+    let limits = RateLimits::default();
+    let mut task = None;
+    let refused = Worker::start("test").unwrap().prepare(|sources| {
+        let created = BlockTask::new(session, storage, resources, limits, sources)?;
+        task = Some(created);
+        // The worker must not run the task.
+        Err::<BlockTask, _>(ErrorKind::Other.into())
+    });
+    assert!(refused.is_err());
+    task.unwrap()
+}
+
 /// A file that fails until the drop of this value.
 struct FailingFile {
     /// The descriptor of the file, which does not belong to this value.
@@ -129,6 +145,195 @@ impl Drop for FailingFile {
     fn drop(&mut self) {
         rustix::io::dup2(&self.file, &mut self.descriptor).unwrap();
     }
+}
+
+/// A guest with two queues, and the tasks that serve them.
+struct TwoQueues {
+    guest: Guest,
+    tasks: Vec<BlockTask>,
+    wakeups: Vec<Arc<Event>>,
+}
+
+impl TwoQueues {
+    /// Creates the tasks for a raw disk.
+    fn new(features: u64) -> Self {
+        let image = Image::with_method(IoMethod::Synchronous);
+        let guest = image.start_queues(2, features);
+        let mut queues = guest.stop();
+        queues.sort_by_key(|queue| queue.index);
+        let wakeups = [(); 2].map(|()| Arc::new(Event::new().unwrap()));
+        let tasks = (0..).zip(queues).map(|(index, queue)| {
+            let position = (index, &wakeups[..]);
+            create_task(&guest, position, vec![queue], features)
+        });
+        Self {
+            tasks: tasks.collect(),
+            guest,
+            wakeups: wakeups.to_vec(),
+        }
+    }
+
+    /// Submits a request in a queue, without waiting for it.
+    fn submit(&mut self, queue: usize, kind: u32) {
+        let address = DATA + 0x2000 * u64::try_from(queue).unwrap();
+        self.guest.write(
+            address,
+            &[kind.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat(),
+        );
+        self.guest.write(address + 0xfff, &[0xff]);
+        let data = (address + 0x1000, if kind == WRITE { 512 } else { 0 });
+        self.guest
+            .ask(queue, &[(address, 16), data], &[(address + 0xfff, 1)]);
+    }
+
+    /// Takes the requests of a queue and submits them, without processing their results.
+    fn take_requests(&mut self, queue: usize) {
+        let BlockTask {
+            queue,
+            storage,
+            limits,
+            is_write_through,
+            ..
+        } = &mut self.tasks[queue];
+        let taken = queue.begin_requests(&storage.disk, *is_write_through, limits);
+        taken.unwrap();
+        queue.proceed_with_flushes(&storage.disk).unwrap();
+        assert!(!queue.ring.is_idle());
+    }
+
+    /// Runs the task of a queue until it waits.
+    fn proceed(&mut self, queue: usize) {
+        while self.tasks[queue].run(Wakeup::Continue) != Progress::Waiting {}
+    }
+
+    /// Runs the task of a queue until it waits, and returns the status of its request.
+    fn run(&mut self, queue: usize) -> u8 {
+        self.proceed(queue);
+        assert_eq!(self.guest.answers(queue, 1).len(), 1);
+        let address = DATA + 0x2000 * u64::try_from(queue).unwrap();
+        self.guest.read(address + 0xfff, 1)[0]
+    }
+
+    /// Runs the task of a queue on storage that loses data, and returns the status of its request.
+    fn run_on_failing_storage(&mut self, queue: usize) -> u8 {
+        let storage = self.guest.device.storage();
+        let _failing = FailingFile::new(storage.disk.served_files().next().unwrap());
+        self.run(queue)
+    }
+}
+
+/// Linux reports lost data to one of several syncs. The driver learns from each of the flushes
+/// whether its earlier writes are durable.
+#[test]
+fn all_flushes_in_flight_report_lost_data() {
+    let mut disk = TwoQueues::new(FEATURE_FLUSH);
+    disk.submit(0, FLUSH);
+    disk.submit(1, FLUSH);
+    assert_eq!(disk.run_on_failing_storage(0), FAILED);
+    // The task of the other queue may not know of its flush yet.
+    assert!(disk.wakeups[1].take());
+    assert_eq!(disk.run(1), FAILED);
+    // The driver has submitted the next flushes after it has learned of the failure.
+    for queue in [0, 1] {
+        disk.submit(queue, FLUSH);
+        assert_eq!(disk.run(queue), DONE);
+    }
+    // A snapshot or a stop does not count as successful.
+    disk.guest.device.check_flushes().unwrap_err();
+    disk.guest.device.disk_writer().write(|| true).unwrap_err();
+}
+
+#[test]
+fn a_flush_during_a_sync_waits_for_the_next_one() {
+    for (is_failing, expected) in [(false, DONE), (true, FAILED)] {
+        let mut disk = TwoQueues::new(FEATURE_FLUSH);
+        disk.submit(0, FLUSH);
+        disk.take_requests(0);
+        disk.submit(1, FLUSH);
+        disk.proceed(1);
+        assert!(!disk.tasks[1].is_idle());
+        let first = if is_failing {
+            disk.run_on_failing_storage(0)
+        } else {
+            disk.run(0)
+        };
+        assert_eq!(first, expected);
+        // The success of the first sync does not prove that later writes are durable.
+        assert!(!disk.tasks[1].is_idle());
+        assert_eq!(disk.run(1), expected);
+        assert!(disk.tasks.iter().all(BlockTask::is_idle));
+    }
+}
+
+#[test]
+fn the_other_queues_continue_without_a_broken_queue() {
+    for (is_failing, expected) in [(false, DONE), (true, FAILED)] {
+        let mut disk = TwoQueues::new(FEATURE_FLUSH);
+        disk.submit(0, FLUSH);
+        disk.take_requests(0);
+        disk.submit(1, FLUSH);
+        disk.proceed(1);
+        disk.tasks[0].phase = Phase::Broken;
+        let storage = disk.guest.device.storage();
+        let base = storage.disk.served_files().next().unwrap();
+        let failing = is_failing.then(|| FailingFile::new(base));
+        disk.proceed(0);
+        drop(failing);
+        assert!(disk.tasks[0].is_idle());
+        // The driver has no response from the broken queue, so all later flushes fail too.
+        for _ in 0..2 {
+            assert_eq!(disk.run(1), expected);
+            disk.submit(1, FLUSH);
+        }
+    }
+}
+
+/// The driver may have submitted a flush before the failure that the device did not take before it
+/// stopped.
+#[test]
+fn a_failure_outlives_the_session() {
+    for (origin, expected) in [
+        (SessionOrigin::Resumed, FAILED),
+        (SessionOrigin::NewDriver, DONE),
+    ] {
+        let mut disk = TwoQueues::new(FEATURE_FLUSH);
+        disk.submit(0, FLUSH);
+        disk.submit(1, FLUSH);
+        assert_eq!(disk.run_on_failing_storage(0), FAILED);
+        let TwoQueues {
+            mut guest, tasks, ..
+        } = disk;
+        let queues = tasks.into_iter().flat_map(Task::finish).collect();
+        let session = Session {
+            origin,
+            features: FEATURE_FLUSH,
+            queues,
+            signal: Arc::clone(&guest.signal),
+        };
+        guest.device.start(session).unwrap();
+        assert_eq!(guest.answers(1, 1).len(), 1);
+        assert_eq!(guest.read(DATA + 0x2fff, 1), [expected]);
+    }
+}
+
+/// The write of the other queue may have consumed the error of this write.
+#[test]
+fn all_durable_writes_in_flight_report_lost_data() {
+    let mut disk = TwoQueues::new(0);
+    disk.submit(0, FLUSH);
+    disk.submit(1, WRITE);
+    assert_eq!(disk.run_on_failing_storage(0), FAILED);
+    assert_eq!(disk.run(1), FAILED);
+    disk.submit(1, WRITE);
+    assert_eq!(disk.run(1), DONE);
+
+    // The kernel still executes the other write, and the queue is empty.
+    disk.submit(1, WRITE);
+    disk.take_requests(1);
+    disk.submit(0, FLUSH);
+    assert_eq!(disk.run_on_failing_storage(0), FAILED);
+    disk.take_requests(1);
+    assert_eq!(disk.run(1), FAILED);
 }
 
 /// The host does not report the error again, so the next session would not learn of it.
@@ -181,7 +386,10 @@ fn a_broken_queue_of_a_raw_disk_records_a_failed_flush() {
         let image = Image::with_method(IoMethod::Synchronous);
         let mut steered = Steered::new(image.start(ImageAccess::ReadWrite, FEATURE_FLUSH));
         let flush = steered.flush();
-        steered.push(Work::Request(flush));
+        let flushes = &mut steered.task.queue.flushes;
+        assert!(flushes.wait(flush).is_none());
+        assert!(flushes.begin_sync());
+        steered.push(Work::Flush);
         steered.discard(is_failing);
         let mut guest = steered.end();
         let expected = if is_failing { FAILED } else { DONE };
@@ -200,17 +408,31 @@ fn a_request_is_repeated_after_a_temporary_error() {
         (ErrorKind::WouldBlock, true),
         (ErrorKind::Other, false),
     ] {
-        let flush = steered.flush();
-        let Steered { guest, task } = &mut steered;
-        let (queue, disk) = (&mut task.queue, &task.storage.disk);
-        let ended = queue.end_request(flush, Err(kind.into()), disk, Timing::Delayed);
-        ended.unwrap();
-        assert_eq!(queue.ring.is_idle(), !is_repeated, "{kind}");
-        queue.answer_completed(disk, Timing::Delayed).unwrap();
-        queue.active.publish().unwrap();
-        assert_eq!(guest.answers(0, 1).len(), 1);
-        let expected = if is_repeated { DONE } else { FAILED };
-        assert_eq!(guest.read(DATA + 0xfff, 1), [expected]);
+        for is_flush in [true, false] {
+            let request = if is_flush {
+                steered.flush()
+            } else {
+                steered.request(WRITE, 512)
+            };
+            let Steered { guest, task } = &mut steered;
+            let (queue, disk) = (&mut task.queue, &task.storage.disk);
+            let error = Err(kind.into());
+            if is_flush {
+                assert!(queue.flushes.wait(request).is_none());
+                assert!(queue.flushes.begin_sync());
+                queue.end_flush(error, disk).unwrap();
+            } else {
+                let ended = queue.end_request(request, error, disk, Timing::Delayed);
+                ended.unwrap();
+            }
+            assert_eq!(queue.ring.is_idle(), !is_repeated, "{kind}");
+            queue.answer_completed(disk, Timing::Delayed).unwrap();
+            queue.proceed_with_flushes(disk).unwrap();
+            queue.active.publish().unwrap();
+            assert_eq!(guest.answers(0, 1).len(), 1);
+            let expected = if is_repeated { DONE } else { FAILED };
+            assert_eq!(guest.read(DATA + 0xfff, 1), [expected]);
+        }
     }
     drop(steered.end());
 }

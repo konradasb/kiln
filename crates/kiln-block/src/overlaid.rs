@@ -29,6 +29,7 @@ use kiln_virtio::QueueError;
 
 use crate::copy_guard::{CopyGuard, WriteOrder};
 use crate::disk_file::DiskFile;
+use crate::durable_requests::DurableRequests;
 use crate::overlay_file::{Lifetime, OverlayFile, record_failed_sync};
 use crate::request::{Located, Request, Status};
 use crate::settling::{Settlement, Settling};
@@ -72,17 +73,6 @@ struct State {
     queues: Vec<DurableRequests>,
 }
 
-/// The requests of a queue that complete when all earlier writes are durable.
-#[derive(Default)]
-struct DurableRequests {
-    /// The requests that the current commit completes.
-    committing: Vec<Request>,
-    /// Later requests. The current commit may not include their data.
-    waiting: Vec<Request>,
-    /// The requests whose commit has ended, with its result.
-    ended: Vec<(Vec<Request>, Status)>,
-}
-
 /// The next action for the requests that depend on commits.
 pub(crate) enum Next {
     /// Submit this step.
@@ -92,28 +82,6 @@ pub(crate) enum Next {
     /// None until a step or request completes, a commit of another task ends, or the layer below
     /// becomes durable.
     Nothing,
-}
-
-impl DurableRequests {
-    /// Returns whether there is no request.
-    fn is_empty(&self) -> bool {
-        self.committing.is_empty() && self.waiting.is_empty() && self.ended.is_empty()
-    }
-
-    /// Ends the current commit with this result.
-    fn end_commit(&mut self, status: Status) {
-        if !self.committing.is_empty() {
-            let requests = mem::take(&mut self.committing);
-            self.ended.push((requests, status));
-        }
-    }
-
-    /// Returns all requests.
-    fn into_requests(self) -> Vec<Request> {
-        let ended = self.ended.into_iter().flat_map(|(requests, _)| requests);
-        let open = self.committing.into_iter().chain(self.waiting);
-        open.chain(ended).collect()
-    }
 }
 
 impl State {
@@ -244,12 +212,6 @@ impl Overlaid {
         }
     }
 
-    /// Returns the event that another task signals at the end of its commit, and a snapshot when
-    /// held writes may be submitted, if there are other tasks.
-    pub(crate) fn wakeup(&self) -> Option<Arc<Event>> {
-        self.shared.wakeups.get(self.index).cloned()
-    }
-
     /// Returns a descriptor that becomes readable when the layer below is durable, or never will
     /// be. Each task needs its own descriptor, because an epoll instance accepts each only once.
     pub(crate) fn settlement(&self) -> io::Result<Option<OwnedFd>> {
@@ -258,7 +220,7 @@ impl Overlaid {
     }
 
     /// Returns a descriptor that becomes readable when held writes may be submitted. If there are
-    /// other tasks, [`Self::wakeup`] is signalled instead.
+    /// other tasks, the event of the queue is signalled instead.
     pub(crate) fn copy_progress(&self) -> io::Result<Option<Event>> {
         if !self.shared.wakeups.is_empty() {
             return Ok(None);
@@ -319,9 +281,8 @@ impl Overlaid {
         None
     }
 
-    /// Records a completed read or write. Returns the request if it can be completed, or queues it
-    /// if its data must be durable first.
-    pub(crate) fn finish(&mut self, request: Request) -> Option<Request> {
+    /// Records a completed read or write.
+    pub(crate) fn note_completion(&mut self, request: &Request) {
         if let Some(sectors) = request.changed_sectors() {
             let mut state = self.shared.state();
             if request.is_discard() {
@@ -330,10 +291,6 @@ impl Overlaid {
                 state.overlay.insert(sectors);
             }
         }
-        if request.is_durable_write() {
-            return self.wait(request);
-        }
-        Some(request)
     }
 
     /// Records a failed request.

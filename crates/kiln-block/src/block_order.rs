@@ -52,12 +52,6 @@ impl QueueClaims {
         queues.collect()
     }
 
-    /// Returns the event that another task signals when this queue can repeat a claim, if there are
-    /// other tasks.
-    pub(crate) fn wakeup(&self) -> Option<Arc<Event>> {
-        self.shared.wakeups.get(self.index).cloned()
-    }
-
     /// Claims the blocks that contain these bytes of the file. Returns nothing if another write
     /// uses one of them. The end of that write wakes the task of this queue, unless the write is
     /// from the same queue.

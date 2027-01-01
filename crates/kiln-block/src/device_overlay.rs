@@ -5,6 +5,7 @@
 //! the device at rest, because its tasks own the state of the overlay while they serve the queues.
 
 use std::fs::File;
+use std::io;
 use std::sync::{Arc, PoisonError};
 
 use kiln_overlay::{ChangesSince, OverlayOutline, SnapshotBasis};
@@ -136,6 +137,20 @@ impl Block {
         match self.storage().disk.overlay() {
             Some(overlay) => overlay.check_syncs(),
             None => Ok(()),
+        }
+    }
+
+    /// Checks that a disk without an overlay has not lost writes of the guest, as far as the host
+    /// has reported: neither a flush of the guest nor a sync of the VMM has failed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the storage has lost data.
+    pub fn check_flushes(&self) -> io::Result<()> {
+        let storage = self.storage();
+        match storage.disk.overlay() {
+            Some(_) => Ok(()),
+            None => storage.disk.check_syncs(),
         }
     }
 

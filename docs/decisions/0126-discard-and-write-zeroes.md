@@ -25,7 +25,7 @@ and discard as an option of a disk.
   configuration registers. A restore now compares only the registers of features that the driver
   accepted. The guest uses discard after its next boot.
 - **A driver without `VIRTIO_BLK_F_FLUSH` cannot use write-zeroes.** Its writes must be durable at
-  completion, and `fallocate` has no equivalent of `RWF_DSYNC`.
+  completion, and `fallocate` does not make the zeros durable.
 - **Write-zeroes without `unmap` counts against the bandwidth limit** like a write of the same size,
   because a host device without support for it receives the zeros. The other requests count only as
   operations.

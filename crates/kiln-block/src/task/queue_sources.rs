@@ -24,8 +24,8 @@ const SETTLEMENT: Token = Token(2);
 /// A snapshot has copied sectors that held writes of the only queue wait for.
 const COPY_PROGRESS: Token = Token(3);
 
-/// The task of another queue has ended a commit, or a write to a block that this queue waits for,
-/// or a snapshot has copied sectors that held writes wait for.
+/// The task of another queue has ended a commit or sync, or a write to a block that this queue waits
+/// for, or a snapshot has copied sectors that held writes wait for.
 const COMMIT: Token = Token(4);
 
 /// A read from a disk server can continue.
@@ -40,8 +40,8 @@ pub(super) struct QueueSources {
     _settlement: Option<Source<OwnedFd>>,
     /// A snapshot has copied sectors that held writes of the only queue wait for.
     _copy_progress: Option<Source<Event>>,
-    /// The task of another queue has ended a commit, or a write that this queue waits for, or a
-    /// snapshot has copied sectors that held writes wait for.
+    /// The task of another queue has ended a commit or sync, or a write that this queue waits for, or
+    /// a snapshot has copied sectors that held writes wait for.
     _commits: Option<Source<Arc<Event>>>,
     /// A read from a disk server can continue.
     _fetched: Option<Source<Arc<Event>>>,
@@ -63,9 +63,8 @@ impl QueueSources {
         let copy_progress = copy_progress
             .map(|event| sources.add_event(event, COPY_PROGRESS))
             .transpose()?;
-        // The overlay and the claims refer to the same event of the queue.
-        let commits = overlaid.and_then(Overlaid::wakeup);
-        let commits = commits.or_else(|| resources.claims.as_ref()?.wakeup());
+        // The overlay and the claims signal the same event.
+        let commits = resources.flushes.wakeup();
         let commits = commits
             .map(|event| sources.add_event(event, COMMIT))
             .transpose()?;

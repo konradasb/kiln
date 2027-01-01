@@ -1,0 +1,99 @@
+//! The flushes and durable writes of a queue.
+//!
+//! They wait for a commit of the overlay, or for a sync of a disk without one: see
+//! [`joint_flushes`](crate::joint_flushes).
+
+use std::io;
+use std::time::Instant;
+
+use kiln_virtio::QueueError;
+
+use super::served_queue::{ServedQueue, Work};
+use crate::disk::Disk;
+use crate::request::{Request, Status};
+use crate::system_calls::is_temporary;
+
+impl ServedQueue {
+    /// Returns the number of failed syncs, if they affect only flushes that the driver has already
+    /// submitted to the queue. Durable writes in flight can have lost their data too.
+    pub(super) fn passable_failures(&self, is_write_through: bool) -> Option<u64> {
+        let failures = self.flushes.failures()?;
+        (!is_write_through || self.ring.is_idle()).then_some(failures)
+    }
+
+    /// Completes a request as soon as all earlier writes are durable.
+    pub(super) fn wait_until_durable(&mut self, request: Request) -> Result<(), QueueError> {
+        let (answerable, status) = match &mut self.overlaid {
+            Some(overlaid) => (overlaid.wait(request), Status::Done),
+            None => (self.flushes.wait(request), Status::Failed),
+        };
+        answerable.map_or(Ok(()), |request| self.answer(request.into_answer(status)))
+    }
+
+    /// Completes the flushes whose sync has ended, and submits the next sync if requests wait for
+    /// it.
+    pub(super) fn proceed_with_flushes(&mut self, disk: &Disk) -> Result<(), QueueError> {
+        while let Some((requests, status)) = self.flushes.take_ended() {
+            self.answer_all(requests, status)?;
+        }
+        if self.flushes.begin_sync() {
+            self.submit_flush(disk)?;
+        }
+        Ok(())
+    }
+
+    /// Submits the sync of the waiting flushes to the kernel.
+    fn submit_flush(&mut self, disk: &Disk) -> Result<(), QueueError> {
+        match self.ring.push(Work::Flush)? {
+            Ok(()) => Ok(()),
+            // The ring has a slot for each of the flushes.
+            Err(_) => self.end_failed_flush(disk),
+        }
+    }
+
+    /// Records the result of a sync for flushes.
+    pub(super) fn end_flush(
+        &mut self,
+        result: io::Result<u32>,
+        disk: &Disk,
+    ) -> Result<(), QueueError> {
+        match result.and_then(|_| disk.check_flush()) {
+            Ok(()) => {
+                self.flushes.end_sync();
+                Ok(())
+            }
+            Err(error) if is_temporary(&error) => self.submit_flush(disk),
+            Err(error) => {
+                log::warn!("a flush of disk {} failed: {error}", disk.id());
+                self.end_failed_flush(disk)
+            }
+        }
+    }
+
+    /// Reports the failure of a sync for all flushes that the driver may have submitted before it
+    /// learns of the failure.
+    fn end_failed_flush(&mut self, disk: &Disk) -> Result<(), QueueError> {
+        disk.note_failed_flush();
+        let requests = self.flushes.take_failed();
+        let answered = self.answer_all(requests, Status::Failed);
+        let reported = answered.and_then(|()| self.publish(false, Instant::now()));
+        if reported.is_err() {
+            disk.note_unanswered_failure();
+        }
+        self.flushes.end_failed_sync();
+        reported.map(drop)
+    }
+
+    /// Records the result of a sync for flushes whose queue no longer answers requests.
+    pub(super) fn end_unanswered_flush(&mut self, result: io::Result<u32>, disk: &Disk) {
+        match result.and_then(|_| disk.check_flush()) {
+            Ok(()) => self.flushes.end_sync(),
+            // Another queue repeats the sync when this one gives up.
+            Err(error) if is_temporary(&error) => {}
+            Err(_) => {
+                disk.note_unanswered_failure();
+                self.flushes.end_failed_sync();
+            }
+        }
+    }
+}

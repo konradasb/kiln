@@ -1,12 +1,10 @@
 //! Tests of the operations for writes that must be durable at completion.
 
 use kiln_memory::{Backing, GuestMemory, RamRange};
-use kiln_overlay::WhenNew;
 use kiln_virtio::{Buffer, Driver, Queue};
 
 use super::*;
 use crate::request::{Demand, Located, Request, Status};
-use crate::ring::Operation;
 
 /// Returns a write of the first sector, after the determination of its location.
 fn located_write(disk: &Disk, is_write_through: bool) -> Request {
@@ -32,45 +30,18 @@ fn located_write(disk: &Disk, is_write_through: bool) -> Request {
         panic!("the request is complete");
     };
     let mut bytes_left = ByteSize::ZERO;
-    let located = match disk.overlay() {
-        None => request.locate(None, &memory, &mut bytes_left),
-        Some(overlay) => overlay
-            .with_state(|overlay| request.locate(Some(overlay), &memory, &mut bytes_left))
-            .unwrap(),
-    };
+    let located = request.locate(None, &memory, &mut bytes_left);
     assert_eq!(located.unwrap(), Located::InFile);
     request
 }
 
-/// Returns whether the kernel has to make this write durable.
-fn is_durable(request: &Request) -> bool {
-    match request.operation() {
-        Ok(Operation::Write { is_durable, .. }) => is_durable,
-        other => panic!("{other:?}"),
-    }
-}
-
 /// Without the flush feature, the driver relies on this after each completed write.
 #[test]
-fn a_durable_write_to_a_raw_disk_is_one_operation() {
+fn a_write_is_durable_if_the_driver_cannot_flush() {
     let image = Image::new();
     let disk = image.open(ImageAccess::ReadWrite).unwrap();
     for is_write_through in [false, true] {
         let request = located_write(&disk, is_write_through);
-        assert_eq!(is_durable(&request), is_write_through);
-    }
-}
-
-/// The data is useless without the map, and a commit makes both durable.
-#[test]
-fn a_durable_write_to_an_overlay_waits_for_a_commit() {
-    let image = Image::new();
-    let base = image.open(ImageAccess::ReadOnly).unwrap();
-    let disk = base.with_overlay(&image.overlay(), &[], WhenNew::Create);
-    let disk = disk.unwrap();
-    for is_write_through in [false, true] {
-        let request = located_write(&disk, is_write_through);
-        assert!(!is_durable(&request));
         assert_eq!(request.is_durable_write(), is_write_through);
     }
 }

@@ -121,15 +121,18 @@ impl Image {
 
     fn start_limited(&self, access: ImageAccess, features: u64, limits: RateLimits) -> Guest {
         let worker = Arc::new(Worker::start("test").unwrap());
-        let block = Block::new(
-            vec![worker],
-            self.open(access).unwrap(),
-            self.1,
-            rings(),
-            limits,
-        )
-        .unwrap();
+        let disk = self.open(access).unwrap();
+        let block = Block::new(vec![worker], disk, self.1, rings(), limits).unwrap();
         Guest::start(block, features)
+    }
+
+    /// Starts a writable disk with this number of queues, which share a worker.
+    pub(crate) fn start_queues(&self, count: usize, features: u64) -> Guest {
+        let worker = Arc::new(Worker::start("test").unwrap());
+        let workers = vec![worker; count];
+        let disk = self.open(ImageAccess::ReadWrite).unwrap();
+        let block = Block::new(workers, disk, self.1, rings(), RateLimits::default());
+        Guest::start(block.unwrap(), features | FEATURE_SEVERAL_QUEUES)
     }
 }
 

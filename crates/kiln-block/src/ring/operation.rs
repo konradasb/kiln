@@ -31,8 +31,6 @@ pub(crate) enum Operation<'request> {
         position: u64,
         /// The source.
         buffers: Buffers<'request>,
-        /// Whether the data must be durable at completion.
-        is_durable: bool,
     },
     /// Writes a page of an overlay's map.
     WritePage {
@@ -98,12 +96,7 @@ impl Operation<'_> {
         let vectors = list.vectors();
         Ok(match self {
             Self::Read { file, position, .. } => Entry::read(*file, vectors, *position),
-            Self::Write {
-                file,
-                position,
-                is_durable,
-                ..
-            } => Entry::write(*file, vectors, *position, *is_durable),
+            Self::Write { file, position, .. } => Entry::write(*file, vectors, *position),
             Self::WritePage {
                 file,
                 position,

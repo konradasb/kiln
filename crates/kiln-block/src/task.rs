@@ -18,13 +18,14 @@ use crate::activity::DiskCounters;
 use crate::block_order::QueueClaims;
 use crate::fetching::Fetching;
 use crate::formatted_reads::FormattedReads;
+use crate::joint_flushes::JointFlushes;
 use crate::overlaid::Overlaid;
 use crate::ring::Ring;
 use crate::storage::Storage;
-use crate::system_calls::is_temporary;
 use queue_sources::{COMPLETION, QueueSources};
 use served_queue::{ServedQueue, Timing, Work, outcome_of};
 
+mod flushes;
 mod queue_sources;
 mod served_queue;
 #[cfg(test)]
@@ -40,6 +41,8 @@ pub(crate) struct QueueResources {
     pub(crate) overlaid: Option<Overlaid>,
     /// The order of writes to the same block, if the disk needs it.
     pub(crate) claims: Option<QueueClaims>,
+    /// The flushes, if the disk has no overlay.
+    pub(crate) flushes: JointFlushes,
     /// The processing of reads from the base, if it is not raw.
     pub(crate) formatted: Option<FormattedReads>,
     /// The reads that wait for a disk server, if there is one.
@@ -90,6 +93,7 @@ impl BlockTask {
         let queue_sources = QueueSources::register(&active, &resources, sources)?;
         let QueueResources {
             overlaid,
+            flushes,
             claims,
             formatted,
             fetching,
@@ -105,6 +109,7 @@ impl BlockTask {
             ring,
             counters,
             overlaid,
+            flushes,
             formatted,
             fetching,
             polling: AdaptivePolling::new(Instant::now()),
@@ -139,10 +144,12 @@ impl BlockTask {
         // A stopping task leaves the rest of a commit to the next session.
         let may_commit = self.phase == Phase::Serving;
         queue.proceed_with_commit(may_commit)?;
+        queue.proceed_with_flushes(&self.storage.disk)?;
         queue.ring.submit();
         // Data in the page cache is available immediately.
         queue.answer_completed(&self.storage.disk, Timing::Immediate)?;
         queue.proceed_with_commit(may_commit)?;
+        queue.proceed_with_flushes(&self.storage.disk)?;
         let is_paused = matches!(progress, Progress::Paused(_));
         let now = Instant::now();
         let hold = queue.publish(self.phase == Phase::Serving && !is_paused, now)?;
@@ -160,7 +167,13 @@ impl BlockTask {
                         || queue.active.queue.resume_notifications()?)
             }
         };
-        if has_more || queue.ring.has_unsubmitted() || !queue.postponed.is_empty() {
+        // The driver may have submitted flushes before it could learn of a failed one.
+        let has_failure = queue.passable_failures(self.is_write_through).is_some();
+        if has_more
+            || queue.ring.has_unsubmitted()
+            || !queue.postponed.is_empty()
+            || has_failure && progress == Progress::Waiting && self.phase == Phase::Serving
+        {
             progress = Progress::More;
         }
         Ok(progress)
@@ -192,22 +205,19 @@ impl BlockTask {
                     }
                 }
                 (Work::EarlierSync, _) => queue.end_earlier_sync(&result, &self.storage.disk),
-                (Work::Request(request), None) if request.is_flush() => {
-                    if result.is_err_and(|error| !is_temporary(&error)) {
-                        self.storage.disk.note_unanswered_failure();
-                    }
-                }
+                (Work::Flush, _) => queue.end_unanswered_flush(result, &self.storage.disk),
                 (Work::Request(_) | Work::Step(_), None) => {}
             }
         }
         if let Some(fetching) = &mut queue.fetching {
             fetching.give_up();
         }
-        if let Some(overlaid) = &mut queue.overlaid
-            && queue.ring.is_idle()
-        {
+        if queue.ring.is_idle() {
             // The other queues of the disk continue until the driver resets the device.
-            overlaid.give_up();
+            queue.flushes.give_up();
+            if let Some(overlaid) = &mut queue.overlaid {
+                overlaid.give_up();
+            }
         }
         Progress::with(queue.ring.has_unsubmitted())
     }
@@ -286,7 +296,7 @@ impl Task for BlockTask {
         };
         let fetching = queue.fetching.as_ref();
         let is_fetching = fetching.is_some_and(|fetching| !fetching.is_idle());
-        is_ring_idle && is_settled && is_overlay_idle && !is_fetching
+        is_ring_idle && is_settled && is_overlay_idle && queue.flushes.is_idle() && !is_fetching
     }
 
     fn finish(self) -> Vec<ActiveQueue> {

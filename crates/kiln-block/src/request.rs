@@ -329,15 +329,13 @@ impl Request {
                 position: self.part.position,
                 buffers: self.buffers_of(self.chain.writable(), self.part.size)?,
             }),
-            Action::Write { is_durable, .. } => {
+            Action::Write { .. } => {
                 let mut readable = self.chain.readable();
                 readable.take(demand::HEADER_SIZE)?;
                 Ok(Operation::Write {
                     file: self.part.file,
                     position: self.part.position,
                     buffers: self.buffers_of(readable, self.part.size)?,
-                    // An overlay is durable only together with its map.
-                    is_durable: is_durable && self.part.file == DiskFile::Base,
                 })
             }
             Action::Discard(_) => Ok(self.clear(Clearing::Deallocate)),

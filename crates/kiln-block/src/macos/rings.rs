@@ -29,12 +29,7 @@ impl Entry {
     }
 
     /// Returns a write at a position of a file.
-    pub(crate) fn write(
-        _file: DiskFile,
-        _vectors: &[iovec],
-        _position: u64,
-        _is_durable: bool,
-    ) -> Self {
+    pub(crate) fn write(_file: DiskFile, _vectors: &[iovec], _position: u64) -> Self {
         Self
     }
 

@@ -96,7 +96,7 @@ that report the CPU time of their vCPU show that it ran without a pause. The cau
 | FC 6278, CH 8356 | Reset or pause did not wait for all requests in flight | `a_device_stops_when_no_request_is_in_flight`, `a_vm_with_busy_devices_can_be_paused_and_saved` |
 | FC 5260 | A slow disk starved all other devices | `a_busy_task_lets_others_run`, `a_vm_continues_if_its_storage_does_not_respond_in_time` |
 | CH 9184, CH 9268, CH 9255 | Invalid headers and short completions were not reported as errors | `invalid_requests_fail`, `a_chain_without_space_for_a_status_breaks_the_device` |
-| CH 9231 | Failed `fsync` of a writethrough write was ignored | `a_driver_without_flush_receives_durable_writes`. Kiln writes with `RWF_DSYNC`, so one operation has one result. |
+| CH 9231 | Failed `fsync` of a writethrough write was ignored | `a_driver_without_flush_receives_durable_writes`. Kiln completes the write only after a successful sync. |
 | CH 9197 | Several robustness fixes | Fuzz targets `block` and `network` |
 | CH 7705, CH 7706, CH 7546 | Read-only disk accepted writes, or refused a flush or a request for its ID | `a_read_only_disk_is_not_written`, `the_guest_reads_the_configuration_and_the_serial_number` |
 | CH 9164, CH 7124 | Serial number was not padded, or was too long | `the_guest_reads_the_configuration_and_the_serial_number` |

@@ -137,7 +137,9 @@ requests in quick succession. The driver then needs no notification, and the tas
 that many in flight. [`kiln-virtio`](../kiln-virtio/README.md) describes how it finds the number.
 
 **Flushes.** A flush becomes an `fdatasync`. If the driver does not support flushes, it assumes that
-every completed write is durable. Kiln then makes each write durable before its completion.
+every completed write is durable. Kiln then makes each write durable before its completion. A disk
+has one sync at a time, for the waiting flushes of all its queues, because Linux reports lost data
+to only one sync. If it fails, all flushes fail that the driver has submitted until then.
 
 **Overlays.** With an overlay, the base never changes. A read may alternate between the overlay, the
 frozen layers and the base. The task reads one part after another. If a part has waited for the
@@ -284,6 +286,7 @@ to them only if the guest memory is shared, because no such device can be added 
 | Another process truncates the image | I/O error for requests beyond the new end |
 | Failed sync of an overlay | All later flushes and snapshots fail, because data may be lost, and so do a stop of the VM and a removal of the disk. This includes a sync that was in flight during a fork or a snapshot |
 | Failed write of the host from its page cache to an overlay, in the background | The next flush fails, and so do all later ones. A snapshot or a migration that copies the overlay fails at the end of the copy, because it may have read older data |
+| Failed flush of a raw disk | All flushes in flight fail, in all queues. Later ones can succeed. All later snapshots and migrations of the VM fail, and a stop reports the error |
 | Failed sync of a raw disk by a snapshot or a migration | All later snapshots and migrations of the VM fail until it is started again. If the guest shares the open file, its flushes fail too |
 | End of the settler process before its sync | Flushes of the parent and the children fail, as do snapshots and migrations of their disks |
 | Migration to a host that has a file with the name of the copied overlay | The migration fails, and the file is unchanged |
@@ -325,6 +328,7 @@ failed sync of the snapshot is recorded, and the flush reports it. The settler u
 | `device_overlay.rs` | The overlay of the device in forks, snapshots and migrations |
 | `configuration.rs` | The features and the configuration registers |
 | `task.rs`, `task/served_queue.rs`, `task/queue_sources.rs` | The task that serves a queue, the queue with its requests in flight, and the events that wake up the task |
+| `joint_flushes.rs`, `task/flushes.rs`, `durable_requests.rs` | The joint syncs of a raw disk, their use by a queue, and the requests that wait for a sync or a commit |
 | `fetching.rs` | Reads that wait for a disk server |
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |
@@ -387,6 +391,7 @@ and polling,
 [0125](../../docs/decisions/0125-large-disk-reads-shared-with-the-kernel.md) shared large reads,
 [0126](../../docs/decisions/0126-discard-and-write-zeroes.md) discard and write-zeroes,
 [0127](../../docs/decisions/0127-several-queues-for-disks.md) several queues,
+[0301](../../docs/decisions/0301-joint-flushes-of-raw-disks.md) joint flushes,
 [0128](../../docs/decisions/0128-disk-io-without-io_uring.md) hosts without io_uring,
 [0214](../../docs/decisions/0214-rings-from-another-process.md) rings from another process,
 [0273](../../docs/decisions/0273-file-ends-in-the-ring-server.md) the end of their files,

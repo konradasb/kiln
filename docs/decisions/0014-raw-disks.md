@@ -34,4 +34,5 @@ if a worker exits early, it leaks both. Decision 0123 adds synchronous
 requests, which are in `system_calls.rs`.
 
 **Open.** Decision 0128 adds an I/O path for hosts that forbid io_uring, and decision 0127 several
-queues. Decision 0129 rejects direct I/O by default and registered buffers.
+queues. Decision 0129 rejects direct I/O by default and registered buffers. Decision 0301 joins the
+flushes of a disk.

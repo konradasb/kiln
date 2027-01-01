@@ -19,6 +19,7 @@ use crate::disk::Disk;
 use crate::disk_file::DiskFile;
 use crate::fetching::Fetching;
 use crate::formatted_reads::{FormattedReads, Redirected};
+use crate::joint_flushes::JointFlushes;
 use crate::overlaid::{Next, Overlaid};
 use crate::request::{Advance, Answer, Demand, Located, Request, Status};
 use crate::ring::{Operation, Ring, Submission};
@@ -38,6 +39,8 @@ pub(super) struct ServedQueue {
     pub(super) counters: Arc<DiskCounters>,
     /// The overlay, if the disk has one.
     pub(super) overlaid: Option<Overlaid>,
+    /// The flushes, if the disk has no overlay.
+    pub(super) flushes: JointFlushes,
     /// The processing of reads from the base, if it is not raw.
     pub(super) formatted: Option<FormattedReads>,
     /// The reads that wait for a disk server, if there is one.
@@ -71,6 +74,8 @@ pub(super) enum Work {
     Request(Request),
     /// A step of an overlay commit.
     Step(Step),
+    /// A sync for the flushes of a disk without an overlay.
+    Flush,
     /// A sync of the overlay for a commit of an earlier session, which nothing waits for. Its
     /// result still counts, because Linux reports a write error only once.
     EarlierSync,
@@ -80,6 +85,9 @@ impl Submission for Work {
     fn operation(&self) -> Result<Operation<'_>, QueueError> {
         match self {
             Self::Request(request) => request.operation(),
+            Self::Flush => Ok(Operation::Flush {
+                file: DiskFile::Base,
+            }),
             Self::Step(Step::Sync) | Self::EarlierSync => Ok(Operation::Flush {
                 file: DiskFile::Overlay,
             }),
@@ -105,11 +113,17 @@ impl ServedQueue {
         is_write_through: bool,
         limits: &RateLimits,
     ) -> Result<Progress, QueueError> {
+        let failures = self.passable_failures(is_write_through);
         for number in 0..REQUESTS_AT_ONCE {
             if let Some(time) = limits.paused_until() {
                 return Ok(Progress::Paused(time));
             }
             let Some(chain) = self.active.queue.pop()? else {
+                if let Some(failures) = failures
+                    && (number == 0 || !is_write_through)
+                {
+                    self.flushes.pass_failures(failures);
+                }
                 return Ok(Progress::Waiting);
             };
             if number == 0 {
@@ -139,6 +153,7 @@ impl ServedQueue {
         while let Some((work, result)) = self.ring.take_completed() {
             match work {
                 Work::Request(request) => self.end_request(request, result, disk, timing)?,
+                Work::Flush => self.end_flush(result, disk)?,
                 Work::Step(step) => self.end_step(step, &result, disk)?,
                 Work::EarlierSync => self.end_earlier_sync(&result, disk),
             }
@@ -154,10 +169,6 @@ impl ServedQueue {
         disk: &Disk,
         timing: Timing,
     ) -> Result<(), QueueError> {
-        let result = match result {
-            Ok(_) if request.is_flush() => disk.check_flush().map(|()| 0),
-            result => result,
-        };
         let status = match result.map(|count| request.end_part(count)) {
             Ok(Advance::Complete) => return self.finish(request),
             Ok(Advance::Partial) => {
@@ -231,13 +242,8 @@ impl ServedQueue {
     /// Submits a request to the kernel. A flush waits until the overlay is durable, and a snapshot
     /// can hold a write. A read can wait for a disk server.
     fn submit(&mut self, mut request: Request) -> Result<(), QueueError> {
-        if let Some(overlaid) = &mut self.overlaid
-            && request.is_flush()
-        {
-            let answerable = overlaid.wait(request);
-            return answerable.map_or(Ok(()), |request| {
-                self.answer(request.into_answer(Status::Done))
-            });
+        if request.is_flush() {
+            return self.wait_until_durable(request);
         }
         if let Some(overlaid) = &mut self.overlaid {
             match overlaid.admit(request) {
@@ -321,13 +327,13 @@ impl ServedQueue {
 
     /// Completes a request, unless it must wait until the overlay is durable.
     fn finish(&mut self, request: Request) -> Result<(), QueueError> {
-        let request = match &mut self.overlaid {
-            Some(overlaid) => overlaid.finish(request),
-            None => Some(request),
-        };
-        request.map_or(Ok(()), |request| {
-            self.answer(request.into_answer(Status::Done))
-        })
+        if let Some(overlaid) = &mut self.overlaid {
+            overlaid.note_completion(&request);
+        }
+        if request.is_durable_write() {
+            return self.wait_until_durable(request);
+        }
+        self.answer(request.into_answer(Status::Done))
     }
 
     /// Submits the possible steps of a commit, if a request waits for it. If `may_submit` is false,
@@ -409,13 +415,17 @@ impl ServedQueue {
     }
 
     /// Returns the chains of completed requests to the driver.
-    fn answer_all(&mut self, requests: Vec<Request>, status: Status) -> Result<(), QueueError> {
+    pub(super) fn answer_all(
+        &mut self,
+        requests: Vec<Request>,
+        status: Status,
+    ) -> Result<(), QueueError> {
         let mut requests = requests.into_iter();
         requests.try_for_each(|request| self.answer(request.into_answer(status)))
     }
 
     /// Returns a chain to the driver.
-    fn answer(&mut self, answer: Answer) -> Result<(), QueueError> {
+    pub(super) fn answer(&mut self, answer: Answer) -> Result<(), QueueError> {
         self.counters.record(answer.operation, answer.status);
         let (chain, written) = answer.write_status(self.active.queue.memory())?;
         self.active.queue.complete(chain, written)

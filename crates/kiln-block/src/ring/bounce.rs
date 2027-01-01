@@ -4,16 +4,16 @@
 //! writes it with the changed part. The bytes of the guest are copied before the first call, so an
 //! access to guest memory never fails in between.
 
-use std::io::{self, ErrorKind, IoSliceMut};
+use std::io::{self, ErrorKind, IoSlice, IoSliceMut};
 use std::os::fd::BorrowedFd;
 use std::{ptr, slice};
 
 use kiln_direct_io::{AlignedBuffer, BlockTransfer};
 use kiln_memory::IoBuffers;
-use rustix::io::preadv;
+use rustix::io::{preadv, pwritev};
 
 use crate::disk_file::DiskFile;
-use crate::system::{self, rings::Entry};
+use crate::system::rings::Entry;
 
 /// The number of pages of a buffer.
 const PAGE_COUNT: usize = 16;
@@ -66,8 +66,6 @@ pub(super) struct Bounce {
     transfer: BlockTransfer,
     /// The file.
     file: DiskFile,
-    /// Whether a write must be durable at completion.
-    is_durable: bool,
     /// The next system call, or the one in progress.
     stage: Stage,
 }
@@ -79,7 +77,6 @@ impl Bounce {
             buffer,
             transfer,
             file,
-            is_durable: false,
             stage: Stage::Read,
         }
     }
@@ -93,7 +90,6 @@ impl Bounce {
         mut buffer: BounceBuffer,
         transfer: BlockTransfer,
         file: DiskFile,
-        is_durable: bool,
         copy: impl FnOnce(&mut [u8]) -> Result<(), E>,
     ) -> Result<Self, (BounceBuffer, E)> {
         let (start, stage) = if transfer.needs_old_content() {
@@ -111,7 +107,6 @@ impl Bounce {
             buffer,
             transfer,
             file,
-            is_durable,
             stage,
         })
     }
@@ -134,7 +129,7 @@ impl Bounce {
         let vectors = slice::from_ref(&*self.buffer.vector);
         match self.stage {
             Stage::Read | Stage::ReadOld => Entry::read(file, vectors, position),
-            Stage::Write => Entry::write(file, vectors, position, self.is_durable),
+            Stage::Write => Entry::write(file, vectors, position),
         }
     }
 
@@ -147,7 +142,6 @@ impl Bounce {
     pub(super) fn execute(&mut self, file: BorrowedFd<'_>, guest: &IoBuffers) -> io::Result<u32> {
         loop {
             let position = self.transfer.position();
-            let is_durable = self.is_durable;
             let stage = self.stage;
             let blocks = self.blocks();
             let count = match stage {
@@ -155,7 +149,10 @@ impl Bounce {
                     let read = preadv(file, &mut [IoSliceMut::new(blocks)], position);
                     read.map_err(io::Error::from)
                 }
-                Stage::Write => system::write(file, blocks, position, is_durable),
+                Stage::Write => {
+                    let written = pwritev(file, &[IoSlice::new(blocks)], position);
+                    written.map_err(io::Error::from)
+                }
             };
             // The buffer is much smaller than 4 GiB.
             let count = count.map(|count| u32::try_from(count).unwrap_or(0));

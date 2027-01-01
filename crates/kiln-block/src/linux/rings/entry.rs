@@ -20,17 +20,10 @@ impl Entry {
         Self(read.offset(position).build())
     }
 
-    /// Returns a write at a position of a file. A durable write completes when its data is on the
-    /// storage.
-    pub(crate) fn write(
-        file: DiskFile,
-        vectors: &[iovec],
-        position: u64,
-        is_durable: bool,
-    ) -> Self {
-        let flags = if is_durable { libc::RWF_DSYNC } else { 0 };
+    /// Returns a write at a position of a file.
+    pub(crate) fn write(file: DiskFile, vectors: &[iovec], position: u64) -> Self {
         let write = opcode::Writev::new(registered(file), vectors.as_ptr(), count_of(vectors));
-        Self(write.offset(position).rw_flags(flags).build())
+        Self(write.offset(position).build())
     }
 
     /// Returns a write of a page at a position of a file.

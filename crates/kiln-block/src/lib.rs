@@ -26,10 +26,12 @@ mod disk_file;
 mod disk_source;
 mod disk_transfer;
 mod disk_writer;
+mod durable_requests;
 mod fetching;
 mod formatted_image;
 mod formatted_reads;
 mod io_method;
+mod joint_flushes;
 mod layer_files;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -72,7 +74,9 @@ use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
-use kiln_virtio::{Device, DeviceKind, DriverSignal, Session, SessionRunner, read_registers};
+use kiln_virtio::{
+    Device, DeviceKind, DriverSignal, Session, SessionOrigin, SessionRunner, read_registers,
+};
 use zerocopy::IntoBytes;
 
 pub use activity::DiskActivity;
@@ -88,6 +92,7 @@ pub use disk_writer::DiskWriter;
 use fetching::Fetching;
 use formatted_reads::FormattedReads;
 pub use io_method::IoMethod;
+use joint_flushes::JointFlushes;
 pub use kiln_image::PageCache;
 pub use kiln_image_formats::{
     ConversionError, FormatError, ImageFormat, ImageOutline, Unsupported,
@@ -319,6 +324,9 @@ impl Device for Block {
         self.announce_size();
         self.is_abandoned.store(false, Ordering::Release);
         let storage = self.storage();
+        if session.origin == SessionOrigin::NewDriver {
+            storage.flushes.begin_driver();
+        }
         let count = session.queues.len();
         let overlaid = storage.disk.overlay().filter(|_| count > 0);
         let overlaid = overlaid.map(|file| Overlaid::for_queues(file, count, &self.commit_wakeups));
@@ -329,9 +337,13 @@ impl Device for Block {
             QueueClaims::for_queues(&storage.disk, count, &self.commit_wakeups).into_iter();
         let mut fetching = self.fetch_events.iter();
         let mut counters = self.counters.iter();
+        let mut flushes = (0..).map(|index| {
+            JointFlushes::new(Arc::clone(&storage.flushes), index, &self.commit_wakeups)
+        });
         let started = self.runner.start_each(session, |session, sources| {
             let resources = QueueResources {
                 overlaid: overlaid.next(),
+                flushes: flushes.next().ok_or(io::ErrorKind::Other)?,
                 claims: claims.next(),
                 formatted: FormattedReads::new(&storage),
                 fetching: fetching.next().map(|event| {

@@ -87,7 +87,7 @@ impl DirectRequests {
 
     /// Prepares an operation. `guest` contains its buffers.
     fn prepare(&mut self, operation: &Operation<'_>, guest: &IoBuffers) -> Start {
-        let (file, position, size, is_durable) = match *operation {
+        let (file, position, size, is_write) = match *operation {
             Operation::Flush { .. } => return Start::Unchanged(None),
             Operation::Clear { position, size, .. } => {
                 let claim = self.claim(position, size);
@@ -102,7 +102,7 @@ impl DirectRequests {
                 let bytes = page.as_bytes();
                 let transfer =
                     BlockTransfer::of_write(position, bytes.len(), self.alignment, CAPACITY);
-                return self.write_through_buffer(transfer, file, false, None, |place| {
+                return self.write_through_buffer(transfer, file, None, |place| {
                     place.copy_from_slice(bytes);
                     Ok(())
                 });
@@ -111,20 +111,19 @@ impl DirectRequests {
                 file,
                 position,
                 buffers,
-            } => (file, position, buffers.size(), None),
+            } => (file, position, buffers.size(), false),
             Operation::Write {
                 file,
                 position,
                 buffers,
-                is_durable,
-            } => (file, position, buffers.size(), Some(is_durable)),
+            } => (file, position, buffers.size(), true),
         };
         let segments = guest.vectors().iter().map(|vector| Segment {
             address: vector.iov_base.addr(),
             size: vector.iov_len,
         });
         let is_aligned = self.alignment.accepts(position, segments);
-        let Some(is_durable) = is_durable else {
+        if !is_write {
             if is_aligned {
                 return Start::Unchanged(None);
             }
@@ -134,7 +133,7 @@ impl DirectRequests {
             return buffer.map_or(Start::Later, |buffer| {
                 Start::Bounced(Bounce::of_read(buffer, transfer, file), None)
             });
-        };
+        }
         if is_aligned {
             let claim = self.claim(position, size);
             return claim.map_or(Start::Later, Start::Unchanged);
@@ -147,7 +146,7 @@ impl DirectRequests {
         let Some(claim) = self.claim(transfer.position(), blocks) else {
             return Start::Later;
         };
-        self.write_through_buffer(transfer, file, is_durable, claim, |place| {
+        self.write_through_buffer(transfer, file, claim, |place| {
             guest.read_front(place).map_err(io::Error::other)
         })
     }
@@ -157,7 +156,6 @@ impl DirectRequests {
         &mut self,
         transfer: BlockTransfer,
         file: DiskFile,
-        is_durable: bool,
         claim: Option<BlockClaim>,
         copy: impl FnOnce(&mut [u8]) -> io::Result<()>,
     ) -> Start {
@@ -165,7 +163,7 @@ impl DirectRequests {
             self.recycle(None, claim);
             return Start::Later;
         };
-        match Bounce::of_write(buffer, transfer, file, is_durable, copy) {
+        match Bounce::of_write(buffer, transfer, file, copy) {
             Ok(bounce) => Start::Bounced(bounce, claim),
             Err((buffer, error)) => {
                 self.buffers.push(buffer);
