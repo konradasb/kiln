@@ -33,6 +33,42 @@ programs.
 
 Kiln is one static program without a configuration file, a database or a daemon.
 
+### Preparation
+
+1. [Verify](verifying-releases.md) and install the package. It contains the program, the kernel and
+   the agent for container images, and the udev rule for [networks](#capacity).
+2. **Make the settings of the kernel permanent.** The first one is for networks that Kiln creates,
+   and the second one for hosts that forbid [`io_uring`](#hosts-without-io_uring):
+
+   ```sh
+   cat >/etc/sysctl.d/90-kiln.conf <<'EOT'
+   net.ipv4.ip_forward = 1
+   kernel.io_uring_disabled = 0
+   EOT
+   sysctl --system
+   ```
+
+3. **For guests of different tenants,** add `nosmt` to the command line of the host kernel, and keep
+   `/sys/kernel/mm/ksm/run` at 0. [Side channels](threat-model.md#side-channels) explains both.
+   Settings in `/sys` are lost at a restart.
+4. **Decide about swap.** The host can write guest memory, with the secrets in it, to its swap
+   space, and a swapped guest is slow. Use a host without swap, or set `MemorySwapMax=0` in the unit
+   or `--cgroup-limit memory.swap.max=0` in the jail.
+5. **Reserve [huge pages](memory.md)** if the spec of a VM requires them.
+6. **Run `kiln doctor`** as the user that will start the VMs: `sudo kiln doctor` for jailed VMs.
+
+**Storage.** Each directory can be a file system of its own. Separate the data of the VMs from the
+root file system, so that a full disk does not stop the services of the host:
+
+| Directory | Content | Lost if it is deleted |
+|---|---|---|
+| `/var/lib/kiln/images`, or `KILN_IMAGES` | Container images, and the records and root disks of the background VMs of root. Other users have `~/.local/share/kiln/images` | Background VMs with their data |
+| `/run/kiln` | State, sockets and logs of the background VMs of root. It is in memory, with at most 4 MiB for each [console log](console.md) by default | Nothing that a restart of the host preserves |
+| `/srv/kiln/NAME` in the [template](#systemd) | The root directory of a jail, with the disks of the VM | That VM |
+| A directory for snapshots | Full snapshots have up to the memory size of the guest, plus its writes to the disks | VMs that were restored from them |
+
+The file systems of overlays and disks must support sparse files.
+
 ### Hosts without io_uring
 
 Some hosts forbid `io_uring`, by the setting `kernel.io_uring_disabled` or by the seccomp profile of
@@ -42,11 +78,8 @@ a container. Disks then use synchronous I/O, with one thread for each queue:
 - Access to other data is much slower if the guest sends many requests at once, because each queue
   waits for one request at a time. More [queues](disks.md#queues) help.
 
-`kiln doctor` shows whether the host permits `io_uring`. To permit it until the next boot:
-
-```bash
-sudo sysctl kernel.io_uring_disabled=0
-```
+`kiln doctor` shows whether the host permits `io_uring`, and [the preparation](#preparation) how to
+permit it.
 
 In a container, use a seccomp profile that allows `io_uring_setup`, `io_uring_enter` and
 `io_uring_register`.
@@ -61,6 +94,8 @@ the body of the request that creates the VM:
 # /etc/systemd/system/kiln@.service
 [Unit]
 Description=Kiln VM %i
+StartLimitIntervalSec=10min
+StartLimitBurst=5
 
 [Service]
 EnvironmentFile=/srv/kiln/%i.env
@@ -69,7 +104,9 @@ ExecStartPost=/usr/bin/curl --silent --show-error --fail-with-body --retry 5 --r
   --retry-delay 1 --retry-all-errors --output /dev/null \
   --unix-socket /srv/kiln/%i/run/api.sock --json @/srv/kiln/%i/vm.json http://kiln/v1/vms
 Restart=on-failure
+RestartSec=1
 MemoryMax=1088M
+MemorySwapMax=0
 TasksMax=64
 CPUQuota=200%
 
@@ -84,15 +121,28 @@ WantedBy=multi-user.target
     "boot": { "kernel": "/vmlinux" },
     "memory": { "size": "1GiB" },
     "disks": [{ "path": "/rootfs.ext4" }],
-    "lifecycle": { "on_stop": "exit" }
+    "lifecycle": { "on_stop": "exit", "on_reboot": "restart" }
   },
   "start": true
 }
 ```
 
 - **`/srv/kiln/web.env`** contains `JAIL_USER=61001`, a different number for each VM.
+- **The files of the VM** must be in the jail before the start:
+
+  ```sh
+  install -d /srv/kiln/web
+  install --mode 644 /usr/lib/kiln/vmlinux /srv/kiln/web/vmlinux
+  install --owner 61001 --group 61001 --mode 600 rootfs.ext4 /srv/kiln/web/rootfs.ext4
+  systemctl enable --now kiln@web
+  ```
+
 - **`on_stop = "exit"`** ends the service with the VM. The exit code is 0 if the guest powered off,
   and not 0 if it crashed, so `Restart=on-failure` restarts only a VM that failed.
+- **`on_reboot = "restart"`** lets the guest reboot within the service. With the default, `"stop"`,
+  a reboot ends the service with the exit code 0, and systemd does not start it again.
+- **After 5 failures in 10 minutes** the service stays in the state `failed`, and [an
+  alert](monitoring.md#kilnservicefailed) reports it.
 - **`systemctl stop`** shuts the guest down: on `SIGTERM`, Kiln presses the power button. It kills
   the VM after `lifecycle.shutdown_timeout_ms`, 10 s by default. If you raise this limit, keep
   `TimeoutStopSec=` of the unit above it, which is 90 s by default.
@@ -100,6 +150,38 @@ WantedBy=multi-user.target
 
 VMs created by `kiln run --detach` do not start with the host. They are stopped after its restart,
 and [`kiln start`](#restart-of-the-host) starts them again.
+
+### Services without root
+
+Your own guests do not need a jail. A service can run their VMs as an ordinary user. Replace
+`ExecStart=` and the path of the socket in `ExecStartPost=`:
+
+```ini
+User=vms
+SupplementaryGroups=kvm
+RuntimeDirectory=kiln-%i
+ExecStart=/usr/bin/kiln serve --socket /run/kiln-%i/api.sock
+```
+
+Paths in the spec are then those of the host, and the user must be able to access the files.
+[Userspace networks](networks.md#userspace-networking) work without privileges. All VMs of one user
+can reach each other's processes, so this is not enough for untrusted guests.
+
+### Commands for jailed VMs
+
+`kiln ps` and the commands that take a name do not find a VM of `kiln jail` or `kiln serve
+--socket`. Use its API socket:
+
+| Task | Command |
+|---|---|
+| State, and the reason for a stop | `curl --unix-socket /srv/kiln/web/run/api.sock http://kiln/v1/vms/web` |
+| Pause, resume, shutdown, kill | the same with `--request POST` and `…/web/pause`, `/resume`, `/shutdown` or `/stop` |
+| Snapshot | [the SDKs](sdk/README.md), such as `client.snapshot("web", "/snapshots/web", with_disks=True)` in Python |
+| Metrics | [`kiln metrics --socket`](metrics.md#a-timer-for-the-node-exporter) |
+| Console and Kiln's log | `journalctl --unit kiln@web` |
+| `kiln exec`, `kiln console`, `kiln dump` and others | `kiln expose --socket /srv/kiln/web/run/api.sock --listen 127.0.0.1:7443 …`, then the commands with the URL `https://127.0.0.1:7443` ([remote access](remote-access.md)) |
+
+With the exception of the last one, all need root or the user of the jail.
 
 ## Capacity
 
@@ -112,6 +194,12 @@ page cache of its disks. Set `memory.max` to the size of the guest plus 64 MiB. 
 512 MiB and 2 GiB that used all of their memory needed 11 MiB and 13 MiB of kernel memory. The page
 cache came on top, and the kernel reclaims it when the group reaches its limit. A disk with
 [`direct_io`](disks.md#direct-io) needs no page cache.
+
+**Memory overcommit.** The host allocates the memory of a guest when the guest first writes to
+it, so the sum of all guests can exceed the memory of the host. If they use it, the OOM killer ends
+VMs. With `vm.overcommit_memory=2`, the kernel counts the full size of each guest in advance, and a
+VM or a fork can fail to start although memory is free. A [balloon](memory.md) returns unused memory
+of guests that cooperate.
 
 **Kernel image.** Store the `vmlinux` as a sparse file. Kiln does not read its holes, so VMs start
 faster and use less CPU time. The kernel in the archive with the example guest is
@@ -173,7 +261,8 @@ is enough for a VM with 32 vCPUs. Each shared directory has a process of its own
 
 **Disk space.** Overlays, snapshots and the files of a console without `keep` grow. An overlay
 reaches at most a little more than the size of its disk, and a full snapshot the memory size of the
-guest. When the file system is full, the guest gets I/O errors, and the VM continues.
+guest. When the file system is full, the guest gets I/O errors, and the VM continues. [Alert on free
+space](monitoring.md#conditions-of-the-host) before that.
 
 ## Monitoring
 
@@ -182,7 +271,8 @@ guest. When the file system is full, the guest gets I/O errors, and the VM conti
 - **Events.** [`kiln events`](api.md#events) and the API stream each change of a VM's state.
 - **Traces.** Kiln exports [OpenTelemetry traces](tracing.md) of its operations, as part of the
   traces of your programs.
-- **Host memory of a VM.** Read `memory.current` of its control group.
+- **Host memory of a VM.** Read `memory.current` of its control group. `memory.events` counts how
+  often the group reached its limit (`max`), and the kills (`oom_kill`).
 - **Dashboard and alerts.** [Monitoring](monitoring.md) describes the Grafana dashboard and the
   Prometheus alert rules of Kiln. They report VMs that have [crashed or
   failed](monitoring.md#kilnvmfailed), including those whose process the host has killed.
@@ -194,13 +284,17 @@ guest. When the file system is full, the guest gets I/O errors, and the VM conti
 | A command failed | `kiln explain CODE` with the code of the error |
 | A VM does not start | `kiln doctor`, then `kiln logs --kiln web` |
 | A VM has stopped | `kiln ps` and `kiln inspect web` show the reason, `kiln logs web` the last console output |
-| The guest hangs | `kiln console web`, and `kiln metrics web` for the CPU time of its vCPUs |
+| The guest hangs | `kiln console web`, and `kiln metrics web` for the CPU time of its vCPUs. [Faults of the guest and of the host](monitoring.md#faults-of-the-guest-and-of-the-host) has the steps |
+| Commands report `KILN-E0307` | The process of the VM [does not respond](monitoring.md#kilnvmunresponsive) |
 | The guest kernel hangs or panics | `kiln dump web web.core`, or `lifecycle.panic_dump` in the spec, then a [debugger](crash-dumps.md). A [snapshot at the panic](snapshots.md#snapshots-at-a-panic) also contains the disks. [GDB](debugging.md) can also attach to the running VM |
 | A disk is slow | `kiln_disk_throttled_seconds_total`: a [rate limit](disks.md#rate-limits) may hold it back |
 | `Kiln crashed` in the log | A bug in Kiln. [Report it](https://github.com/konradasb/kiln/issues) with the complete message |
 
-- **Kiln's own log** goes to standard error, and to `kiln.log` for a background VM. `--log debug` or
-  `KILN_LOG=debug` adds detail, and `--log-format json` writes [JSON](tracing.md#logs).
+- **Kiln's own log** goes to standard error, and to `kiln.log` for a background VM, which `kiln logs
+  --kiln web` prints. It contains the error of each crash or failure of the VM. `--log debug` or
+  `KILN_LOG=debug` adds detail. `--log-format json` writes [JSON](tracing.md#logs), which also
+  contains the name of the VM. In the text format, only the unit of the journal or the directory of
+  `kiln.log` identifies the VM.
 - **A process killed for a forbidden system call** leaves a record with `type=1326` in the kernel
   log (`journalctl --dmesg`). It means either a bug in Kiln or a guest that has taken over a thread.
   Treat the guest as compromised, and report the record.
@@ -212,6 +306,16 @@ VMs continue to run if the program that controls them crashes, or if the host lo
 the lifetime of a VM.
 
 ## Failures of the host
+
+| Incident | What you see | Next step |
+|---|---|---|
+| The VM process is killed | Reason `failed`, `KILN-E0306`. A service restarts | `journalctl --dmesg` for the cause, then `kiln start` |
+| The guest panics | Reason `crashed`, or `running (panicked)` | `kiln logs web`, and a [crash dump](crash-dumps.md#on-a-panic-of-the-guest) at the next panic |
+| The host restarts | Background VMs are stopped. Enabled services start | [`kiln start`](#restart-of-the-host) |
+| The storage is full | I/O errors in the guest, `KilnDiskFailures` | Free space, then [repair the guest](#full-or-failed-storage) |
+| The storage hangs | Requests of the guest wait. Snapshots and `kiln rm` can wait too | Repair the storage. The requests then continue |
+| A migration fails | [`KILN-E0520`](errors.md#kiln-e0520), `KILN-E0521`: the guest continues on the source | Correct the cause, and try again |
+| A migration breaks during the handover | [`KILN-E0522`](errors.md#kiln-e0522): the VM on the source is paused | Check the destination first. Then `kiln rm` or `kiln resume` on the source |
 
 - **The VM process is killed**, for example by the out-of-memory killer. `kiln ps` shows the VM as
   stopped with the reason `failed`, and so does [`kiln metrics`](metrics.md#state-and-stop-reason).
@@ -227,6 +331,14 @@ the lifetime of a VM.
   stopped VMs. It also removes the directories of processes that were killed while they created a
   VM, which `kiln ps` does not list. You must remove jail directories, control groups and overlays
   yourself.
+
+### Full or failed storage
+
+A failed write is an I/O error for the guest, and Kiln does not repeat it. Linux usually mounts its
+file system read-only after such an error, and does not recover by itself when the storage works
+again. Free space or repair the storage first, and then restart the guest: `kiln stop web` and
+`kiln start web`. The guest repairs its file system from the journal. If the error was in a
+`temporary_overlay`, its data is lost with the restart.
 
 ### Restart of the host
 
@@ -250,18 +362,83 @@ logs are lost, and so are the changes in temporary overlays.
 
 ## Upgrades
 
-- **Running VMs keep their version.** Replace the program at any time. A VM uses the new version
-  after its process has been restarted.
-- **To keep the state of a guest**, snapshot it with the old version, and restore it with the new
-  one. Every release reads all snapshots of its major version and of the previous one
-  ([compatibility](snapshot-format.md#version-compatibility)).
-- **A downgrade** cannot read snapshots of a newer format.
-- **Read the [release notes](releases)** before an upgrade. Before 1.0, minor releases can contain
-  [incompatible changes](versions-and-support.md).
-- **[Verify the release](verifying-releases.md)** that you install.
+- **Read the [release notes](releases)**, and [verify the release](verifying-releases.md).
+- **Running VMs keep their version.** Replace the program at any time, for example with the package
+  manager. The new commands also work with the processes of earlier releases of the same major
+  version. `count by(version) (kiln_vm_info)` shows the versions that still run.
+- **A VM uses the new version after its process has been replaced.** There are three ways:
+
+  | Way | Guest |
+  |---|---|
+  | `kiln stop web && kiln start web`, or `systemctl restart kiln@web` | boots again |
+  | A snapshot with the old process, and a restore with the new version | keeps its state, and stands still between the two |
+  | [Live migration](migration.md) to a process of the new version, usually on another host | continues |
+
+- **For a fleet,** upgrade one host first, and watch its VMs. Then move the VMs of each further host
+  to upgraded hosts, upgrade the empty host, and continue with the next one. A migration requires
+  the same or a later version on the destination, so VMs cannot return to a host with the old one.
+- **Update the program before the SDKs.** An SDK works with every `kiln` of the same or a later
+  version. Agents in the guests can stay ([mixed
+  versions](versions-and-support.md#stored-data-and-mixed-versions)).
+
+### Downgrades
+
+Install the earlier package. Running VMs keep the later version until they stop.
+
+- **Snapshots:** the earlier release cannot read a newer format. `snapshot_format` in the output of
+  `kiln version --output json` is the format that a release writes. Keep the snapshots from before
+  the upgrade until you no longer need to return.
+- **Disks and overlays** can be used if the earlier release knows their format. Otherwise it reports
+  an error and does not change them.
+- **Specs** with fields of the later release are refused.
 
 ## Backups
 
-Back up disks and overlays from a [snapshot](snapshots.md), or while the VM is stopped or paused. A
-copy of a disk in use may be inconsistent. A snapshot contains guest memory with its secrets, so
-protect it like those secrets.
+A copy of a disk in use may be inconsistent. There are three ways to a consistent one:
+
+| Way | The guest | Contents |
+|---|---|---|
+| `kiln snapshot create --with-disks web /backup/web-1` | runs, except for a short pause | memory, and the writes to all overlays |
+| `kiln pause web`, a copy of the disks, `kiln resume web` | is paused during the copy | the disks, as after a power failure |
+| `kiln stop web`, a copy of the disks, `kiln start web` | is shut down | the disks, with clean file systems |
+
+- **A snapshot does not contain the images below the overlays,** nor disks without an overlay. Back
+  up each image once, and disks without an overlay [during a pause](snapshots.md#creation).
+- **A snapshot is not a long-term archive.** It needs a host with the [CPU
+  features](cpu-profiles.md#requirements-of-a-snapshot) of the guest, and a release that reads its
+  format. Copies of the disks have neither limit.
+- **It contains the memory of the guest, with its secrets.** Protect it like those secrets.
+- **Use the result of the command.** A failed snapshot leaves no directory, and the exit code is not
+  0. No metric reports the failure.
+- **Also back up** the specs, and the files `/srv/kiln/*.env` or your own assignment of users to
+  VMs. The record of a background VM, `vms/NAME/vm.json` in the [image
+  directory](INTERFACE.md#files), contains its spec.
+
+**To restore a snapshot,** put the images at their original paths, and choose new files for the
+overlays:
+
+```sh
+kiln snapshot restore --name web2 --disk disk0=overlay=/srv/overlays/web2.overlay /backup/web-1
+```
+
+The VM reads the snapshot for as long as it exists, so do not change or delete the directory. Test
+this regularly, on another host.
+
+**To restore copies of disks,** put them at their original paths, and start the VM.
+
+### Removal of a VM
+
+`kiln rm web` removes a background VM, its record, and its data from a container image. These parts
+remain:
+
+| Part | Removal |
+|---|---|
+| Overlays and disks that the spec names | `rm`, if no other VM, fork or snapshot needs them |
+| Snapshots | `rm --recursive`, after the removal of all VMs that were restored from them, and of their later incremental snapshots |
+| A jail | `systemctl disable --now kiln@web`, then `rm --recursive /srv/kiln/web /srv/kiln/web.env` |
+| A control group of `kiln jail --cgroup kiln/web` | `rmdir /sys/fs/cgroup/kiln/web` |
+| Network namespaces and tap devices of your own | `ip netns delete web` |
+| Container images | `kiln image remove NAME` |
+
+Before you remove the directory of a jail, unmount everything that you have mounted in it.
+Otherwise, `rm` deletes the files of the mounted directories.

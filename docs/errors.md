@@ -272,7 +272,8 @@ lost.
 
 `kiln logs --kiln` shows the last output of the process, and the host journal shows whether the
 kernel killed it: `journalctl -k | grep -i kill`. Start the VM again with `kiln start`, or remove it
-with `kiln rm`.
+with `kiln rm`. For a VM of `kiln jail` or `kiln serve`, the output is where its standard error goes,
+such as `journalctl --unit kiln@web` for a [systemd service](operations.md#systemd).
 
 If the output says that an allocation failed, the host refused memory to the process. Free memory on
 the host, or raise the limit that applies to the process, such as `LimitDATA=` in a systemd unit.
@@ -297,9 +298,10 @@ The process serves at most 64 connections at once. Each command that follows eve
 logs --follow` uses one of them, and further commands wait. If there are that many, end some of
 them.
 
-Try again. If the problem persists, find the PID, recorded as `process.id` in the file `vm.json` in
-the VM's directory under the [runtime directory](INTERFACE.md#files). Kill the process with
-`kill -9`, then remove the VM with `kiln rm`.
+Try again. If the problem persists, look at [the state of the
+process](monitoring.md#kilnvmunresponsive): it may wait for storage that hangs. To end it, find the
+PID, recorded as `process.id` in the file `vm.json` in the VM's directory under the [runtime
+directory](INTERFACE.md#files). Kill the process with `kill -9`, then remove the VM with `kiln rm`.
 
 ## KILN-E0308
 

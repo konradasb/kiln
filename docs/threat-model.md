@@ -432,8 +432,9 @@ VMs share processors, and Kiln cannot undo what the hardware does. The host kern
 available defences, and Kiln disables none of them. The following are your responsibility:
 
 - **Threads of one core** can learn a lot about each other. For VMs of different tenants, disable
-  simultaneous multithreading (`echo off > /sys/devices/system/cpu/smt/control`), or ensure that no
-  two of them share a core.
+  simultaneous multithreading, or ensure that no two of them share a core. The argument `nosmt` of
+  the host kernel disables it permanently, and `echo off > /sys/devices/system/cpu/smt/control`
+  until the next restart.
 - **Memory merging** reveals to a guest what other guests have in memory. Kiln never requests it.
   Nevertheless, leave `/sys/kernel/mm/ksm/run` at 0.
 - **The page cache.** VMs restored from the same files with `--load lazy` map the same host pages,

@@ -194,7 +194,7 @@ status of each category.
 - **Check for features, not versions.** `GET /v1/version` lists what this process can do on this
   host in `features` ([list](INTERFACE.md#features)).
 - **Within `/v1`**, fields, events and error codes are added but not removed or redefined. Ignore
-  unknown fields in responses. Until 1.0, exceptions are listed in the release notes.
+  unknown fields in responses.
 - [Versions and support](versions-and-support.md) defines the rules for all interfaces.
 
 ## Client libraries
