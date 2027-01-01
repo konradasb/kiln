@@ -1,5 +1,6 @@
 //! A board with devices, as a guest accesses it.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -114,6 +115,10 @@ pub(super) struct Board {
     pub(super) processor_controller: Arc<ProcessorController>,
     /// The interrupt controller.
     interrupt_controller: InterruptController,
+    /// The hypervisor, which records the interrupts of the devices.
+    hypervisor: Arc<RecordingController>,
+    /// The number of interrupts that the guest has received.
+    interrupt_count: Cell<usize>,
     /// The worker of the devices.
     worker: Arc<Worker>,
     /// The PCI devices.
@@ -126,10 +131,11 @@ impl Board {
     /// Returns a board with this RAM and two PCI devices.
     pub(super) fn new(memory: GuestMemory) -> Self {
         let doorbells = Arc::new(Doorbells::default());
+        let hypervisor = Arc::new(RecordingController::default());
         let host = TransportHost {
             memory,
             doorbells: Some(doorbells.clone()),
-            interrupts: InterruptRouter::new(Arc::new(RecordingController::default())),
+            interrupts: InterruptRouter::new(hypervisor.clone()),
             bar_width: BarWidth::Bits64,
             waiting: Arc::new(WaitingDevices::new(Arc::new(Event::new().unwrap()))),
         };
@@ -162,6 +168,8 @@ impl Board {
                 Box::new(Nothing),
             )),
             interrupt_controller,
+            hypervisor,
+            interrupt_count: Cell::new(0),
             worker: Arc::new(Worker::stepped().unwrap()),
             devices: Vec::new(),
             drivers: BTreeMap::new(),
@@ -270,6 +278,31 @@ impl Board {
         self.drivers.insert(device, driver);
     }
 
+    /// Enables the interrupts of a device, and sets the message of the first one.
+    pub(super) fn enable_interrupts(&self, device: u8) {
+        /// The identifier of the MSI-X capability.
+        const MSIX: u8 = 0x11;
+        let configuration =
+            ConfigurationMemory::ADDRESSES.start + (u64::from(slot(device).number()) << 15);
+        let read = |offset: u8| {
+            let mut byte = [0];
+            self.addresses
+                .read(configuration + u64::from(offset), &mut byte);
+            byte[0]
+        };
+        // The address, the data, and the mask of the vector, at the start of the table.
+        let message = [0xfee0_0000_u32, 0, 0x41, 0].map(u32::to_le_bytes);
+        for (offset, bytes) in (0x8000..).step_by(4).zip(message) {
+            self.write_register(device, offset, &bytes);
+        }
+        let mut capability = read(0x34);
+        while capability != 0 && read(capability) != MSIX {
+            capability = read(capability + 1);
+        }
+        let control = configuration + u64::from(capability) + 2;
+        self.addresses.write(control, &0x8000_u16.to_le_bytes());
+    }
+
     /// Makes a chain with one buffer available to an initialised device.
     pub(super) fn add_chain(&mut self, device: u8, room: u16) {
         let Some(driver) = self.drivers.get_mut(&device) else {
@@ -328,6 +361,9 @@ impl Board {
     pub(super) fn settle(&self) {
         let is_settled = (0..MAX_TURNS).any(|_| self.worker.step(Duration::ZERO) == Step::Idle);
         assert!(is_settled, "a device does not become idle");
+        // The records would otherwise grow without a limit.
+        let new = self.hypervisor.take_interrupts().len() + self.hypervisor.take_pins().len();
+        self.interrupt_count.set(self.interrupt_count.get() + new);
     }
 
     /// Saves the PCI devices and the interrupt controller, and replaces them by restored ones. The
@@ -351,5 +387,26 @@ impl Board {
             .restore(&self.host.interrupts, &self.addresses);
         self.settle();
         assert_eq!(self.view(), before);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kept_memory::KeptMemory;
+
+    /// Detects a target whose devices never send an interrupt.
+    #[test]
+    fn a_device_interrupts_the_guest_once_interrupts_are_enabled() {
+        let board = &mut Board::new(KeptMemory::new(RAM).clone());
+        board.set_up(1, 4, 0);
+        for (is_enabled, count) in [(false, 0), (true, 1)] {
+            if is_enabled {
+                board.enable_interrupts(1);
+            }
+            board.add_chain(1, 8);
+            board.settle();
+            assert_eq!(board.interrupt_count.get(), count);
+        }
     }
 }

@@ -46,7 +46,7 @@ enum Action {
     },
     /// Initialises a PCI device as a driver does, if its BAR is at the initial address.
     SetUp {
-        /// The device.
+        /// The device. The highest bit enables its interrupts.
         device: u8,
         /// The queue size, as a power of two.
         queue_size: u8,
@@ -161,7 +161,13 @@ pub fn registers(data: &[u8]) {
                 device,
                 queue_size,
                 features,
-            } => board.set_up(device % DEVICE_COUNT, 1 << (queue_size % 9), features),
+            } => {
+                let number = device % DEVICE_COUNT;
+                board.set_up(number, 1 << (queue_size % 9), features);
+                if device >= 0x80 {
+                    board.enable_interrupts(number);
+                }
+            }
             Action::AddChain { device, room } => board.add_chain(device % DEVICE_COUNT, room),
             Action::PressPowerButton => board.power_button.press(),
             Action::Receive(bytes) => {

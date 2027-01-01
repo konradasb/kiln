@@ -7,7 +7,7 @@ use arbitrary::{Arbitrary, Unstructured};
 use kiln_event_loop::Worker;
 use kiln_hypervisor::{HypervisorError, PluggableMemoryController};
 use kiln_memory::{Backing, GuestMemory, RamRange, pluggable_range, x86_64_layout};
-use kiln_memory_hotplug::{MemoryHotplug, RequestObserver};
+use kiln_memory_hotplug::{HeldBlocks, MemoryHotplug, RequestObserver};
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::device_session::{self, HostSide, Request};
@@ -23,6 +23,9 @@ const ROOM: usize = 24;
 
 /// The maximum number of requested blocks, which exceeds the limit of the hypervisor.
 const MOST_BLOCKS: u64 = 32;
+
+/// The first action that holds or releases the blocks. The lower ones request a size.
+const HOLD: u8 = 224;
 
 /// The simulated hypervisor, with the blocks that the guest can use.
 #[derive(Debug, Default)]
@@ -64,7 +67,7 @@ impl RequestObserver for Requests {
     }
 }
 
-/// The host side, which requests memory sizes.
+/// The host side, which requests memory sizes, and migrates the VM.
 struct Host {
     /// The guest memory.
     memory: GuestMemory,
@@ -72,33 +75,54 @@ struct Host {
     slots: Arc<Slots>,
     /// The requested size.
     requests: Requests,
+    /// The migrations, during which no block may change.
+    migrations: Vec<HeldBlocks>,
+    /// The blocks that were plugged at the start of the first migration.
+    held: Vec<GuestAddress>,
 }
 
 impl Host {
+    /// Returns the plugged blocks.
+    fn plugged(&self) -> Vec<GuestAddress> {
+        let blocks = self.memory.plugged_blocks();
+        blocks.map(|block| block.start).collect()
+    }
+
     /// Checks that the device, the hypervisor and the guest memory agree on the plugged blocks.
     fn check(&self, plugged: ByteSize) {
         let mut used = self.slots.0.lock().unwrap().clone();
         used.sort_unstable();
-        assert!(
-            self.memory
-                .plugged_blocks()
-                .map(|block| block.start)
-                .eq(used)
-        );
-        let count = self.memory.plugged_blocks().count();
-        assert_eq!(plugged.as_u64(), u64::try_from(count).unwrap() * BLOCK);
+        assert_eq!(self.plugged(), used);
+        let count = u64::try_from(used.len()).unwrap();
+        assert_eq!(plugged.as_u64(), count * BLOCK);
     }
 }
 
 impl HostSide<MemoryHotplug> for Host {
     fn act(&mut self, device: &MemoryHotplug, action: u8, _content: &[u8]) {
+        if action >= HOLD {
+            if action.is_multiple_of(2) {
+                let migration = device.hold_blocks();
+                if self.migrations.is_empty() {
+                    self.held = self.plugged();
+                }
+                self.migrations.push(migration);
+            } else if let Some(migration) = self.migrations.pop() {
+                migration.announce_end();
+            }
+            return;
+        }
         let blocks = u64::from(action) % (MOST_BLOCKS + 1);
         self.requests.0.fetch_add(1, Ordering::Relaxed);
         device.request(ByteSize::from_bytes(blocks * BLOCK));
         self.check(device.plugged());
     }
 
-    fn take(&mut self) {}
+    fn take(&mut self) {
+        if !self.migrations.is_empty() {
+            assert_eq!(self.plugged(), self.held, "a held block has changed");
+        }
+    }
 }
 
 /// Creates a request, mostly for valid blocks.
@@ -139,6 +163,8 @@ pub fn memory_hotplug(data: &[u8]) {
         memory,
         slots,
         requests,
+        migrations: Vec::new(),
+        held: Vec::new(),
     };
     let device = device.unwrap();
     device_session::run(device, &worker, &mut host, block_request, &mut input);

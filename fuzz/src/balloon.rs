@@ -7,20 +7,34 @@ use arbitrary::{Arbitrary, Unstructured};
 use kiln_balloon::{Balloon, BalloonSettings};
 use kiln_event_loop::Worker;
 use kiln_units::ByteSize;
+use kiln_virtio::Device;
 
 use crate::device_session::{self, HostSide, Request};
 
-/// A client that requests statistics. The driver never responds in time, so none are delivered.
+/// The configuration space of the device, and the reports of the driver in it. The client requests
+/// statistics and hints, but the driver never responds in time, so none are delivered.
 struct Host;
 
 impl HostSide<Balloon> for Host {
     fn act(&mut self, balloon: &Balloon, action: u8, content: &[u8]) {
         let first = content.first_chunk().copied().unwrap_or_default();
-        match action % 5 {
+        match action % 8 {
             0 => drop(balloon.statistics(Duration::ZERO)),
             1 => balloon.set_target(ByteSize::from_kib(u32::from_le_bytes(first))),
             2 => drop(balloon.hint_free_memory(Duration::ZERO).unwrap()),
             3 => balloon.end_hinting(),
+            4 => {
+                // Accesses of the driver have at most 8 bytes, which can begin at any offset.
+                if let Some((offset, data)) = content.split_first() {
+                    let data = data.get(..8).unwrap_or(data);
+                    balloon.write_configuration(u64::from(*offset % 16), data);
+                }
+            }
+            5 => {
+                let mut data = [0; 8];
+                balloon.read_configuration(u64::from(first[0]), &mut data);
+            }
+            6 => balloon.restore_configuration(content),
             _ => assert!(balloon.size() < ByteSize::from_bytes(1 << 44)),
         }
     }
@@ -53,4 +67,23 @@ pub fn balloon(data: &[u8]) {
     };
     let device = Balloon::new(Arc::clone(&worker), settings).unwrap();
     device_session::run(device, &worker, &mut Host, page_numbers, &mut input);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Detects a target whose driver never reports a size.
+    #[test]
+    fn the_driver_reports_the_size_of_the_balloon() {
+        let worker = Arc::new(Worker::stepped().unwrap());
+        let settings = BalloonSettings {
+            target: ByteSize::from_mib(1),
+            deflates_on_low_memory: true,
+            is_reporting: false,
+        };
+        let balloon = Balloon::new(worker, settings).unwrap();
+        Host.act(&balloon, 4, &[4, 2, 0, 0, 0]);
+        assert_eq!(balloon.size(), ByteSize::from_kib(8));
+    }
 }
