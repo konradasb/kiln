@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use kiln_error_codes::ErrorCode;
 use kiln_oci_image::{Digest, ImageError};
 use kiln_registry::RegistryError;
+use rustix::io::Errno;
 use thiserror::Error;
 
 use crate::process::{CPU_TIME, MEMORY};
@@ -25,6 +26,14 @@ pub enum StoreError {
         path: PathBuf,
         /// The cause.
         source: io::Error,
+    },
+    /// The names of the images cannot be read.
+    #[error("the file with the names of the images, {}, is damaged: {source}", path.display())]
+    Names {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        source: serde_json::Error,
     },
     /// The file or directory with the image cannot be opened.
     #[error("cannot open the image {}: {source}", path.display())]
@@ -114,7 +123,12 @@ impl StoreError {
     #[must_use]
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::NoHome | Self::Files { .. } | Self::NotWritten(_) => {
+            Self::Files { source, .. } | Self::Image(ImageError::Read { source, .. })
+                if is_file_limit(source) =>
+            {
+                ErrorCode::HostExhausted
+            }
+            Self::NoHome | Self::Files { .. } | Self::Names { .. } | Self::NotWritten(_) => {
                 ErrorCode::ImageStoreNotUsable
             }
             Self::Image(error) if error.is_storage_failure() => ErrorCode::ImageStoreNotUsable,
@@ -142,7 +156,13 @@ impl StoreError {
             Self::Image(ImageError::SeveralImages(_) | ImageError::NoSuchImage { .. }) => {
                 Some("choose one of them with `--select`")
             }
-            Self::NotWritten(_) | Self::Registry(RegistryError::Storage(_)) => {
+            Self::Names { .. } => {
+                Some("remove this file, and pull or import the images again to restore their names")
+            }
+            Self::Files { source, .. } if !is_full(source) => None,
+            Self::Files { .. }
+            | Self::NotWritten(_)
+            | Self::Registry(RegistryError::Storage(_)) => {
                 Some("free some storage, or set `KILN_IMAGES` to a directory on another disk")
             }
             Self::OtherDigest { .. } => Some("use a name without a digest"),
@@ -151,5 +171,51 @@ impl StoreError {
             Self::InUse { .. } => Some("remove the VM first, for example with `kiln rm`"),
             _ => None,
         }
+    }
+}
+
+/// Returns whether the process or the host has too many open files.
+fn is_file_limit(error: &io::Error) -> bool {
+    let error = error.raw_os_error();
+    [Errno::MFILE, Errno::NFILE]
+        .map(|limit| Some(limit.raw_os_error()))
+        .contains(&error)
+}
+
+/// Returns whether the disk of the store is full, or the user has used their quota.
+fn is_full(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns the error for a file with this cause.
+    fn about(cause: Errno) -> StoreError {
+        StoreError::about(Path::new("/images/names.json"))(cause.into())
+    }
+
+    #[test]
+    fn a_full_disk_has_a_fix() {
+        for cause in [Errno::NOSPC, Errno::DQUOT] {
+            let fix = about(cause).fix().unwrap();
+            assert!(fix.starts_with("free some storage"), "{fix}");
+        }
+        assert_eq!(about(Errno::ACCESS).fix(), None);
+    }
+
+    #[test]
+    fn too_many_open_files_are_a_problem_of_the_host() {
+        assert_eq!(about(Errno::MFILE).code(), ErrorCode::HostExhausted);
+        let error = StoreError::Image(ImageError::Read {
+            part: "a layer".to_owned(),
+            source: Errno::NFILE.into(),
+        });
+        assert_eq!(error.code(), ErrorCode::HostExhausted);
+        assert_eq!(about(Errno::NOSPC).code(), ErrorCode::ImageStoreNotUsable);
     }
 }

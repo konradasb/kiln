@@ -1300,3 +1300,6 @@ the release page on GitHub shows this text.
   commands ignored these images, which still occupied their storage.
 - `kiln image remove` removes 100 of 5,000 images in 5.4 s instead of 41 s (one run each, Apple
   M4).
+- If the file with the names of the images is damaged, the error says how to restore the names, and
+  `kiln image pull` fails before the download. If the disk is full, all errors of the image store
+  say how to continue.

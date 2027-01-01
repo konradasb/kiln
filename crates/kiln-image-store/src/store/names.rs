@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::path::Path;
 
 use kiln_oci_image::{Digest, ImageReference};
@@ -25,14 +25,15 @@ impl Names {
     /// Reads the names. Without a file, there are none.
     pub(super) fn read(directory: &Path) -> Result<Self, StoreError> {
         let path = directory.join(FILE);
-        let failed = StoreError::about(&path);
         let content = match fs::read(&path) {
             Ok(content) => content,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self::default()),
-            Err(error) => return Err(failed(error)),
+            Err(error) => return Err(StoreError::about(&path)(error)),
         };
-        let names = serde_json::from_slice(&content).map_err(io::Error::from);
-        names.map(Self).map_err(failed)
+        let names = serde_json::from_slice(&content);
+        names
+            .map(Self)
+            .map_err(|source| StoreError::Names { path, source })
     }
 
     /// Replaces the file. The caller has locked the store.

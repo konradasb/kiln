@@ -178,6 +178,8 @@ impl ImageStore {
         let _conversion = Lock::of_image(&self.directory, &name.digest, is_wanted)?;
         // No other command can remove the image between this check and the change of the names.
         let lock = Lock::of_store(&self.directory)?;
+        // The user should learn of damaged names before a download of several minutes.
+        self.names()?;
         let _lock = if self.record(&name).is_some() {
             lock
         } else {

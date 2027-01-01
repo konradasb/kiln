@@ -1735,6 +1735,10 @@ Kiln cannot read or write the directory with the converted images. The usual cau
 an image needs about as much storage as its files without compression. A failed import leaves no
 files.
 
+If `names.json` in this directory is damaged, remove this file. The images remain, and `kiln image
+list` shows their digests. `kiln image pull` restores a name, and downloads no layers that the store
+already contains.
+
 Remove images that you no longer need with `kiln image remove`, or select a directory on another
 disk with the environment variable `KILN_IMAGES`. The filesystem of the directory must support file
 locks.

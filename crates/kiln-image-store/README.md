@@ -166,6 +166,7 @@ sequenceDiagram
 | The image needs too much time or memory | The import fails |
 | The user removes a disk | The image is no longer in the list. A new import creates the same disk |
 | The storage is full, and the user removes an image | The disk is removed before the new names are written, which need storage |
+| `names.json` is damaged | All commands fail before they start a download. The error says to remove the file |
 | The user removes `names.json` | The images have no names, but still their digests |
 | The user removes the whole directory during an import | The import fails |
 | A disk has the wrong size, or its record is damaged or missing | The commands warn of the image, and do not use it. A new import or pull replaces the disk, and `remove` removes it |

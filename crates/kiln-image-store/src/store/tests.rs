@@ -254,6 +254,33 @@ fn an_image_in_use_is_not_removed() {
 }
 
 #[test]
+fn damaged_names_are_reported_before_the_conversion() {
+    let store = TestStore::new();
+    store.add("one", &["one"]).unwrap();
+    let names = store.0.directory.join("names.json");
+    for content in ["", "{\"docker.io/library/one:latest\": \"sha"] {
+        fs::write(&names, content).unwrap();
+        let (_, image) = image("two");
+        let result = store
+            .0
+            .add(&image, &[], &|| true, |_| panic!("the names are damaged"));
+        let errors = [
+            result.unwrap_err(),
+            store.0.find("one").unwrap_err(),
+            store.0.remove("one", &unused).unwrap_err(),
+        ];
+        for error in errors {
+            assert!(matches!(error, StoreError::Names { .. }), "{error:?}");
+            assert!(error.fix().is_some());
+        }
+    }
+    // The fix leads to the original state.
+    fs::remove_file(names).unwrap();
+    store.add("one", &["one"]).unwrap();
+    assert_eq!(store.names(), ["one:latest"]);
+}
+
+#[test]
 fn a_failed_conversion_leaves_no_files() {
     let store = TestStore::new();
     let (_, image) = image("one");
