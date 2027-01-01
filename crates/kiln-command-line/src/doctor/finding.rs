@@ -15,6 +15,9 @@ pub(super) struct Finding {
     /// The fix, if one is necessary.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) fix: Option<String>,
+    /// How to keep the fix after a restart of the host, if the fix alone is temporary.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) permanent_fix: Option<String>,
     /// The error code of the failure that this finding would cause.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) code: Option<ErrorCode>,
@@ -40,6 +43,7 @@ impl Finding {
             verdict: Verdict::Good,
             detail: detail.into(),
             fix: None,
+            permanent_fix: None,
             code: None,
         }
     }
@@ -54,6 +58,15 @@ impl Finding {
             verdict: Verdict::Limited,
             fix: Some(fix.into()),
             ..Self::good(subject, detail)
+        }
+    }
+
+    /// Adds the setting that keeps the fix after a restart of the host.
+    #[cfg(target_os = "linux")]
+    pub(super) fn with_permanent_fix(self, fix: impl Into<String>) -> Self {
+        Self {
+            permanent_fix: Some(fix.into()),
+            ..self
         }
     }
 

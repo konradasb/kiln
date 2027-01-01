@@ -38,6 +38,13 @@ fn verdicts(root: &Path) -> Vec<(&'static str, Verdict)> {
             "{finding:?}"
         );
         assert!(finding.code.is_none(), "{finding:?}");
+        let fix = finding.fix.as_deref().unwrap_or_default();
+        let temporary = ["sysctl", "modprobe", "setfacl", "tee /sys"];
+        assert_eq!(
+            finding.permanent_fix.is_some(),
+            temporary.iter().any(|command| fix.contains(command)),
+            "{finding:?}"
+        );
     }
     findings
         .iter()
@@ -98,7 +105,7 @@ fn every_missing_feature_has_a_fix() {
         )],
     );
     for (subject, verdict) in verdicts(&directory.0) {
-        let expected = if ["kernel", "SMT", "KSM"].contains(&subject) {
+        let expected = if ["kernel", "SMT", "KSM", "swap"].contains(&subject) {
             Verdict::Good
         } else {
             Verdict::Limited
@@ -123,7 +130,7 @@ fn side_channels_between_vms_are_reported() {
             ("sys/kernel/mm/ksm/run", "1\n"),
         ],
     );
-    let [processor, smt, ksm] = HostFiles::in_directory(&directory.0).isolation();
+    let [processor, smt, ksm, _] = HostFiles::in_directory(&directory.0).isolation();
     assert_eq!(processor.verdict, Verdict::Limited);
     assert_eq!(
         processor.detail,
@@ -131,6 +138,25 @@ fn side_channels_between_vms_are_reported() {
     );
     assert!(smt.detail.starts_with("on: "), "{smt:?}");
     assert_eq!(ksm.verdict, Verdict::Limited);
+}
+
+#[test]
+fn only_swap_space_on_a_disk_is_reported() {
+    let headings = "Filename\tType\tSize\tUsed\tPriority\n";
+    for (spaces, expected) in [
+        ("", "none on a disk"),
+        ("/dev/zram0 partition 8388604 0 100\n", "none on a disk"),
+        (
+            "/dev/zram0 partition 8388604 0 100\n/swap.img file 4194300 0 -2\n",
+            "on: the memory of guests, with its secrets, can be written to /swap.img.",
+        ),
+    ] {
+        let content = format!("{headings}{spaces}");
+        let directory = Directory::new("swap", &[("proc/swaps", &content)]);
+        let [_, _, _, swap] = HostFiles::in_directory(&directory.0).isolation();
+        assert_eq!(swap.verdict, Verdict::Good);
+        assert!(swap.detail.starts_with(expected), "{swap:?}");
+    }
 }
 
 #[test]
@@ -161,7 +187,7 @@ fn only_the_parts_of_a_state_about_guests_count() {
             "states",
             &[("sys/devices/system/cpu/vulnerabilities/one", state)],
         );
-        let [processor, smt, _] = HostFiles::in_directory(&directory.0).isolation();
+        let [processor, smt, _, _] = HostFiles::in_directory(&directory.0).isolation();
         assert_eq!(processor.verdict == Verdict::Limited, expected, "{state}");
         assert!(smt.detail.starts_with("unknown: "), "{smt:?}");
     }

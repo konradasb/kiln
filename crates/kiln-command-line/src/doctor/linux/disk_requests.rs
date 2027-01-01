@@ -4,6 +4,7 @@ use std::io;
 
 use io_uring::IoUring;
 
+use super::host_files::permanent_setting;
 use crate::doctor::finding::Finding;
 
 /// Tests the creation of a ring.
@@ -24,6 +25,7 @@ pub(super) fn finding(result: io::Result<()>) -> Finding {
                  queue"
             ),
             "sudo sysctl kernel.io_uring_disabled=0, and allow it in a container's seccomp profile",
-        ),
+        )
+        .with_permanent_fix(permanent_setting("kernel.io_uring_disabled=0")),
     }
 }

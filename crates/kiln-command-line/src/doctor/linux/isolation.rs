@@ -1,4 +1,4 @@
-//! Checks of the host's protection against side channels between VMs.
+//! Checks of the host's protection against side channels between VMs, and of guest memory on disks.
 //!
 //! Kiln cannot provide this protection. `docs/threat-model.md` describes the risks.
 
@@ -26,11 +26,12 @@ fn is_open_to_guests(state: &str) -> bool {
 
 impl HostFiles {
     /// Runs all checks.
-    pub(super) fn isolation(&self) -> [Finding; 3] {
+    pub(super) fn isolation(&self) -> [Finding; 4] {
         [
             self.processor_vulnerabilities(),
             self.core_sharing(),
             self.page_merging(),
+            self.swap_space(),
         ]
     }
 
@@ -76,7 +77,9 @@ impl HostFiles {
         const STATE: &str = "sys/devices/system/cpu/smt/active";
         let detail = match self.read(STATE) {
             Ok(state) if state == "1" => {
-                "on: do not run VMs of different tenants on one core".to_owned()
+                "on: do not run VMs of different tenants on one core, or boot with the kernel \
+                 argument nosmt"
+                    .to_owned()
             }
             Ok(_) => "off, so two VMs never share a core at the same time".to_owned(),
             Err(error) => format!("unknown: cannot read /{STATE}: {error}"),
@@ -96,11 +99,42 @@ impl HostFiles {
                 SUBJECT,
                 "on: a guest can detect the memory contents of programs that use it, through timing",
                 "echo 2 | sudo tee /sys/kernel/mm/ksm/run",
+            )
+            .with_permanent_fix(
+                "disable the service that turns KSM on, such as ksmtuned, or add the line \
+                 w /sys/kernel/mm/ksm/run - - - - 2 to /etc/tmpfiles.d/kiln.conf",
             );
         }
         Finding::good(
             SUBJECT,
             "off, so the kernel does not merge pages of different VMs",
         )
+    }
+    /// Checks whether the kernel can write guest memory to a disk. This is only information: the
+    /// limit of a control group can exclude VMs from the swap space of the host.
+    fn swap_space(&self) -> Finding {
+        /// The file with the swap spaces, one per line after the headings.
+        const SPACES: &str = "proc/swaps";
+        let detail = match self.read(SPACES) {
+            Ok(spaces) => {
+                let paths = spaces.lines().skip(1);
+                let paths = paths.filter_map(|line| line.split_whitespace().next());
+                // The kernel keeps such a space in memory, in compressed form.
+                let on_disk: Vec<_> = paths
+                    .filter(|path| !path.starts_with("/dev/zram"))
+                    .collect();
+                if on_disk.is_empty() {
+                    "none on a disk, so the memory of guests stays in RAM".to_owned()
+                } else {
+                    format!(
+                        "on: the memory of guests, with its secrets, can be written to {}. Set \
+                         MemorySwapMax=0 in the unit of each VM",
+                        on_disk.join(", ")
+                    )
+                }
+            }
+            Err(error) => format!("unknown: cannot read /{SPACES}: {error}"),
+        };
+        Finding::good("swap", detail)
     }
 }

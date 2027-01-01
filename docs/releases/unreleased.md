@@ -380,6 +380,9 @@ the release page on GitHub shows this text.
 - The log of a background VM and of `kiln serve` contains the name of the VM also in the text format,
   such as `warn: web: …`. Programs that parse these lines should use `--log-format json`. See
   [logs](https://github.com/konradasb/kiln/blob/main/docs/tracing.md#logs).
+- `kiln doctor` shows the swap space of a Linux host, and prints the permanent setting for each fix
+  that the host would lose at its next restart. See
+  [preparation](https://github.com/konradasb/kiln/blob/main/docs/operations.md#preparation).
 - The new metric `kiln_vm_operations_total` counts completed, failed and cancelled snapshots, forks
   and migrations, and the new alert `KilnOperationFailed` reports failures. The process of the VM logs
   the error. See [results of

@@ -50,6 +50,20 @@ pub(super) fn is_refused_to_container(error: &io::Error) -> bool {
     error.raw_os_error() == Some(Errno::PERM.raw_os_error())
 }
 
+/// Returns the permanent fix for a user without access to a device node.
+pub(super) fn permanent_access(path: &str) -> String {
+    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+    format!(
+        "KERNEL==\"{name}\", GROUP=\"kvm\", MODE=\"0660\" in /etc/udev/rules.d/90-kiln.rules, for the \
+         group kvm"
+    )
+}
+
+/// Returns the permanent fix for a setting of the kernel in `/proc/sys`.
+pub(super) fn permanent_setting(setting: &str) -> String {
+    format!("the line {setting} in /etc/sysctl.d/90-kiln.conf")
+}
+
 impl HostFiles {
     /// Returns the files of the current host.
     pub(super) fn of_this_host() -> Self {
@@ -110,20 +124,24 @@ impl HostFiles {
         } = node;
         match self.open(path) {
             Ok(_) => Finding::good(subject, format!("/{path} works, for {purpose}")),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Finding::limited(
-                subject,
-                format!("this user may not open /{path}, for {purpose}"),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                let detail = format!("this user may not open /{path}, for {purpose}");
                 if is_refused_to_container(&error) {
-                    format!("add the device to the container, such as with --device /{path}")
-                } else {
-                    format!("sudo setfacl -m u:$USER:rw /{path}, until the next boot")
-                },
-            ),
+                    let fix =
+                        format!("add the device to the container, such as with --device /{path}");
+                    return Finding::limited(subject, detail, fix);
+                }
+                let fix = format!("sudo setfacl -m u:$USER:rw /{path}");
+                Finding::limited(subject, detail, fix).with_permanent_fix(permanent_access(path))
+            }
             Err(error) => Finding::limited(
                 subject,
                 format!("no {purpose}: /{path}: {error}"),
                 format!("sudo modprobe {module}, or add /{path} to the container"),
-            ),
+            )
+            .with_permanent_fix(format!(
+                "the line {module} in /etc/modules-load.d/kiln.conf"
+            )),
         }
     }
 
@@ -139,7 +157,8 @@ impl HostFiles {
                 SUBJECT,
                 "off, so guests with `--net` reach only this host",
                 "sudo sysctl net.ipv4.ip_forward=1",
-            ),
+            )
+            .with_permanent_fix(permanent_setting("net.ipv4.ip_forward=1")),
         }
     }
 
@@ -156,7 +175,8 @@ impl HostFiles {
                 SUBJECT,
                 "none are reserved, and transparent ones are off, so guests are slower",
                 "echo madvise | sudo tee /sys/kernel/mm/transparent_hugepage/enabled",
-            );
+            )
+            .with_permanent_fix("the kernel argument transparent_hugepage=madvise");
         }
         let chosen = transparent
             .split(['[', ']'])

@@ -78,6 +78,9 @@ fn print_table(findings: &[Finding], output: &mut dyn Write) -> io::Result<()> {
         if let Some(fix) = &finding.fix {
             writeln!(output, "{:<8} {:<12} fix: {fix}", "", "")?;
         }
+        if let Some(fix) = &finding.permanent_fix {
+            writeln!(output, "{:<8} {:<12} after a restart: {fix}", "", "")?;
+        }
     }
     Ok(())
 }

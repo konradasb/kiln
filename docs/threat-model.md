@@ -447,7 +447,8 @@ available defences, and Kiln disables none of them. The following are your respo
 - **Processor vulnerabilities.** No file in `/sys/devices/system/cpu/vulnerabilities` should report
   `Vulnerable`.
 
-`kiln doctor` checks SMT, memory merging and processor vulnerabilities.
+`kiln doctor` checks SMT, memory merging and processor vulnerabilities. It also shows whether the host
+has swap space on a disk, to which guest memory can be written.
 
 ## What you have to do
 

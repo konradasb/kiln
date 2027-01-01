@@ -5,6 +5,7 @@ use std::path::Path;
 
 use kiln_memory::{PageUse, WithheldMemory};
 
+use super::host_files::{permanent_access, permanent_setting};
 use crate::doctor::finding::Finding;
 
 /// The device that permits its users to handle the page faults of a guest. Kernels before Linux 6.1
@@ -32,16 +33,23 @@ pub(super) fn access_finding(is_permitted: bool, has_device: bool) -> Finding {
             "guests can run before all of their memory is loaded",
         );
     }
-    let fix = if has_device {
-        "sudo setfacl -m u:$USER:rw /dev/userfaultfd, until the next boot"
+    let (fix, permanent_fix) = if has_device {
+        (
+            "sudo setfacl -m u:$USER:rw /dev/userfaultfd",
+            permanent_access(DEVICE),
+        )
     } else {
-        "sudo sysctl vm.unprivileged_userfaultfd=1, or add /dev/userfaultfd to the container"
+        (
+            "sudo sysctl vm.unprivileged_userfaultfd=1, or add /dev/userfaultfd to the container",
+            permanent_setting("vm.unprivileged_userfaultfd=1"),
+        )
     };
     Finding::limited(
         SUBJECT,
         "this user cannot restore fragmented snapshots, or from a memory server, on demand",
         fix,
     )
+    .with_permanent_fix(permanent_fix)
 }
 
 /// Returns the finding for a kernel that can or cannot report the memory that a guest uses, and

@@ -6,7 +6,8 @@ This guide is for administrators of hosts that run Kiln VMs as a service.
 
 `kiln doctor` checks the host, and says how to fix what is missing. It exits with 3 if the host
 cannot run VMs, so provisioning scripts can use it. `--output json` prints the findings for
-programs.
+programs. If the host would lose a fix at its next restart, the output also contains the permanent
+setting.
 
 | Requirement | Needed for |
 |---|---|
@@ -51,10 +52,16 @@ Kiln is one static program without a configuration file, a database or a daemon.
 
 3. **For guests of different tenants,** add `nosmt` to the command line of the host kernel, and keep
    `/sys/kernel/mm/ksm/run` at 0. [Side channels](threat-model.md#side-channels) explains both.
-   Settings in `/sys` are lost at a restart.
+   Settings in `/sys` are lost at a restart. If a service such as `ksmtuned` turns KSM on, disable
+   the service, or let systemd set the value at each start:
+
+   ```sh
+   echo 'w /sys/kernel/mm/ksm/run - - - - 0' >/etc/tmpfiles.d/kiln.conf
+   ```
 4. **Decide about swap.** The host can write guest memory, with the secrets in it, to its swap
    space, and a swapped guest is slow. Use a host without swap, or set `MemorySwapMax=0` in the unit
-   or `--cgroup-limit memory.swap.max=0` in the jail.
+   or `--cgroup-limit memory.swap.max=0` in the jail. The systemd template does this. `kiln doctor`
+   shows the swap space on disks.
 5. **Reserve [huge pages](memory.md)** if the spec of a VM requires them.
 6. **Run `kiln doctor`** as the user that will start the VMs: `sudo kiln doctor` for jailed VMs.
 
