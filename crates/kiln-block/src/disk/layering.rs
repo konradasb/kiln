@@ -33,9 +33,22 @@ impl Disk {
         layers: &[LayerFile],
         when_new: WhenNew,
     ) -> Result<Self, DiskError> {
+        self.with_overlay_on(overlay, layers, when_new, |_| Ok(()))
+    }
+
+    /// Adds an overlay like [`Self::with_overlay`]. `check` receives the ID of the contents of the
+    /// layers, before a file is created.
+    fn with_overlay_on(
+        self,
+        overlay: &Path,
+        layers: &[LayerFile],
+        when_new: WhenNew,
+        check: impl FnOnce(ContentId) -> Result<(), DiskError>,
+    ) -> Result<Self, DiskError> {
         let page_cache = self.image.page_cache();
         let files = open_layers(layers, page_cache)?;
         let layers = read_layers(self.no_layers(), layers, &files)?;
+        check(layers.id())?;
         let min_sector_count = self.min_sector_count;
         let overlay = OverlayFile::open(overlay, page_cache, min_sector_count, layers, when_new)?;
         Ok(Self {
@@ -50,6 +63,8 @@ impl Disk {
     /// overlay is created if it does not exist. It must be empty, because the restored guest would
     /// not know its content.
     ///
+    /// `check` receives the ID of the contents of the layers. If it fails, no file is created.
+    ///
     /// # Errors
     ///
     /// Fails if the overlay is not empty, if a file cannot be used, or if the layers do not match.
@@ -57,8 +72,9 @@ impl Disk {
         self,
         overlay: &Path,
         layers: &[LayerFile],
+        check: impl FnOnce(ContentId) -> Result<(), DiskError>,
     ) -> Result<Self, DiskError> {
-        match self.with_overlay(overlay, layers, WhenNew::Create) {
+        match self.with_overlay_on(overlay, layers, WhenNew::Create, check) {
             Ok(disk) if disk.overlay().is_none_or(OverlayFile::is_empty) => Ok(disk),
             // This may be the overlay of the saved VM.
             Ok(_) | Err(DiskError::Overlay(OverlayError::OtherLayers | OverlayError::Frozen)) => {

@@ -109,20 +109,25 @@ fn save_to_stream(directory: &TestDirectory, name: &str, disk: Disk) -> PathBuf 
     received
 }
 
-#[test]
-fn a_disk_in_a_stream_has_the_identity_of_its_file() {
-    let directory = TestDirectory::new("stream-identity");
-    let base = directory.join("base");
-    fs::write(&base, vec![0xff; 1 << 20]).unwrap();
-    let saved = [1, 2].map(|value| {
+/// Saves two VMs, whose disks have the same base and other contents. Returns the directories.
+fn save_two(directory: &TestDirectory, base: &Path) -> [PathBuf; 2] {
+    fs::write(base, vec![0xff; 1 << 20]).unwrap();
+    [1, 2].map(|value| {
         let overlay = directory.join(format!("overlay-{value}"));
-        copied_overlay(&base, &overlay, value);
+        copied_overlay(base, &overlay, value);
         // The state of a migration has no identity of a persistent overlay, which has its own file.
         let spec = json!({ "id": DISK, "path": base, "overlay": overlay });
         let spec: DiskSpec = serde_json::from_value(spec).unwrap();
         let disk = open_restored_disk(&spec, RestoredDisks::default(), Vec::new()).unwrap();
-        save_to_stream(&directory, &format!("saved-{value}"), disk)
-    });
+        save_to_stream(directory, &format!("saved-{value}"), disk)
+    })
+}
+
+#[test]
+fn a_disk_in_a_stream_has_the_identity_of_its_file() {
+    let directory = TestDirectory::new("stream-identity");
+    let base = directory.join("base");
+    let saved = save_two(&directory, &base);
     let spec = json!({ "id": DISK, "path": base, "temporary_overlay": &*directory });
     let spec: DiskSpec = serde_json::from_value(spec).unwrap();
     let open = |state: &Path, disk: &Path| {
@@ -139,4 +144,25 @@ fn a_disk_in_a_stream_has_the_identity_of_its_file() {
     let error = open(one, other).unwrap_err().to_string();
     let file = other.join(SavedDisk::file_name(DISK));
     assert!(error.contains(file.to_str().unwrap()), "{error}");
+}
+
+#[test]
+fn a_restore_with_another_disk_leaves_no_overlay() {
+    let directory = TestDirectory::new("refused-overlay");
+    let base = directory.join("base");
+    let saved = save_two(&directory, &base);
+    let file = fs::File::open(saved[0].join(STATE_FILE)).unwrap();
+    let (_, state) = read_state::<MachineState>(file).unwrap();
+    let overlay = directory.join("new-overlay");
+    // A restore adds the files of a disk with a persistent overlay to the layers of its spec.
+    let restore = |snapshot: &Path| {
+        let layer = snapshot.join(SavedDisk::file_name(DISK));
+        let spec = json!({ "id": DISK, "path": base, "overlay": overlay, "layers": [layer] });
+        let spec: DiskSpec = serde_json::from_value(spec).unwrap();
+        let disks = [(DISK.to_owned(), Vec::new())].into_iter().collect();
+        open_restored_disk(&spec, disks, state.disk_identities.clone())
+    };
+    restore(&saved[1]).unwrap_err();
+    assert!(!overlay.exists());
+    restore(&saved[0]).unwrap();
 }

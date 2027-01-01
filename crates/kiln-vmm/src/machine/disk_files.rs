@@ -141,19 +141,7 @@ pub(super) fn open_disk(
         None => Ok(disk),
     };
     let disk = disk.map_err(|source| error_of_disk(spec, source))?;
-    let disk = with_overlay(disk, spec, origin, saved, passed).and_then(|disk| {
-        if let (Some(files), DiskOrigin::Saved { identities, .. }) = (saved, origin) {
-            let highest = files.last().or(spec.layers.last());
-            let id = spec.id.as_deref().unwrap_or_default();
-            check_contents(
-                identities,
-                id,
-                disk.contents_of_layers()?,
-                highest.map(PathBuf::as_path),
-            )?;
-        }
-        Ok(disk)
-    });
+    let disk = with_overlay(disk, spec, origin, saved, passed);
     let disk = disk.map_err(|source| error_of_overlay(spec, source))?;
     if saved.is_some() && memory.track_changes {
         disk.count_changes_since_restore();
@@ -297,10 +285,18 @@ fn with_overlay(
 ) -> Result<Disk, DiskError> {
     let reopenable = |path, purpose| passed.reopenable(path, purpose).map_err(ImageError::Open);
     let layers = listed_layers(spec, passed)?;
+    let check = |contents| {
+        let DiskOrigin::Saved { identities, .. } = origin else {
+            return Ok(());
+        };
+        let highest = saved.and_then(<[_]>::last).or(spec.layers.last());
+        let id = spec.id.as_deref().unwrap_or_default();
+        check_contents(identities, id, contents, highest.map(PathBuf::as_path))
+    };
     if let Some(path) = &spec.overlay {
         let path = reopenable(path, Use::Write)?;
         return match (origin, saved) {
-            (_, Some(_)) => disk.with_unwritten_overlay(&path, &layers),
+            (_, Some(_)) => disk.with_unwritten_overlay(&path, &layers, check),
             (DiskOrigin::New, None) => disk.with_overlay(&path, &layers, WhenNew::Create),
             (DiskOrigin::Saved { .. }, None) => disk.with_overlay(&path, &layers, WhenNew::Refuse),
         };
@@ -317,7 +313,9 @@ fn with_overlay(
     let saved: Result<Vec<_>, _> = saved
         .map(|path| layer_file(path, page_cache, passed))
         .collect();
-    disk.with_new_overlay(overlay, &layers, &saved?)
+    let disk = disk.with_new_overlay(overlay, &layers, &saved?)?;
+    check(disk.contents_of_layers()?)?;
+    Ok(disk)
 }
 
 /// Returns the layers in the spec of a disk, which are files or come from its disk server.

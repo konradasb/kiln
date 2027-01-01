@@ -215,7 +215,7 @@ fn a_disk_with_a_persistent_overlay_can_be_saved_and_restored() {
 
     let restore = |overlay: &Path| {
         let disk = image.open(ImageAccess::ReadOnly).unwrap();
-        disk.with_unwritten_overlay(overlay, &[saved.clone().into()])
+        disk.with_unwritten_overlay(overlay, &[saved.clone().into()], |_| Ok(()))
     };
     let new = directory.file("restored");
     // A failed first attempt leaves an empty overlay.

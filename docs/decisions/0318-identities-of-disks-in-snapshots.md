@@ -8,7 +8,9 @@ with a disk that did not match its memory.
 
 **Choice.** Format 4 contains the ID of the contents of each disk, in the optional field
 `disk_identities` of the machine state. The highest layer must have this ID. Each layer identifies
-the contents below it, so the comparison of one ID verifies the whole chain of layers.
+the contents below it, so the comparison of one ID verifies the whole chain of layers. The check
+precedes the creation of a persistent overlay. A new overlay on the wrong layers would have to be
+deleted before the next restore.
 
 | Case | Behaviour |
 |---|---|
@@ -35,5 +37,3 @@ the contents below it, so the comparison of one ID verifies the whole chain of l
 
 - The ID identifies the file, not its data. Changed bytes in the data are not detected.
 - The base has no ID. Kiln compares only its size.
-- If the check of a VM with a persistent overlay fails, the new overlay can remain, and has to be
-  deleted before the next restore.
