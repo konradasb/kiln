@@ -129,6 +129,15 @@ impl CopyFiles {
                 }
                 Ok(agent.copy_out(path, to)?)
             }
+            (Place::Host(from), Place::Host(to))
+                if let Some(socket) = missing_socket(from).or_else(|| missing_socket(to)) =>
+            {
+                Err(Failure {
+                    code: ErrorCode::ProcessGone,
+                    detail: format!("there is no API socket at `{}`", socket.display()),
+                    fix: Some("check the path of the socket, and that its VM runs".to_owned()),
+                })
+            }
             _ => Err(Failure {
                 code: ErrorCode::InvalidValue,
                 detail: "exactly one of the two locations must be in a guest".to_owned(),
@@ -136,6 +145,16 @@ impl CopyFiles {
             }),
         }
     }
+}
+
+/// Returns the path before `:/` in a path on the host that does not exist. The user has probably
+/// meant an API socket and a path in the guest.
+fn missing_socket(path: &Path) -> Option<&Path> {
+    if path.exists() {
+        return None;
+    }
+    let (socket, _) = path.to_str()?.split_once(":/")?;
+    vm_at_socket::is_path(socket).then(|| Path::new(socket))
 }
 
 /// Checks that the path of a source ends with a name, which the copy in an existing directory
@@ -172,6 +191,31 @@ mod tests {
             assert!(failure.detail.contains("does not end with the name"));
         }
         check_that_it_has_a_name(Path::new("site/")).unwrap();
+    }
+
+    #[test]
+    fn an_absent_api_socket_is_named() {
+        let run = |from, to| {
+            let copy = CopyFiles {
+                wait: 0,
+                max_size: None,
+                from: parse_place(from).unwrap(),
+                to: parse_place(to).unwrap(),
+            };
+            copy.run().unwrap_err()
+        };
+        for (from, to) in [
+            ("site", "/absent/api.sock:/srv"),
+            ("/absent/api.sock:/srv", "."),
+        ] {
+            let failure = run(from, to);
+            assert_eq!(failure.code, ErrorCode::ProcessGone, "{failure}");
+            assert!(failure.detail.contains("`/absent/api.sock`"), "{failure}");
+        }
+        for (from, to) in [("site", "/srv"), ("site", "./a:b"), ("web:/a", "web:/b")] {
+            let failure = run(from, to);
+            assert!(failure.detail.contains("exactly one"), "{failure}");
+        }
     }
 
     #[test]
