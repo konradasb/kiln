@@ -2,6 +2,9 @@
 //!
 //! One sync of the host covers all writes that precede it. The task therefore first takes all
 //! waiting requests, and then serves them with a single sync.
+//!
+//! Linux reports lost data to one sync for each open file, and the next sync succeeds. The driver
+//! may have submitted further flushes before it learns of a failed one, so they fail too.
 
 use std::io;
 use std::sync::Arc;
@@ -80,18 +83,36 @@ impl FlushTask {
             } else {
                 Answer::Done
             };
-            for (chain, request) in requests {
-                let answer = match request {
-                    Request::Flush => flushed,
-                    Request::Unknown => Answer::Failed,
-                };
-                let written = answer.write(active.queue.memory(), &chain)?;
-                active.queue.complete(chain, written)?;
+            let answered = answer(active, requests, flushed);
+            if flushed == Answer::Done {
+                answered?;
+                continue;
             }
-            active.publish()?;
+            answered.inspect_err(|_| self.image.note_unanswered_failure())?;
+            // The driver may have submitted these before it learned of the failure.
+            let (requests, has_more) = take_requests(active)?;
+            progress = progress.and(Progress::with(has_more));
+            answer(active, requests, Answer::Failed)?;
         }
         Ok(progress)
     }
+}
+
+/// Completes these requests. `flushed` is the answer to the flushes.
+fn answer(
+    active: &mut ActiveQueue,
+    requests: Vec<(Chain, Request)>,
+    flushed: Answer,
+) -> Result<(), QueueError> {
+    for (chain, request) in requests {
+        let answer = match request {
+            Request::Flush => flushed,
+            Request::Unknown => Answer::Failed,
+        };
+        let written = answer.write(active.queue.memory(), &chain)?;
+        active.queue.complete(chain, written)?;
+    }
+    active.publish()
 }
 
 /// Takes the waiting requests from the queue. Returns also whether more may be waiting.
@@ -113,8 +134,7 @@ fn flush(image: &Image, counters: &PmemCounters) -> Answer {
     if image.synced_file().is_none() {
         return Answer::Done;
     }
-    let flushed = kiln_file_sync::sync_data(image.file());
-    match flushed.and_then(|()| image.check_flush()) {
+    match image.flush_with(kiln_file_sync::sync_data) {
         Ok(()) => {
             counters.syncs.increment();
             Answer::Done

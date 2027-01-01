@@ -68,7 +68,7 @@ A read-only device answers a flush immediately, and shares the worker of other d
 
 | Event | Result |
 |---|---|
-| The host cannot write | The waiting flushes fail, and the file system of the guest reports an I/O error |
+| The host cannot write | The waiting flushes fail, and the file system of the guest reports an I/O error. All later snapshots and migrations of the VM fail, and a stop reports the error |
 | Unknown request type | The request fails |
 | Request without space for the response | The device is broken until the driver resets it, and other devices continue |
 | Another process truncates the image | The VM ends with KILN-E0517, within about 5 s ([0219](../../docs/decisions/0219-size-checks-of-mapped-files.md)). On a network file system or FUSE, the guest can hang instead, and the VM can be stopped. No other VM is affected |
