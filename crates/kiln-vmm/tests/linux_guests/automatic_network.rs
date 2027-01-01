@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_host_network::host_name_server;
+use kiln_host_network::{HostNetwork, host_name_server};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 use kiln_vmm::{Action, Vm};
 use rustix::thread::gettid;
@@ -297,4 +297,30 @@ fn only_the_host_reaches_a_guest() {
     assert!(output.contains("\nOTHER-GUEST: END"), "{output}");
     wait_for_answer(address);
     drop(vm);
+}
+
+/// The index of the host interface leads to the addresses, and both repeat on a host that creates
+/// many VMs. Linux accepts the same address on two interfaces.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_does_not_receive_addresses_that_are_in_use() {
+    let _outside = Outside::of_new_host();
+    ip(&[
+        "link", "add", "taken", "type", "veth", "peer", "name", "other",
+    ]);
+    ip(&["link", "set", "taken", "up"]);
+    // The namespace is new, so the interfaces of the guests have low indices.
+    let taken = (1..=20).map(|number| Ipv4Addr::new(198, 18, 0, 2 * number));
+    let taken: Vec<_> = taken.collect();
+    for address in &taken {
+        ip(&["address", "add", &format!("{address}/31"), "dev", "taken"]);
+    }
+    let vms = [(); 2].map(|()| start_answering());
+    let addresses = vms.each_ref().map(|vm| vm.addresses()["net0"]);
+    assert_ne!(addresses[0], addresses[1]);
+    for address in addresses {
+        let host_end = HostNetwork::host_for(address);
+        assert!(!taken.contains(&host_end), "{address}");
+        wait_for_answer((address, PORT).into());
+    }
 }

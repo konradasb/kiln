@@ -10,8 +10,12 @@ shell commands. In Kiln, the option `--net` should do it.
   host. The tap name and the guest address cannot clash with anything.
 - **Every guest has the same address**, 198.18.0.2, with the gateway 198.18.0.1. A guest that is
   restored or forked elsewhere keeps its address. The namespace translates it to an address that is
-  unique on the host, derived from the host interface index. All these addresses come from
-  198.18.0.0/15, which is reserved for testing network devices, so no network should be using them.
+  unique on the host. All these addresses come from 198.18.0.0/15, which is reserved for testing
+  network devices, so no network should be using them.
+- **The route to an address reserves it.** The host interface index leads to an address that is
+  almost always free. It repeats after 65,535 interfaces, and a VM can run for longer than that.
+  Linux accepts an address twice, but not a route, so Kiln adds the route first, and tries the next
+  address if the route exists. VMs that start at the same time need no lock.
 - **The kernel cleans up.** The namespace lives as long as the tap file descriptor, the veth pair as
   long as the namespace, and the host's rule table has an owner: the socket that created it. Nothing
   is therefore left behind after `kill -9`, and Kiln needs no privileges when the VM ends.

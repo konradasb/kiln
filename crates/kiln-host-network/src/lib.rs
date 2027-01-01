@@ -15,6 +15,8 @@
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![deny(unsafe_code)]
 
+#[cfg(any(target_os = "linux", test))]
+mod address_pairs;
 #[cfg_attr(not(target_os = "linux"), path = "creation/absent.rs")]
 mod creation;
 mod host_rules;

@@ -58,8 +58,10 @@ flowchart LR
 
 - **The guest always has the address 198.18.0.2.** A clone or a restored VM keeps its address, and
   open connections within the guest are not affected.
-- **The address on the host is unique.** It is derived from the index of the interface `kiln0`,
-  which the kernel assigns. The range 198.18.0.0/15 is reserved for network benchmarks.
+- **The address on the host is unique.** The search begins at an address that is derived from the
+  index of the interface `kiln0`, and skips addresses in use. The route to the new address reserves
+  it, because Linux refuses a second route to a network, but accepts an address twice. The range
+  198.18.0.0/15 is reserved for network benchmarks, and has addresses for 65,535 guests.
 - **The gateway has the same MAC address in every namespace.** A guest caches this address. A clone
   can therefore send packets immediately, without an ARP request.
 - **The gateway is the name server.** The namespace forwards DNS queries to the first name server of
@@ -89,6 +91,8 @@ rules created with the program `nft` would disappear when `nft` exits.
 - **No usable name server on the host.** Kiln logs a warning. The network works without DNS.
 - **A firewall on the host drops forwarded packets.** It also drops those of the guest. The rules of
   Kiln cannot override other rules.
+- **All addresses are in use.** The creation fails with `cannot reserve addresses for the veth
+  pair`.
 - **Any other error** names the step that failed, such as `cannot create a veth pair`. The kernel
   removes the parts that already exist.
 
@@ -112,6 +116,7 @@ namespace per VM and address translation. Users set it up with `ip` and `iptable
 | File | Contents |
 |---|---|
 | `lib.rs` | `HostNetwork`, which creates the network, and its errors |
+| `address_pairs.rs` | the choice of unused addresses |
 | `creation.rs` | the creation of a network, step by step |
 | `creation/links.rs` | interfaces, addresses and routes |
 | `creation/packet_rules.rs`, `host_rules.rs` | the nftables rules |

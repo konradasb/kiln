@@ -59,10 +59,35 @@ mod address {
     pub(super) const PEER: u16 = 1;
     /// The address of the interface.
     pub(super) const OWN: u16 = 2;
+    /// The flags.
+    pub(super) const FLAGS: u16 = 8;
+    /// In [`FLAGS`]: the kernel adds no route to the network of the address:
+    /// `IFA_F_NOPREFIXROUTE`.
+    pub(super) const NO_ROUTE: u32 = 0x200;
 }
 
-/// The attribute with the next hop of a route: `RTA_GATEWAY`.
-const GATEWAY: u16 = 5;
+/// The attributes of a route, `RTA_*`, and the values in its header.
+mod route {
+    /// The destination.
+    pub(super) const DESTINATION: u16 = 1;
+    /// The index of the interface.
+    pub(super) const INTERFACE: u16 = 4;
+    /// The next hop.
+    pub(super) const GATEWAY: u16 = 5;
+    /// The main routing table: `RT_TABLE_MAIN`.
+    pub(super) const MAIN_TABLE: u8 = 254;
+    /// The origin of the route to the network of an address: `RTPROT_KERNEL`. Services that manage
+    /// the network keep such routes.
+    pub(super) const BY_KERNEL: u8 = 2;
+    /// The origin of a route that an administrator has added: `RTPROT_STATIC`.
+    pub(super) const BY_ADMINISTRATOR: u8 = 4;
+    /// The scope of a route through a gateway: `RT_SCOPE_UNIVERSE`.
+    pub(super) const EVERYWHERE: u8 = 0;
+    /// The scope of a route to directly connected hosts: `RT_SCOPE_LINK`.
+    pub(super) const ON_LINK: u8 = 253;
+    /// The type of a usual route: `RTN_UNICAST`.
+    pub(super) const UNICAST: u8 = 1;
+}
 
 /// A network interface.
 #[derive(Clone, Copy, Debug)]
@@ -142,17 +167,12 @@ impl Links {
 
     /// Assigns an address to an interface, and enables it.
     pub(crate) fn set_up(&mut self, index: u32, own: Ipv4Addr, prefix: u8) -> io::Result<()> {
-        let attributes = Attributes::default()
-            .with_address(address::OWN, own)
-            .with_address(address::PEER, own);
-        let [first, second, third, fourth] = index.to_ne_bytes();
-        // struct ifaddrmsg, without flags and with global scope.
-        let header = [IPV4, prefix, 0, 0, first, second, third, fourth];
-        self.0.request(&Message {
-            kind: NEW_ADDRESS,
-            flags: CREATE,
-            content: attributes.after(&header),
-        })?;
+        self.assign(index, own, prefix, 0)?;
+        self.enable(index)
+    }
+
+    /// Enables an interface.
+    pub(crate) fn enable(&mut self, index: u32) -> io::Result<()> {
         self.0.request(&Message {
             kind: NEW_LINK,
             flags: 0,
@@ -160,23 +180,76 @@ impl Links {
         })
     }
 
+    /// Reserves a network for an enabled interface, unless another interface has the same network.
+    /// Returns whether the network was unused. [`Self::assign_reserved`] must follow.
+    ///
+    /// The reservation is the route to the network. Linux refuses a second route to a network, but
+    /// not a second interface with the same address. Without [`address::NO_ROUTE`], the kernel adds
+    /// such a route for each address, so this function also recognizes the networks of others.
+    pub(crate) fn reserve(
+        &mut self,
+        index: u32,
+        network: Ipv4Addr,
+        prefix: u8,
+    ) -> io::Result<bool> {
+        let attributes = Attributes::default()
+            .with_address(route::DESTINATION, network)
+            .with(route::INTERFACE, &index.to_ne_bytes());
+        let header = route_header(prefix, route::BY_KERNEL, route::ON_LINK);
+        let added = self.0.request(&Message {
+            kind: NEW_ROUTE,
+            flags: CREATE,
+            content: attributes.after(&header),
+        });
+        match added {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(false),
+            added => added.map(|()| true),
+        }
+    }
+
+    /// Assigns an address in a network that [`Self::reserve`] has reserved for the interface.
+    pub(crate) fn assign_reserved(
+        &mut self,
+        index: u32,
+        own: Ipv4Addr,
+        prefix: u8,
+    ) -> io::Result<()> {
+        self.assign(index, own, prefix, address::NO_ROUTE)
+    }
+
+    /// Assigns an address with these flags to an interface.
+    fn assign(&mut self, index: u32, own: Ipv4Addr, prefix: u8, flags: u32) -> io::Result<()> {
+        let attributes = Attributes::default()
+            .with_address(address::OWN, own)
+            .with_address(address::PEER, own)
+            .with(address::FLAGS, &flags.to_ne_bytes());
+        let [first, second, third, fourth] = index.to_ne_bytes();
+        // struct ifaddrmsg, with global scope. Its field for flags is too small for all of them.
+        let header = [IPV4, prefix, 0, 0, first, second, third, fourth];
+        self.0.request(&Message {
+            kind: NEW_ADDRESS,
+            flags: CREATE,
+            content: attributes.after(&header),
+        })
+    }
+
     /// Adds a default route.
     pub(crate) fn set_gateway(&mut self, gateway: Ipv4Addr) -> io::Result<()> {
-        /// The main routing table: `RT_TABLE_MAIN`.
-        const MAIN_TABLE: u8 = 254;
-        /// The origin of a route that an administrator has added: `RTPROT_STATIC`.
-        const BY_HAND: u8 = 4;
-        /// The type of a route to a gateway: `RTN_UNICAST`.
-        const UNICAST: u8 = 1;
-        let attributes = Attributes::default().with_address(GATEWAY, gateway);
-        // struct rtmsg, with a prefix length of 0, which matches all addresses.
-        let header = [IPV4, 0, 0, 0, MAIN_TABLE, BY_HAND, 0, UNICAST, 0, 0, 0, 0];
+        let attributes = Attributes::default().with_address(route::GATEWAY, gateway);
+        // A prefix length of 0 matches all addresses.
+        let header = route_header(0, route::BY_ADMINISTRATOR, route::EVERYWHERE);
         self.0.request(&Message {
             kind: NEW_ROUTE,
             flags: CREATE,
             content: attributes.after(&header),
         })
     }
+}
+
+/// Returns a `struct rtmsg` for a route of the main table, with this origin and scope.
+fn route_header(prefix: u8, origin: u8, scope: u8) -> [u8; 12] {
+    let (table, kind) = (route::MAIN_TABLE, route::UNICAST);
+    [IPV4, prefix, 0, 0, table, origin, scope, kind, 0, 0, 0, 0]
 }
 
 /// Adds the attributes of an interface with one queue per direction.

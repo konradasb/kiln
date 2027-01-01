@@ -11,7 +11,7 @@ use std::os::fd::OwnedFd;
 use rustix::net::netlink::NETFILTER;
 
 use super::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket};
-use super::{FIRST_ADDRESS, PREFIX};
+use crate::address_pairs::{FIRST_ADDRESS, PREFIX};
 use crate::{GuestAddresses, HostRules};
 
 /// Starts a batch: `NFNL_MSG_BATCH_BEGIN`.
