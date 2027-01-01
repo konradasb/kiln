@@ -410,9 +410,22 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   all connections until its restart.
 - After the host had created 65,535 network interfaces, a VM on an automatic network could receive
   the address of a running VM, and the host did not reach the new one.
-- The host now drops packets between VMs on automatic networks before its other packet rules apply.
-  The error for too many such networks names the limit, which the [guide for host
-  operation](https://github.com/konradasb/kiln/blob/main/docs/operations.md#capacity) describes.
+- Packets from a VM on an automatic network to another such VM are dropped before the packet rules of
+  the host apply to them.
+- A host can have several thousand VMs on networks that Kiln creates, after the administrator has
+  created [one
+  rule](https://github.com/konradasb/kiln/blob/main/docs/operations.md#more-than-1000-networks) for
+  all of them. Without this rule, the limit is still about 1,000, and the error names the cause.
+- Kiln adds no packet filters to the host any more. The packets of other programs therefore pass
+  fewer rules on hosts with many VMs.
+- A VM on a network that Kiln creates can use at most [an eighth of the connection
+  table](https://github.com/konradasb/kiln/blob/main/docs/networks.md#limit-of-connections) of the
+  host, which is 32,768 connections on most hosts.
+- An active VM on such a network occupies one dynamic ARP entry of the host instead of three.
+- Kiln logs a warning if the tap device of a running VM is removed or disabled on the host.
+  Previously, the guest lost its network without a message.
+- The warning about a guest without a name server names the cause correctly on a host that has only
+  IPv6 name servers.
 - vsock connections lost the last data of a host program that closed its socket early, or stayed
   open after a restore. Host programs that sent no complete request blocked further connections.
 
