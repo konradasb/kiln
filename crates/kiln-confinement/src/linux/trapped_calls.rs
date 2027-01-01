@@ -183,6 +183,12 @@ impl From<OwnedFd> for TrapListener {
     }
 }
 
+impl From<TrapListener> for OwnedFd {
+    fn from(listener: TrapListener) -> Self {
+        listener.0
+    }
+}
+
 impl AsFd for TrapListener {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()

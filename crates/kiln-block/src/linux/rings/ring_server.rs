@@ -41,11 +41,11 @@ use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage, end_of};
-use kiln_unix_socket::{ReceivedMessage, receive_message};
+use kiln_unix_socket::{ReceivedMessage, is_unix_socket, receive_message};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
-use rustix::net::{SendFlags, send};
+use rustix::net::{SendFlags, SocketType, send};
 use rustix::process::{fchdir, setsid};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::set_name;
@@ -373,22 +373,37 @@ impl Server {
     fn receive_from(&mut self, index: usize) {
         match self.clients.get(index).map(Client::receive) {
             Some(ReceivedMessage::Message(message, files)) => self.handle(message, files, index),
-            Some(ReceivedMessage::End) => {
+            Some(ReceivedMessage::WithoutFiles(files)) => self.close(files, index),
+            Some(ReceivedMessage::End(files)) => {
+                self.close(files, index);
                 let client = self.clients.swap_remove(index);
                 let files = client.request.into_iter().flat_map(Request::into_files);
-                self.closing.close(files, client.branch);
+                self.closing
+                    .close(files.chain([client.socket]), client.branch);
             }
-            Some(ReceivedMessage::WithoutFiles | ReceivedMessage::Nothing) | None => {}
+            Some(ReceivedMessage::Nothing) | None => {}
         }
+    }
+
+    /// Closes files of the client with this index.
+    fn close(&mut self, files: impl IntoIterator<Item = OwnedFd>, index: usize) {
+        let branch = self.clients.get(index).and_then(|client| client.branch);
+        self.closing.close(files, branch);
     }
 
     /// Handles a message of the client with this index.
     fn handle(&mut self, message: Message, files: Vec<OwnedFd>, index: usize) {
         let mut files = files.into_iter();
-        match (message, files.next()) {
+        let unused = match (message, files.next()) {
             // A second listener would come from a thread that the guest has taken over.
             (Message::Listener, Some(file)) if self.listener.is_none() => {
-                self.listener = Some(TrapListener::from(file)).filter(TrapListener::is_genuine);
+                let listener = TrapListener::from(file);
+                if listener.is_genuine() {
+                    self.listener = Some(listener);
+                    None
+                } else {
+                    Some(listener.into())
+                }
             }
             (Message::Connection, Some(socket)) => self.connect(socket, index),
             (Message::Ring { token, size }, Some(answer)) => {
@@ -396,40 +411,49 @@ impl Server {
                     token,
                     size,
                     answer,
-                    files: files.collect(),
+                    files: files.by_ref().collect(),
                 };
                 self.keep(request, index);
+                None
             }
             (Message::Socket(name), Some(answer)) => {
-                if let Some(directory) = files.next() {
-                    let connect = kiln_message_socket::connect_now;
-                    socket_connection::answer(answer, &directory, &name, &self.root, connect);
-                }
+                let connect = kiln_message_socket::connect_now;
+                let answer = UnixStream::from(answer);
+                socket_connection::answer(&answer, files.as_slice(), &name, &self.root, connect);
+                Some(answer.into())
             }
             (Message::StreamSocket(name), Some(answer))
                 if self.types == SocketTypes::MessagesAndStreams =>
             {
-                if let Some(directory) = files.next() {
-                    let connect = kiln_unix_socket::connect_now;
-                    socket_connection::answer(answer, &directory, &name, &self.root, connect);
-                }
+                let connect = kiln_unix_socket::connect_now;
+                let answer = UnixStream::from(answer);
+                socket_connection::answer(&answer, files.as_slice(), &name, &self.root, connect);
+                Some(answer.into())
             }
-            _ => log::debug!("the ring server ignores an invalid message"),
-        }
+            (_, file) => {
+                log::debug!("the ring server ignores an invalid message");
+                file
+            }
+        };
+        self.close(unused.into_iter().chain(files), index);
     }
 
-    /// Adds the connection of a new VM, which the client with this index has introduced. A refused
-    /// connection is closed.
-    fn connect(&mut self, socket: OwnedFd, index: usize) {
-        let Some(parent) = self.clients.get(index).map(|client| client.branch) else {
-            return;
-        };
+    /// Adds the connection of a new VM, which the client with this index has introduced. Returns
+    /// the file if it is refused.
+    fn connect(&mut self, socket: OwnedFd, index: usize) -> Option<OwnedFd> {
+        // A wait for messages from another file could block the server.
+        if !is_unix_socket(&socket, SocketType::STREAM) {
+            log::debug!("the ring server refuses a connection that is no socket");
+            return Some(socket);
+        }
+        let parent = self.clients.get(index).and_then(|client| client.branch);
         if !self.allows(parent, 1, Purpose::Connection) {
             log::debug!("the ring server refuses a connection, because too many files are open");
-            return;
+            return Some(socket);
         }
         let branch = self.open_files.branch_of_child(parent);
         self.clients.push(Client::new(socket, Some(branch)));
+        None
     }
 
     /// Keeps a request of the client with this index until its system call arrives. The call of a

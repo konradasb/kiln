@@ -3,7 +3,9 @@
 //! The storage is a FUSE file system that consists of a single file. The thread of the test that
 //! serves it withholds the answer to `FUSE_FLUSH`, for which every `close` waits.
 
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
+use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
@@ -39,9 +41,9 @@ struct Storage {
 }
 
 impl Storage {
-    /// Mounts the file.
-    fn new() -> Self {
-        let path = env::temp_dir().join(format!("kiln-unresponsive-{}", process::id()));
+    /// Mounts the file under a path with this name.
+    fn new(name: &str) -> Self {
+        let path = env::temp_dir().join(format!("kiln-{name}-{}", process::id()));
         fs::write(&path, "").unwrap();
         let mut options = OpenOptions::new();
         let connection = options.read(true).write(true).open("/dev/fuse");
@@ -65,11 +67,21 @@ impl Storage {
         options.read(true).write(true).open(&self.path).unwrap()
     }
 
-    /// Lets the storage respond, and removes it. Returns whether it has waited in vain.
-    fn end(self) -> bool {
+    /// Lets the storage respond, and removes it once the server has closed its files. `file` is the
+    /// file of the test. The server must not have waited for the storage before.
+    fn release_files_of(self, server: &mut Server, file: File) {
+        self.release.send(()).unwrap();
+        drop(file);
+        let deadline = Instant::now() + LONG_PAUSE;
+        while server.closing.usages().count() != 0 {
+            assert!(Instant::now() < deadline, "the files stay open");
+            thread::sleep(Duration::from_millis(1));
+            server.closing.update();
+        }
         unmount(&self.path, UnmountFlags::DETACH).unwrap();
         fs::remove_file(&self.path).unwrap();
-        self.thread.join().unwrap()
+        let was_in_vain = self.thread.join().unwrap();
+        assert!(!was_in_vain, "the server has waited for the storage");
     }
 }
 
@@ -117,7 +129,7 @@ fn serve(mut connection: &File, released: &Receiver<()>) -> bool {
 #[test]
 #[ignore = "needs root"]
 fn unresponsive_storage_of_a_vm_does_not_block_others() {
-    let storage = Storage::new();
+    let storage = Storage::new("unresponsive");
     let file = storage.open();
     let (mut server, client) = server();
     let (other, ended) = (connect(&client), connect(&client));
@@ -137,13 +149,35 @@ fn unresponsive_storage_of_a_vm_does_not_block_others() {
     // The files still count for the VMs that have sent them.
     assert_eq!(server.closing.usages().count(), 8);
 
-    storage.release.send(()).unwrap();
-    let deadline = Instant::now() + LONG_PAUSE;
-    while server.closing.usages().count() != 0 {
-        assert!(Instant::now() < deadline, "the files stay open");
-        thread::sleep(Duration::from_millis(1));
-        server.closing.update();
-    }
-    drop(file);
-    assert!(!storage.end(), "the server has waited for the storage");
+    storage.release_files_of(&mut server, file);
+}
+
+/// The server does not use these files, or not for their purpose.
+#[test]
+#[ignore = "needs root"]
+fn unresponsive_storage_in_invalid_messages_does_not_block_others() {
+    let storage = Storage::new("unused");
+    let file = storage.open();
+    let (mut server, client) = server();
+    let [other, invalid, short] = [(); 3].map(|()| connect(&client));
+    receive_all(&mut server);
+    let (socket, _end) = UnixStream::pair().unwrap();
+    let name = SocketName::new(OsStr::new("socket")).unwrap();
+    let message = |message: Message, files: &[BorrowedFd<'_>]| {
+        send_with_files(&client, &message.to_bytes(), files).unwrap();
+    };
+    message(Message::Listener, &[file.as_fd()]);
+    message(Message::Connection, &[file.as_fd()]);
+    message(Message::Connection, &[socket.as_fd(), file.as_fd()]);
+    message(Message::Socket(name), &[file.as_fd(), file.as_fd()]);
+    // The server does not accept this message from a VM without such devices.
+    message(Message::StreamSocket(name), &[file.as_fd(), file.as_fd()]);
+    let bytes = [u8::MAX; MESSAGE_SIZE];
+    send_with_files(&invalid, &bytes, &[file.as_fd()]).unwrap();
+    send_with_files(&short, &bytes[1..], &[file.as_fd()]).unwrap();
+    receive_all(&mut server);
+    assert!(is_served(&mut server, &other, 1));
+    server.closing.update();
+    assert_eq!(server.closing.usages().count(), 9);
+    storage.release_files_of(&mut server, file);
 }

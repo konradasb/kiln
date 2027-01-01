@@ -13,13 +13,14 @@ use crate::{is_temporary, receive_with_files_now};
 pub enum ReceivedMessage<M> {
     /// A message with its files.
     Message(M, Vec<OwnedFd>),
-    /// A message whose files the server could not open. The client notices that they are closed.
-    WithoutFiles,
+    /// A message with too many files, or with files that the server could not open. It has received
+    /// only these. The client notices that the files are closed.
+    WithoutFiles(Vec<OwnedFd>),
     /// No message. A client can keep a copy of the server's socket, and thus receive a message
     /// itself after the server has noticed it.
     Nothing,
-    /// The connection must end.
-    End,
+    /// The connection must end. An invalid message can contain files.
+    End(Vec<OwnedFd>),
 }
 
 /// Receives a message of `SIZE` bytes with its files, without waiting. `decode` returns `None` for
@@ -32,22 +33,23 @@ pub fn receive_message<const SIZE: usize, M>(
     let mut bytes = [0; SIZE];
     let mut files = Vec::new();
     match receive_with_files_now(socket, &mut bytes, &mut files) {
-        Ok(0) => ReceivedMessage::End,
-        Ok(size) if size == SIZE => decode(bytes).map_or(ReceivedMessage::End, |message| {
-            ReceivedMessage::Message(message, files)
-        }),
+        Ok(0) => ReceivedMessage::End(files),
+        Ok(size) if size == SIZE => match decode(bytes) {
+            Some(message) => ReceivedMessage::Message(message, files),
+            None => ReceivedMessage::End(files),
+        },
         Ok(_) => {
             log::debug!("{server} has received an incomplete message");
-            ReceivedMessage::End
+            ReceivedMessage::End(files)
         }
         Err(error) if error.kind() == ErrorKind::InvalidData => {
             log::debug!("{server} ignores a message: {error}");
-            ReceivedMessage::WithoutFiles
+            ReceivedMessage::WithoutFiles(files)
         }
         Err(error) if is_temporary(&error) => ReceivedMessage::Nothing,
         Err(error) => {
             log::debug!("{server} cannot receive a message: {error}");
-            ReceivedMessage::End
+            ReceivedMessage::End(files)
         }
     }
 }
@@ -76,10 +78,13 @@ mod tests {
         };
         assert_eq!(files.len(), 1);
         for invalid in [&[1, 7][..], &[0]] {
-            send_with_files(&sender, invalid, &[]).unwrap();
-            assert!(matches!(receive(&receiver), ReceivedMessage::End));
+            send_with_files(&sender, invalid, &[sender.as_fd()]).unwrap();
+            let ReceivedMessage::End(files) = receive(&receiver) else {
+                unreachable!("the message is invalid");
+            };
+            assert_eq!(files.len(), 1);
         }
         drop((sender, files));
-        assert!(matches!(receive(&receiver), ReceivedMessage::End));
+        assert!(matches!(receive(&receiver), ReceivedMessage::End(files) if files.is_empty()));
     }
 }

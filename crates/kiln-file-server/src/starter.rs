@@ -417,9 +417,9 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
                 confirm(&client.socket);
                 self.handle(message, files, branch);
             }
-            ReceivedMessage::WithoutFiles => confirm(&client.socket),
+            ReceivedMessage::WithoutFiles(_) => confirm(&client.socket),
             ReceivedMessage::Nothing => {}
-            ReceivedMessage::End => drop(self.clients.swap_remove(index)),
+            ReceivedMessage::End(_) => drop(self.clients.swap_remove(index)),
         }
     }
 

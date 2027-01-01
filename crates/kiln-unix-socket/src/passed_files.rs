@@ -71,6 +71,7 @@ pub fn receive_with_files(
 /// # Errors
 ///
 /// Fails like [`receive_with_files`], or with [`ErrorKind::WouldBlock`] if there is no message.
+/// After [`ErrorKind::InvalidData`], `files` contains the files that were received nevertheless.
 pub fn receive_with_files_now(
     stream: impl AsFd,
     bytes: &mut [u8],
@@ -79,7 +80,8 @@ pub fn receive_with_files_now(
     receive_all_files(stream, bytes, files, RecvFlags::DONTWAIT)
 }
 
-/// Reads into `bytes` with these additional flags, and appends the attached files to `files`.
+/// Reads into `bytes` with these additional flags, and appends the attached files to `files`. After
+/// [`ErrorKind::InvalidData`], these are the files that this process has received nevertheless.
 fn receive_all_files(
     stream: impl AsFd,
     bytes: &mut [u8],
@@ -87,7 +89,9 @@ fn receive_all_files(
     flags: RecvFlags,
 ) -> io::Result<usize> {
     let (size, passed, flags) = receive(stream, bytes, flags)?;
-    if flags.contains(ReturnFlags::CTRUNC) || passed.len() > MAX_PASSED_FILES {
+    let count = passed.len();
+    files.extend(passed);
+    if flags.contains(ReturnFlags::CTRUNC) || count > MAX_PASSED_FILES {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "the message contains more files than this process can receive",
@@ -99,7 +103,6 @@ fn receive_all_files(
             "the packet exceeds the maximum size",
         ));
     }
-    files.extend(passed);
     Ok(size)
 }
 
