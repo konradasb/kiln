@@ -157,4 +157,14 @@ mod tests {
         drop(far);
         assert_eq!(Greeting::read(&near), Greeting::Port(5));
     }
+
+    /// Linux then reports an error in place of the end of the data.
+    #[test]
+    fn a_program_that_leaves_data_unread_is_gone() {
+        let (near, far) = UnixStream::pair().unwrap();
+        near.set_nonblocking(true).unwrap();
+        (&near).write_all(b"welcome\n").unwrap();
+        drop(far);
+        assert_eq!(Greeting::read(&near), Greeting::Gone);
+    }
 }
