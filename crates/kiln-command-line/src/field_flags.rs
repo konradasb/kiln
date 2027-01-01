@@ -102,11 +102,15 @@ pub(crate) fn child<'parent>(parent: &'parent mut Value, name: &str) -> &'parent
 /// Converts the text values of `lists`, the fields with a list as their value, to lists.
 ///
 /// Commas separate the fields of a flag, so `+` separates the entries of a list. An empty list
-/// requires JSON.
+/// requires JSON. A single number, as in `ports=80`, becomes a text entry too. The error then
+/// describes the entry and not the list.
 pub(crate) fn split_lists(table: &mut Value, lists: &[&str]) {
     for field in lists {
-        if let Some(Value::String(entries)) = table.get(*field) {
-            table[*field] = entries.split('+').map(Value::from).collect();
-        }
+        let entries = match table.get(*field) {
+            Some(Value::String(entries)) => entries.clone(),
+            Some(Value::Number(entry)) => entry.to_string(),
+            _ => continue,
+        };
+        table[*field] = entries.split('+').map(Value::from).collect();
     }
 }

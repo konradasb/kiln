@@ -26,6 +26,13 @@ fn an_error_contains_the_location_the_cause_and_the_fix() {
             ),
         ),
         (
+            "[cpu]\ncount = 1\nname = 'web'",
+            ErrorCode::UnknownField,
+            "/cpu/name",
+            "unknown field `cpu.name`",
+            Some("move `name` out of `cpu`; in TOML, write it before the first table header"),
+        ),
+        (
             "disks = [{ path = 'a' }, {}]",
             ErrorCode::MissingField,
             "/disks/1/path",
@@ -123,9 +130,11 @@ fn errors_do_not_contain_rust_terms() {
 
 #[test]
 fn a_syntax_error_contains_the_line_number() {
-    let error = VmSpec::from_toml("name = 'web'\ncpu = {").unwrap_err();
+    let error = VmSpec::from_toml("name = 'web'\nboot:\n").unwrap_err();
     assert_eq!(error.code(), ErrorCode::InvalidSpecSyntax);
-    assert!(error.to_string().contains("line 2"), "{error}");
+    // One line, because the command line escapes the others.
+    let expected = "invalid syntax: key with no value, expected `=` at line 2 column 6";
+    assert_eq!(error.to_string(), expected);
     let error = VmSpec::from_json("{\n\"name\": }").unwrap_err();
     assert_eq!(error.code(), ErrorCode::InvalidSpecSyntax);
     assert!(error.to_string().contains("line 2"), "{error}");

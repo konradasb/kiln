@@ -634,7 +634,7 @@ sends the same information as `application/problem+json` (RFC 9457):
   "status": 422,
   "code": "KILN-E0201",
   "detail": "unknown field `disks[0].readonly`",
-  "fix": "Use `read_only`.",
+  "fix": "use `read_only`",
   "pointer": "/disks/0/readonly"
 }
 ```

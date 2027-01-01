@@ -66,6 +66,10 @@ mod tests {
             table("socket=/run/passt.sock,reach=internet"),
             json!({ "backend": "user", "socket": "/run/passt.sock", "reach": ["internet"] })
         );
+        assert_eq!(
+            table("ports=80"),
+            json!({ "backend": "user", "ports": ["80"] })
+        );
         let nothing = json!({ "backend": "automatic", "reach": [] });
         assert_eq!(table("reach=[]"), nothing);
     }

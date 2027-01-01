@@ -6,6 +6,9 @@ use std::fmt::{self, Display, Formatter};
 
 use kiln_error_codes::ErrorCode;
 use serde::de::{self, Expected, Unexpected};
+use serde_json::json;
+
+use crate::VmSpec;
 
 /// The minimum similarity of two names, from 0 to 1, for a suggestion.
 const ALIKE: f64 = 0.8;
@@ -98,6 +101,7 @@ impl SpecError {
     #[must_use]
     pub fn fix(&self) -> Option<String> {
         match &self.problem {
+            Problem::UnknownField { .. } if let Some(fix) = self.fix_for_wrong_table() => Some(fix),
             Problem::UnknownField {
                 nearest: Some(name),
                 ..
@@ -107,6 +111,27 @@ impl SpecError {
             }
             _ => None,
         }
+    }
+
+    /// Returns the fix for a field of the spec itself that is in one of its tables. In TOML, this
+    /// happens to each field after a table header.
+    fn fix_for_wrong_table(&self) -> Option<String> {
+        let [Step::Field(name), Step::Field(table)] = self.path.as_slice() else {
+            return None;
+        };
+        // The error for an unknown field contains the names of all fields of the spec.
+        let Err(Self {
+            problem: Problem::UnknownField { known, .. },
+            ..
+        }) = VmSpec::from_value(json!({ "": null }))
+        else {
+            return None;
+        };
+        known.contains(&name.as_ref()).then(|| {
+            format!(
+                "move `{name}` out of `{table}`; in TOML, write it before the first table header"
+            )
+        })
     }
 
     /// Returns the location of the field in the notation of the documentation, such as

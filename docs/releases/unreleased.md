@@ -1267,3 +1267,6 @@ the release page on GitHub shows this text.
   [decision 0280](https://github.com/konradasb/kiln/blob/main/docs/decisions/0280-kills-and-overlays-of-concurrent-sdk-calls.md).
 - SDKs: if a VM refuses a disk with a new overlay, a concurrent call that adds a disk with the same
   overlay keeps the file. Previously, its data was lost with the end of the VM.
+- Errors in a spec file name the file, and a syntax error in TOML is one readable line, such as
+  `vm.toml: invalid syntax: key with no value, expected '=' at line 2 column 6`. If a field such as
+  `name` follows a table header, the error says that it belongs before the first one.

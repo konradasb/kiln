@@ -38,11 +38,13 @@ pub(crate) fn read(file: &Path) -> Result<VmSpec, Failure> {
     let is_json = file
         .extension()
         .is_some_and(|extension| extension == "json");
-    let mut spec = if is_json {
-        VmSpec::from_json(&text)?
+    let spec = if is_json {
+        VmSpec::from_json(&text)
     } else {
-        VmSpec::from_toml(&text)?
+        VmSpec::from_toml(&text)
     };
+    // An option can cause the same errors, so the message names the file.
+    let mut spec = spec.map_err(|error| Failure::from(error).about(&file.to_string_lossy()))?;
     if let Some(directory) = file.parent() {
         spec.resolve_paths(directory);
     }
@@ -54,6 +56,23 @@ mod tests {
     use std::{env, fs, process};
 
     use super::*;
+
+    #[test]
+    fn an_error_names_the_file_and_is_one_line() {
+        let path = env::temp_dir().join(format!("kiln-spec-error-{}.toml", process::id()));
+        for (text, problem) in [
+            ("boot.kernal = 'vmlinux'", "unknown field `boot.kernal`"),
+            (
+                "name = 'web'\nboot = {",
+                "invalid syntax: unclosed inline table, expected `}` at line 2 column 9",
+            ),
+        ] {
+            fs::write(&path, text).unwrap();
+            let error = read(&path).unwrap_err();
+            assert_eq!(error.detail, format!("{}: {problem}", path.display()));
+        }
+        fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn the_size_of_a_file_is_limited() {

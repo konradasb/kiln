@@ -227,10 +227,11 @@ impl VmSpec {
     ///
     /// Fails if the text is not valid TOML, or contains an unknown field or an invalid value.
     pub fn from_toml(text: &str) -> Result<Self, SpecError> {
-        // The message contains the position and the text of the line.
         let value = toml::from_str(text).map_err(|error: toml::de::Error| {
-            let message = error.to_string().trim_end().to_owned();
-            SpecError::new(Problem::Syntax { message })
+            let start = error.span().map_or(0, |span| span.start);
+            SpecError::new(Problem::Syntax {
+                message: format!("{} at {}", error.message(), position_in(text, start)),
+            })
         })?;
         Self::from_value(value)
     }
@@ -352,4 +353,12 @@ fn in_entry<'spec>(
     path: &'spec mut PathBuf,
 ) -> PathField<'spec> {
     (vec![Step::Entry(position), Step::Field(name.into())], path)
+}
+/// Returns the position of a byte in a text, in the words of `serde_json`.
+fn position_in(text: &str, offset: usize) -> String {
+    let before = text.get(..offset).unwrap_or(text);
+    let line = before.matches('\n').count().saturating_add(1);
+    let beginning = before.rsplit('\n').next().unwrap_or_default();
+    let column = beginning.chars().count().saturating_add(1);
+    format!("line {line} column {column}")
 }
