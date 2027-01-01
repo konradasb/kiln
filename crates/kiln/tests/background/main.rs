@@ -129,7 +129,10 @@ fn kiln_stop_shuts_down_the_guest() {
     // A missing VM does not prevent the shutdown of the other VMs.
     let outcome = user.try_kiln(&["stop", "nobody", "new", "obeys"]);
     assert_eq!(outcome.code, Some(4), "{outcome:?}");
-    assert!(outcome.error.starts_with("error: nobody: "), "{outcome:?}");
+    assert!(
+        outcome.error.starts_with("error: VM `nobody` "),
+        "{outcome:?}"
+    );
     user.kiln(&["stop", "obeys", "other"]);
     assert_eq!(reason("new"), "killed");
     assert_eq!(reason("obeys"), "powered-off");

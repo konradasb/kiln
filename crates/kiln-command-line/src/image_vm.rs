@@ -490,15 +490,20 @@ mod tests {
     #[test]
     fn a_local_file_has_another_fix_than_a_missing_image() {
         let unknown = Failure::of(ErrorCode::ContainerImageNotFound, &"unknown", None);
-        // Files in the directory of this crate.
-        for (image, expected) in [
-            ("Cargo.toml", Some("use `--file Cargo.toml`")),
-            ("src", Some("use `./src`")),
+        let files = TestDirectory::new("local-files");
+        fs::write(files.join("vm.toml"), "").unwrap();
+        fs::create_dir(files.join("image")).unwrap();
+        for (name, option) in [
+            ("vm.toml", Some("--file ")),
+            ("image", Some("./")),
             ("alpine", None),
         ] {
-            let fix = for_local_file(unknown.clone(), image).fix;
-            let is_expected = match expected {
-                Some(expected) => fix.as_ref().is_some_and(|fix| fix.starts_with(expected)),
+            let image = files.join(name).display().to_string();
+            let fix = for_local_file(unknown.clone(), &image).fix;
+            let is_expected = match option {
+                Some(option) => fix
+                    .as_ref()
+                    .is_some_and(|fix| fix.starts_with(&format!("use `{option}{image}`"))),
                 None => fix.is_none(),
             };
             assert!(is_expected, "{image}: {fix:?}");

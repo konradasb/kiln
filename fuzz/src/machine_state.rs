@@ -266,19 +266,18 @@ fn assert_same(place: &str, found: &Value, expected: &Value) {
 }
 
 /// Drops a machine. The kernel takes 40 ms for this, most of it idle. Another thread therefore
-/// drops the machine, with a limit on the number of concurrent drops.
+/// drops the machine, with a limit on the number of concurrent drops. The files are removed first,
+/// because a test can end before this thread.
 fn take_down(machine: OwnedMachine) {
     const MOST: usize = 16;
     static LEAVING: Mutex<VecDeque<JoinHandle<()>>> = Mutex::new(VecDeque::new());
+    let OwnedMachine { machine, files } = machine;
+    drop(files);
     let mut leaving = LEAVING.lock().unwrap();
     if leaving.len() == MOST {
         leaving.pop_front().unwrap().join().unwrap();
     }
-    leaving.push_back(thread::spawn(move || {
-        let OwnedMachine { machine, files } = machine;
-        drop(machine);
-        drop(files);
-    }));
+    leaving.push_back(thread::spawn(move || drop(machine)));
 }
 
 /// Sets the paths in the spec of a machine, and creates the files.
