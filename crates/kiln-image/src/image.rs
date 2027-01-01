@@ -264,8 +264,8 @@ impl Image {
         flushed.inspect_err(|_| self.note_failed_flush())
     }
 
-    /// Records a failed flush of the guest. Syncs by the VMM fail from now on, because the writes of
-    /// the guest may be lost, and the host does not report the error again. Later flushes of the
+    /// Records a failed flush of the guest. Syncs by the VMM fail from now on, because the writes
+    /// of the guest may be lost, and the host does not report the error again. Later flushes of the
     /// guest can succeed, because the guest has learned of the failure.
     pub fn note_failed_flush(&self) {
         if let Some(synced) = &self.synced {

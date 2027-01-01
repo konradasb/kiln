@@ -24,8 +24,8 @@ pub enum NewFileError<E> {
 }
 
 /// Creates a file with the permissions `mode`, and passes it to `write`, which makes the content
-/// durable. The name is durable too, unless the file system cannot sync directories, or this process
-/// may not open the directory.
+/// durable. The name is durable too, unless the file system cannot sync directories, or this
+/// process may not open the directory.
 ///
 /// The file has a temporary name in the same directory until its content is durable. If this
 /// process is killed or the host crashes, a partial file never has the final name.

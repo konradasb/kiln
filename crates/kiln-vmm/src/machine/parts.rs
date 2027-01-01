@@ -287,9 +287,9 @@ impl Parts {
         first.map_or(Ok(()), Err)
     }
 
-    /// Returns an error for each disk without an overlay and each pmem device that has lost writes of
-    /// the guest. The guest may have continued after the error of its flush, but the files must not
-    /// count as complete.
+    /// Returns an error for each disk without an overlay and each pmem device that has lost writes
+    /// of the guest. The guest may have continued after the error of its flush, but the files must
+    /// not count as complete.
     fn lost_writes(&self) -> impl Iterator<Item = MachineError> {
         let disks = self.io_devices.disks.iter().zip(&self.spec.disks);
         let disks = disks.filter_map(|(disk, spec)| {

@@ -198,8 +198,8 @@ impl JointFlushes {
         has_failure.then(|| self.shared.failures.load(Ordering::Acquire))
     }
 
-    /// Records that the queue has been empty after this number of failures. The driver has submitted
-    /// all later flushes after it could learn of the failures.
+    /// Records that the queue has been empty after this number of failures. The driver has
+    /// submitted all later flushes after it could learn of the failures.
     pub(crate) fn pass_failures(&self, failures: u64) {
         if let Some(passed) = self.shared.passed_failures.get(self.index) {
             passed.store(failures, Ordering::Relaxed);
