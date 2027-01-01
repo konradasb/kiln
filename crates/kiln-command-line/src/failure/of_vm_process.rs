@@ -2,13 +2,14 @@
 
 use kiln_api::{ListenError, Problem};
 use kiln_error_codes::ErrorCode;
+use kiln_snapshot::FileError;
 use kiln_tls_gateway::GatewayError;
 use kiln_vmm::{
     ActionError, DebuggerError, ForkError, GuestResourceError, HotplugError, MachineError,
     MergedLayerError, RecordError, RestoreError, SnapshotError, SnapshotMergeError,
 };
 
-use super::Failure;
+use super::{Failure, fix_of_output};
 
 impl From<&MachineError> for Failure {
     fn from(error: &MachineError) -> Self {
@@ -43,8 +44,17 @@ convert!(
     RecordError,
     RestoreError,
     SnapshotError,
-    SnapshotMergeError,
 );
+
+impl From<SnapshotMergeError> for Failure {
+    fn from(error: SnapshotMergeError) -> Self {
+        let fix = match &error {
+            SnapshotMergeError::NotWritten(FileError { source, .. }) => fix_of_output(source),
+            _ => error.fix(),
+        };
+        Self::of(error.code(), &error, fix)
+    }
+}
 
 impl From<ListenError> for Failure {
     fn from(error: ListenError) -> Self {

@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::{AgentError, Error as ClientError, Refusal as VsockRefusal, VsockError};
-use kiln_snapshot::{ReceiveError, StreamError};
+use kiln_snapshot::{FileError, ReceiveError, StreamError};
 use kiln_spec::SpecError;
 
 use crate::terminal_text::escape_line;
@@ -117,11 +117,13 @@ impl From<StreamError> for Failure {
 
 impl From<ReceiveError> for Failure {
     fn from(error: ReceiveError) -> Self {
-        let code = match &error {
-            ReceiveError::Stream(error) => error.code(),
-            ReceiveError::File(_) => ErrorCode::SnapshotNotWritten,
+        let (code, fix) = match &error {
+            ReceiveError::Stream(error) => (error.code(), None),
+            ReceiveError::File(FileError { source, .. }) => {
+                (ErrorCode::SnapshotNotWritten, fix_of_output(source))
+            }
         };
-        Self::of(code, &error, None)
+        Self::of(code, &error, fix)
     }
 }
 
@@ -135,13 +137,24 @@ pub(crate) fn host_failure(what: &str, error: &io::Error) -> Failure {
     }
 }
 
+/// Returns the fix for a new file or directory that cannot be created.
+pub(crate) fn fix_of_output(error: &io::Error) -> Option<String> {
+    let exists = error.kind() == io::ErrorKind::AlreadyExists;
+    exists.then(|| "specify a new path, or remove what exists there".to_owned())
+}
+
 impl From<ClientError> for Failure {
     fn from(error: ClientError) -> Self {
-        let (code, fix) = if is_gone(&error) {
-            let fix = "check the path, or start the process again, for example with its service";
-            (Some(ErrorCode::ProcessGone), Some(fix.to_owned()))
-        } else {
-            (error.code(), None)
+        let (code, fix) = match &error {
+            error if is_gone(error) => {
+                let fix =
+                    "check the path, or start the process again, for example with its service";
+                (Some(ErrorCode::ProcessGone), Some(fix.to_owned()))
+            }
+            ClientError::SnapshotFile { source, .. } | ClientError::Overlay { source, .. } => {
+                (error.code(), fix_of_output(source))
+            }
+            error => (error.code(), None),
         };
         let (detail, fix) = match error {
             // The message can be from a process that a guest has compromised.
@@ -201,6 +214,18 @@ mod tests {
             let failure = Failure::of(ErrorCode::VmNotFound, &detail, None);
             assert_eq!(failure.about("web").detail, expected);
         }
+    }
+
+    #[test]
+    fn an_existing_output_has_a_fix() {
+        let fix = |kind: io::ErrorKind| {
+            let path = "web.snapshot".into();
+            let source = kind.into();
+            Failure::from(ClientError::SnapshotFile { path, source }).fix
+        };
+        let existing = fix(io::ErrorKind::AlreadyExists).unwrap();
+        assert!(existing.contains("a new path"), "{existing}");
+        assert_eq!(fix(io::ErrorKind::PermissionDenied), None);
     }
 
     #[test]

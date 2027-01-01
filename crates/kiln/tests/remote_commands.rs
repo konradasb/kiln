@@ -237,6 +237,16 @@ fn an_incomplete_snapshot_of_a_remote_vm_is_detected() {
     let output = vm.run(&["snapshot", "create", "VM", "saved"]);
     assert!(!output.status.success());
     assert!(!vm.directory.join("saved").exists());
+
+    fs::create_dir(vm.directory.join("taken")).unwrap();
+    for command in [
+        &["snapshot", "create", "./api", "taken"][..],
+        &["dump", "VM", "taken"],
+    ] {
+        let message = String::from_utf8(vm.run(command).stderr).unwrap();
+        assert!(message.contains("fix: specify a new path"), "{message}");
+    }
+    assert!(vm.directory.join("taken").exists());
 }
 
 #[test]

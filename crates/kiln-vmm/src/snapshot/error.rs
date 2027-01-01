@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use kiln_block::DiskError;
 use kiln_error_codes::ErrorCode;
+use kiln_image::ImageError;
 use kiln_memory::MemoryError;
 use kiln_migration::MigrationError;
 use kiln_snapshot::{ReadError, SnapshotId, StreamError, WriteError};
@@ -352,6 +353,13 @@ impl RestoreError {
     #[must_use]
     pub fn fix(&self) -> Option<String> {
         match self {
+            Self::Machine(MachineError::Disk {
+                id,
+                source: DiskError::Image(ImageError::Open(source)),
+                ..
+            }) if source.kind() == io::ErrorKind::NotFound => Some(format!(
+                "specify the new path of the disk, such as with `--disk {id}=PATH`"
+            )),
             Self::Machine(error) => error.fix(),
             Self::Memory(error) => error.fix(),
             Self::Open { source, .. } if source.kind() == io::ErrorKind::NotFound => {
@@ -375,6 +383,21 @@ mod tests {
 
     use super::*;
     use crate::{ActionError, DebuggerError, GuestResourceError, MergedLayerError};
+
+    #[test]
+    fn a_missing_disk_can_have_another_path() {
+        let fix = |kind: io::ErrorKind| {
+            let disk = MachineError::Disk {
+                id: "data".to_owned(),
+                path: "/moved".into(),
+                source: ImageError::Open(kind.into()).into(),
+            };
+            RestoreError::from(disk).fix()
+        };
+        let missing = fix(io::ErrorKind::NotFound).unwrap();
+        assert!(missing.contains("`--disk data=PATH`"), "{missing}");
+        assert_eq!(fix(io::ErrorKind::PermissionDenied), None);
+    }
 
     #[test]
     fn a_vm_that_cannot_continue_after_its_migration_is_reported() {

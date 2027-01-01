@@ -11,7 +11,7 @@ use kiln_units::ByteSize;
 
 use crate::Error;
 use crate::deferred_signals::DeferredSignals;
-use crate::failure::Failure;
+use crate::failure::{Failure, fix_of_output};
 
 /// The maximum size of a decompressed kernel, which this process keeps in memory. A small file can
 /// otherwise describe an output of any size. The kernels of distributions have less than 100 MB.
@@ -76,8 +76,7 @@ impl Decompress {
         written.map_err(|error| Failure {
             code: ErrorCode::FilesNotCopied,
             detail: format!("cannot write {}: {error}", self.output.display()),
-            fix: (error.kind() == io::ErrorKind::AlreadyExists)
-                .then(|| "specify a new file, or remove the existing one".to_owned()),
+            fix: fix_of_output(&error),
         })
     }
 
