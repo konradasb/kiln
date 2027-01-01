@@ -169,6 +169,17 @@ impl<W: Write> RecordWriter<W> {
         self.output.flush()?;
         Ok(self.output.get_mut())
     }
+
+    /// Sends the last record at once. An error proves that the other side never receives the whole
+    /// record. After an error of [`Self::flush`], in contrast, a drop of the writer sends the rest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the output does not accept the data.
+    pub fn send_last_record(&mut self, record: &impl Serialize) -> io::Result<()> {
+        let line = line_of(record)?;
+        self.output()?.write_all(&line)
+    }
 }
 
 impl<W: Write, D: Digest> RecordWriter<W, D> {
@@ -186,9 +197,7 @@ impl<W: Write, D: Digest> RecordWriter<W, D> {
     ///
     /// Fails if the output does not accept the data.
     pub fn write_record(&mut self, record: &impl Serialize) -> io::Result<()> {
-        let mut line = serde_json::to_vec(record)?;
-        line.push(b'\n');
-        self.write_data(&line)
+        self.write_data(&line_of(record)?)
     }
 
     /// Writes the data that belongs to the last record.
@@ -209,6 +218,13 @@ impl<W: Write, D: Digest> RecordWriter<W, D> {
     pub fn flush(&mut self) -> io::Result<()> {
         self.output.flush()
     }
+}
+
+/// Returns the line of a record.
+fn line_of(record: &impl Serialize) -> io::Result<Vec<u8>> {
+    let mut line = serde_json::to_vec(record)?;
+    line.push(b'\n');
+    Ok(line)
 }
 
 /// Divides data into runs of blocks with content and runs of zeros, in order. A block has 4 KiB,

@@ -1,10 +1,13 @@
 //! Tests of both sides over a pair of sockets.
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::ops::Range;
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use kiln_snapshot::{RecordReader, RecordWriter};
 use proptest::collection::vec;
@@ -396,6 +399,109 @@ fn a_connection_lost_after_the_release_leaves_the_outcome_unknown() {
     assert!(matches!(outcome, Handover::Unknown(_)), "{outcome:?}");
 }
 
+/// Hands a VM over after the destination has given up the wait for its release, and has then done
+/// this.
+fn hand_over_after(reaction: impl FnOnce(Destination)) -> Handover {
+    let [(replies, messages), (incoming, outgoing)] = connection();
+    let (reacted, has_reacted) = mpsc::channel();
+    thread::scope(|scope| {
+        let source = scope.spawn(move || {
+            let mut vm = DepartingVm::offer(replies, messages, &offer(b"outline")).unwrap();
+            vm.send_state(b"state").unwrap();
+            let vm = vm.finish().unwrap();
+            has_reacted.recv().unwrap();
+            vm.hand_over(GuestState::Running)
+        });
+        let socket = incoming.try_clone().unwrap();
+        let (mut vm, _) = ArrivingVm::receive(incoming, outgoing).unwrap();
+        vm.accept().unwrap();
+        vm.read_contents(&mut Contents::default()).unwrap();
+        let patience = Duration::from_millis(10);
+        socket.set_read_timeout(Some(patience)).unwrap();
+        drop(socket);
+        let (vm, error) = vm.confirm().unwrap_err();
+        assert!(matches!(error, MigrationError::Connection(_)), "{error}");
+        reaction(vm);
+        reacted.send(()).unwrap();
+        source.join().unwrap()
+    })
+}
+
+#[test]
+fn a_vm_stays_at_the_source_if_the_destination_ends_before_the_release() {
+    let outcome = hand_over_after(drop);
+    assert!(matches!(outcome, Handover::NotReleased(_)), "{outcome:?}");
+}
+
+#[test]
+fn a_late_release_finds_the_reason_of_the_destination() {
+    let outcome = hand_over_after(|vm| vm.refuse(refusal()));
+    assert!(matches!(outcome, Handover::Refused(reason) if reason == refusal()));
+}
+
+/// The network can deliver the release although the destination has given up already.
+#[test]
+fn a_release_that_crosses_a_refusal_returns_the_vm() {
+    let replies = [
+        Reply::Accepted {},
+        Reply::Received {},
+        Reply::Failed(refusal()),
+    ];
+    let mut bytes = Vec::new();
+    let mut destination = RecordWriter::<_, ()>::new(&mut bytes);
+    for reply in &replies {
+        destination.write_record(reply).unwrap();
+    }
+    drop(destination);
+    let vm = DepartingVm::offer(&bytes[..], Vec::new(), &offer(b"{}")).unwrap();
+    let outcome = vm.finish().unwrap().hand_over(GuestState::Running);
+    assert!(matches!(outcome, Handover::Refused(reason) if reason == refusal()));
+}
+
+/// A connection that accepts nothing for a while, and then continues.
+struct StalledConnection<'test> {
+    /// Everything that was accepted.
+    sent: &'test RefCell<Vec<u8>>,
+    /// The number of bytes until the connection stalls once.
+    left: &'test Cell<usize>,
+}
+
+impl Write for StalledConnection<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let count = self.left.get().min(data.len());
+        if count == 0 {
+            self.left.set(usize::MAX);
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.left.set(self.left.get() - count);
+        self.sent.borrow_mut().extend(&data[..count]);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The source resumes its guest in this case, so the destination must never receive the release.
+#[test]
+fn a_release_that_was_not_sent_never_arrives() {
+    let replies = &b"{\"accepted\":{}}\n{\"received\":{}}\n"[..];
+    let release = "{\"released\":{\"guest\":\"running\"}}\n";
+    for accepted in 0..release.len() {
+        let (sent, left) = (RefCell::default(), Cell::new(usize::MAX));
+        let (sent, left) = (&sent, &left);
+        let connection = StalledConnection { sent, left };
+        let vm = DepartingVm::offer(replies, connection, &offer(b"{}")).unwrap();
+        let vm = vm.finish().unwrap();
+        left.set(accepted);
+        let before = sent.borrow().len();
+        let outcome = vm.hand_over(GuestState::Running);
+        assert!(matches!(outcome, Handover::NotReleased(_)), "{outcome:?}");
+        assert_eq!(sent.borrow()[before..], release.as_bytes()[..accepted]);
+    }
+}
+
 #[test]
 fn a_vm_is_not_taken_without_a_release() {
     let ((), result) = migrate(
@@ -407,7 +513,7 @@ fn a_vm_is_not_taken_without_a_release() {
         |mut vm, _| {
             vm.accept().unwrap();
             vm.read_contents(&mut Contents::default()).unwrap();
-            vm.confirm().map(drop)
+            vm.confirm().map(drop).map_err(|(_, error)| error)
         },
     );
     result.unwrap_err();

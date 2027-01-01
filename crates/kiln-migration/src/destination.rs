@@ -257,14 +257,25 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
     ///
     /// # Errors
     ///
-    /// Fails if the source does not release the VM. The guest then belongs to the source.
-    pub fn confirm(mut self) -> Result<TakenVm<R, W>, MigrationError> {
-        self.reply(&Reply::Received {})?;
-        match self.messages.read_record()? {
-            Message::Released { guest } => Ok(TakenVm {
+    /// Fails if the source does not release the VM in time. The guest then belongs to the source.
+    /// The caller must refuse the returned VM, because the source may be about to release it. The
+    /// source could otherwise not know that the guest does not run here.
+    pub fn confirm(mut self) -> Result<TakenVm<R, W>, (Self, MigrationError)> {
+        match self.released() {
+            Ok(guest) => Ok(TakenVm {
                 connection: self,
                 guest,
             }),
+            Err(error) => Err((self, error)),
+        }
+    }
+
+    /// Confirms the contents, and waits for the release. Returns the state of the guest before the
+    /// migration.
+    fn released(&mut self) -> Result<GuestState, MigrationError> {
+        self.reply(&Reply::Received {})?;
+        match self.messages.read_record()? {
+            Message::Released { guest } => Ok(guest),
             _ => Err(MigrationError::Damaged("the source did not release the VM")),
         }
     }

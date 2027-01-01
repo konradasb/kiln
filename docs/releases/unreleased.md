@@ -1225,10 +1225,16 @@ the release page on GitHub shows this text.
 - `kiln image pull` and `kiln run IMAGE` download with fewer threads if the host permits no more.
   Before, the command ended with a panic. `kiln debug` and `kiln relay` report this lack as
   [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104).
+- If the process at the destination of a migration ends just before the source releases the VM, or
+  waits in vain for the release, the guest continues on the source. Previously, the source kept the
+  VM paused and reported `KILN-E0522`, although the guest certainly did not run at the destination.
 - If the process of a VM ends during its migration, `kiln migrate` reports
   [KILN-E0522](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0522) and names the
   next steps, because the guest may run at the destination. Previously, it reported only a lost
   connection.
+- If the destination of a migration refuses the VM after its release, and another VM uses one of the
+  disks by then, the error says that the VM stays paused on the source. Previously, only the log of
+  the VM contained this.
 - A destination that refuses a VM during the handover removes its records of the VM first. Before, it
   listed a stopped copy of the VM if it was killed at this moment. The error also names a copied
   overlay that the destination could not remove.

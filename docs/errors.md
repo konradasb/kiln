@@ -1316,19 +1316,28 @@ Allow a longer pause, reduce the load in the guest, or use a faster network or f
 
 **The connection ended during the handover of a VM**
 
-The VM was handed over to the destination, but the connection ended before the destination reported
-that the guest runs. The guest may run there. The VM on this host is therefore paused, so that the
-guest never runs twice. Its devices are at rest, so requests in their queues do not reach the disks.
-Until it resumes, the VM cannot be saved, forked or migrated.
+The source has released the VM to the destination, but the connection ended before the destination
+reported that the guest runs. The guest may run there. The VM on this host is therefore paused, so
+that the guest never runs twice. Its devices are at rest, so requests in their queues do not reach
+the disks. Until it resumes, the VM cannot be saved, forked or migrated.
+
+`kiln migrate` also reports this code if the process of the VM on this host ended during the
+migration.
 
 `kiln migrate` and the SDKs also report this code if the process of the VM does not respond to the
 cancellation of a migration. The VM can then be in any state on this host: check it with
 `kiln inspect` here as well.
 
-Check the VM on the destination, for example with `kiln inspect` and the URL of the destination:
+Check the VM on the destination, for example with `kiln ps` on that host, or with `kiln inspect` and
+the URL of the destination:
 
 - **It runs there:** remove the VM on this host with `kiln rm`. This writes nothing to its disks.
-- **It does not exist there:** continue the VM on this host with `kiln resume`.
+- **The process there still waits for the VM,** which `kiln ps` shows as `waiting`: it may be about
+  to start the guest. End it with `kiln rm` on that host, and then continue as in the next case.
+- **It does not exist there:** continue the VM on this host with `kiln resume`, or with `kiln start`
+  if its process has ended.
+- **It is stopped there:** its process has ended since. The guest may have run there and changed the
+  disks. Start the VM there, and remove it on this host.
 
 If the migration has copied overlays, no file lock prevents that the VM runs on both hosts. Each side
 would then change its own copy of the disk. Resume the VM here only after you have checked the

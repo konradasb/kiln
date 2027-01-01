@@ -185,7 +185,13 @@ impl ArrivingVm {
         if let Some(cancellation) = cancellation {
             cancellation.end();
         }
-        let connection = connection.confirm()?;
+        let connection = match connection.confirm() {
+            Ok(connection) => connection,
+            Err((connection, error)) => {
+                drop(contents);
+                return Err(refused(connection, error.into()));
+            }
+        };
         match contents.into_vm(&state, &overrides, provisions) {
             Ok((vm, overlays)) => Ok(ArrivedVm {
                 vm,

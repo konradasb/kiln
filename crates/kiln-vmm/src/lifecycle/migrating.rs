@@ -51,9 +51,7 @@ impl Vm {
         let parts = saving.machine.parts();
         if let Err(error) = parts.unlock_disks() {
             // Some of the images may be unlocked.
-            saving.purpose = Purpose::Migration(Owner::Unknown);
-            self.snapshot_outcome = Some(Err(error.into()));
-            self.go_on_here();
+            self.go_on_here(error.into());
             return;
         }
         let guest = match saving.afterwards {
@@ -86,12 +84,8 @@ impl Vm {
                 self.adopt_devices();
                 self.snapshot_outcome = Some(Ok(Saved::Snapshot(description)));
             }
-            Handover::Refused(refusal) => {
-                saving.purpose = Purpose::Migration(Owner::Unknown);
-                let error = MigrationError::Refused(refusal);
-                self.snapshot_outcome = Some(Err(error.into()));
-                self.go_on_here();
-            }
+            Handover::Refused(refusal) => self.go_on_here(MigrationError::Refused(refusal).into()),
+            Handover::NotReleased(error) => self.go_on_here(error.into()),
             Handover::Unknown(source) => {
                 saving.purpose = Purpose::Migration(Owner::Unknown);
                 self.snapshot_outcome = Some(Err(SnapshotError::OutcomeUnknown { source }));
@@ -130,17 +124,26 @@ impl Vm {
         self.is_owned_by(&[Owner::Destination])
     }
 
-    /// Continues a VM that the destination does not have. If another VM uses its disks already, it
-    /// stays paused.
-    fn go_on_here(&mut self) {
-        let Phase::Saving(saving) = &self.phase else {
+    /// Continues a VM that the destination does not have, and ends the migration with this error.
+    /// If another VM uses its disks already, the VM stays paused, and the error says so.
+    fn go_on_here(&mut self, error: SnapshotError) {
+        let Phase::Saving(saving) = &mut self.phase else {
             return;
         };
         let afterwards = saving.afterwards;
-        match self.take_back() {
-            Ok(()) => self.go_on(afterwards),
-            Err(error) => log::warn!("the VM stays paused after its migration: {error}"),
-        }
+        // Some of the disk images may be unlocked.
+        saving.purpose = Purpose::Migration(Owner::Unknown);
+        let outcome = match self.take_back() {
+            Ok(()) => {
+                self.go_on(afterwards);
+                error
+            }
+            Err(source) => SnapshotError::NotTakenBack {
+                failure: Box::new(error),
+                source: Box::new(source),
+            },
+        };
+        self.snapshot_outcome = Some(Err(outcome));
     }
 
     /// Takes back a VM after a migration with an unknown result: locks the disk images, and then

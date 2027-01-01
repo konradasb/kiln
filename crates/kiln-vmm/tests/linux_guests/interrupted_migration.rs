@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use crate::copied_overlays::{Files, copying};
 use crate::lazy_restore::SUM;
-use crate::migration::{LONG_PAUSE, moved, receive};
+use crate::migration::{LONG_PAUSE, connection, moved, receive, with_disk};
 use crate::overlays::{empty_disk, serving, start};
 use crate::saved_disks::{change, content};
 use crate::snapshots::{Directory, outcome};
@@ -45,6 +45,11 @@ enum Cut {
     During(&'static str),
     /// Directly before this message of the destination.
     BeforeReply(&'static str),
+    /// Directly after this message of the destination. The source can send nothing from then on.
+    AfterReply(&'static str),
+    /// Directly before this message of the source, but only in the direction to the destination,
+    /// which can still reply. This replaces a wait of 10 s for a message that is late.
+    OneWayBefore(&'static str),
 }
 
 /// The side that has the guest after the end of the connection.
@@ -68,7 +73,7 @@ const CUTS_OF_COPY: [(Cut, Owner); 5] = [
 ];
 
 /// The cuts for all migrations.
-const CUTS: [(Cut, Owner); 14] = [
+const CUTS: [(Cut, Owner); 16] = [
     (Cut::Before("outline"), Owner::Source),
     (Cut::During("outline"), Owner::Source),
     (Cut::BeforeReply("accepted"), Owner::Source),
@@ -80,6 +85,8 @@ const CUTS: [(Cut, Owner); 14] = [
     (Cut::During("data"), Owner::Source),
     (Cut::Before("end"), Owner::Source),
     (Cut::BeforeReply("received"), Owner::Source),
+    (Cut::AfterReply("received"), Owner::Source),
+    (Cut::OneWayBefore("released"), Owner::Source),
     (Cut::Before("released"), Owner::PausedSource),
     (Cut::During("released"), Owner::PausedSource),
     (Cut::BeforeReply("taken-over"), Owner::Destination),
@@ -105,13 +112,22 @@ fn data_length(message: &Value) -> u64 {
     }
 }
 
-/// Forwards messages until the message with this name, of which it forwards the first half if
-/// `includes_half` is set. Returns whether this message arrived.
+/// The part of the last message that is forwarded.
+#[derive(Clone, Copy, Debug)]
+enum LastPart {
+    Nothing,
+    Half,
+    Everything,
+}
+
+/// Forwards messages until the message with this name. Calls `before_end` when it arrives, and then
+/// forwards this part of it. Returns whether this message arrived.
 fn forward(
     from: &UnixStream,
-    mut to: &UnixStream,
+    mut to: impl Write,
     name: Option<&str>,
-    includes_half: bool,
+    part: LastPart,
+    before_end: impl Fn(),
 ) -> bool {
     let mut input = BufReader::new(from);
     loop {
@@ -123,12 +139,16 @@ fn forward(
         let data = data_length(&message);
         let is_last = name.is_some_and(|name| message.get(name).is_some());
         let length = u64::try_from(line.len()).unwrap() + data;
-        let length = match (is_last, includes_half) {
-            (true, false) => return true,
-            (true, true) => length / 2,
-            (false, _) => length,
+        let length = match part {
+            _ if !is_last => length,
+            LastPart::Nothing => 0,
+            LastPart::Half => length / 2,
+            LastPart::Everything => length,
         };
         let mut whole = line.as_bytes().chain((&mut input).take(data)).take(length);
+        if is_last {
+            before_end();
+        }
         // The receiver can have given up.
         let sent = io::copy(&mut whole, &mut to).and_then(|_| to.flush());
         if is_last || sent.is_err() {
@@ -141,26 +161,45 @@ fn forward(
 /// message then.
 fn cut_connection(destination: UnixStream, cut: Cut) -> (UnixStream, Receiver<()>) {
     let (source, relay) = UnixStream::pair().unwrap();
-    let (message, includes_half, reply) = match cut {
-        Cut::Before(name) => (Some(name), false, None),
-        Cut::During(name) => (Some(name), true, None),
-        Cut::BeforeReply(name) => (None, false, Some(name)),
+    let (message, part, reply) = match cut {
+        Cut::Before(name) | Cut::OneWayBefore(name) => (Some(name), LastPart::Nothing, None),
+        Cut::During(name) => (Some(name), LastPart::Half, None),
+        Cut::BeforeReply(name) => (None, LastPart::Nothing, Some(name)),
+        Cut::AfterReply(name) => (None, LastPart::Everything, Some(name)),
     };
     let (sender, is_cut) = mpsc::channel();
-    let ends = [&relay, &destination].map(|end| end.try_clone().unwrap());
+    let [other_relay, other_destination] =
+        [&relay, &destination].map(|end| end.try_clone().unwrap());
     let other_sender = sender.clone();
-    let transfer =
-        move |from: &UnixStream, to: &UnixStream, name, includes_half, sender: mpsc::Sender<()>| {
-            if forward(from, to, name, includes_half) {
-                sender.send(()).unwrap();
-            }
-            for end in [from, to] {
-                let _ = end.shutdown(Shutdown::Both);
+    let end = |ends: [&UnixStream; 2]| {
+        for end in ends {
+            let _ = end.shutdown(Shutdown::Both);
+        }
+    };
+    thread::spawn(move || {
+        if forward(&relay, &destination, message, part, || {}) {
+            sender.send(()).unwrap();
+        }
+        match cut {
+            // The other thread has caused the end, and still forwards the reply.
+            Cut::AfterReply(_) => {}
+            Cut::OneWayBefore(_) => destination.shutdown(Shutdown::Write).unwrap(),
+            _ => end([&relay, &destination]),
+        }
+    });
+    thread::spawn(move || {
+        let (from, to) = (&other_destination, &other_relay);
+        // The source must fail to send its next message.
+        let block_source = || {
+            if matches!(cut, Cut::AfterReply(_)) {
+                to.shutdown(Shutdown::Read).unwrap();
             }
         };
-    let [other_relay, other_destination] = ends;
-    thread::spawn(move || transfer(&relay, &destination, message, includes_half, sender));
-    thread::spawn(move || transfer(&other_destination, &other_relay, reply, false, other_sender));
+        if forward(from, to, reply, part, block_source) {
+            other_sender.send(()).unwrap();
+        }
+        end([from, to]);
+    });
     (source, is_cut)
 }
 
@@ -198,6 +237,9 @@ fn check(files: &Files, cuts: &[(Cut, Owner)], copies_overlay: bool) {
         is_cut.recv().unwrap();
 
         let expected = match owner {
+            _ if matches!(cut, Cut::OneWayBefore(_)) => {
+                (ErrorCode::MigrationRefused, VmState::Running)
+            }
             Owner::Source => (ErrorCode::MigrationInterrupted, VmState::Running),
             _ => (ErrorCode::MigrationOutcomeUnknown, VmState::Paused),
         };
@@ -273,4 +315,50 @@ fn a_source_that_lacks_one_disk_locks_none() {
         lock(number).unwrap_err();
     }
     change(&at("vm0"), "goes_on");
+}
+
+/// Another VM can start with a disk while the destination has the released VM.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_refused_vm_without_its_disks_is_reported_as_paused() {
+    let directory = Directory::new("lost-disks");
+    let at = |name: &str| directory.0.join(name);
+    let disk = empty_disk("lost-disks");
+    let mut vm = start(with_disk(disk.path(), &at("vm")));
+
+    let (target, destination) = connection(LONG_PAUSE);
+    let error = thread::scope(|scope| {
+        let refusal = scope.spawn(|| {
+            let wait_for = |name| {
+                let nothing = LastPart::Nothing;
+                assert!(forward(
+                    &destination,
+                    io::sink(),
+                    Some(name),
+                    nothing,
+                    || {}
+                ));
+            };
+            writeln!(&destination, r#"{{"accepted":{{}}}}"#).unwrap();
+            wait_for("end");
+            writeln!(&destination, r#"{{"received":{{}}}}"#).unwrap();
+            wait_for("released");
+            let other = Image::open(disk.path(), ImageAccess::ReadWrite).unwrap();
+            let refusal = r#"{"failed":{"code":"KILN-E0999","detail":"no reason"}}"#;
+            writeln!(&destination, "{refusal}").unwrap();
+            other
+        });
+        vm.save(target).unwrap();
+        // The other image is open until the thread is joined.
+        let error = outcome(&mut vm).unwrap_err();
+        drop(refusal.join().unwrap());
+        error
+    });
+    assert_eq!(error.code(), ErrorCode::DiskInUse, "{error}");
+    for part in ["no reason", "is paused"] {
+        assert!(error.to_string().contains(part), "{error}");
+    }
+    assert_eq!(vm.state(), VmState::Paused);
+    vm.act(Action::Resume).unwrap();
+    change(&at("vm"), "goes_on");
 }

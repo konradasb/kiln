@@ -125,7 +125,7 @@ What happens to the files:
 |---|---|---|
 | The migration succeeds | remains, and is outdated from now on. Delete it when you no longer need it | contains all data of the disk, also after a power failure |
 | The migration fails or is cancelled | unchanged, and the guest continues with it | is removed |
-| The destination process is killed | unchanged, and the guest continues with it | can remain. Delete it before the next attempt |
+| The destination process is killed during the copy | unchanged, and the guest continues with it | can remain. Delete it before the next attempt |
 | `KILN-E0522` | unchanged, and the VM is paused | belongs to the VM, if it runs there |
 
 - **Never start a VM with the outdated file.** The guest would continue with old data, and both
@@ -181,10 +181,21 @@ source.
 | The connection ends during the copy, or the command is interrupted with Ctrl-C | The guest continues on the source |
 | The command is interrupted with Ctrl-C during the handover | No effect. The command ends with the outcome of the migration |
 | The VM is killed, or its deadline passes, during the handover | The VM ends when the outcome is known. If the guest runs on the destination, the stop reason is `migrated` |
-| The connection ends during the handover | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
+| The connection or the process on the destination ends before the source has released the VM | `KILN-E0518`. The guest continues on the source |
+| One of them ends after the release | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
+| The process on the source ends | `KILN-E0522`. The guest runs on the destination if the release has arrived there. Otherwise, it has ended, and the destination removes what it has received |
+| The destination refuses the VM after its release, and another VM has locked a disk meanwhile | The error of the disk, such as `KILN-E0403`. The VM stays paused on the source. End the other VM, and then run `kiln resume` |
+| `kiln migrate` is killed | For a destination on the same host, like Ctrl-C. Otherwise, the connection ends, because all data passes through the command |
 
 After a failure before or during the copy, the process on the destination accepts another VM. After
 a failure during the handover, the process exits.
+
+Every wait for the other side ends after 10 s, so a connection that hangs has the same result as one
+that ends. The README of [`kiln-migration`](../crates/kiln-migration/README.md#how-it-fails) lists
+what both sides know after each step of the handover.
+
+If `kiln migrate` is killed after the migration, the VM on the source is stopped with the reason
+`migrated`. Remove it with `kiln rm`.
 
 ## Limits
 
@@ -263,6 +274,8 @@ Decision records:
   before the migration pause
 - [0244](decisions/0244-counter-frequency-in-the-first-migration-message.md): Counter frequency in
   the first migration message
+- [0283](decisions/0283-certain-failures-of-the-migration-handover.md): Certain failures of the
+  migration handover
 - [0254](decisions/0254-migration-of-persistent-overlays.md): Migration of persistent overlays
 - [0262](decisions/0262-unchanged-hotplug-memory-during-a-migration.md): Unchanged hotplug memory
   during a migration

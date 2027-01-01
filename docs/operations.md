@@ -340,7 +340,7 @@ the lifetime of a VM.
 | The storage is full | I/O errors in the guest, `KilnDiskFailures` | Free space, then [repair the guest](#full-or-failed-storage) |
 | The storage hangs | Requests of the guest wait. Snapshots and `kiln rm` can wait too | Repair the storage. The requests then continue |
 | A migration fails | [`KILN-E0520`](errors.md#kiln-e0520), `KILN-E0521`: the guest continues on the source | Correct the cause, and try again |
-| A migration breaks during the handover | [`KILN-E0522`](errors.md#kiln-e0522): the VM on the source is paused | Check the destination first. Then `kiln rm` or `kiln resume` on the source |
+| A migration breaks during the handover | [`KILN-E0522`](errors.md#kiln-e0522): the VM on the source is paused, or its process has ended | Check the destination first. If the VM runs there, `kiln rm` on the source. Otherwise, end the process there, and then `kiln resume` or `kiln start` on the source |
 
 - **The VM process is killed**, for example by the out-of-memory killer. `kiln ps` shows the VM as
   stopped with the reason `failed`, and so does [`kiln metrics`](metrics.md#state-and-stop-reason).

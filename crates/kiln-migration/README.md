@@ -84,15 +84,37 @@ decides when the passes end. The content of the memory does not pass through thi
 
 ## How it fails
 
-| Moment of the failure | Guest |
-|---|---|
-| Before `released` | continues on the source |
-| After `released`, with the reply `failed` | continues on the source. The destination has given up the disk images |
-| After `released`, without a reply | unknown to the source, which returns `Handover::Unknown` and keeps its paused copy |
+Each step of the handover gives one side knowledge that the other side does not have yet:
 
-The third case cannot be avoided: no protocol lets two hosts agree with certainty over a connection
-that can lose the last message. In this case, the source therefore never resumes the guest on its
-own.
+| Step | The source knows | The destination knows | On durable storage |
+|---|---|---|---|
+| The source sends `end` | the destination has not started the guest | the source has the guest | everything that the guest has flushed, at the source |
+| The destination sends `received` | the same | the same. It has all contents | copied overlays, at the destination |
+| The source unlocks the disks, and sends `released` | the destination may run the guest | nothing new until the message arrives | the same |
+| `released` arrives | the same | the source never resumes the guest on its own, so the guest may run here | the same |
+| The destination records the VM, resumes the guest, and sends `taken-over` | the same | the guest runs here | flushed writes, at the destination |
+| `taken-over` arrives | the guest runs at the destination | the same | the same |
+
+The next table shows where the guest is after a failure between two steps. *Lost connection* includes
+a process between the hosts that ends, and a connection on which nothing arrives for 10 s.
+
+| Failure | Before `received` is sent | From then until `released` is sent | After `released` is sent |
+|---|---|---|---|
+| The destination dies | continues at the source | continues at the source if it cannot send `released` | unknown to the source, which keeps its paused copy |
+| The connection is lost | continues at the source | continues at the source if it cannot send `released` | unknown to the source. The guest runs at the destination if `released` has arrived |
+| The source dies | has ended. The destination removes the contents | has ended. The destination removes the contents | runs at the destination if `released` has arrived |
+| The destination refuses the VM with `failed` | continues at the source | continues at the source | continues at the source |
+
+- **The unknown outcome cannot be avoided:** no protocol lets two hosts agree with certainty over a
+  connection that can lose the last message. The source returns `Handover::Unknown`, and never
+  resumes the guest on its own.
+- **A release that was not sent is certain.** If the connection does not accept the whole message,
+  the source returns `Handover::NotReleased`, and never sends the rest. The destination ignores an
+  incomplete message, so the guest can continue at the source.
+- **A destination that waits in vain for `released` refuses the VM.** A source that was only slow
+  then finds `failed`, and its guest continues.
+- **The destination removes everything that belongs to the VM before it sends `failed`:** its locks,
+  its copied overlays and its records. The source resumes the guest as soon as the message arrives.
 
 Each side treats the other as untrusted. Lengths are limited, positions are checked, and memory is
 allocated only for data that has arrived. A malformed message is an error, not a panic.
@@ -129,6 +151,8 @@ cargo test -p kiln-migration
 
 - [0175](../../docs/decisions/0175-live-migration-by-precopy.md): precopy, the handover, and the
   open connection from the client
+- [0283](../../docs/decisions/0283-certain-failures-of-the-migration-handover.md): failures of the
+  handover after which the guest certainly stays at the source
 - [0178](../../docs/decisions/0178-direct-transfer-of-migrated-memory.md): the transfer without copies
   and without a checksum
 - [0179](../../docs/decisions/0179-vm-creation-before-the-migration-pause.md): the creation of the VM

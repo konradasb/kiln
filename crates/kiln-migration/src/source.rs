@@ -40,6 +40,9 @@ pub enum Handover {
     /// The destination does not run the guest, and has given up everything that belongs to it. The
     /// guest can continue on the source.
     Refused(Refusal),
+    /// The connection has failed before the destination could learn of the release. The guest can
+    /// continue on the source.
+    NotReleased(MigrationError),
     /// The connection has failed, and the destination may or may not run the guest.
     Unknown(MigrationError),
 }
@@ -274,13 +277,16 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
 
 impl<R: Read, W: Write> SentVm<R, W> {
     /// Releases the VM, and waits until the destination has taken it over. The caller must have
-    /// unlocked the disk images. It must not resume the guest, unless the destination refuses it.
+    /// unlocked the disk images. Only [`Handover::Refused`] and [`Handover::NotReleased`] permit it
+    /// to resume the guest.
     pub fn hand_over(mut self, guest: GuestState) -> Handover {
-        let messages = &mut self.0.messages;
-        let sent = messages.write_record(&Message::Released { guest });
-        // Even if this fails, the destination may have received the message.
-        if let Err(error) = sent.and_then(|()| messages.flush()) {
-            return Handover::Unknown(error.into());
+        let released = Message::Released { guest };
+        let sent = self.0.messages.send_last_record(&released);
+        // The destination ignores an incomplete message.
+        match self.0.explained(sent) {
+            Ok(()) => {}
+            Err(MigrationError::Refused(refusal)) => return Handover::Refused(refusal),
+            Err(error) => return Handover::NotReleased(error),
         }
         match self.0.read_reply() {
             Ok(Reply::TakenOver {}) => Handover::Completed,

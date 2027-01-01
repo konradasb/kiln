@@ -123,8 +123,17 @@ pub enum SnapshotError {
     #[error(transparent)]
     Machine(#[from] MachineError),
     /// The migration has failed. The guest continues on this host.
-    #[error("the migration failed: {0}")]
+    #[error("the migration failed, and the VM stays at the source: {0}")]
     Migration(#[from] MigrationError),
+    /// The migration failed after the disks were unlocked, and another VM has locked one of them
+    /// since. The VM stays paused at the source.
+    #[error("{failure}. The VM is paused, because its disks are in use: {source}")]
+    NotTakenBack {
+        /// The reason for the failure.
+        failure: Box<Self>,
+        /// The reason why the disks cannot be locked again.
+        source: Box<MachineError>,
+    },
     /// A device of the VM does not support migration.
     #[error("the VM cannot be migrated: {problem}")]
     NotMigratable {
@@ -187,6 +196,7 @@ impl SnapshotError {
             | Self::OverlayNotRead { .. }
             | Self::DiskNotWritten { .. } => ErrorCode::SnapshotNotWritten,
             Self::Machine(error) => error.code(),
+            Self::NotTakenBack { source, .. } => source.code(),
             Self::Migration(error) => error.code(),
             Self::NotMigratable { .. } => ErrorCode::MigrationNotSupported,
             Self::PauseTooLong { .. } => ErrorCode::MigrationPauseTooLong,
@@ -209,9 +219,13 @@ impl SnapshotError {
             Self::ChangesUnknown { .. } => {
                 "create a full snapshot, or use that snapshot as the parent"
             }
+            Self::NotTakenBack { .. } => {
+                "end the other VM with this disk, and then resume this one"
+            }
             Self::PauseTooLong { .. } => "allow a longer pause, or reduce the load in the guest",
             Self::OutcomeUnknown { .. } => {
-                "check the VM on the destination; if it does not run there, resume it here"
+                "check the destination. If the VM runs there, remove it here. Otherwise, end the \
+                 process there first, and then resume the VM here"
             }
             _ => return None,
         };
@@ -358,6 +372,21 @@ mod tests {
 
     use super::*;
     use crate::{ActionError, DebuggerError, GuestResourceError, MergedLayerError};
+
+    #[test]
+    fn a_vm_that_cannot_continue_after_its_migration_is_reported() {
+        let migration = MigrationError::Damaged("the source is a test");
+        let error = SnapshotError::NotTakenBack {
+            failure: Box::new(migration.into()),
+            source: Box::new(MachineError::OwnerUnknown),
+        };
+        let text = error.to_string();
+        for part in ["stays at the source", "is a test", "is paused"] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert_eq!(error.code(), MachineError::OwnerUnknown.code());
+        assert!(error.fix().unwrap().contains("resume"));
+    }
 
     #[test]
     fn lost_memory_has_the_same_fix_in_all_operations() {
