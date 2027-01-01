@@ -236,7 +236,8 @@ without published results, or with the options `--runs` and `--vmms` of `kiln-be
 maintainer prepares the release in one commit:
 
 1. Set the version in `Cargo.toml`, `sdk/python/pyproject.toml` and `sdk/typescript/package.json`,
-   and update the three lock files.
+   and update the three lock files. `cargo test -p xtask --test release_versions` finds a file with
+   another version, and missing notes.
 2. Rename `unreleased.md` to `VERSION.md`. Replace its comment with a summary of the release. Create
    a new `unreleased.md` with the comment only.
 3. Add the version to `RELEASES` in `src/readme/changelog.rs`, and to `RELEASE_NOTES` in
