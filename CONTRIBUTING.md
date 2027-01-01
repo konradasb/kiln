@@ -119,8 +119,9 @@ The [code standard](docs/code-standard.md) has all rules. The most important rul
   The READMEs of the [Python](sdk/python/README.md) and [TypeScript](sdk/typescript/README.md) SDKs
   name their generators.
 
-The [architecture](docs/ARCHITECTURE.md) explains the crates, and each crate has a README with the
-background. The [decision records](docs/decisions) explain the reasons for the design. A change that
+The [codebase guide](docs/codebase.md) shows how the crates depend on each other and where common
+changes belong. The [architecture](docs/ARCHITECTURE.md) explains the design, and each crate has a
+README with the background. The [decision records](docs/decisions) explain the reasons. A change that
 departs from a decision adds a record with the next number.
 
 A claim about performance needs a measurement by [the published method](docs/BENCHMARKS.md).

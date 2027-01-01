@@ -143,6 +143,7 @@ fn the_commands_in_the_documentation_are_valid() {
         include_str!("../../../docs/api.md"),
         include_str!("../../../docs/ARCHITECTURE.md"),
         include_str!("../../../docs/blog/fork-of-a-running-vm.md"),
+        include_str!("../../../docs/codebase.md"),
         include_str!("../../../docs/commands.md"),
         include_str!("../../../docs/concepts.md"),
         include_str!("../../../docs/console.md"),

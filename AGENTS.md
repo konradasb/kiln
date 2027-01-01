@@ -7,7 +7,9 @@ Read these before you change code:
 
 - [docs/code-standard.md](docs/code-standard.md): the rules for code, comments, documentation and
   commits. Every change must meet them.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the crates, and what each of them does.
+- [docs/codebase.md](docs/codebase.md): the crates, how they depend on each other, and the places of
+  common changes.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the design of the VM process.
 - The `README.md` of each crate that you change.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists the tools to install, and what to do if `cargo` is missing.

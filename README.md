@@ -523,8 +523,9 @@ The [documentation](docs/README.md) has these parts:
   the [jail](docs/jail.md), and [monitoring](docs/monitoring.md);
 - **Reference:** the [interface](docs/INTERFACE.md), the [API](docs/api.md), the
   [SDKs](docs/sdk/README.md) and every [error code](docs/errors.md);
-- **Internals:** the [architecture](docs/ARCHITECTURE.md), the
-  [decision records](docs/decisions), and the [benchmarks](docs/BENCHMARKS.md).
+- **Internals:** the [codebase guide](docs/codebase.md), the
+  [architecture](docs/ARCHITECTURE.md), the [decision records](docs/decisions), and the
+  [benchmarks](docs/BENCHMARKS.md).
 
 `kiln --help` and `kiln <command> --help` include examples for every command.
 
@@ -538,8 +539,9 @@ in the [issues](https://github.com/konradasb/kiln/issues). [SUPPORT.md](SUPPORT.
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains the development environment, the tests and the rules for
-pull requests. The [architecture](docs/ARCHITECTURE.md) and the [design decisions](docs/decisions)
-record why each part is built the way it is. [Good first
+pull requests. The [codebase guide](docs/codebase.md) shows how the crates fit together. The
+[architecture](docs/ARCHITECTURE.md) and the [design decisions](docs/decisions) record why each part
+is built the way it is. [Good first
 issues](https://github.com/konradasb/kiln/labels/good%20first%20issue) are small tasks for newcomers. Report vulnerabilities [privately](SECURITY.md).
 
 ## Star history

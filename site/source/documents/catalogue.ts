@@ -161,6 +161,7 @@ export const NAVIGATION: readonly NavigationGroup[] = [
   {
     title: "Internals",
     pages: [
+      document("codebase.md", "codebase", "Codebase guide"),
       document("ARCHITECTURE.md", "architecture", "Architecture"),
       document("writing-a-device.md", "writing-a-device", "Writing a device"),
       { source: "docs/decisions", path: DECISIONS_PATH, label: "Decision records" },

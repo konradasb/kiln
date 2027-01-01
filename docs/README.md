@@ -90,7 +90,8 @@ root file system of the quick start.
 
 | Page | Content |
 |---|---|
-| [Architecture](ARCHITECTURE.md) | Processes, threads, queues, guest memory, and the crates |
+| [Codebase guide](codebase.md) | The crates and how they depend on each other, and three operations in the code |
+| [Architecture](ARCHITECTURE.md) | Processes, threads, queues, guest memory, state and forks |
 | [Writing a device](writing-a-device.md) | The device framework, with the entropy device as the example |
 | [Decision records](decisions) | The context, the measurements and the alternatives of each choice |
 | [Benchmarks](BENCHMARKS.md) | The method, the hosts and the analysis |

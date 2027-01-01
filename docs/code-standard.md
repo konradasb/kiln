@@ -6,7 +6,7 @@ Every change must meet this standard before it is committed.
 ## Layout
 
 - A Cargo workspace of crates, each named for the one thing it does.
-  [ARCHITECTURE.md](ARCHITECTURE.md) explains the split.
+  The [codebase guide](codebase.md) explains the split.
 - Use the Rust 2018+ module style: `foo.rs` alongside `foo/`. Do not use
   `mod.rs`.
 - Keep files small and focused. A file over about 500 lines, or a function
