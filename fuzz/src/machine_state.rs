@@ -230,7 +230,10 @@ impl OwnedMachine {
         let memory = self.machine.memory().clone();
         // The machine no longer uses the memory.
         take_down(self);
-        let copy = Self::restore(copy, memory, SavedClock::CatchUp).unwrap();
+        let copy = Self::restore(copy, memory, SavedClock::CatchUp);
+        // The guest runs for a time that varies, so the input alone may not repeat the failure.
+        let copy = copy.map_err(|error| format!("{error:?}: {}", state["vcpus"]));
+        let copy = copy.unwrap();
         copy.check_state(&state);
         copy
     }
