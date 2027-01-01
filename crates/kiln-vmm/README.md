@@ -289,6 +289,7 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/vcpus.rs`, `src/vcpus/` | The vCPU threads |
 | `src/console.rs`, `src/console/` | The console thread and its clients |
 | `src/events.rs` | The events from all threads to the control thread |
+| `src/synchronization.rs` | The primitives for shared state, which the concurrency model replaces |
 | `src/disk_images.rs`, `disk_layers.rs`, `regular_files.rs` | Conversions of disk images and merges of layers without a VM, and the safe opening of files |
 | `src/prepared_threads.rs`, `open_files.rs` | Threads that start before the VM, and the file descriptors of the process |
 
@@ -296,7 +297,9 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 on the lab host: they pause, save, move, restore and fork guests under load, and compare the
 results. `tests/snapshots` contains snapshots of released versions, which every later version must
 be able to restore. Two fuzz targets cover this crate: `machine_state` restores modified states, and
-`snapshot` reads modified files.
+`snapshot` reads modified files. `tests/events_model.rs` checks with
+[loom](https://github.com/tokio-rs/loom) that the control thread never sleeps while there is an
+event.
 
 **Decisions.** [0021](../../docs/decisions/0021-a-machine-from-a-spec.md) and
 [0023](../../docs/decisions/0023-the-life-of-a-vm.md) (creation and lifecycle),

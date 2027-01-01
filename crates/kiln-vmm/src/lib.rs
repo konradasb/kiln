@@ -18,6 +18,7 @@ mod open_files;
 mod prepared_threads;
 mod regular_files;
 mod snapshot;
+mod synchronization;
 mod vcpus;
 
 #[cfg(target_os = "linux")]

@@ -4,14 +4,12 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use kiln_block::ServerError;
 use kiln_boot::BootError;
 use kiln_debugger::Trap;
-use kiln_event::Event;
 use kiln_hypervisor::HypervisorError;
 use kiln_memory::MemoryError;
 use kiln_migration::Handover;
@@ -19,6 +17,7 @@ use kiln_snapshot::{Description, SnapshotId};
 use kiln_units::ByteSize;
 
 use crate::migration::UnreleasedVm;
+use crate::synchronization::{AtomicBool, Event, Receiver, Sender, channel};
 use crate::{Saved, SnapshotError, SnapshotProgress};
 
 /// An event of a machine, or a request of the user at the console. The machine still exists, and
@@ -252,6 +251,7 @@ impl AsFd for MachineEvents {
 }
 
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
