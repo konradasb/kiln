@@ -52,5 +52,5 @@ of a sector refuses the same request.
 - Kani treats atomic operations as sequential. Loom covers the concurrency of a queue.
 - The proofs do not cover the kernel, KVM and the processor.
 - Kani uses its own version of the Rust compiler, and glibc instead of musl.
-- `cargo xtask check` does not compile the proofs. If a change of the code breaks a proof, only
-  `cargo xtask prove` reports it.
+- `cargo xtask check` only checks the types of the proofs, with declarations of the functions of
+  Kani. If a change of the code makes a proof fail, only `cargo xtask prove` reports it.

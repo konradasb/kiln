@@ -5,6 +5,7 @@
 
 mod comment_width;
 mod list;
+mod proof_declarations;
 mod report;
 mod selection;
 mod tool;
@@ -22,6 +23,7 @@ use crate::node_package::{self, ToolsError};
 use crate::process::{self, ProcessError};
 use crate::tools::{self, MissingTools};
 use list::{Check, TARGET};
+use proof_declarations::DeclarationError;
 use report::Report;
 use selection::{all_names, select};
 use tool::Tool;
@@ -55,6 +57,9 @@ pub(crate) enum CheckError {
     /// The tools of a Node.js package could not be installed.
     #[error(transparent)]
     Tools(#[from] ToolsError),
+    /// The declarations of Kani could not be compiled.
+    #[error(transparent)]
+    Declarations(#[from] DeclarationError),
 }
 
 /// Runs the checks with these names, or all checks if there are none. Prints a report, which ends
@@ -96,6 +101,7 @@ fn run_one(check: &Check) -> Result<Report, CheckError> {
         Tool::Npm | Tool::NpmExample => node_package::install_tools()?,
         Tool::NpmReference => node_package::install_reference_tools()?,
         Tool::NpmSite => node_package::install_site_tools()?,
+        Tool::CargoProofs => proof_declarations::compile()?,
         _ => {}
     }
     let mut command = check.tool.command();
@@ -123,13 +129,31 @@ fn run_one(check: &Check) -> Result<Report, CheckError> {
 
 #[cfg(test)]
 mod tests {
-    use super::list::CHECKS;
+    use super::list::{CHECKS, PROOF_ARGUMENTS};
     use super::*;
+    use crate::prove;
 
     #[test]
     fn the_checks_need_the_tools_that_doctor_requires() {
         let needed = CHECKS.iter().flat_map(Check::required_tools).copied();
         let needed: BTreeSet<_> = needed.collect();
         assert_eq!(needed, tools::required_for_all_checks());
+    }
+
+    #[test]
+    fn the_types_of_all_proofs_are_checked() {
+        let crates = process::workspace_root().join("crates");
+        let (_, packages) = PROOF_ARGUMENTS.split_at(4);
+        let packages: Vec<_> = packages
+            .iter()
+            .filter(|name| **name != "--package")
+            .collect();
+        assert_eq!(
+            packages,
+            prove::packages_with_proofs(&crates)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>()
+        );
     }
 }

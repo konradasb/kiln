@@ -104,6 +104,28 @@ const MODEL_ARGUMENTS: &[&str] = &[
     "*_model",
 ];
 
+/// The arguments for the types of the proofs, with all packages that have proofs.
+pub(super) const PROOF_ARGUMENTS: &[&str] = &[
+    "check",
+    "--quiet",
+    "--target",
+    TARGET,
+    "--package",
+    "kiln-block",
+    "--package",
+    "kiln-bus",
+    "--package",
+    "kiln-direct-io",
+    "--package",
+    "kiln-memory",
+    "--package",
+    "kiln-overlay",
+    "--package",
+    "kiln-pci",
+    "--package",
+    "kiln-virtio",
+];
+
 /// A check, which is a command that fails if it finds a problem.
 pub(super) struct Check {
     /// The name in the report.
@@ -119,8 +141,8 @@ impl Check {
     /// `cargo xtask doctor`.
     pub(super) fn required_tools(&self) -> &'static [&'static str] {
         match self.tool {
-            // The models of `CargoLoom` use no crate with C code.
-            Tool::CargoFormat | Tool::CargoLoom => &[],
+            // The models and the crates with proofs use no crate with C code.
+            Tool::CargoFormat | Tool::CargoLoom | Tool::CargoProofs => &[],
             Tool::Cargo { .. } if self.arguments.starts_with(&["deny"]) => &["cargo-deny"],
             Tool::Cargo { .. } => &["clang", "llvm-ar"],
             Tool::CargoFuzzing if cfg!(target_os = "linux") => &["clang"],
@@ -202,6 +224,12 @@ pub(super) const CHECKS: &[Check] = &[
         name: "concurrency models",
         tool: Tool::CargoLoom,
         arguments: MODEL_ARGUMENTS,
+    },
+    // `cargo xtask prove` also runs them, in a container.
+    Check {
+        name: "types of the proofs",
+        tool: Tool::CargoProofs,
+        arguments: PROOF_ARGUMENTS,
     },
     Check {
         name: "documentation",

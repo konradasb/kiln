@@ -78,7 +78,7 @@ fn run_and_copy_output(command: &mut Command) -> Result<String, Box<dyn Error>> 
 }
 
 /// Returns the names of the packages in a directory that have proofs.
-fn packages_with_proofs(crates: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+pub(crate) fn packages_with_proofs(crates: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let mut packages = Vec::new();
     for entry in fs::read_dir(crates)? {
         let entry = entry?;

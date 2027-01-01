@@ -2,6 +2,7 @@
 
 use std::process::{Command, Output};
 
+use super::proof_declarations;
 use crate::node_package;
 use crate::process;
 
@@ -28,6 +29,8 @@ pub(super) enum Tool {
     CargoFuzzing,
     /// Cargo, with the configuration `loom`, as in a build of the concurrency models.
     CargoLoom,
+    /// Cargo, with the configuration `kani` and its declarations, as in a run of the proofs.
+    CargoProofs,
     /// Go, for the package in `sdk/go`.
     Go {
         /// The target operating system, if it differs from the current one.
@@ -73,6 +76,14 @@ impl Tool {
                 cargo(program, "check/fuzz", "--cfg fuzzing --deny warnings")
             }
             Self::CargoLoom => cargo("cargo", "check/loom", "--cfg loom --deny warnings"),
+            Self::CargoProofs => {
+                // Only Kani calls the proofs and the functions that they use as replacements.
+                let paths = proof_declarations::flags();
+                let flags = format!("{paths} --deny warnings --allow dead_code");
+                let mut command = cargo("cargo", "check/proofs", &flags);
+                command.env("RUSTC_WORKSPACE_WRAPPER", proof_declarations::compiler());
+                command
+            }
             Self::Go { system } => {
                 let mut command = Command::new("go");
                 command.envs(system.map(|system| ("GOOS", system)));

@@ -12,7 +12,7 @@ releases of Firecracker and Cloud Hypervisor. The SDKs for Go, Python and TypeSc
 tools.
 
 `xtask` provides one command for each of these tasks, with the same behaviour on macOS, on Linux and
-in CI. All 31 checks run in parallel (30 on Linux), and take 1 to 5 minutes.
+in CI. All 32 checks run in parallel (31 on Linux), and take 1 to 5 minutes.
 
 The name follows a convention of the Rust community: `cargo xtask` is an alias for running this
 program, so developers need no additional tool.
