@@ -75,23 +75,35 @@ fn successful(result: c_int) -> rustix::io::Result<()> {
     Err(Errno::from_io_error(&io::Error::last_os_error()).unwrap_or(Errno::INVAL))
 }
 
+/// The number of names for shared memory objects that this process has used.
+static OBJECT_COUNT: AtomicU32 = AtomicU32::new(0);
+
 /// Creates a shared memory object, and removes its name at once. macOS cannot seal its size, but
 /// allows only the first change of it. The object cannot be read or written like a file.
 ///
 /// macOS limits the name to 31 bytes, so it does not contain `_name`.
 pub(crate) fn create_memory_file(_name: &str, size: ByteSize, pages: Pages) -> io::Result<File> {
-    /// The number of objects that this process has created.
-    static COUNT: AtomicU32 = AtomicU32::new(0);
     if let Pages::Reserved(_) = pages {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    let count = COUNT.fetch_add(1, Ordering::Relaxed);
-    let name = format!("/kiln-{}-{count}", process::id());
     let flags = shm::OFlags::RDWR | shm::OFlags::CREATE | shm::OFlags::EXCL;
-    let file = File::from(shm::open(&name, flags, Mode::RUSR | Mode::WUSR)?);
+    let (name, file) = loop {
+        let name = object_name(OBJECT_COUNT.fetch_add(1, Ordering::Relaxed));
+        match shm::open(&name, flags, Mode::RUSR | Mode::WUSR) {
+            Ok(file) => break (name, File::from(file)),
+            // An earlier process with the same ID was killed before it could remove the name.
+            Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+    };
     shm::unlink(&name)?;
     file.set_len(size.as_u64())?;
     Ok(file)
+}
+
+/// Returns the name of the shared memory object with this number.
+fn object_name(number: u32) -> String {
+    format!("/kiln-{}-{number}", process::id())
 }
 
 /// Fails, because macOS has no pool of huge pages.
@@ -184,6 +196,22 @@ mod tests {
         assert_eq!(memory.read::<u64>(range.start).unwrap(), 5);
         // SAFETY: the function does not fork.
         unsafe { memory.exclude_from_forks(|| ()) }.unwrap();
+    }
+
+    #[test]
+    fn names_of_a_killed_process_do_not_prevent_new_memory() {
+        let next = OBJECT_COUNT.load(Ordering::Relaxed);
+        // Other tests create objects at the same time, so several of the next names exist.
+        let names: Vec<_> = (next..next + 16).map(object_name).collect();
+        let flags = shm::OFlags::RDWR | shm::OFlags::CREATE;
+        for name in &names {
+            shm::open(name, flags, Mode::RUSR | Mode::WUSR).unwrap();
+        }
+        let created = create_memory_file("test", ByteSize::from_kib(16), Pages::Small);
+        for name in &names {
+            shm::unlink(name).unwrap();
+        }
+        created.unwrap();
     }
 
     #[test]
