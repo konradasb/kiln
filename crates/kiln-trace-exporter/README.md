@@ -55,6 +55,9 @@ flowchart LR
 - **A batch is repeated** after a failed connection and after the statuses 429, 502, 503 and 504,
   until the timeout. The first wait is 200 ms, and each further one is twice as long.
 - **The name of the collector is resolved once**, before the confinement.
+- **Only the exporter reads the additional headers**, which can contain a credential. It then
+  removes the environment variables that it does not need, as the VM process does
+  ([0277](../../docs/decisions/0277-environment-of-vm-processes.md)).
 
 ## How it fails
 
@@ -63,7 +66,7 @@ flowchart LR
 - **An address of the collector does not answer**, for example its IPv6 address. Each address gets
   an equal share of the remaining timeout, so the batch still reaches the next one.
 - **The configuration is invalid**, for example an `https` address. The command prints a warning,
-  and continues without an export.
+  and continues without an export. Mistakes in the headers are an error in the log of the exporter.
 - **A compromised VM process sends invalid packets.** The exporter ignores them. It checks each
   document, and never copies its text into an HTTP header.
 

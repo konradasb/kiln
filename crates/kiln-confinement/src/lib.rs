@@ -12,11 +12,14 @@
 #![deny(unsafe_code)]
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+#[expect(unsafe_code, reason = "the variables are memory of the C library")]
+mod environment;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
+pub use environment::forget_unneeded_variables;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 #[cfg(target_os = "macos")]

@@ -13,8 +13,9 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
-use std::{io, iter};
+use std::{env, io, iter};
 
+use kiln_confinement::forget_unneeded_variables;
 use log::LevelFilter;
 use nix::sys::signal::SigSet;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -27,7 +28,7 @@ use crate::connection::Address;
 use crate::delivery::{Destination, LineFile};
 use crate::endpoint::Endpoint;
 use crate::export_loop::{Received, SpanSource, export_all};
-use crate::settings::{ExporterSettings, LogOutput};
+use crate::settings::{ExporterSettings, LogOutput, headers_from_environment};
 
 /// The wait before the name of the collector is resolved again. Each further wait is twice as long.
 const FIRST_WAIT: Duration = Duration::from_millis(500);
@@ -76,13 +77,17 @@ fn open(path: &Path) -> io::Result<File> {
     options.append(true).create(true).mode(0o600).open(path)
 }
 
-/// Exports all spans, in the new process.
+/// Exports all spans, in the new process, which has no other threads.
 fn export(
     settings: &ExporterSettings,
     mut source: Side,
     file: Option<File>,
     log_output: LogOutput,
 ) -> io::Result<()> {
+    let headers = headers_from_environment(|name| env::var_os(name)).map_err(io::Error::other)?;
+    // SAFETY: this process has only one thread. It reads no variable afterwards, and has copies of
+    // the previous ones.
+    unsafe { forget_unneeded_variables() };
     detach(&source.socket, log_output)?;
     let mut destination = match (&settings.endpoint, file) {
         (_, Some(file)) => Destination::File(LineFile::new(file)),
@@ -90,10 +95,10 @@ fn export(
             let Some(addresses) = resolve(host, *port, &mut source) else {
                 return Ok(());
             };
-            Destination::collector(settings, Address::Tcp(addresses))
+            Destination::collector(settings, &headers, Address::Tcp(addresses))
         }
         (Endpoint::Socket(path) | Endpoint::File(path), None) => {
-            Destination::collector(settings, Address::Unix(path.clone()))
+            Destination::collector(settings, &headers, Address::Unix(path.clone()))
         }
     };
     system::confine(&settings.endpoint)?;

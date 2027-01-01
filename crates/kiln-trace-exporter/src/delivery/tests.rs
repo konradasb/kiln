@@ -42,7 +42,6 @@ fn collector(responses: &[&'static str]) -> (String, Receiver<(String, String)>)
 fn destination(url: &str) -> Destination {
     let settings = ExporterSettings::from_environment(|name| match name {
         "OTEL_EXPORTER_OTLP_ENDPOINT" => Some(url.into()),
-        "OTEL_EXPORTER_OTLP_HEADERS" => Some("x-scope-orgid=a%20b".into()),
         "OTEL_EXPORTER_OTLP_TIMEOUT" => Some("1000".into()),
         _ => None,
     });
@@ -55,7 +54,8 @@ fn destination(url: &str) -> Destination {
             Address::Unix(path.clone())
         }
     };
-    Destination::collector(&settings, address)
+    let headers = vec![("x-scope-orgid".to_owned(), "a b".to_owned())];
+    Destination::collector(&settings, &headers, address)
 }
 
 #[test]

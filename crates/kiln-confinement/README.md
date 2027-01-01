@@ -270,6 +270,7 @@ reflect the conditions on arguments that all three use.
 | File | Contents |
 |---|---|
 | `lib.rs` | `ThreadKind`, and the selection of the system |
+| `environment.rs` | the environment variables that the processes of a VM keep |
 | `linux.rs` | `Confinement` with all mechanisms of Linux |
 | `macos.rs` | `Confinement` of macOS, for a whole process |
 | `macos/profile.rs` | the text of the sandbox profile |
@@ -330,5 +331,6 @@ cargo test -p kiln-confinement    # on Linux, for the musl target, or on macOS
   own CPUs
 - [0237](../../docs/decisions/0237-hotplug-of-shared-directories.md): a starter for file servers
 - [0261](../../docs/decisions/0261-hypervisor-independent-core.md): the sandbox profile of macOS
+- [0277](../../docs/decisions/0277-environment-of-vm-processes.md): environment variables
 - [0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md): binary search in the
   filters

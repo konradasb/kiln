@@ -334,6 +334,11 @@ pub unsafe fn run() -> ExitCode {
     // SAFETY: the caller guarantees that this process had no other threads, and the code above
     // starts none.
     let mut trace = unsafe { CommandTrace::begin(&arguments.command) };
+    if arguments.command.runs_vm_here() {
+        // SAFETY: as above. The code above keeps only copies of variables, and nothing in this
+        // program sets one.
+        unsafe { kiln_confinement::forget_unneeded_variables() };
+    }
     let result = arguments.command.run(output, &mut trace);
     if matches!(&result, Err(error) if !matches!(error, Error::Exited(_))) {
         trace.fail();
@@ -369,6 +374,16 @@ pub unsafe fn run() -> ExitCode {
 }
 
 impl Command {
+    /// Returns whether this process becomes that of a VM, which a guest may take over. Other
+    /// commands start a process for it.
+    fn runs_vm_here(&self) -> bool {
+        match self {
+            Self::Run(run) => run.runs_here(),
+            Self::Serve(serve) => serve.is_server(),
+            _ => false,
+        }
+    }
+
     /// Runs the command, and prints the result.
     fn run(self, output: &mut dyn Write, trace: &mut CommandTrace) -> Result<(), Error> {
         match self {

@@ -165,6 +165,44 @@ fn a_request_is_exported_over_tcp() {
     assert_eq!(served.end(), "");
 }
 
+/// A guest that takes over the process cannot read a variable that the process does not have.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a lab host"]
+fn the_process_and_its_exporter_forget_the_variables_of_the_caller() {
+    let (url, exports) = tcp_collector();
+    let directory = TestDirectory::new("tracing");
+    let runtime = directory.display().to_string();
+    let variables = [
+        ("AWS_SECRET_ACCESS_KEY", "token"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", &*url),
+        ("OTEL_EXPORTER_OTLP_HEADERS", "authorization=token"),
+        ("XDG_RUNTIME_DIR", &*runtime),
+    ];
+    let served = Served::start(directory, &[], &variables);
+    served.send("POST", "/v1/vms/web/pause");
+    let export = exports.recv_timeout(DEADLINE).unwrap();
+    assert!(export.head.contains("authorization: token\r\n"));
+    let marked = format!("XDG_RUNTIME_DIR={runtime}");
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir("/proc").unwrap() {
+        let process = entry.unwrap().path();
+        // Other entries have no such file, and processes can end.
+        let listed = std::fs::read(process.join("environ")).unwrap_or_default();
+        let listed: Vec<_> = listed.split(|byte| *byte == 0).collect();
+        // The process of this test sets the variables only for its children.
+        if listed.contains(&marked.as_bytes()) {
+            names.push(std::fs::read_to_string(process.join("comm")).unwrap());
+            let has_secret = |text: &&[u8]| text.ends_with(b"token") || text.starts_with(b"OTEL_");
+            assert!(!listed.iter().any(has_secret), "{names:?}");
+        }
+    }
+    for name in ["kiln\n", "kiln-trace\n"] {
+        assert!(names.iter().any(|other| other == name), "{names:?}");
+    }
+    assert_eq!(served.end(), "");
+}
+
 #[test]
 #[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
 fn the_last_spans_are_exported_over_a_socket_after_the_end_of_kiln() {
@@ -218,6 +256,24 @@ fn an_invalid_endpoint_does_not_prevent_the_start() {
     let said = served.end();
     assert!(
         said.starts_with("warn: traces are not exported: "),
+        "{said}"
+    );
+}
+
+#[test]
+#[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
+fn invalid_headers_do_not_prevent_the_start() {
+    let (url, _exports) = tcp_collector();
+    let variables = [
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", &*url),
+        ("OTEL_EXPORTER_OTLP_HEADERS", "secret"),
+    ];
+    let served = Served::start(TestDirectory::new("tracing"), &[], &variables);
+    served.send("POST", "/v1/vms/web/pause");
+    let said = served.end();
+    let expected = "error: the trace exporter has failed: OTEL_EXPORTER_OTLP_HEADERS: ";
+    assert!(
+        said.contains(expected) && !said.contains("secret"),
         "{said}"
     );
 }

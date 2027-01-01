@@ -81,6 +81,11 @@ impl Run {
         self.detach
     }
 
+    /// Returns whether the VM runs in this process, and not in another one.
+    pub(crate) fn runs_here(&self) -> bool {
+        !self.detach && !self.image.has_image()
+    }
+
     /// Runs the VM. Returns when the VM has stopped, or when it runs in the background.
     pub(crate) fn run(
         &self,

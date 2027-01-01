@@ -217,6 +217,10 @@ the release page on GitHub shows this text.
 - Rust SDK: `Client::fork` creates a new overlay beside the previous one only if that file is an
   overlay that the program can read. Otherwise, specify the location in `Child::disks` and
   `ForkOptions::overlays`.
+- The process of a VM keeps only the environment variables that it needs, such as `PATH`, `HOME` and
+  `XDG_RUNTIME_DIR`. It overwrites all others before the guest starts. Only the trace exporter reads
+  the headers in `OTEL_EXPORTER_OTLP_HEADERS`. See [decision
+  0277](https://github.com/konradasb/kiln/blob/main/docs/decisions/0277-environment-of-vm-processes.md).
 
 ## Fixes
 

@@ -5,11 +5,23 @@ use super::*;
 /// Reads the settings from these variables.
 fn read(variables: &[(&str, &str)]) -> Result<Option<ExporterSettings>, SettingsError> {
     ExporterSettings::from_environment(|name| {
-        assert!(VARIABLES.contains(&name), "{name}");
-        let mut variables = variables.iter();
-        let (_, value) = variables.find(|(other, _)| *other == name)?;
-        Some(value.into())
+        // The process of the VM must not have a copy of them.
+        assert!(!name.ends_with("HEADERS"), "{name}");
+        value_in(variables, name)
     })
+}
+
+/// Reads the headers from these variables.
+fn read_headers(variables: &[(&str, &str)]) -> Result<Headers, SettingsError> {
+    headers_from_environment(|name| value_in(variables, name))
+}
+
+/// Returns the value of one of these variables.
+fn value_in(variables: &[(&str, &str)], name: &str) -> Option<OsString> {
+    assert!(VARIABLES.contains(&name), "{name}");
+    let mut variables = variables.iter();
+    let (_, value) = variables.find(|(other, _)| *other == name)?;
+    Some(value.into())
 }
 
 /// Returns the endpoint for these variables.
@@ -54,23 +66,21 @@ fn the_variables_for_traces_take_precedence() {
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:1"),
         ("OTEL_EXPORTER_OTLP_TIMEOUT", "500"),
         ("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "99999999"),
-        ("OTEL_EXPORTER_OTLP_HEADERS", "a=b"),
-        (
-            "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-            "authorization=Bearer%20secret",
-        ),
         ("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc"),
         ("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/json"),
     ]);
     let settings = settings.unwrap().unwrap();
     assert_eq!(settings.timeout, MAX_TIMEOUT);
-    let header = ("authorization".to_owned(), "Bearer secret".to_owned());
-    assert_eq!(settings.headers, [header]);
-    let text = format!("{settings:?}");
-    assert!(
-        text.contains("authorization") && !text.contains("secret"),
-        "{text}"
+    let all = ("OTEL_EXPORTER_OTLP_HEADERS", "a=b");
+    let traces = (
+        "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+        "authorization=Bearer%20secret",
     );
+    let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    assert_eq!(read_headers(&[]).unwrap(), []);
+    assert_eq!(read_headers(&[all]).unwrap(), [header("a", "b")]);
+    let expected = header("authorization", "Bearer secret");
+    assert_eq!(read_headers(&[all, traces]).unwrap(), [expected]);
 }
 
 #[test]
@@ -111,7 +121,12 @@ fn an_error_names_the_variable_and_not_its_value() {
         } else {
             &[endpoint]
         };
-        let error = read(&[&[(variable, value)], others].concat()).unwrap_err();
+        let variables = [&[(variable, value)], others].concat();
+        let error = if variable.ends_with("HEADERS") {
+            read_headers(&variables).unwrap_err()
+        } else {
+            read(&variables).unwrap_err()
+        };
         let message = error.to_string();
         assert!(message.starts_with(variable), "{message}");
         assert!(!message.contains("secret"), "{message}");

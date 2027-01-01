@@ -1,7 +1,6 @@
 //! The configuration of the exporter, from the environment variables that OpenTelemetry specifies.
 
 use std::ffi::OsString;
-use std::fmt::{self, Debug, Formatter};
 use std::time::Duration;
 
 use thiserror::Error;
@@ -49,12 +48,10 @@ pub enum LogOutput {
 }
 
 /// The configuration of the exporter.
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExporterSettings {
     /// The destination.
     pub(crate) endpoint: Endpoint,
-    /// Additional headers of each request. They can contain credentials.
-    pub(crate) headers: Vec<(String, String)>,
     /// The time limit for the export of a batch, including repetitions.
     pub(crate) timeout: Duration,
     /// The attributes of the resource, which describe the origin of all spans.
@@ -92,24 +89,11 @@ pub enum SettingsError {
     },
 }
 
-/// Formats the settings without the values of the headers.
-impl Debug for ExporterSettings {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let headers: Vec<_> = self.headers.iter().map(|(name, _)| name).collect();
-        formatter
-            .debug_struct("ExporterSettings")
-            .field("endpoint", &self.endpoint)
-            .field("headers", &headers)
-            .field("timeout", &self.timeout)
-            .field("resource", &self.resource)
-            .finish()
-    }
-}
-
 impl ExporterSettings {
-    /// Reads the settings. `variable` returns the value of an environment variable. Returns `None`
-    /// if the export is off, which is the case unless a variable selects an endpoint or the
-    /// exporter `otlp`.
+    /// Reads the settings, except for the headers of `OTEL_EXPORTER_OTLP_HEADERS`. These can
+    /// contain credentials, and the exporter reads them itself. `variable` returns the value of an
+    /// environment variable. Returns `None` if the export is off, which is the case unless a
+    /// variable selects an endpoint or the exporter `otlp`.
     ///
     /// # Errors
     ///
@@ -117,22 +101,8 @@ impl ExporterSettings {
     pub fn from_environment(
         variable: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Option<Self>, SettingsError> {
-        // The specification requires an empty value to be treated as an unset variable.
-        let variable = |name: &'static str| match variable(name) {
-            Some(value) if !value.is_empty() => match value.into_string() {
-                Ok(value) => Ok(Some((name, value))),
-                Err(_) => Err(SettingsError::Invalid {
-                    variable: name,
-                    expected: "a text in UTF-8",
-                }),
-            },
-            _ => Ok(None),
-        };
-        // The variable for traces takes precedence over the one for all signals.
-        let either = |traces, all| match variable(traces)? {
-            Some(value) => Ok(Some(value)),
-            None => variable(all),
-        };
+        let variable = |name| setting(&variable, name);
+        let either = |traces, all| either(variable, traces, all);
         if variable("OTEL_SDK_DISABLED")?
             .is_some_and(|(_, value)| value.eq_ignore_ascii_case("true"))
         {
@@ -166,10 +136,6 @@ impl ExporterSettings {
         }
         Ok(Some(Self {
             endpoint,
-            headers: headers(either(
-                "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-                "OTEL_EXPORTER_OTLP_HEADERS",
-            )?)?,
             timeout: timeout(either(
                 "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT",
                 "OTEL_EXPORTER_OTLP_TIMEOUT",
@@ -184,6 +150,50 @@ impl ExporterSettings {
 
 /// A variable with its value, if it is set.
 type Setting = Option<(&'static str, String)>;
+
+/// Reads a variable. The specification requires an empty value to be treated as an unset variable.
+fn setting(
+    variable: impl Fn(&str) -> Option<OsString>,
+    name: &'static str,
+) -> Result<Setting, SettingsError> {
+    match variable(name) {
+        Some(value) if !value.is_empty() => match value.into_string() {
+            Ok(value) => Ok(Some((name, value))),
+            Err(_) => Err(SettingsError::Invalid {
+                variable: name,
+                expected: "a text in UTF-8",
+            }),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// Reads the variable for traces, which takes precedence over the one for all signals.
+fn either(
+    variable: impl Fn(&'static str) -> Result<Setting, SettingsError>,
+    traces: &'static str,
+    all: &'static str,
+) -> Result<Setting, SettingsError> {
+    match variable(traces)? {
+        Some(value) => Ok(Some(value)),
+        None => variable(all),
+    }
+}
+
+/// Additional headers of each request, with their names and values. They can contain credentials,
+/// so only the exporter reads them, and not the process of the VM.
+pub(crate) type Headers = Vec<(String, String)>;
+
+/// Reads the additional headers. `variable` returns the value of an environment variable.
+pub(crate) fn headers_from_environment(
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Result<Headers, SettingsError> {
+    headers(either(
+        |name| setting(&variable, name),
+        "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+        "OTEL_EXPORTER_OTLP_HEADERS",
+    )?)
+}
 
 /// Returns the endpoint, or `None` if there is none. `is_selected` enables the default endpoint.
 fn endpoint(
@@ -233,7 +243,7 @@ fn samples(sampler: Setting) -> Result<bool, SettingsError> {
 }
 
 /// Parses the additional headers.
-fn headers(list: Setting) -> Result<Vec<(String, String)>, SettingsError> {
+fn headers(list: Setting) -> Result<Headers, SettingsError> {
     let Some((variable, list)) = list else {
         return Ok(Vec::new());
     };

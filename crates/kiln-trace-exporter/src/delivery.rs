@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 
 use crate::connection::{Address, Connection};
-use crate::settings::ExporterSettings;
+use crate::settings::{ExporterSettings, Headers};
 
 /// The maximum size of the head of a response.
 const MAX_HEAD_SIZE: usize = 16 << 10;
@@ -101,7 +101,11 @@ impl DeliveryError {
 
 impl Destination {
     /// Returns the destination for a collector at this address.
-    pub(crate) fn collector(settings: &ExporterSettings, address: Address) -> Self {
+    pub(crate) fn collector(
+        settings: &ExporterSettings,
+        headers: &Headers,
+        address: Address,
+    ) -> Self {
         let path = settings.endpoint.request_path();
         let host = settings.endpoint.host();
         let version = env!("CARGO_PKG_VERSION");
@@ -109,7 +113,7 @@ impl Destination {
             "POST {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: kiln/{version}\r\n\
              Content-Type: application/json\r\nConnection: close\r\n"
         );
-        for (name, value) in &settings.headers {
+        for (name, value) in headers {
             head.extend([name, ": ", value, "\r\n"]);
         }
         Self::Collector {

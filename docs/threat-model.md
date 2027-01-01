@@ -77,6 +77,9 @@ Each layer assumes that the previous one has failed.
 4. **The process has few privileges,** if you [run it in a jail](#what-you-have-to-do). It then runs
    as its own user without any capabilities, with a root directory that contains only what you put
    there, in an empty network, with resource limits.
+5. **The process has no secrets of its caller.** With or without a jail, it keeps only the
+   environment variables that it needs, and overwrites all others before the guest starts
+   ([0277](decisions/0277-environment-of-vm-processes.md)).
 
 ### Residual risks
 
@@ -350,7 +353,7 @@ to the user that the VM runs as.**
   only stream sockets, and Landlock limits TCP connections to the port of the collector. No thread
   of the VM process can create a TCP connection on hosts whose Landlock has rules for TCP.
 - **A compromised VM process can send false spans** to your collector, even as part of the traces of
-  other VMs. It can read the headers for the collector, so do not put credentials there.
+  other VMs. It cannot read the headers for the collector, which only the exporter keeps.
 - **A compromised VM process can report false [metrics](metrics.md)** about its own VM. `kiln metrics`
   leaves out samples of other VMs and invalid lines, which would make Prometheus refuse the metrics
   of all VMs.

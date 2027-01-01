@@ -114,8 +114,8 @@ An endpoint is one of these addresses:
 - **`https` is not supported.** Run a collector on the host, which forwards the spans over TLS.
 - **The encoding is JSON**, even if `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/protobuf`, because
   collectors accept both on the same port. `grpc` is an error.
-- **Do not put credentials in the headers.** They are in the environment and in the memory of the VM
-  process, which a guest may take over. A collector on the host can hold them instead.
+- **The headers can contain a credential.** Only the exporter reads them, in a process without a
+  guest. The VM process removes them from its memory before the guest starts.
 
 ### In a jail
 
