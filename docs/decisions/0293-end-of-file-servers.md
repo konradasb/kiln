@@ -39,4 +39,7 @@ process do not permit it at all, so a VM cannot remove the timeouts.
 - A forkable VM in a container that already has a seccomp filter with a listener relies on the
   connections, like its ring server.
 - On macOS, a forked process does not inherit a kqueue, so the servers rely on the connections.
-- The timeout costs a timer in the kernel for each wait of the server.
+- The timeout costs a timer in the kernel for each wait of the server. A message of 64 bytes and its
+  reply take 17.1 µs and 17.7 µs with it, and 17.0 µs and 17.5 µs without it (two series, medians of
+  7 runs with 200,000 messages between two threads, Intel Pentium J5040, with other load on the
+  host).
