@@ -6,6 +6,7 @@ use std::num::NonZeroUsize;
 use proptest::prelude::*;
 
 use super::*;
+use crate::shared_write_log::take_word;
 use crate::{Backing, MemoryState, pluggable_range, x86_64_layout};
 
 mod attached_files;
@@ -77,9 +78,12 @@ fn a_word_must_be_aligned_to_be_taken() {
     let memory = memory();
     memory.write(GuestAddress::new(8), &7_u64).unwrap();
     let mapping = &memory.shared.regions[0].mapping;
-    assert_eq!(mapping.take_u64(4), None);
-    assert_eq!(mapping.take_u64(0x2000), None);
-    assert_eq!([(); 2].map(|()| mapping.take_u64(8)), [Some(7), Some(0)]);
+    assert_eq!(mapping.atomic_u64(4, take_word), None);
+    assert_eq!(mapping.atomic_u64(0x2000, take_word), None);
+    assert_eq!(
+        [(); 2].map(|()| mapping.atomic_u64(8, take_word)),
+        [Some(7), Some(0)]
+    );
 }
 
 #[test]

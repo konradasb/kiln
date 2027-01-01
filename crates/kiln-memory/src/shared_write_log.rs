@@ -7,12 +7,13 @@
 //! only causes an unnecessary copy of a page, or an old page in a snapshot.
 
 use std::fs::File;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::host::create_memory_file;
 use crate::mapping::{Mapping, Pages, Source};
+use crate::synchronization::{AtomicBool, AtomicU64};
 use crate::written_pages::{PAGE, PAGES_IN_WORD};
 use crate::{MemoryError, RamRange};
 
@@ -128,7 +129,9 @@ impl LoggedWrites<'_> {
         for (word, pages) in (first..).zip(pages) {
             let place = ByteSize::from_bytes(word.saturating_mul(WORD.as_u64()));
             // The log covers all regions.
-            let logged = self.log.mapping.take_u64(place.as_usize()).unwrap_or(!0);
+            let mapping = &self.log.mapping;
+            let logged = mapping.atomic_u64(place.as_usize(), take_word);
+            let logged = logged.unwrap_or(!0);
             let logged = if self.is_incomplete { !0 } else { logged };
             // The other process can also set bits after the end of the region.
             let in_region = match remaining {
@@ -141,8 +144,19 @@ impl LoggedWrites<'_> {
     }
 }
 
+/// Replaces a word of the log by zero, and returns it. The caller then finds the content of the
+/// pages that the other process wrote before it set their bits.
+pub(crate) fn take_word(word: &AtomicU64) -> u64 {
+    // Most words are zero, and a load is faster than a swap.
+    match word.load(Ordering::Relaxed) {
+        0 => 0,
+        _ => word.swap(0, Ordering::Acquire),
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use std::os::unix::fs::FileExt;
 

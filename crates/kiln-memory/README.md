@@ -246,7 +246,7 @@ memory copy.
 cargo test -p kiln-memory     # on Linux or macOS
 cargo xtask test          # also the tests that require privileges
 cargo xtask prove
-RUSTFLAGS="--cfg loom" cargo test -p kiln-memory --test written_pages_model
+RUSTFLAGS="--cfg loom" cargo test -p kiln-memory --test '*_model'
 ```
 
 - A property test compares random accesses with the same accesses to an array.
@@ -255,6 +255,8 @@ RUSTFLAGS="--cfg loom" cargo test -p kiln-memory --test written_pages_model
   them copies the same bytes in three threads at once.
 - `tests/written_pages_model.rs` checks with [loom](https://github.com/tokio-rs/loom) that a live
   snapshot copies each page again that a device has written during the copy.
+  `tests/shared_write_log_model.rs` checks the same for the writes of a vhost-user back end, also if
+  it ends between a write and its entry in the log.
 - The fuzz targets of the devices cover access with invalid addresses.
 - The modules `proofs` prove with Kani that a range for a system call is entirely in one region, for
   every layout of three regions and every address. Further proofs cover copies of up to 16 bytes,
