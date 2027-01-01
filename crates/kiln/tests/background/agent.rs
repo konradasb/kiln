@@ -222,6 +222,52 @@ fn files_are_copied_in_both_directions() {
     File::open(at("x")).unwrap_err();
 }
 
+/// A user of the guest can create links in a directory that the operator copies to or from. The
+/// agent runs as root, and `kiln` as the operator.
+#[test]
+#[ignore = "needs a lab host"]
+fn copies_do_not_follow_the_links_of_a_guest_user_to_files_of_others() {
+    let user = user_with_agent();
+    let at = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    fs::write(at("file"), "copied\n").unwrap();
+    script(
+        &user,
+        "set -e; mkdir -p /tmp/root /tmp/user/own; cd /tmp/user; \
+         busybox ln -s /tmp/root away; busybox ln -s own current; \
+         busybox chown -hR 1000:1000 /tmp/user; busybox ln -s /tmp/root official",
+    );
+
+    // To the guest: a link of the user leads only to directories of the user.
+    for to in ["/tmp/user/away", "/tmp/user/away/", "/tmp/user/away/new"] {
+        let copy = ["cp", &at("file"), &format!("web:{to}")];
+        user.expect_failure(&copy, 1, "of another user");
+    }
+    assert_eq!(script(&user, "ls /tmp/root"), "");
+    user.kiln(&["cp", &at("file"), "web:/tmp/user/current"]);
+    user.kiln(&["cp", &at("file"), "web:/tmp/user/official"]);
+    let copies = script(&user, "cat /tmp/user/own/file /tmp/root/file");
+    assert_eq!(copies, "copied\ncopied\n");
+
+    // To the host: a link stays a link, and a later copy does not write through it.
+    fs::create_dir(at("outside")).unwrap();
+    fs::create_dir(at("copies")).unwrap();
+    let create_link = format!(
+        "mkdir /tmp/tree; busybox ln -s {} /tmp/tree/pages",
+        at("outside")
+    );
+    script(&user, &create_link);
+    let copy = ["cp", "web:/tmp/tree", &at("copies")];
+    user.kiln(&copy);
+    let link = fs::read_link(at("copies/tree/pages")).unwrap();
+    assert_eq!(link.to_str().unwrap(), at("outside"));
+    script(
+        &user,
+        "cd /tmp/tree; busybox rm pages; mkdir pages; echo escaped > pages/file",
+    );
+    user.expect_failure(&copy, 1, "pages");
+    assert_eq!(fs::read_dir(at("outside")).unwrap().count(), 0);
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_missing_agent_is_reported() {
