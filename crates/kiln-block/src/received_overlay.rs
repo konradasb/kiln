@@ -209,9 +209,13 @@ fn remove(path: &Path) {
 fn clear_range(file: &File, position: u64, bytes: u64) -> io::Result<()> {
     let size = ByteSize::from_bytes(bytes);
     match system::clear(file.as_fd(), position, size, Clearing::Deallocate) {
-        Err(Errno::OPNOTSUPP) => {}
-        result => return Ok(result?),
+        Err(Errno::OPNOTSUPP) => write_zeros(file, position, bytes),
+        result => Ok(result?),
     }
+}
+
+/// Fills a range of a file with zeros on a file system without holes.
+fn write_zeros(file: &File, position: u64, bytes: u64) -> io::Result<()> {
     let zeros = [0; ZEROS];
     let (mut position, mut left) = (position, bytes);
     while left > 0 {
@@ -222,4 +226,26 @@ fn clear_range(file: &File, position: u64, bytes: u64) -> io::Result<()> {
         left = left.saturating_sub(size);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    /// File systems without holes, such as NFS before version 4.2, need this.
+    #[test]
+    fn zeros_fill_exactly_the_range() {
+        let directory = TestDirectory::new("zeros");
+        let path = directory.join("overlay");
+        for size in [0, 1, ZEROS - 1, ZEROS, 2 * ZEROS + 1] {
+            let mut expected = vec![7; size + 20];
+            fs::write(&path, &expected).unwrap();
+            let file = OpenOptions::new().write(true).open(&path).unwrap();
+            write_zeros(&file, 10, u64::try_from(size).unwrap()).unwrap();
+            expected[10..10 + size].fill(0);
+            assert!(fs::read(&path).unwrap() == expected, "{size} bytes");
+        }
+    }
 }
