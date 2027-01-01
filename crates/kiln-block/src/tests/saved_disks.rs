@@ -3,6 +3,7 @@
 use std::ops::ControlFlow;
 use std::path::Path;
 
+use super::clearing::clear;
 use super::overlays::{COUNT, read_all, write};
 use super::temporary_overlays::{Directory, content_with, start, start_temporary};
 use super::*;
@@ -88,6 +89,27 @@ fn a_restored_disk_contains_the_writes_of_the_guest() {
         let mut restored = start(image.restore(&directory, &saved), FEATURE_FLUSH);
         assert!(read_all(&mut restored) == content_with(&[1, 2, 3, 5], 0xaa));
     }
+}
+
+#[test]
+fn an_incremental_snapshot_contains_discarded_sectors() {
+    let image = Image::new();
+    let directory = Directory::new(&image);
+    let mut guest = start_temporary(&image, &directory, FEATURE_FLUSH);
+    for sector in 1..=3 {
+        write(&mut guest, sector, 0xaa);
+    }
+    let chain = ["first", "second"].map(|name| directory.file(name));
+    save(&mut guest, &chain[0], SnapshotBasis::ListedLayers);
+    // The overlay contains only two of these sectors.
+    assert_eq!(clear(&mut guest, DISCARD, 2, 3, 0), DONE);
+    let part = save(&mut guest, &chain[1], SnapshotBasis::LastSnapshot);
+    assert_eq!(part, SavedPart::Changes);
+    let mut expected = content_with(&[1], 0xaa);
+    expected[2 * SECTOR..4 * SECTOR].fill(0);
+    let mut restored = start(image.restore(&directory, &chain), FEATURE_FLUSH);
+    assert!(read_all(&mut guest) == expected);
+    assert!(read_all(&mut restored) == expected);
 }
 
 #[test]
