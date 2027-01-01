@@ -26,17 +26,21 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    /// Applies `action` to each VM. A failure does not affect the other VMs.
+    /// Applies `action` to each VM. A failure does not affect the other VMs. A process that waits
+    /// for its VM is a failure.
     pub(crate) fn for_each(
         &self,
         action: impl Fn(&NamedVm) -> Result<(), Failure> + Sync,
     ) -> Result<(), Error> {
-        let (_, failures) = self.try_each(action);
+        let (_, failures) = self.try_each(|vm| {
+            vm.check_that_it_has_arrived()?;
+            action(vm)
+        });
         Error::unless_empty(failures)
     }
 
-    /// Applies `action` to all VMs at the same time, so that none has to wait for another one. The
-    /// action should mostly sleep.
+    /// Applies `action` to all VMs like [`Self::for_each`], but at the same time, so that none has
+    /// to wait for another one. The action should mostly sleep.
     pub(crate) fn for_each_at_once(
         &self,
         action: impl Fn(&NamedVm) -> Result<(), Failure> + Sync,
@@ -44,7 +48,10 @@ impl Names {
         let vms = self.find();
         // Each VM needs a connection.
         raise_open_file_limit();
-        let results = for_all_at_once(&vms, |vm| vm.as_ref().ok().map(&action));
+        let results = for_all_at_once(&vms, |vm| {
+            let vm = vm.as_ref().ok()?;
+            Some(vm.check_that_it_has_arrived().and_then(|()| action(vm)))
+        });
         let (_, failures) = self.outcomes(vms, results);
         Error::unless_empty(failures)
     }
@@ -57,8 +64,8 @@ impl Names {
         self.for_each(NamedVm::start)
     }
 
-    /// Applies `action` to each VM, to several at the same time. Returns the successful VMs with
-    /// their results, and the failures of the others.
+    /// Applies `action` to each VM or process that waits for one, to several at the same time.
+    /// Returns the successful VMs with their results, and the failures of the others.
     ///
     /// All names are resolved first. Otherwise, the removal of `web-1` could turn the prefix `web`
     /// into a unique one, and the command would remove `web-2`.
@@ -71,10 +78,10 @@ impl Names {
         self.outcomes(vms, results)
     }
 
-    /// Returns the VM for each name.
+    /// Returns the VM for each name, or the process that waits for it.
     fn find(&self) -> Vec<Result<NamedVm, Failure>> {
         let names = self.names.iter();
-        names.map(|name| NamedVm::find(name)).collect()
+        names.map(|name| NamedVm::find_or_expected(name)).collect()
     }
 
     /// Separates the successful VMs with their results from the failures of the others. The items

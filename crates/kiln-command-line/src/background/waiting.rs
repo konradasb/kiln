@@ -131,3 +131,22 @@ impl BackgroundVm {
         Ok(process_of_peer(&connection))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    #[test]
+    fn a_process_that_waits_has_no_recorded_vm() {
+        let files = TestDirectory::new("waiting");
+        let directory = RuntimeDirectory::at(files.to_path_buf()).vm("web");
+        let claim = directory.clone().claim().unwrap();
+        directory.mark_as_waiting().unwrap();
+        let failure = BackgroundVm::new(directory).recorded().unwrap_err();
+        assert_eq!(failure.code, ErrorCode::VmNotFound);
+        assert!(failure.detail.contains("still waiting"), "{failure}");
+        drop(claim);
+    }
+}

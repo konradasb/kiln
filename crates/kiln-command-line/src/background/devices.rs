@@ -199,6 +199,7 @@ impl BackgroundVm {
 
     /// Returns the recorded VM, without the devices that the guest has released since.
     pub(super) fn recorded(&self) -> Result<Vm, Failure> {
+        self.check_that_it_has_arrived()?;
         let mut recorded = self.directory.read_vm()?;
         if recorded.spec.lifecycle.hotplug
             && let Ok(now) = self.client.vm(super::PATIENCE)

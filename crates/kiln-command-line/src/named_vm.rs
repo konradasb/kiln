@@ -36,7 +36,15 @@ pub(crate) enum NamedVm {
 
 impl NamedVm {
     /// Returns the VM for a name, a unique prefix of a name, a URL, or the path of an API socket.
+    /// Fails for a process that waits for its VM.
     pub(crate) fn find(vm: &str) -> Result<Self, Failure> {
+        let found = Self::find_or_expected(vm)?;
+        found.check_that_it_has_arrived()?;
+        Ok(found)
+    }
+
+    /// Returns the VM like [`Self::find`], or a process that waits for its VM.
+    pub(crate) fn find_or_expected(vm: &str) -> Result<Self, Failure> {
         if remote_vm::is_url(vm) {
             remote_vm::connect(vm).map(Self::Remote)
         } else if vm_at_socket::is_path(vm) {
@@ -44,6 +52,14 @@ impl NamedVm {
         } else {
             let found = BackgroundVm::named(vm).map(Self::Background);
             found.map_err(|failure| with_url(failure, vm))
+        }
+    }
+
+    /// Fails if the VM has not arrived yet.
+    pub(crate) fn check_that_it_has_arrived(&self) -> Result<(), Failure> {
+        match self {
+            Self::Background(vm) => vm.check_that_it_has_arrived(),
+            Self::AtSocket(_) | Self::Remote(_) => Ok(()),
         }
     }
 
