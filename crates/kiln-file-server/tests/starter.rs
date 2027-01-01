@@ -237,5 +237,9 @@ fn a_starter_with_both_ends_of_a_connection_exits_after_the_vm() {
     let mut socket = UnixStream::from(starter.as_fd().try_clone_to_owned().unwrap());
     let timeout = Duration::from_secs(10);
     socket.set_read_timeout(Some(timeout)).unwrap();
-    socket.read_to_end(&mut Vec::new()).unwrap();
+    match socket.read_to_end(&mut Vec::new()) {
+        // Linux reports this if the starter has exited before it received the message.
+        Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+        end => assert!(end.is_ok(), "{end:?}"),
+    }
 }
