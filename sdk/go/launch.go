@@ -2,6 +2,8 @@ package kiln
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +29,17 @@ const (
 	// of a killed process one after another, so Kiln waits for the same time.
 	releasePatience = 500 * time.Millisecond
 	releaseInterval = 20 * time.Millisecond
+
+	// answerPatience is the time limit for the answer of a process that listens on
+	// the socket.
+	answerPatience = time.Second
+
+	// endPatience is the time limit for the end of a process after SIGTERM. Kiln
+	// reacts only after its wait for a socket in use.
+	endPatience = time.Second
+
+	// invalidArguments is the exit code of Kiln for an invalid command line.
+	invalidArguments = 2
 
 	// maxLastWords is the maximum size of the process output in an error.
 	maxLastWords = 4 << 10
@@ -61,6 +74,8 @@ type Process struct {
 // If another process listens on the socket, Launch waits for up to 500 ms, because
 // a killed process can release its socket late. Then it returns [ErrSocketInUse].
 //
+// The program must have the version of this package or a later one.
+//
 // The context applies only to the start. The process ends when its VM is
 // deleted, and survives the end of this program.
 func Launch(ctx context.Context, command *exec.Cmd, socket string) (*Process, error) {
@@ -93,7 +108,11 @@ func launch(
 		defer file.Close()
 		messages, command.Stderr = file, file
 	}
-	command.Args = append(command.Args, arguments...)
+	// Another process can take the socket in the meantime. The process reports this
+	// ID, which a wrapper such as sudo passes on, unlike open files and environment
+	// variables.
+	id := newLaunchID()
+	command.Args = append(append(command.Args, arguments...), "--launch-id="+id)
 	if err := command.Start(); err != nil {
 		return nil, fmt.Errorf("kiln: cannot start Kiln: %w", err)
 	}
@@ -102,10 +121,8 @@ func launch(
 		process.err = command.Wait()
 		close(process.ended)
 	}()
-	if err := process.waitUntilItServes(ctx); err != nil {
-		// The process may have ended already.
-		_ = process.Kill()
-		<-process.ended
+	if err := process.waitUntilItServes(ctx, id); err != nil {
+		process.end()
 		return nil, fmt.Errorf("kiln: Kiln did not start: %w%s", err, lastWords(messages))
 	}
 	return process, nil
@@ -127,25 +144,84 @@ func waitUntilFree(ctx context.Context, socket string) error {
 	return nil
 }
 
-// waitUntilItServes waits until clients can connect.
-func (p *Process) waitUntilItServes(ctx context.Context) error {
+// newLaunchID returns an ID that no other launch has.
+func newLaunchID() string {
+	id := make([]byte, 8)
+	// This never fails.
+	_, _ = rand.Read(id)
+	return hex.EncodeToString(id)
+}
+
+// waitUntilItServes waits until this process, which has the launch ID, serves at
+// the socket.
+func (p *Process) waitUntilItServes(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeoutCause(ctx, launchPatience, errors.New("the process was not ready in time"))
 	defer cancel()
-	ticker := time.NewTicker(launchInterval)
-	defer ticker.Stop()
-	for !serves(p.socket) {
+	interval := launchInterval
+	isTaken := false
+	for {
+		switch owner := p.servedLaunch(ctx); {
+		case owner != nil && *owner == id:
+			return nil
+		case owner != nil:
+			// This process waits for the socket for a short time, and then ends.
+			isTaken, interval = true, releaseInterval
+		}
 		select {
 		case <-p.ended:
-			if p.err != nil {
-				return p.err
+			if isTaken {
+				return fmt.Errorf("%w: %s", ErrSocketInUse, p.socket)
 			}
-			return errors.New("the process ended before it was ready")
+			return p.reasonForEnd()
 		case <-ctx.Done():
 			return context.Cause(ctx)
-		case <-ticker.C:
+		case <-time.After(interval):
 		}
 	}
-	return nil
+}
+
+// servedLaunch returns the launch ID of the process that serves at the socket,
+// which is empty if the process reports none or does not answer in time. The
+// result is nil if no process serves there.
+func (p *Process) servedLaunch(ctx context.Context) *string {
+	ctx, cancel := context.WithTimeout(ctx, answerPatience)
+	defer cancel()
+	version, err := p.Version(ctx)
+	switch {
+	case err == nil:
+		return &version.LaunchID
+	// A process that ends closes its connections.
+	case errors.Is(err, ErrNotConnected), errors.Is(err, ErrInterrupted):
+		return nil
+	}
+	return new(string)
+}
+
+// reasonForEnd returns the error of a process that has ended before it was
+// ready.
+func (p *Process) reasonForEnd() error {
+	var exit *exec.ExitError
+	switch {
+	case p.err == nil:
+		return errors.New("the process ended before it was ready")
+	case errors.As(p.err, &exit) && exit.ExitCode() == invalidArguments:
+		return fmt.Errorf("the program refused its arguments, and must have the version of this "+
+			"package or a later one: %w", p.err)
+	}
+	return p.err
+}
+
+// end ends a process that is not ready. A wrapper such as sudo passes SIGTERM on
+// to Kiln, which then removes its socket.
+func (p *Process) end() {
+	// The process may have ended already.
+	_ = p.command.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-p.ended:
+	case <-time.After(endPatience):
+		_ = p.Kill()
+		<-p.ended
+	}
 }
 
 // PID returns the process ID.

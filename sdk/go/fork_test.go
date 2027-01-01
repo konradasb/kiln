@@ -176,6 +176,50 @@ func TestAForkWithoutAResponseKeepsTheLayersOfTheParent(t *testing.T) {
 	}
 }
 
+// The child does not exist after the fork, so another program can start a VM at its
+// socket before the cleanup.
+func TestAForkWithoutAResponseLeavesTheNewVMAtASocketAlone(t *testing.T) {
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	var replaced []*net.UnixListener
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") {
+			return 200, vmDocument("[]")
+		}
+		for _, file := range request.files {
+			file.Close()
+		}
+		for _, name := range []string{"a.sock", "a.vsock"} {
+			os.Remove(in(name))
+			listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: in(name), Net: "unix"})
+			if err != nil {
+				t.Error(err)
+				continue
+			}
+			replaced = append(replaced, listener)
+		}
+		return 0, ""
+	})
+	child := Child{Name: "a", Socket: in("a.sock"), VsockSocket: in("a.vsock")}
+	if _, err := client.Fork(t.Context(), "web", []Child{child}); !errors.Is(err, ErrInterrupted) {
+		t.Error(err)
+	}
+	if names := directoryNames(t, directory); names != "a.sock a.vsock" {
+		t.Error(names)
+	}
+	for _, listener := range replaced {
+		listener.SetDeadline(time.Now().Add(50 * time.Millisecond))
+		// A connection may exist, but it was closed without a request.
+		if conn, err := listener.Accept(); err == nil {
+			if content, _ := io.ReadAll(conn); len(content) > 0 {
+				t.Errorf("got %q", content)
+			}
+			conn.Close()
+		}
+		listener.Close()
+	}
+}
+
 func TestAForkByABusyParentKeepsTheEmptyOverlays(t *testing.T) {
 	defer func(patience time.Duration) { cleanupPatience = patience }(cleanupPatience)
 	cleanupPatience = 50 * time.Millisecond

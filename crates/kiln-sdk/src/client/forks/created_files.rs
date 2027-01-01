@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf, absolute};
 
 use kiln_api::{NewChild, NewNetwork, NewOverlay, NewVsock};
 use kiln_spec::{DiskSpec, VmSpec, descriptor_in};
+use kiln_unix_socket::ListenError;
 
+use crate::created_socket::CreatedSocket;
 use crate::fork_files::{OverlayNames, create_overlay_for, listen, open_tap, open_vhost_of_child};
 use crate::{Child, ChildNetwork, Error, OverlayLocation};
 
@@ -16,8 +18,10 @@ use crate::{Child, ChildNetwork, Error, OverlayLocation};
 /// unless they are kept.
 #[derive(Debug, Default)]
 pub(super) struct CreatedFiles {
-    /// The paths of the files.
-    paths: Vec<PathBuf>,
+    /// The paths of the overlays.
+    overlays: Vec<PathBuf>,
+    /// The sockets, of which the first one is for the API of a child.
+    sockets: Vec<CreatedSocket>,
 }
 
 impl CreatedFiles {
@@ -69,10 +73,20 @@ impl CreatedFiles {
         })
     }
 
+    /// Returns the API socket of a child.
+    pub(super) fn api_socket(&self) -> Option<&CreatedSocket> {
+        self.sockets.first()
+    }
+
     /// Creates a socket.
     fn listen(&mut self, path: &Path) -> Result<OwnedFd, Error> {
         let listener = listen(path)?;
-        self.paths.push(path.to_owned());
+        self.sockets.push(CreatedSocket::at(path).map_err(|source| {
+            Error::ChildSocket(ListenError::Refused {
+                path: path.to_owned(),
+                source,
+            })
+        })?);
         Ok(listener)
     }
 
@@ -116,7 +130,7 @@ impl CreatedFiles {
                     )));
                 }
             };
-            self.paths.extend(overlay.overlay.clone());
+            self.overlays.extend(overlay.overlay.clone());
             overlays.insert(id, overlay);
         }
         Ok(overlays)
@@ -125,7 +139,7 @@ impl CreatedFiles {
     /// Keeps the overlays that the parent uses, and removes the others. Without a spec, the parent
     /// has ended. It is then unknown which ones it used, and all that have content are kept.
     pub(super) fn keep_used(mut self, spec: Option<&VmSpec>) {
-        self.paths.retain(|path| match spec {
+        self.overlays.retain(|path| match spec {
             Some(spec) => {
                 // Another fork makes the overlay a layer.
                 let mut disks = spec.disks.iter();
@@ -142,15 +156,23 @@ impl CreatedFiles {
 
     /// Keeps all files.
     pub(super) fn keep(mut self) {
-        self.paths.clear();
+        self.overlays.clear();
+        self.sockets.clear();
     }
 }
 
 impl Drop for CreatedFiles {
     fn drop(&mut self) {
-        for path in &self.paths {
-            match fs::remove_file(path) {
-                // A child that ended has removed its sockets.
+        let overlays = self
+            .overlays
+            .iter()
+            .map(|path| (&**path, fs::remove_file(path)));
+        let sockets = self
+            .sockets
+            .iter()
+            .map(|socket| (socket.path(), socket.remove()));
+        for (path, removed) in overlays.chain(sockets) {
+            match removed {
                 Err(error) if error.kind() != ErrorKind::NotFound => {
                     log::warn!("cannot remove {}: {error}", path.display());
                 }

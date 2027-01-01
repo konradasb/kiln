@@ -1,3 +1,4 @@
+import contextlib
 import dataclasses
 import errno
 import fcntl
@@ -10,6 +11,7 @@ import sys
 import threading
 import unittest
 from functools import partial
+from pathlib import Path
 from unittest import mock
 
 from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
@@ -763,6 +765,36 @@ class ForkTest(FakeTest):
         with self.assertRaises(kiln.ConnectionLostError):
             self.kiln(respond).fork("web", [kiln.Child("a", self.path("a.s"))])
         self.assertEqual(self.names(), ["web.o.1", "web.o.2"])
+
+    def test_a_fork_without_a_response_leaves_the_new_vm_at_a_socket_alone(self) -> None:
+        # The child does not exist after the fork, so another program can start a VM at its socket
+        # before the cleanup.
+        listeners: list[socket.socket] = []
+
+        def respond(request: Request) -> Answer:
+            if request.line.startswith("GET"):
+                return 200, self.vm
+            for name in ("a.s", "a.v"):
+                Path(self.path(name)).unlink()
+                listener = socket.socket(socket.AF_UNIX)
+                self.addCleanup(listener.close)
+                listener.bind(self.path(name))
+                listener.listen()
+                listener.settimeout(0.05)
+                listeners.append(listener)
+            return b""
+
+        child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))
+        with self.assertRaises(kiln.ConnectionLostError):
+            self.kiln(respond).fork("web", [child])
+        self.assertEqual(self.names(), ["a.s", "a.v", "web.o.1"])
+        for listener in listeners:
+            # A connection may exist, but it was closed without a request.
+            with contextlib.suppress(TimeoutError):
+                connection, _ = listener.accept()
+                with connection:
+                    connection.settimeout(10)
+                    self.assertEqual(connection.recv(4096), b"")
 
     def test_a_failed_fork_leaves_no_files(self) -> None:
         child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))

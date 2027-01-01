@@ -204,3 +204,5 @@ Decision records:
 - [0108](decisions/0108-fork-latency.md): Fork latency
 - [0167](decisions/0167-networks-for-forks-from-the-sdks.md): Networks for forks from the SDKs
 - [0267](decisions/0267-snapshots-on-macos.md): Snapshots, migration and forks on macOS
+- [0270](decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): Ownership of processes and
+  sockets in the SDKs

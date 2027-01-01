@@ -14,19 +14,50 @@ from fakes import LARGE_SPEC, NOT_FOUND, Answer, FakeTest, Request, refuse_early
 import kiln
 
 FAKE_KILN = """
-import signal, socket, sys
+import json, signal, socket, sys, time
+kind, *arguments = sys.argv[1:]
+options = dict(argument.split("=", 1) for argument in arguments if "=" in argument)
 # An aborted test leaves no process behind for long.
 signal.alarm(60)
-if sys.argv[1] == "fail":
+if kind == "fail":
     sys.exit("error: no KVM")
-if sys.argv[1] == "sleep":
-    import time; time.sleep(60)
+if kind == "old":
+    print("error: unexpected argument '--launch-id'", file=sys.stderr)
+    sys.exit(2)
+if kind == "sleep":
+    time.sleep(60)
+if kind == "polite":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(print("asked to end")))
+    print("ready", flush=True)
+    while True:
+        time.sleep(60)
+if kind == "slow":
+    # Two concurrent launches thus find the socket free.
+    time.sleep(0.1)
 listener = socket.socket(socket.AF_UNIX)
-listener.bind(sys.argv[-1].removeprefix("--socket="))
+for _ in range(20):
+    # Like Kiln, this waits for a socket in use for a short time.
+    try:
+        listener.bind(options["--socket"])
+        break
+    except OSError as error:
+        reason = error
+        time.sleep(0.01)
+else:
+    sys.exit(f"error: {reason}")
 listener.listen()
-while not listener.accept()[0].recv(1):
-    pass
-sys.exit(3)
+while True:
+    connection = listener.accept()[0]
+    request = connection.recv(4096)
+    if request.startswith(b"GET /v1/version "):
+        formats = {"writes": 1, "reads": [1]}
+        version = {"version": "1.2.3", "api": "1.4", "features": [], "snapshot_format": formats}
+        body = json.dumps({**version, "launch_id": options.get("--launch-id")})
+        head = f"HTTP/1.1 200 X\\r\\nContent-Length: {len(body)}\\r\\n\\r\\n"
+        connection.send((head + body).encode())
+    elif request:
+        sys.exit(3)
+    connection.close()
 """
 
 
@@ -456,6 +487,42 @@ class LaunchTest(FakeTest):
         with self.assertRaisesRegex(kiln.LaunchError, "in time$"):
             self.launch("sleep", patience=0.1, stdout=subprocess.DEVNULL)
 
+    def test_one_of_two_concurrent_launches_fails(self) -> None:
+        processes: list[kiln.Process] = []
+        errors: list[str] = []
+
+        def launch() -> None:
+            try:
+                processes.append(self.launch("slow"))
+            except kiln.LaunchError as error:
+                errors.append(str(error))
+
+        threads = [threading.Thread(target=launch) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for process in processes:
+            process.kill()
+        self.assertEqual((len(processes), len(errors)), (1, 1))
+        self.assertIn("another process already listens", errors[0])
+
+    def test_launch_fails_with_an_old_program(self) -> None:
+        expected = "the version of this package or a later one: error: unexpected argument"
+        with self.assertRaisesRegex(kiln.LaunchError, expected):
+            self.launch("old")
+
+    def test_a_failed_launch_asks_the_process_to_end(self) -> None:
+        # The process behind a wrapper, such as sudo, would otherwise remain and serve at the
+        # socket.
+        output = self.directory / "output"
+        with (
+            output.open("wb") as file,
+            self.assertRaisesRegex(kiln.LaunchError, "in time$"),
+        ):
+            self.launch("polite", patience=2, stdout=file)
+        self.assertEqual(output.read_text(), "ready\nasked to end\n")
+
     def test_launch_reports_a_missing_program(self) -> None:
         with self.assertRaisesRegex(kiln.LaunchError, "cannot start /missing: ") as raised:
             kiln.launch(self.directory / "api.sock", command=["/missing"])
@@ -470,7 +537,8 @@ class LaunchTest(FakeTest):
 
     def test_a_socket_can_begin_with_a_hyphen(self) -> None:
         command = [sys.executable, "-c", "import sys; sys.exit(' '.join(sys.argv[1:]))"]
-        with self.assertRaisesRegex(kiln.LaunchError, "serve --socket=-web.sock$"):
+        expected = "serve --socket=-web.sock --launch-id=[0-9a-f]{16}$"
+        with self.assertRaisesRegex(kiln.LaunchError, expected):
             kiln.launch("-web.sock", command=command)
 
 

@@ -24,6 +24,8 @@ type resources struct {
 	opened []*os.File
 	// paths contains the paths that were created.
 	paths []string
+	// sockets contains the sockets among them, by path.
+	sockets map[string]*createdSocket
 	// unused contains the created paths that turned out to be unnecessary.
 	unused []string
 }
@@ -42,10 +44,13 @@ func (r *resources) remove() error {
 	return r.removePaths(r.paths)
 }
 
-// removePaths removes files.
+// removePaths removes files, except for sockets that another process has replaced.
 func (r *resources) removePaths(paths []string) error {
 	var err error
 	for _, path := range paths {
+		if socket := r.sockets[path]; socket != nil && !socket.isPresent() {
+			continue
+		}
 		if removed := os.Remove(path); !errors.Is(removed, fs.ErrNotExist) {
 			err = errors.Join(err, removed)
 		}
@@ -58,13 +63,14 @@ func (r *resources) endChildren(ctx context.Context, children []Child) {
 	ctx, cancel := afterwards(ctx)
 	defer cancel()
 	// Once this program has closed its copy of a child's socket, only the child
-	// itself can answer there. The request waits while the child is being created.
+	// itself can answer on it. The request waits while the child is being created.
 	// Every child must receive one before the time limit, even if none answers.
 	r.closeFiles()
 	var requests sync.WaitGroup
 	for _, child := range children {
 		requests.Go(func() {
-			_ = NewClient(child.Socket).Delete(ctx, child.Name)
+			client := &Client{socket: child.Socket, created: r.sockets[child.Socket]}
+			_ = client.Delete(ctx, child.Name)
 		})
 	}
 	requests.Wait()
@@ -193,6 +199,16 @@ func (r *resources) listen(path string) (passedFile, error) {
 		return passedFile{}, err
 	}
 	r.paths = append(r.paths, path)
+	// The removal of the other name changes neither the number of the file nor the
+	// time of its last modification.
+	socket, err := newCreatedSocket(path)
+	if err != nil {
+		return passedFile{}, err
+	}
+	if r.sockets == nil {
+		r.sockets = make(map[string]*createdSocket)
+	}
+	r.sockets[path] = socket
 	file, err := listener.File()
 	if err != nil {
 		return passedFile{}, err

@@ -118,11 +118,14 @@ impl Client {
     ) {
         if !matches!(error, Error::Problem(_) | Error::InvalidRequest(_)) {
             // The children may exist although there is no response. This client has closed their
-            // sockets, so no other process listens there.
+            // sockets, so no other process listens on them.
             let started = Instant::now();
             for child in children {
+                let Some(socket) = child.files.api_socket() else {
+                    continue;
+                };
                 let left = CLEANUP_TIMEOUT.saturating_sub(started.elapsed());
-                let client = Self::new(&child.socket).with_timeout(left);
+                let client = Self::at(Endpoint::Created(socket.clone())).with_timeout(left);
                 // Without a child, the connection fails.
                 let _ = client.delete(&child.name);
             }

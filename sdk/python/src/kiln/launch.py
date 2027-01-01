@@ -2,6 +2,7 @@
 
 import errno
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from typing import IO, Any
 
 from ._connection import Deadline
 from .client import Client
-from .errors import LaunchError
+from .errors import ConnectionLostError, KilnError, LaunchError, NotConnectedError
 
 _INTERVAL = 0.0005
 _MAX_LAST_WORDS = 4 << 10
@@ -28,6 +29,16 @@ of such a process one after another, so Kiln waits for the same time."""
 _RELEASE_INTERVAL = 0.02
 """The time in seconds between two checks whether the socket was released. Each one is a connection
 that a running process has to accept."""
+
+_ANSWER_PATIENCE = 1.0
+"""The time limit in seconds for the answer of a process that listens on the socket."""
+
+_END_PATIENCE = 1.0
+"""The time limit in seconds for the end of a process after SIGTERM. Kiln reacts only after its wait
+for a socket in use."""
+
+_INVALID_ARGUMENTS = 2
+"""The exit code of Kiln for an invalid command line."""
 
 
 class Process(Client):
@@ -145,6 +156,8 @@ def launch(
     If another process listens on the socket, this waits for up to 500 ms, because a killed process
     can release its socket late. Then it raises a :class:`kiln.LaunchError`.
 
+    The program must have the version of this package or a later one.
+
     Args:
         socket: The path of the API socket, which Kiln creates.
         command: The program, and arguments that precede those of this function.
@@ -200,8 +213,11 @@ def _launch(
         raise LaunchError(
             f"the socket path of {size} bytes exceeds the limit of {_MAX_SOCKET_PATH}: {path}"
         )
-    # Otherwise the existing process would be mistaken for the new one.
     _wait_until_it_is_free(path)
+    # Another process can take the socket in the meantime. The process reports this ID, which a
+    # wrapper such as sudo passes on, unlike open files and environment variables.
+    launch_id = secrets.token_hex(8)
+    arguments = [*arguments, f"--launch-id={launch_id}"]
     # A pipe would break when this program ends before Kiln does.
     with tempfile.TemporaryFile() as messages:
         options.setdefault("stderr", messages)
@@ -210,10 +226,9 @@ def _launch(
         except OSError as error:
             raise LaunchError(f"cannot start {arguments[0]}: {error}") from error
         try:
-            _wait_until_it_serves(process, path, Deadline(patience))
+            _wait_until_it_serves(process, path, launch_id, Deadline(patience))
         except BaseException as error:
-            process.kill()
-            process.wait()
+            _end(process)
             if isinstance(error, TimeoutError):
                 raise LaunchError("Kiln did not start in time" + _last_words(messages)) from error
             if isinstance(error, LaunchError):
@@ -232,12 +247,55 @@ def _wait_until_it_is_free(path: str) -> None:
 
 
 def _wait_until_it_serves(
-    process: "subprocess.Popen[bytes]", path: str, deadline: Deadline
+    process: "subprocess.Popen[bytes]", path: str, launch_id: str, deadline: Deadline
 ) -> None:
-    while not _serves(path):
+    """Waits until this process, which has the launch ID, serves at the socket."""
+    interval = _INTERVAL
+    is_taken = False
+    while (served := _served_launch(path, deadline)) != launch_id:
+        if served is not None:
+            # This process waits for the socket for a short time, and then ends.
+            is_taken, interval = True, _RELEASE_INTERVAL
         if process.poll() is not None:
-            raise LaunchError(f"Kiln ended with code {process.returncode}")
-        deadline.sleep(_INTERVAL)
+            if is_taken:
+                raise LaunchError(f"another process already listens on {path}")
+            code = process.returncode
+            advice = (
+                ", because it refused its arguments. The program must have the version of this "
+                "package or a later one"
+            )
+            raise LaunchError(
+                f"Kiln ended with code {code}{advice if code == _INVALID_ARGUMENTS else ''}"
+            )
+        deadline.sleep(interval)
+
+
+def _served_launch(path: str, deadline: Deadline) -> str | None:
+    """Returns the launch ID of the process that serves at a socket, or None if there is no process.
+
+    The ID is empty if the process reports none or does not answer in time.
+    """
+    remaining = deadline.at_most(_ANSWER_PATIENCE).remaining()
+    try:
+        return Client(path, timeout=remaining).version().launch_id or ""
+    except (NotConnectedError, ConnectionLostError):
+        # A process that ends closes its connections.
+        return None
+    except (KilnError, TimeoutError):
+        return ""
+
+
+def _end(process: "subprocess.Popen[bytes]") -> None:
+    """Ends a process that is not ready.
+
+    A wrapper such as sudo passes SIGTERM on to Kiln, which then removes its socket.
+    """
+    process.terminate()
+    try:
+        process.wait(_END_PATIENCE)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def _serves(path: str) -> bool:

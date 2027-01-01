@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TypeVar
 
+from ._created_socket import CreatedSocket
 from ._documents import from_json
 from ._models import Problem
 from ._remote import RemoteHost
@@ -118,7 +119,7 @@ class Connection:
 
     def __init__(
         self,
-        target: str | RemoteHost,
+        target: str | CreatedSocket | RemoteHost,
         deadline: Deadline,
         headers: Mapping[str, str] | None = None,
     ) -> None:
@@ -129,6 +130,12 @@ class Connection:
             self._base_path = target.base_path
             self._headers |= target.headers
             self.socket = target.connect(deadline)
+        elif isinstance(target, CreatedSocket):
+            self.socket = _connect(target.path, deadline)
+            # The connection leads to the created socket if that is still at its path.
+            if not target.is_present():
+                self.socket.close()
+                raise NotConnectedError(f"another process has replaced {target.path}")
         else:
             self.socket = _connect(target, deadline)
 

@@ -208,6 +208,43 @@ fn a_fork_without_a_response_keeps_the_overlays_of_the_parent() {
     }
 }
 
+/// The child does not exist after the fork, so another program can start a VM at its socket before
+/// the cleanup.
+#[test]
+fn a_fork_without_a_response_leaves_the_new_vm_at_a_socket_alone() {
+    let served = Served::start();
+    let directory = Directory::new();
+    let vm = served.client.create(&directory.request()).unwrap();
+    let path = socket();
+    let listener = UnixListener::bind(&path).unwrap();
+    let sockets = ["a.s", "a.v"].map(|name| directory.path(name));
+    let answering = thread::spawn(move || {
+        serve_without_forks(&listener, &vm, 1);
+        let (stream, _) = listener.accept().unwrap();
+        receive_with_files(&stream, &mut [0; 4096], &mut Vec::new()).unwrap();
+        let replaced = sockets.map(|socket| {
+            fs::remove_file(&socket).unwrap();
+            UnixListener::bind(socket).unwrap()
+        });
+        drop(stream);
+        serve_without_forks(&listener, &vm, 1);
+        replaced
+    });
+    let child = vec![directory.child("a")];
+    let error = Client::new(&path).fork("web", child, &ForkOptions::default());
+    assert!(matches!(error, Err(Error::Interrupted(_))), "{error:?}");
+    for listener in answering.join().unwrap() {
+        listener.set_nonblocking(true).unwrap();
+        // A connection may exist, but it was closed without a request.
+        if let Ok((mut stream, _)) = listener.accept() {
+            stream.set_nonblocking(false).unwrap();
+            assert_eq!(io::copy(&mut stream, &mut io::sink()).unwrap(), 0);
+        }
+    }
+    fs::remove_file(path).unwrap();
+    assert_eq!(directory.names(), ["a.s", "a.v"]);
+}
+
 /// Another client has forked the parent between the lost response and the question for overlays.
 #[test]
 fn a_fork_without_a_response_keeps_the_layers_of_the_parent() {

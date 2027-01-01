@@ -211,6 +211,9 @@ the events as streams. Without them, any HTTP client that can connect to a Unix 
 Snapshots, forks and `/dev/fd/N` also need `SCM_RIGHTS`, or `kiln relay`. For access from another
 host, see [remote access](remote-access.md).
 
+If two programs launch a process with the same socket at the same time, one launch fails. A client
+without an SDK can distinguish its process from another one with [`--launch-id`](INTERFACE.md#versions).
+
 ## Security
 
 A client can do everything that the user of the VM process can: a spec names files, and Kiln opens

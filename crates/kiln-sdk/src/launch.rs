@@ -1,14 +1,17 @@
 //! Start of a `kiln` process.
 
 use std::ffi::OsString;
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{self, Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_unix_socket::connect_now;
-use thiserror::Error;
+use rustix::process::{Pid, Signal, kill_process};
+
+use crate::{Client, Error};
 
 /// Time limit for a new process to become ready. This normally takes a few milliseconds, and longer
 /// only on an overloaded host.
@@ -25,8 +28,18 @@ const RELEASE_TIMEOUT: Duration = Duration::from_millis(500);
 /// running process has to accept.
 const RELEASE_INTERVAL: Duration = Duration::from_millis(20);
 
+/// Time limit for the response of a process that serves at the socket.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Time limit for the end of a process after SIGTERM. Kiln reacts only after its wait for a socket
+/// in use.
+const END_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The exit code of Kiln for an invalid command line.
+const INVALID_ARGUMENTS: i32 = 2;
+
 /// Error of the start of a `kiln` process.
-#[derive(Debug, Error)]
+#[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LaunchError {
     /// The program cannot be started.
@@ -44,7 +57,7 @@ pub enum LaunchError {
         socket: PathBuf,
     },
     /// The process ended before it was ready. Its standard error contains the reason.
-    #[error("Kiln ended before it was ready: {status}")]
+    #[error("Kiln ended before it was ready: {status}{}", advice(*status))]
     Ended {
         /// The exit status.
         status: ExitStatus,
@@ -54,26 +67,54 @@ pub enum LaunchError {
     TimedOut,
 }
 
+/// Returns what to do about an exit status, as the end of a sentence.
+fn advice(status: ExitStatus) -> &'static str {
+    if status.code() == Some(INVALID_ARGUMENTS) {
+        ". It refused its arguments. The program must have the version of this SDK or a later one"
+    } else {
+        ""
+    }
+}
+
+/// The process that serves at a socket.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Server {
+    /// There is none.
+    None,
+    /// The new process.
+    New,
+    /// Another process.
+    Other,
+}
+
 /// Starts Kiln, and returns once the process serves at the socket.
 pub(crate) fn launch(command: &mut Command, socket: &Path) -> Result<Child, LaunchError> {
-    // Without this check, an existing server would be mistaken for the new process.
     wait_until_it_is_free(socket)?;
     // A path that begins with a hyphen would be an option if it were an argument of its own.
     let mut option = OsString::from("--socket=");
     option.push(socket);
-    command.arg("serve").arg(option);
+    // Another process can take the socket in the meantime. The process reports this ID, which a
+    // wrapper such as sudo passes on, unlike open files and environment variables.
+    let id = new_launch_id();
+    let launch_id = format!("--launch-id={id}");
+    command.arg("serve").arg(option).arg(launch_id);
     let process = command.spawn();
     let mut process = process.map_err(|source| LaunchError::NotStarted {
         program: command.get_program().into(),
         source,
     })?;
-    let served = wait_until_it_serves(&mut process, socket);
+    let served = wait_until_it_serves(&mut process, socket, &id);
     if served.is_err() {
-        // The kill fails if the process has already ended.
-        let _ = process.kill();
-        let _ = process.wait();
+        end(&mut process);
     }
     served.map(|()| process)
+}
+
+/// Returns an ID that no other launch has.
+fn new_launch_id() -> String {
+    // The keys of `RandomState` are random. A fork of this program could have the same ones.
+    let number = RandomState::new().hash_one((process::id(), Instant::now()));
+    format!("{number:016x}")
 }
 
 /// Waits until no process serves at the socket, for a limited time.
@@ -90,19 +131,60 @@ fn wait_until_it_is_free(socket: &Path) -> Result<(), LaunchError> {
     Ok(())
 }
 
-/// Waits until a process serves at the socket.
-fn wait_until_it_serves(process: &mut Child, socket: &Path) -> Result<(), LaunchError> {
+/// Waits until the process serves at the socket.
+fn wait_until_it_serves(process: &mut Child, socket: &Path, id: &str) -> Result<(), LaunchError> {
     let started = Instant::now();
-    while !serves(socket) {
+    let mut is_taken = false;
+    loop {
+        match server_at(socket, id) {
+            Server::New => return Ok(()),
+            // The new process waits for the socket for a short time, and then ends.
+            Server::Other => is_taken = true,
+            Server::None => {}
+        }
         if let Ok(Some(status)) = process.try_wait() {
-            return Err(LaunchError::Ended { status });
+            return Err(if is_taken {
+                LaunchError::SocketInUse {
+                    socket: socket.to_owned(),
+                }
+            } else {
+                LaunchError::Ended { status }
+            });
         }
         if started.elapsed() > READY_TIMEOUT {
             return Err(LaunchError::TimedOut);
         }
+        thread::sleep(if is_taken { RELEASE_INTERVAL } else { INTERVAL });
+    }
+}
+
+/// Returns which process serves at a socket. The new one has this launch ID.
+fn server_at(socket: &Path, id: &str) -> Server {
+    let client = Client::new(socket).with_timeout(ANSWER_TIMEOUT);
+    match client.version() {
+        Ok(version) if version.launch_id.as_deref() == Some(id) => Server::New,
+        // A process that ends closes its connections.
+        Err(Error::NotConnected { .. } | Error::Interrupted(_)) => Server::None,
+        // The new process is idle and responds in time. On an overloaded host, it is asked again.
+        Ok(_) | Err(_) => Server::Other,
+    }
+}
+
+/// Ends a process that is not ready.
+fn end(process: &mut Child) {
+    if let Ok(None) = process.try_wait() {
+        // A wrapper such as sudo passes this signal on to Kiln, which then removes its socket.
+        let _ = kill_process(Pid::from_child(process), Signal::TERM);
+    }
+    let started = Instant::now();
+    while let Ok(None) = process.try_wait()
+        && started.elapsed() < END_TIMEOUT
+    {
         thread::sleep(INTERVAL);
     }
-    Ok(())
+    // The kill fails if the process has already ended.
+    let _ = process.kill();
+    let _ = process.wait();
 }
 
 /// Returns whether a process serves at a socket. A killed process leaves its socket file behind.
@@ -115,43 +197,4 @@ fn serves(socket: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::iter;
-    use std::os::unix::net::UnixListener;
-    use std::{env, fs, process};
-
-    use super::*;
-
-    #[test]
-    fn a_busy_process_uses_its_socket() {
-        let socket = env::temp_dir().join(format!("kiln-sdk-launch-{}", process::id()));
-        let listener = UnixListener::bind(&socket).unwrap();
-        rustix::net::listen(&listener, 0).unwrap();
-        let _waiting: Vec<_> = iter::from_fn(|| connect_now(&socket).ok()).collect();
-        let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
-        assert!(matches!(error, LaunchError::SocketInUse { .. }), "{error}");
-        fs::remove_file(socket).unwrap();
-    }
-
-    #[test]
-    fn a_socket_that_is_released_soon_can_be_used() {
-        let socket = env::temp_dir().join(format!("kiln-sdk-released-{}", process::id()));
-        let listener = UnixListener::bind(&socket).unwrap();
-        let end = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
-            drop(listener);
-        });
-        let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
-        assert!(matches!(error, LaunchError::NotStarted { .. }), "{error}");
-        end.join().unwrap();
-        fs::remove_file(socket).unwrap();
-    }
-
-    #[test]
-    fn a_socket_can_begin_with_a_hyphen() {
-        let mut command = Command::new("/nothing");
-        let error = launch(&mut command, Path::new("-web.sock")).unwrap_err();
-        assert!(matches!(error, LaunchError::NotStarted { .. }), "{error}");
-        assert!(command.get_args().eq(["serve", "--socket=-web.sock"]));
-    }
-}
+mod tests;

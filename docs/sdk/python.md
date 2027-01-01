@@ -245,6 +245,8 @@ The standard output receives the output of the guest, unless the spec says other
 If another process listens on the socket, this waits for up to 500 ms, because a killed process
 can release its socket late. Then it raises a [`LaunchError`](#LaunchError).
 
+The program must have the version of this package or a later one.
+
 Parameters:
 
 - `socket`: The path of the API socket, which Kiln creates.

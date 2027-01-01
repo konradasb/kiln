@@ -25,6 +25,10 @@ type Client struct {
 	socket string
 	remote *remoteHost
 
+	// created is set if this program has created the socket. A connection to another
+	// socket at the same path then fails.
+	created *createdSocket
+
 	// traceParent is the header with the trace context, or empty.
 	traceParent string
 }

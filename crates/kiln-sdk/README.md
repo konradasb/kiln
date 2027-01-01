@@ -68,11 +68,16 @@ connection can be closed by the server between two requests, and the client woul
 to repeat the second. All requests except snapshots and forks are idempotent, so a program can
 repeat them after an error.
 
+**Launches.** `Client::launch` starts `kiln serve` with a random ID, and waits for a response with this
+ID. If another process gets the socket first, the launch fails.
+
 **Snapshots.** The client creates the directory and the files, and sends the open files with the
 request. The VM process writes to them. After an error, the client removes them.
 
 **Forks.** Each child needs its own sockets, overlays and tap devices. The client creates them,
-sends them with the request and removes what the children do not use after all. The parent is paused
+sends them with the request and removes what the children do not use after all. If no response
+arrives, the client also deletes the children that may exist. Another program may have replaced
+their sockets by then, so the client compares the files of the sockets first. The parent is paused
 only while the VM process creates the children, not while the client creates the files.
 
 **New networks.** `create_networks` runs `kiln network create`, which creates networks and sends
@@ -153,6 +158,7 @@ generated.
 | `disk_server.rs`, `back_end.rs` | the first connection of a new disk to its disk server, and of a new vhost-user device to its back end |
 | `new_networks.rs` | networks from the `kiln` program |
 | `launch.rs` | the start of a `kiln` process |
+| `created_socket.rs` | the sockets of children, which a cleanup must not confuse with later ones |
 | `exchange.rs`, `exchange/body.rs` | the HTTP request, and the parser of the response and its body |
 | `endpoint.rs`, `endpoint/` | connections over Unix sockets and TLS, remote addresses and access tokens |
 | `client/output_stream.rs` | the output of a snapshot or a crash dump from another host |
@@ -191,3 +197,5 @@ cargo run -p kiln-sdk --example run_vm -- vmlinux rootfs.ext4
   of the guest
 - [0199](../../docs/decisions/0199-size-limits-for-guest-data.md): size limits for guest data
 - [0141](../../docs/decisions/0141-deferred-signals.md): cancellation of requests
+- [0270](../../docs/decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): ownership of
+  processes and sockets

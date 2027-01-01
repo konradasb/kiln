@@ -115,6 +115,35 @@ fn a_program_runs_commands_in_a_vm() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn one_of_two_concurrent_launches_fails() {
+    let directory = TestDirectory::new("sdk-concurrent");
+    for attempt in 0..20 {
+        let socket = directory.join(format!("api{attempt}"));
+        let launches = thread::scope(|scope| {
+            let launch = || Client::launch(&mut kiln(), &socket);
+            let others = [scope.spawn(launch), scope.spawn(launch)];
+            others.map(|other| other.join().unwrap())
+        });
+        let mut served = 0;
+        for launched in launches {
+            match launched {
+                Ok((_, mut process)) => {
+                    served += 1;
+                    assert!(process.try_wait().unwrap().is_none());
+                    process.kill().unwrap();
+                    process.wait().unwrap();
+                }
+                Err(error) => {
+                    assert!(matches!(error, LaunchError::SocketInUse { .. }), "{error}");
+                }
+            }
+        }
+        assert_eq!(served, 1);
+    }
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn launch_errors_are_distinguished() {
     let ended = Client::launch(&mut kiln(), Path::new("/nowhere/api")).unwrap_err();
     assert!(matches!(ended, LaunchError::Ended { .. }), "{ended}");

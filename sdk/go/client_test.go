@@ -1,6 +1,7 @@
 package kiln
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -9,10 +10,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -336,24 +339,22 @@ func TestByteSizesAreText(t *testing.T) {
 func TestMain(m *testing.M) {
 	switch os.Getenv("KILN_FAKE") {
 	case "serve":
-		socket, _ := strings.CutPrefix(os.Args[len(os.Args)-1], "--socket=")
-		listener, err := net.Listen("unix", socket)
-		if err != nil {
-			panic(err)
-		}
-		// An aborted test leaves no process behind for long.
-		time.AfterFunc(time.Minute, func() { os.Exit(4) })
-		// The process exits after the first request. A connection without a request
-		// does not count.
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				panic(err)
-			}
-			if count, _ := conn.Read(make([]byte, 1)); count > 0 {
-				os.Exit(3)
-			}
-		}
+		serveFakeAPI()
+	case "slow":
+		// Two concurrent launches thus find the socket free.
+		time.Sleep(100 * time.Millisecond)
+		serveFakeAPI()
+	case "old":
+		fmt.Fprintln(os.Stderr, "error: unexpected argument '--launch-id'")
+		os.Exit(2)
+	case "stubborn":
+		// The test sees that the process received the signal before its end.
+		signals := make(chan os.Signal, 1)
+		signal.Notify(signals, syscall.SIGTERM)
+		fmt.Println("ready")
+		<-signals
+		fmt.Println("asked to end")
+		time.Sleep(time.Minute)
 	case "networks":
 		sendNetworks()
 	case "fail":
@@ -361,6 +362,46 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+// serveFakeAPI answers requests for the version, and exits after the first other
+// request. Like Kiln, it waits for a socket in use for a short time.
+func serveFakeAPI() {
+	var socket, id string
+	for _, argument := range os.Args {
+		if value, isSocket := strings.CutPrefix(argument, "--socket="); isSocket {
+			socket = value
+		} else if value, isID := strings.CutPrefix(argument, "--launch-id="); isID {
+			id = value
+		}
+	}
+	started := time.Now()
+	listener, err := net.Listen("unix", socket)
+	for ; err != nil; listener, err = net.Listen("unix", socket) {
+		if time.Since(started) > 200*time.Millisecond {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// An aborted test leaves no process behind for long.
+	time.AfterFunc(time.Minute, func() { os.Exit(4) })
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			panic(err)
+		}
+		request, err := http.ReadRequest(bufio.NewReader(conn))
+		switch {
+		case errors.Is(err, io.EOF):
+			// A connection without a request does not count.
+		case err != nil || request.URL.Path != "/v1/version":
+			os.Exit(3)
+		default:
+			writeAnswer(conn, 200, `{"version":"1.2.3","launch_id":"`+id+`"}`)
+		}
+		conn.Close()
+	}
 }
 
 func fakeCommand(kind string) *exec.Cmd {
@@ -387,6 +428,73 @@ func TestLaunchReturnsOnceKilnServes(t *testing.T) {
 	}
 }
 
+func TestOneOfTwoConcurrentLaunchesFails(t *testing.T) {
+	socket := filepath.Join(scratch(t), "api.sock")
+	type result struct {
+		process *Process
+		err     error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			process, err := Launch(t.Context(), fakeCommand("slow"), socket)
+			results <- result{process, err}
+		}()
+	}
+	first, second := <-results, <-results
+	if first.err != nil {
+		first, second = second, first
+	}
+	if first.err != nil {
+		t.Fatal(first.err, second.err)
+	}
+	defer first.process.Kill()
+	if !errors.Is(second.err, ErrSocketInUse) {
+		t.Errorf("got %v", second.err)
+	}
+	if second.process != nil {
+		second.process.Kill()
+	}
+}
+
+func TestLaunchFailsWithAnOldProgram(t *testing.T) {
+	_, err := Launch(t.Context(), fakeCommand("old"), filepath.Join(scratch(t), "api.sock"))
+	if err == nil || !strings.Contains(err.Error(), "the version of this package or a later one") ||
+		!strings.Contains(err.Error(), "unexpected argument") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// The process behind a wrapper, such as sudo, would otherwise remain and serve at
+// the socket.
+func TestACancelledLaunchAsksTheProcessToEnd(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	command := fakeCommand("stubborn")
+	command.Stdout = writer
+	ctx, cancel := context.WithCancel(t.Context())
+	failed := make(chan error, 1)
+	go func() {
+		_, err := Launch(ctx, command, filepath.Join(scratch(t), "api.sock"))
+		failed <- err
+		writer.Close()
+	}()
+	output := bufio.NewReader(reader)
+	if line, err := output.ReadString('\n'); line != "ready\n" {
+		t.Fatal(line, err)
+	}
+	cancel()
+	if err := <-failed; !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if line, err := output.ReadString('\n'); line != "asked to end\n" {
+		t.Error(line, err)
+	}
+}
+
 func TestLaunchWaitsForTheSocketOfAKilledProcess(t *testing.T) {
 	socket := filepath.Join(scratch(t), "api.sock")
 	listener, err := net.Listen("unix", socket)
@@ -406,7 +514,8 @@ func TestASocketCanBeginWithAHyphen(t *testing.T) {
 	if _, err := Launch(t.Context(), command, "-web.sock"); err == nil {
 		t.Error("the program does not exist")
 	}
-	if want := []string{"/nothing", "serve", "--socket=-web.sock"}; !slices.Equal(command.Args, want) {
+	want := []string{"/nothing", "serve", "--socket=-web.sock"}
+	if !slices.Equal(command.Args[:len(command.Args)-1], want) {
 		t.Errorf("got %q", command.Args)
 	}
 }

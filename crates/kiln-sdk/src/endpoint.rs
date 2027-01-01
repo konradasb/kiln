@@ -25,6 +25,7 @@ use std::sync::Arc;
 use rustix::event::PollFlags;
 
 use crate::Error;
+use crate::created_socket::CreatedSocket;
 use crate::timed_stream::{Limits, TimedStream, is_cancellation};
 #[cfg(feature = "tls")]
 pub use remote::RemoteError;
@@ -40,6 +41,9 @@ pub use token_credentials::TokenCredentials;
 pub(crate) enum Endpoint {
     /// A Unix socket on this host.
     Socket(PathBuf),
+    /// A Unix socket that this program has created. A connection to another one at the same path
+    /// fails.
+    Created(CreatedSocket),
     /// A `kiln expose` or a gateway on another host.
     #[cfg(feature = "tls")]
     Remote(Arc<RemoteHost>),
@@ -67,6 +71,7 @@ impl Endpoint {
     pub(crate) fn socket(&self) -> Option<&Path> {
         match self {
             Self::Socket(socket) => Some(socket),
+            Self::Created(socket) => Some(socket.path()),
             #[cfg(feature = "tls")]
             Self::Remote(_) => None,
         }
@@ -76,7 +81,9 @@ impl Endpoint {
     /// The result can contain a secret.
     pub(crate) fn request_start(&self, method: &str, path: &str) -> String {
         match self {
-            Self::Socket(_) => format!("{method} {path} HTTP/1.1\r\nHost: kiln\r\n"),
+            Self::Socket(_) | Self::Created(_) => {
+                format!("{method} {path} HTTP/1.1\r\nHost: kiln\r\n")
+            }
             #[cfg(feature = "tls")]
             Self::Remote(host) => host.request_start(method, path),
         }
@@ -85,16 +92,15 @@ impl Endpoint {
     /// Opens a connection.
     pub(crate) fn connect(&self, limits: Limits) -> Result<Connection, Error> {
         match self {
-            Self::Socket(socket) => match TimedStream::connect(socket, limits) {
-                Ok(stream) => Ok(Connection::Socket(stream)),
-                Err(error) if error.kind() == ErrorKind::TimedOut || is_cancellation(&error) => {
-                    Err(Error::of_connection(error))
-                }
-                Err(source) => Err(Error::NotConnected {
-                    socket: socket.clone(),
+            Self::Socket(socket) => connect_to_socket(socket, limits),
+            Self::Created(socket) => {
+                let connection = connect_to_socket(socket.path(), limits)?;
+                let checked = socket.check().map_err(|source| Error::NotConnected {
+                    socket: socket.path().to_owned(),
                     source,
-                }),
-            },
+                });
+                checked.map(|()| connection)
+            }
             #[cfg(feature = "tls")]
             Self::Remote(host) => match host.connect(limits) {
                 Ok(stream) => Ok(Connection::Remote(Box::new(stream))),
@@ -105,6 +111,20 @@ impl Endpoint {
                 }),
             },
         }
+    }
+}
+
+/// Connects to a Unix socket.
+fn connect_to_socket(socket: &Path, limits: Limits) -> Result<Connection, Error> {
+    match TimedStream::connect(socket, limits) {
+        Ok(stream) => Ok(Connection::Socket(stream)),
+        Err(error) if error.kind() == ErrorKind::TimedOut || is_cancellation(&error) => {
+            Err(Error::of_connection(error))
+        }
+        Err(source) => Err(Error::NotConnected {
+            socket: socket.to_owned(),
+            source,
+        }),
     }
 }
 

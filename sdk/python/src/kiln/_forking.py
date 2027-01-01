@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from . import _models as models
 from ._connection import check_file_count
+from ._created_socket import CreatedSocket
 from ._devices import direct_flag, make_temporary_overlay
 from ._tap import open_tap
 from ._vhost import open_vhost
@@ -39,7 +40,7 @@ class Forking:
         vm: models.Vm,
         children: Sequence[Child],
         overlays: Mapping[str, Overlay],
-        new_client: "Callable[[str, float | None], Client]",
+        new_client: "Callable[[str | CreatedSocket, float | None], Client]",
         *,
         paused: bool,
     ) -> None:
@@ -49,6 +50,7 @@ class Forking:
         self._new_client = new_client
         self._opened: list[int] = []
         self._made: list[str] = []
+        self._sockets: dict[str, CreatedSocket] = {}
         self.files: list[int] = []
         """The files that are sent with the request."""
         # The VM and each child get two files for each overlay.
@@ -63,7 +65,7 @@ class Forking:
             """The request."""
         except BaseException:
             self._close()
-            _remove(self._made)
+            self._remove(self._made)
             raise
 
     def finish(self, answer: models.Forks) -> Forks:
@@ -92,7 +94,7 @@ class Forking:
                 unused += [disk.overlay for disk in sent.disks.values()]
         # A file that cannot be removed does no harm.
         with contextlib.suppress(OSError):
-            _remove([path for path in unused if path])
+            self._remove([path for path in unused if path])
         return result
 
     def __enter__(self) -> "Forking":
@@ -115,11 +117,12 @@ class Forking:
         """Kills the existing children after a fork without a response.
 
         This program has closed its copies of their sockets, so only the children themselves can
-        answer there. The request waits while a child is being created.
+        answer on them. The request waits while a child is being created.
         """
         for child in self._children:
             with contextlib.suppress(KilnError, TimeoutError):
-                self._new_client(os.fspath(child.socket), _PATIENCE).delete(child.name)
+                created = self._sockets[os.fspath(child.socket)]
+                self._new_client(created, _PATIENCE).delete(child.name)
 
     def _remove_unused(self) -> None:
         """Removes the files of a failed fork.
@@ -138,7 +141,15 @@ class Forking:
             used = {disk.overlay for disk in self.request.disks.values()}
         except KilnError:
             pass
-        _remove([p for p in self._made if p not in used and (is_known or not _has_content(p))])
+        self._remove([p for p in self._made if p not in used and (is_known or not _has_content(p))])
+
+    def _remove(self, paths: Sequence[str]) -> None:
+        """Removes files, except for sockets that another process has replaced."""
+        for path in paths:
+            if path in self._sockets:
+                self._sockets[path].remove()
+            else:
+                Path(path).unlink(missing_ok=True)
 
     def _pass(self, file: int) -> models.PassedFile:
         self.files.append(file)
@@ -182,6 +193,7 @@ class Forking:
                 self._made.append(path)
             finally:
                 Path(unfinished).unlink()
+            self._sockets[path] = CreatedSocket(path)
             self._opened.append(os.dup(listener.fileno()))
         return self._pass(self._opened[-1])
 
@@ -290,8 +302,3 @@ def _has_content(path: str) -> bool:
     except OSError:
         return False
     return stat.S_ISREG(status.st_mode) and status.st_size > 0
-
-
-def _remove(paths: Sequence[str]) -> None:
-    for path in paths:
-        Path(path).unlink(missing_ok=True)

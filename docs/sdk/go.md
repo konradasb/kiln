@@ -3683,6 +3683,8 @@ The command contains the program, such as exec.Command("kiln"), and optional pro
 
 If another process listens on the socket, Launch waits for up to 500 ms, because a killed process can release its socket late. Then it returns [ErrSocketInUse](#kiln.ErrSocketInUse).
 
+The program must have the version of this package or a later one.
+
 The context applies only to the start. The process ends when its VM is deleted, and survives the end of this program.
 
 <a name="kiln.LaunchInJail"></a>

@@ -22,6 +22,7 @@ from ._connection import (
     read_body,
     read_document,
 )
+from ._created_socket import CreatedSocket
 from ._descriptors import descriptors
 from ._devices import NewDevice, direct_flag, free_id, has_device, has_share
 from ._documents import from_json, to_json
@@ -120,7 +121,7 @@ class Client:
         """The path of the socket, or None if the VM is on another host."""
         self.timeout = timeout
         """The time limit for a request in seconds, if there is one."""
-        self._target: str | RemoteHost = self.socket
+        self._target: str | CreatedSocket | RemoteHost = self.socket
         self._headers: dict[str, str] = {}
 
     @staticmethod
@@ -654,8 +655,11 @@ class Client:
 
         """
 
-        def new_client(socket: str, timeout: float | None) -> Client:
-            return Client(socket, timeout=timeout or self.timeout)
+        def new_client(socket: str | CreatedSocket, timeout: float | None) -> Client:
+            path = socket.path if isinstance(socket, CreatedSocket) else socket
+            client = Client(path, timeout=timeout or self.timeout)
+            client._target = socket
+            return client
 
         with Forking(
             self._require_local(),

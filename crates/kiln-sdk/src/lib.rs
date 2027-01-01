@@ -45,6 +45,7 @@
 mod back_end;
 mod children;
 mod client;
+mod created_socket;
 pub mod device_files;
 mod disk_file;
 mod disk_server;

@@ -23,7 +23,9 @@ curl --unix-socket /srv/web/run/api.sock http://kiln/v1/vms --json '{
 ```
 
 `kiln jail` becomes `kiln serve` inside the jail, by `exec`. The process ID that the caller received
-is therefore that of the VM. The [API](api.md) takes paths inside the jail.
+is therefore that of the VM. If a wrapper such as `sudo` starts the command, the caller can
+recognise the process by its [launch ID](INTERFACE.md#versions) instead. The [API](api.md) takes paths
+inside the jail.
 
 ## Restrictions
 
@@ -177,3 +179,5 @@ Decision records:
 - [0032](decisions/0032-the-jailer.md): A self-jailing process
 - [0163](decisions/0163-proc-in-the-jail.md): `/proc` in the jail
 - [0263](decisions/0263-file-descriptors-for-guests.md): File descriptors for guests
+- [0270](decisions/0270-ownership-of-processes-and-sockets-in-the-sdks.md): Ownership of processes and
+  sockets in the SDKs

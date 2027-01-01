@@ -1165,5 +1165,13 @@ the release page on GitHub shows this text.
 - A lack of open files or memory on the host always has the error code
   [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104). Before, the
   code depended on the operation, and could mean an error in Kiln or a missing disk server.
+- If two programs launch a VM process with the same socket at the same time, one launch of the SDKs
+  now fails. Previously, both returned the same process. The SDKs recognise their process by the new
+  option `--launch-id` of `kiln serve` and `kiln jail`, and by the new field `launch_id` in the
+  response to `GET /v1/version`. They therefore require a `kiln` program of their own version or a
+  later one, as [documented](https://github.com/konradasb/kiln/blob/main/docs/versions-and-support.md),
+  and the error names this requirement.
+- After a fork without a response, the SDKs no longer delete a VM that another program has started
+  at the socket of a child in the meantime, and keep its socket.
 - If two programs record the working set of the same snapshot at the same time, the earlier recording
   fails. Previously, it could add an incomplete working set to the snapshot.
