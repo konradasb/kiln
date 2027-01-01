@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
+use std::sync::mpsc::channel;
 use std::thread::JoinHandle;
 
 use kiln_agent_protocol::Refusal;
@@ -99,11 +100,11 @@ fn the_server_can_respond_after_the_end_of_the_request() {
 
 #[test]
 fn dropping_a_connection_ends_the_data() {
-    let (connection, guest) = connect(|stream| {
-        thread::sleep(Duration::from_millis(50));
+    let (full, is_full) = channel();
+    let (connection, guest) = connect(move |stream| {
+        is_full.recv().unwrap();
         receive_all(&stream)
     });
-    // The buffers are full.
     connection
         .set_write_timeout(Some(Duration::from_millis(1)))
         .unwrap();
@@ -111,6 +112,7 @@ fn dropping_a_connection_ends_the_data() {
     while let Ok(count) = (&connection).write(&[0; 1000]) {
         sent += count;
     }
+    full.send(()).unwrap();
     drop(connection);
     assert_eq!(guest.join().unwrap(), (sent, true));
 }
@@ -138,13 +140,21 @@ fn a_lost_connection_is_not_the_end_of_the_data() {
 
 #[test]
 fn timeouts_lose_no_data() {
-    let (connection, guest) = connect(|mut stream| {
+    let (timeout, is_timed_out) = channel();
+    let (connection, guest) = connect(move |mut stream| {
         stream.write_all(b"\x05\x04\0\0\0te").unwrap();
-        thread::sleep(Duration::from_millis(50));
+        is_timed_out.recv().unwrap();
         stream.write_all(b"xt").unwrap();
-        thread::sleep(Duration::from_millis(50));
+        is_timed_out.recv().unwrap();
         receive_all(&stream)
     });
+    // The guest continues after the first timeout in each direction.
+    let count_timeout = |count: &mut u32| {
+        if *count == 0 {
+            timeout.send(()).unwrap();
+        }
+        *count += 1;
+    };
     let limit = Some(Duration::from_millis(1));
     connection.set_read_timeout(limit).unwrap();
     connection.set_write_timeout(limit).unwrap();
@@ -152,7 +162,7 @@ fn timeouts_lose_no_data() {
     let mut content = [0; 10];
     let count = loop {
         match (&connection).read(&mut content) {
-            Err(error) if error.kind() == ErrorKind::WouldBlock => timeouts += 1,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => count_timeout(&mut timeouts),
             result => break result.unwrap(),
         }
     };
@@ -163,7 +173,7 @@ fn timeouts_lose_no_data() {
     let (mut sent, mut timeouts) = (0, 0);
     while sent < 5_000_000 {
         match (&connection).write(&content) {
-            Err(error) if error.kind() == ErrorKind::WouldBlock => timeouts += 1,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => count_timeout(&mut timeouts),
             result => sent += result.unwrap(),
         }
     }

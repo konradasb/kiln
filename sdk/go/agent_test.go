@@ -235,9 +235,11 @@ func TestTheOutputIsLimited(t *testing.T) {
 }
 
 func TestACommandCanBeSignalledAndResized(t *testing.T) {
+	inputEnded := make(chan struct{})
 	agent := fakeAgent(t, func(guest fakeGuest) {
 		guest.expect(messageRequest, `{"run":{"program":"top","terminal":{"rows":24,"columns":80}}}`)
 		guest.expect(messageInput, "")
+		close(inputEnded)
 		guest.expect(messageControl, `{"resize":{"rows":50,"columns":132}}`)
 		guest.expect(messageControl, `{"signal":15}`)
 		guest.say(messageEnded, `{"signalled":15}`)
@@ -248,7 +250,7 @@ func TestACommandCanBeSignalledAndResized(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The input ends first, so that the order is known to the fake agent.
-	time.Sleep(20 * time.Millisecond)
+	<-inputEnded
 	if err := command.Resize(TerminalSize{Rows: 50, Columns: 132}); err != nil {
 		t.Error(err)
 	}

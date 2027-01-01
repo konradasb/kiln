@@ -10,7 +10,6 @@ import struct
 import subprocess
 import tempfile
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -136,18 +135,19 @@ class GuestConnectionTest(FakeTest):
 
     def test_a_close_ends_the_data(self) -> None:
         received: queue.Queue[int | None] = queue.Queue()
+        is_full = threading.Event()
 
         def converse(guest: FakeGuest) -> None:
-            time.sleep(0.05)
+            is_full.wait(10)
             received.put(guest.receive_input())
 
         connection = self.connect(converse)
         connection.settimeout(0.02)
         sent = 0
-        # The buffers are full after the timeout.
         with contextlib.suppress(TimeoutError):
             while True:
                 sent += connection.send(bytes(1000))
+        is_full.set()
         connection.close()
         self.assertEqual(received.get(timeout=10), sent)
 
@@ -173,10 +173,14 @@ class GuestConnectionTest(FakeTest):
         read_until(lambda guest: guest.say_raw(b"\x05" + b"\xff" * 4), kiln.AgentError)
 
     def test_a_timeout_loses_no_data(self) -> None:
+        is_timed_out = threading.Event()
+
         def converse(guest: FakeGuest) -> None:
-            for part in [b"\x05\x04\0", b"\0\0te", b"xt"]:
+            for part in [b"\x05\x04\0", b"\0\0te"]:
                 guest.say_raw(part)
-                time.sleep(0.02)
+                is_timed_out.clear()
+                is_timed_out.wait(10)
+            guest.say_raw(b"xt")
 
         connection = self.connect(converse)
         connection.settimeout(0.001)
@@ -187,6 +191,7 @@ class GuestConnectionTest(FakeTest):
                 break
             except TimeoutError:
                 timeouts += 1
+                is_timed_out.set()
         self.assertEqual(content, b"text")
         self.assertGreater(timeouts, 0)
 

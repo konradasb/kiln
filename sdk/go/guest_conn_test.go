@@ -81,14 +81,15 @@ func TestACloseEndsTheData(t *testing.T) {
 		isComplete bool
 	}
 	results := make(chan received, 1)
+	isFull := make(chan struct{})
 	conn := dialFake(t, func(guest fakeGuest) {
-		time.Sleep(50 * time.Millisecond)
+		<-isFull
 		size, isComplete := guest.receiveInput()
 		results <- received{size, isComplete}
 	})
-	// The buffers are full.
 	conn.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
 	sent, err := conn.Write(make([]byte, 10_000_000))
+	close(isFull)
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal(err)
 	}
@@ -131,11 +132,16 @@ func TestALostConnectionIsNotTheEndOfTheData(t *testing.T) {
 }
 
 func TestADeadlineLosesNoData(t *testing.T) {
+	isTimedOut := make(chan struct{})
 	conn := dialFake(t, func(guest fakeGuest) {
-		for _, part := range []string{"\x05\x04\x00", "\x00\x00te", "xt"} {
+		for _, part := range []string{"\x05\x04\x00", "\x00\x00te"} {
 			io.WriteString(guest.conn, part)
-			time.Sleep(20 * time.Millisecond)
+			select {
+			case <-isTimedOut:
+			case <-t.Context().Done():
+			}
 		}
+		io.WriteString(guest.conn, "xt")
 	})
 	timeouts := 0
 	for {
@@ -144,6 +150,10 @@ func TestADeadlineLosesNoData(t *testing.T) {
 		count, err := conn.Read(content)
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			timeouts++
+			select {
+			case isTimedOut <- struct{}{}:
+			default:
+			}
 			continue
 		}
 		if string(content[:count]) != "text" || err != nil || timeouts == 0 {
