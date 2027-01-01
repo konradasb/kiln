@@ -27,7 +27,17 @@ const PATIENCE: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub(crate) struct ChangeLock {
     /// The locked directory.
-    _directory: File,
+    directory: File,
+}
+
+impl Drop for ChangeLock {
+    fn drop(&mut self) {
+        // A child process has a copy of the open file until its program runs. The end of the last
+        // copy would otherwise release the lock.
+        if let Err(error) = self.directory.unlock() {
+            log::debug!("cannot unlock the directory of a VM: {error}");
+        }
+    }
 }
 
 impl VmDirectory {
@@ -61,9 +71,7 @@ impl VmDirectory {
             match directory.try_lock() {
                 Ok(()) => {
                     let is_current = is_at(&directory, &self.path).map_err(failed)?;
-                    return Ok(is_current.then_some(ChangeLock {
-                        _directory: directory,
-                    }));
+                    return Ok(is_current.then_some(ChangeLock { directory }));
                 }
                 Err(TryLockError::WouldBlock) if !is_wanted() => {
                     return Err(ClientError::Cancelled.into());
@@ -84,5 +92,27 @@ impl VmDirectory {
             detail: format!("another command is changing the VM `{}`", self.name),
             fix: Some("repeat the command after the end of the other one".to_owned()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kiln_test_files::TestDirectory;
+
+    use crate::runtime_directory::RuntimeDirectory;
+
+    #[test]
+    fn a_child_process_does_not_keep_the_lock() {
+        let test = TestDirectory::new("change-lock");
+        fs::create_dir(test.join("web")).unwrap();
+        let directory = RuntimeDirectory::at(test.to_path_buf()).vm("web");
+        let lock = directory.lock_changes(&|| true).unwrap().unwrap();
+        // A new process has such a copy until its program runs.
+        let copy = lock.directory.try_clone().unwrap();
+        drop(lock);
+        assert!(directory.lock_changes(&|| false).unwrap().is_some());
+        drop(copy);
     }
 }

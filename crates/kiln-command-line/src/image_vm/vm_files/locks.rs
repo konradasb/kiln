@@ -45,7 +45,8 @@ fn is_locked(file: &Path) -> bool {
         Err(_) => return true,
         Ok(file) => file,
     };
-    file.try_lock().is_err()
+    // A child process that starts now would keep a lock that only ends with the open file.
+    file.try_lock().is_err() || file.unlock().is_err()
 }
 
 #[cfg(test)]
@@ -71,7 +72,7 @@ mod tests {
         assert!(!files.is_locked());
         locked.lock().unwrap();
         assert!(files.is_locked());
-        drop(locked);
+        locked.unlock().unwrap();
         assert!(!files.is_locked());
         // The lock of a directory cannot be checked.
         fs::remove_file(&second).unwrap();
@@ -92,9 +93,9 @@ mod tests {
         );
         assert_eq!(fs::read(files.initramfs()).unwrap(), b"one");
         // A helper process of the earlier VM can end shortly after it.
-        let helper = thread::spawn(|| {
+        let helper = thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
-            drop(lock);
+            lock.unlock().unwrap();
         });
         files.write(Some(b"two")).unwrap();
         helper.join().unwrap();

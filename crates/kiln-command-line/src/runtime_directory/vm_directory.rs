@@ -50,6 +50,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// The interval between attempts to acquire the lock.
 const INTERVAL: Duration = Duration::from_millis(1);
 
+/// The time during which the removal of the directory by another process can disturb its creation.
+const REMOVAL_TIME: Duration = Duration::from_secs(1);
+
 /// The minimum age of an abandoned directory. A process that creates a VM acquires the lock of the
 /// new directory within this time.
 const MINIMUM_AGE: Duration = Duration::from_secs(10);
@@ -282,18 +285,23 @@ impl VmDirectory {
     /// Creates the directory if necessary, and returns its lock, or `None` if another process holds
     /// the lock.
     fn make_and_lock(&self) -> io::Result<Option<Lock>> {
+        let started = Instant::now();
         loop {
             // Only the current user has access.
-            DirBuilder::new()
+            let created = DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)
-                .create(&self.path)?;
+                .create(&self.path);
             let path = self.path.join(LOCK);
             let mut options = OpenOptions::new();
-            let file = match options.append(true).create(true).mode(0o600).open(&path) {
+            let options = options.append(true).create(true).mode(0o600);
+            let file = match created.and_then(|()| options.open(&path)) {
                 Ok(file) => file,
-                // Another process has removed the directory in the meantime.
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                // Another process has removed the directory in the meantime. An error with another
+                // cause, such as a symbolic link without a target, remains.
+                Err(error) if is_from_removal(&error) && started.elapsed() < REMOVAL_TIME => {
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             match file.try_lock() {
@@ -455,6 +463,19 @@ fn is_temporary(name: &str) -> bool {
     let replaced = [VM, STORE, API_SOCKET, VSOCK_SOCKET];
     let mut suffixes = replaced.iter().filter_map(|file| name.strip_prefix(file));
     suffixes.any(|suffix| suffix.starts_with(['.', '~']))
+}
+
+/// Returns whether the simultaneous removal of a directory can be the cause of an error in its
+/// creation or that of a file in it.
+fn is_from_removal(error: &io::Error) -> bool {
+    match error.kind() {
+        // The second error occurs if the directory existed at first, and was missing when
+        // `DirBuilder` checked its type.
+        ErrorKind::NotFound | ErrorKind::AlreadyExists => true,
+        // macOS returns this error for a new file in a directory that is being removed.
+        ErrorKind::InvalidInput => cfg!(target_os = "macos"),
+        _ => false,
+    }
 }
 
 /// Returns whether a path still refers to an open file.

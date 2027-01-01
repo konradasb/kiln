@@ -5,14 +5,14 @@
 //! had recorded it. The command therefore creates a file before its request, holds its lock for its
 //! lifetime, and removes the file after the record (decision 0279).
 
-use std::fs::{self, File, TryLockError};
-use std::io::{self, ErrorKind, Write};
+use std::fs::{File, TryLockError};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use kiln_api::VmState;
 use kiln_error_codes::ErrorCode;
 
-use super::{VmDirectory, not_usable};
+use super::{VmDirectory, is_at, not_usable};
 use crate::failure::Failure;
 use crate::terminal_text::escape_line;
 
@@ -20,7 +20,7 @@ use crate::terminal_text::escape_line;
 pub(super) const UNFINISHED_MIGRATION: &str = "vm.json.migration";
 
 /// The maximum size of a destination in a message.
-const MAX_DESTINATION: usize = 1000;
+const MAX_DESTINATION: u64 = 1000;
 
 /// The lock of a file for a migration. The kernel releases it when the command ends.
 #[derive(Debug)]
@@ -117,9 +117,14 @@ impl VmDirectory {
                 Err(TryLockError::WouldBlock) => true,
                 Err(TryLockError::Error(error)) => return Err(failed(error)),
             };
-            let content = fs::read(&path).map_err(failed)?;
-            let content = content.get(..MAX_DESTINATION).unwrap_or(&content);
-            let destination = String::from_utf8_lossy(content).into_owned();
+            // The command has removed the file after the record of the outcome.
+            if !is_in_progress && !is_at(&file, &path).map_err(failed)? {
+                continue;
+            }
+            let mut content = Vec::new();
+            let mut start = file.take(MAX_DESTINATION);
+            start.read_to_end(&mut content).map_err(failed)?;
+            let destination = String::from_utf8_lossy(&content).into_owned();
             return Ok(Some(UnfinishedMigration {
                 path,
                 destination,

@@ -28,18 +28,8 @@ fn only_one_command_changes_a_vm() {
     assert!(other.unwrap().is_some());
 
     drop(first);
-    // A free lock is acquired even after a signal, so that a removal is complete. A process that
-    // another test has just started keeps a copy of the first lock until its program runs.
-    let deadline = Instant::now() + LONG;
-    let lock = loop {
-        match directory.lock_changes(&|| false) {
-            Err(failure) if Instant::now() < deadline => {
-                assert_eq!(failure.detail, "the request was cancelled");
-                thread::sleep(Duration::from_millis(1));
-            }
-            outcome => break outcome.unwrap(),
-        }
-    };
+    // A free lock is acquired even after a signal, so that a removal is complete.
+    let lock = directory.lock_changes(&|| false).unwrap();
     assert!(lock.is_some());
 }
 
@@ -131,4 +121,40 @@ fn the_process_with_the_lock_is_recognised() {
     assert!(!is_locked_by(getpid()));
     // Nothing is known about a process that has ended.
     assert!(!is_in_foreground(processes[1]));
+}
+
+#[test]
+fn a_recorded_migration_was_not_interrupted() {
+    let scratch = Scratch::new();
+    scratch.add("web");
+    let directory = scratch.0.vm("web");
+    thread::scope(|scope| {
+        let migrations = scope.spawn(|| {
+            for _ in 0..50 {
+                // The lock can fail while the other thread reads the file.
+                let lock = directory.begin_migration("web.example");
+                directory.end_migration().unwrap();
+                drop(lock);
+            }
+        });
+        while !migrations.is_finished() {
+            directory.migration_without_outcome().unwrap();
+        }
+    });
+    assert!(directory.migration_without_outcome().unwrap().is_none());
+}
+
+#[test]
+fn a_name_can_be_reserved_while_another_command_releases_it() {
+    let scratch = Scratch::new();
+    thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                for _ in 0..2_000 {
+                    scratch.0.vm("web").reserve().unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(scratch.names(), [""; 0]);
 }
