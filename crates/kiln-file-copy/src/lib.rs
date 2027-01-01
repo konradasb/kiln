@@ -52,8 +52,8 @@ pub enum CopyError {
     #[error(
         "the path {} leads through the symbolic link {} of another user, who does not own its \
          target: use the path of the target instead",
-        path.display(),
-        link.display()
+        printable(path),
+        printable(link)
     )]
     ForeignLink {
         /// The path of the destination.

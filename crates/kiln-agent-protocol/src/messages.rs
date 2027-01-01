@@ -355,8 +355,21 @@ pub enum Reason {
 /// Parses a JSON content.
 fn parse<T: DeserializeOwned>(frame: &Frame) -> Result<T, ProtocolError> {
     let kind = frame.kind;
-    serde_json::from_slice(&frame.content)
-        .map_err(|source| ProtocolError::Unreadable { kind, source })
+    serde_json::from_slice(&frame.content).map_err(|source| ProtocolError::Unreadable {
+        kind,
+        source: printable(source),
+    })
+}
+
+/// Replaces the control characters in an error, which can contain text of the peer. The peer must
+/// not control the terminal in which a program prints the error.
+fn printable(error: serde_json::Error) -> serde_json::Error {
+    let text = error.to_string();
+    if text.contains(char::is_control) {
+        serde::de::Error::custom(text.replace(char::is_control, "\u{fffd}"))
+    } else {
+        error
+    }
 }
 
 /// Sends a message with a JSON content.

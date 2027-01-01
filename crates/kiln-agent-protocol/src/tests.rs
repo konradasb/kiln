@@ -190,6 +190,20 @@ fn a_refusal_cannot_control_a_terminal() {
 }
 
 #[test]
+fn an_invalid_message_cannot_control_a_terminal() {
+    // An entry whose kind is an escape sequence.
+    let content = br#"{"path":[],"mode":0,"kind":"\u001b[2J"}"#;
+    let mut bytes = Vec::new();
+    frame::write(&mut bytes, 3, content).unwrap();
+    let error = FromGuest::read(&mut bytes.as_slice()).unwrap_err();
+    let cause = std::error::Error::source(&error).unwrap().to_string();
+    for text in [error.to_string(), cause] {
+        assert!(!text.contains(char::is_control), "{text:?}");
+        assert!(text.contains("\u{fffd}[2J"), "{text:?}");
+    }
+}
+
+#[test]
 fn a_reason_of_a_newer_agent_is_another_one() {
     let refusal = r#"{"reason":"tired","message":"later"}"#;
     let refusal: Refusal = serde_json::from_str(refusal).unwrap();
