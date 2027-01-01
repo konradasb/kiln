@@ -145,6 +145,13 @@ fn is_snapshot(path: &Path) -> bool {
     path == Path::new(STANDARD_STREAM) || path.is_dir() || is_stream()
 }
 
+/// The fix for a profile that is neither a level nor a file. The levels are for x86-64 only.
+const VALID_PROFILES: &str = if cfg!(target_arch = "x86_64") {
+    "specify a file, or `x86-64-v2`, `x86-64-v3` or `x86-64-v4`"
+} else {
+    "specify a file from `kiln cpu profile` or `kiln cpu common`"
+};
+
 /// Returns the profile for an argument: a level or a file.
 pub(crate) fn named(name: &str) -> Result<CpuProfile, Failure> {
     let level = CpuLevel::of_name(name);
@@ -155,8 +162,7 @@ pub(crate) fn named(name: &str) -> Result<CpuProfile, Failure> {
         });
     }
     read(Path::new(name)).map_err(|failure| Failure {
-        fix: (failure.code == ErrorCode::SpecNotRead)
-            .then(|| "specify a file, or `x86-64-v2`, `x86-64-v3` or `x86-64-v4`".to_owned()),
+        fix: (failure.code == ErrorCode::SpecNotRead).then(|| VALID_PROFILES.to_owned()),
         ..failure
     })
 }
@@ -182,4 +188,16 @@ fn host_processor() -> Result<kiln_cpu::HostProcessor, Failure> {
     let processor = kiln_vmm::open_hypervisor()
         .and_then(|hypervisor| kiln_cpu::HostProcessor::read(&*hypervisor));
     processor.map_err(|error| kiln_vmm::MachineError::from(error).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_advice_for_an_unknown_profile_is_possible_on_this_host() {
+        let fix = named("/absent/v3").unwrap_err().fix.unwrap();
+        assert!(fix.starts_with("specify a file"), "{fix}");
+        assert_eq!(fix.contains("x86-64-v3"), cfg!(target_arch = "x86_64"));
+    }
 }
