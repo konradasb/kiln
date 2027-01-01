@@ -49,6 +49,7 @@ pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::DirectIo,
     HostFeature::ReservedHugePages,
     HostFeature::MemoryServers,
+    HostFeature::Debuggers,
 ];
 
 /// The size of the buffers of a Unix socket that transfers the contents of a VM. Larger buffers are

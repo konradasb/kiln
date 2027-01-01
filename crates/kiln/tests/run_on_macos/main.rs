@@ -357,3 +357,20 @@ fn a_missing_feature_is_named() {
     assert!(message.contains(expected), "{message}");
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
 }
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_guest_continues_after_the_refusal_of_a_debugger() {
+    let host = Host::new();
+    let started = run_program(&mut host.run(&["--detach", "--name=web"])).unwrap();
+    assert!(started.status.success(), "{started:?}");
+    // The command to continue the guest, in the remote protocol of GDB.
+    let commands = host.directory.join("commands");
+    fs::write(&commands, "$c#63").unwrap();
+    let mut debug = host.kiln(&["debug", "web"]);
+    let output = run_program(debug.stdin(fs::File::open(&commands).unwrap())).unwrap();
+    assert!(host.output_of(&["ps"]).contains("running"), "{output:?}");
+    let message = refusal(&output);
+    let expected = "debuggers of the guest kernel require Linux";
+    assert!(message.contains(expected), "{message}");
+}

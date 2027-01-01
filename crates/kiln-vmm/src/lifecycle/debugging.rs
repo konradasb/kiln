@@ -23,7 +23,7 @@ use super::panic_reaction::Ending;
 use super::saving::Afterwards;
 use super::{Action, ActionError, Phase, StopReason, Vm, VmState};
 use crate::MachineError;
-use crate::machine::DebuggedGuest;
+use crate::machine::{DebuggedGuest, HostFeature};
 use connection::Connection;
 use stops::PendingStop;
 
@@ -108,6 +108,7 @@ impl Vm {
     /// Fails if the VM has stopped or has a debugger, if a snapshot is in progress, or if the host
     /// does not support breakpoints.
     pub fn attach_debugger(&mut self, client: DebuggerClient) -> Result<(), DebuggerError> {
+        HostFeature::Debuggers.require()?;
         if self.debugger.is_some() {
             return Err(DebuggerError::Attached);
         }

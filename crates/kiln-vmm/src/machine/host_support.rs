@@ -30,6 +30,8 @@ pub enum HostFeature {
     ReservedHugePages,
     /// Restores whose memory arrives from a server.
     MemoryServers,
+    /// Breakpoints and single steps in the guest for a debugger.
+    Debuggers,
 }
 
 impl HostFeature {
@@ -53,6 +55,7 @@ impl HostFeature {
             Self::DirectIo => Some("set `direct_io` of the disk to `false`"),
             Self::ReservedHugePages => Some("omit `memory.huge_pages`"),
             Self::MemoryServers => Some("restore the VM from the files of the snapshot"),
+            Self::Debuggers => Some("examine a crash dump, which `kiln dump` writes"),
             Self::VhostUserDevices | Self::HostDevices => None,
         }
     }
@@ -74,6 +77,7 @@ impl Display for HostFeature {
             Self::DirectIo => "disks with direct I/O",
             Self::ReservedHugePages => "reserved huge pages",
             Self::MemoryServers => "memory servers",
+            Self::Debuggers => "debuggers of the guest kernel",
         })
     }
 }
