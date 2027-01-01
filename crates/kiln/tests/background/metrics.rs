@@ -7,7 +7,7 @@ use kiln_lab_files::wait_until;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-use crate::user::{COUNT, FORKABLE, Storage, User};
+use crate::user::{COUNT, FORKABLE, Outcome, Storage, User};
 use crate::{kill as kill_process, panics};
 
 /// Returns the value of a sample, which is a metric with its labels.
@@ -131,8 +131,14 @@ fn the_metrics_show_a_process_that_does_not_respond() {
     let process = Pid::from_raw(process.try_into().unwrap());
     kill(process, Signal::SIGSTOP).unwrap();
     // This takes as long as the time limit of a request.
-    let stopped = user.kiln(&["metrics"]);
+    let Outcome {
+        code,
+        output: stopped,
+        error,
+    } = user.try_kiln(&["metrics"]);
     kill(process, Signal::SIGCONT).unwrap();
+    assert_eq!(code, Some(0), "{error}");
+    assert_eq!(error, "warning: `web`: the request timed out\n");
     let responding = |vm| format!("kiln_vm_process_responding{{vm=\"{vm}\"}}");
     assert!(number(&stopped, &responding("web")) < 0.5);
     assert!(!stopped.contains("kiln_vm_state{vm=\"web\""), "{stopped}");
