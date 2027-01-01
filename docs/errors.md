@@ -1484,6 +1484,12 @@ Check the end of the guest output with `kiln logs`. For a Linux guest, boot with
 `earlyprintk=ttyS0` to get more output. If the same kernel runs on another VMM or on hardware,
 report it as a bug in Kiln.
 
+If the error says that the processor cannot enter the guest, the processor or the hypervisor of the
+host has refused the state of the vCPU. On x86-64, `kiln logs --kiln` prints this state, and the
+kernel log of the host can contain more details. If the host is itself a VM and the guest starts
+again without this error, the hypervisor below the host is a possible cause. Otherwise, report it as
+a bug in Kiln, with this output.
+
 ## KILN-E0902
 
 **The guest crashed with a processor shutdown**

@@ -237,6 +237,8 @@ the process of Kiln 1.0, and the new commands work with them.
   `kiln metrics` by at most 8 s in total, instead of 30 s each.
 - Traces show the parts of a request that adds or removes a device.
 - The log of a VM contains a warning if the host has no Landlock.
+- If the processor refuses to run an x86-64 vCPU (`KILN-E0901`), the log of the VM contains the state
+  of this vCPU, and the error names the CPU of the host.
 - `kiln doctor` also checks the swap space, the vulnerabilities of KVM and the kernel features for
   memory servers and working sets. It prints the permanent setting for each fix, and has the short
   option `-o`.
