@@ -7,6 +7,10 @@
 //! The agent needs no notification from the host. It compares the clocks after each sleep of 5 s. A
 //! jump of 10 s ends the sleep immediately, and the sleep then took at least 5 s too long. A guest
 //! that is restored with the clock option `continue` has no jump, so its clock is not corrected.
+//!
+//! After the sleep of a Mac, the guest can run for some milliseconds before the counter jumps
+//! (decision 0311). A comparison in this time finds a difference without a jump, so a single
+//! difference does not count as a time that the guest has set itself.
 
 use std::fs;
 use std::io;
@@ -24,6 +28,10 @@ const PERIOD: Duration = Duration::from_secs(5);
 /// The delay of a sleep that indicates a jump. A jump of 10 s causes a delay of at least 5 s.
 const JUMP: Duration = Duration::from_secs(4);
 
+/// The time after an agreement of the clocks during which a difference does not count. It includes
+/// one comparison, but not two.
+const DOUBT: Duration = Duration::from_millis(7500);
+
 /// The largest difference between two clocks that agree. The RTC has a resolution of one second.
 const TOLERANCE: Duration = Duration::from_secs(2);
 
@@ -36,9 +44,9 @@ const RTC_POLL: Duration = Duration::from_millis(5);
 struct Sample {
     /// The time since the boot of the guest.
     uptime: Duration,
-    /// Whether the wall clock agrees with the RTC. If it does not, the guest has a time of its own,
-    /// which the agent must not change.
-    is_host_time: bool,
+    /// The uptime at which the wall clock last agreed with the RTC. If that was too long ago, the
+    /// guest has a time of its own, which the agent must not change.
+    agreed_at: Option<Duration>,
 }
 
 /// Starts a thread that corrects the wall clock. The thread ends if the guest has no RTC.
@@ -57,13 +65,13 @@ pub(crate) fn start_correction() {
 
 /// Corrects the wall clock after each jump. Returns only after an error.
 fn correct_after_jumps() -> io::Result<()> {
-    let mut last = sample()?;
+    let mut last = sample(None)?;
     loop {
         thread::sleep(PERIOD);
-        let mut now = sample()?;
+        let mut now = sample(last.agreed_at)?;
         if needs_correction(&last, &now) {
             set_to_rtc()?;
-            now = sample()?;
+            now = sample(last.agreed_at)?;
         }
         last = now;
     }
@@ -73,11 +81,14 @@ fn correct_after_jumps() -> io::Result<()> {
 /// host.
 fn needs_correction(last: &Sample, now: &Sample) -> bool {
     let passed = now.uptime.saturating_sub(last.uptime);
-    last.is_host_time && passed >= PERIOD + JUMP
+    let had_host_time = last
+        .agreed_at
+        .is_some_and(|time| last.uptime.saturating_sub(time) < DOUBT);
+    had_host_time && passed >= PERIOD + JUMP
 }
 
-/// Compares the clocks.
-fn sample() -> io::Result<Sample> {
+/// Compares the clocks, which last agreed at the uptime `agreed_at`.
+fn sample(agreed_at: Option<Duration>) -> io::Result<Sample> {
     loop {
         // If the guest stops between the reads, the next comparison detects the jump, and needs the
         // result of the previous one.
@@ -90,7 +101,11 @@ fn sample() -> io::Result<Sample> {
         if self::uptime().saturating_sub(uptime) < JUMP {
             return Ok(Sample {
                 uptime,
-                is_host_time,
+                agreed_at: if is_host_time {
+                    Some(uptime)
+                } else {
+                    agreed_at
+                },
             });
         }
     }
@@ -140,11 +155,11 @@ fn rtc() -> io::Result<Duration> {
 mod tests {
     use super::*;
 
-    /// Returns a sample at this uptime.
-    fn at(seconds: u64, is_host_time: bool) -> Sample {
+    /// Returns a sample at this uptime, with the uptime of the last agreement.
+    fn at(seconds: u64, agreed_at: Option<u64>) -> Sample {
         Sample {
             uptime: Duration::from_secs(seconds),
-            is_host_time,
+            agreed_at: agreed_at.map(Duration::from_secs),
         }
     }
 
@@ -152,18 +167,27 @@ mod tests {
     fn a_jump_needs_a_correction() {
         // The jump occurs at the beginning and at the end of the sleep.
         for uptime in [110, 115] {
-            assert!(needs_correction(&at(100, true), &at(uptime, false)));
+            assert!(needs_correction(
+                &at(100, Some(100)),
+                &at(uptime, Some(100))
+            ));
         }
     }
 
     #[test]
+    fn a_comparison_between_the_wake_of_the_host_and_the_jump_is_harmless() {
+        assert!(needs_correction(&at(105, Some(100)), &at(115, Some(100))));
+    }
+
+    #[test]
     fn a_guest_with_its_own_time_keeps_it() {
-        assert!(!needs_correction(&at(100, false), &at(115, false)));
+        assert!(!needs_correction(&at(100, None), &at(115, None)));
+        assert!(!needs_correction(&at(110, Some(100)), &at(125, Some(100))));
     }
 
     #[test]
     fn a_change_of_the_wall_clock_without_a_jump_is_kept() {
         // This is also a restore with the clock option `continue`.
-        assert!(!needs_correction(&at(100, true), &at(105, false)));
+        assert!(!needs_correction(&at(100, Some(100)), &at(105, Some(100))));
     }
 }
