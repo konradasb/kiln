@@ -114,6 +114,8 @@ driver provides the next event buffer.
 - **The guest opens many connections:** the limit is 1024 connections, including those of host
   programs. The buffers therefore occupy at most 64 MiB. With a low limit of open files, Kiln
   refuses connections earlier, so that 512 file descriptors remain for the rest of the process.
+- **Many host programs connect, and send no request:** at the limit, a new connection replaces the
+  oldest of them, which receives `refused too-many-connections`.
 - **The process has no free file descriptor for a host program:** the program waits. The device
   tries again after 100 ms.
 - **The guest sends many invalid packets, and does not read the replies:** Kiln queues up to 256

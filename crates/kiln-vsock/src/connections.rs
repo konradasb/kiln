@@ -45,6 +45,8 @@ pub(crate) struct Connections {
     resets: VecDeque<Ports>,
     /// The counter for the assignment of host ports. After a restore, it begins at a random value.
     host_port_count: u32,
+    /// The number of host programs that have arrived.
+    arrival_count: u64,
     /// The counters of the device.
     counters: Arc<VsockCounters>,
 }
@@ -65,8 +67,8 @@ struct Entry {
 /// The stage of a connection.
 #[derive(Debug)]
 enum Stage {
-    /// The request line of the host program is not complete yet.
-    Greeting,
+    /// The request line of the host program is not complete yet. The number is that of its arrival.
+    Greeting(u64),
     /// The ports of both sides are known.
     Known(Box<Connection>),
 }
@@ -153,11 +155,37 @@ impl Connections {
         sources: &Sources,
     ) {
         let stream = Arc::new(stream);
+        self.arrival_count = self.arrival_count.saturating_add(1);
+        let stage = Stage::Greeting(self.arrival_count);
         let is_added = stream.set_nonblocking(true).is_ok()
-            && self.add(Arc::clone(&stream), Stage::Greeting, settings, sources);
+            && self.add(Arc::clone(&stream), stage, settings, sources);
         if !is_added {
             greeting::refuse(&stream, Refusal::TooManyConnections);
         }
+    }
+
+    /// Returns the index for a new connection, or `None` if the limit is reached.
+    ///
+    /// At the limit, the connection replaces the oldest host program without a complete request
+    /// line. Most programs send the line at once, and a silent one would otherwise keep its place
+    /// forever.
+    fn place(&mut self) -> Option<usize> {
+        let free = self.entries.iter().position(Option::is_none);
+        let index = free.unwrap_or(self.entries.len());
+        if index < MAX_CONNECTIONS {
+            return Some(index);
+        }
+        let entries = self.entries.iter().enumerate();
+        let silent = entries.filter_map(|(index, entry)| match entry.as_ref()?.stage {
+            Stage::Greeting(arrival) => Some((arrival, index)),
+            Stage::Known(_) => None,
+        });
+        let (_, oldest) = silent.min()?;
+        if let Some(Some(entry)) = self.entries.get(oldest) {
+            greeting::refuse(&entry.stream, Refusal::TooManyConnections);
+        }
+        self.remove(oldest);
+        Some(oldest)
     }
 
     /// Adds a connection. Returns `false` if the limit is reached.
@@ -168,11 +196,12 @@ impl Connections {
         settings: &VsockSettings,
         sources: &Sources,
     ) -> bool {
-        let free = self.entries.iter().position(Option::is_none);
-        let index = free.unwrap_or(self.entries.len());
-        if index >= MAX_CONNECTIONS || !settings.descriptors.include(&*stream) {
+        if !settings.descriptors.include(&*stream) {
             return false;
         }
+        let Some(index) = self.place() else {
+            return false;
+        };
         let source = match sources.add_duplex(Arc::clone(&stream), Self::token(index)) {
             Ok(source) => source,
             Err(error) => {
@@ -208,7 +237,7 @@ impl Connections {
     fn wake(&mut self, index: usize) {
         if let Some(Some(entry)) = self.entries.get_mut(index) {
             let verdict = match &mut entry.stage {
-                Stage::Greeting => Verdict::Keep,
+                Stage::Greeting(_) => Verdict::Keep,
                 Stage::Known(connection) => connection.flush(),
             };
             self.follow(index, verdict);

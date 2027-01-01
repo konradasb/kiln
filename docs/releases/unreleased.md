@@ -1217,3 +1217,5 @@ the release page on GitHub shows this text.
 - A client of `kiln expose` that accepts no data for 10 s no longer prevents new clients from
   connecting if there are 48 clients. See [limits of remote
   access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#limits).
+- Programs on the host that connect to the vsock socket of a VM and send no request no longer block
+  further connections. At the limit of 1024 connections, a new one replaces the oldest of them.

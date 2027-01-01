@@ -69,6 +69,37 @@ fn the_number_of_connections_is_limited() {
 }
 
 #[test]
+fn a_new_connection_replaces_the_oldest_silent_program() {
+    allow_many_files();
+    let directory = Directory::new();
+    let listener = UnixListener::bind(directory.path("host")).unwrap();
+    let mut guest = Guest::start(&directory);
+    let silent = (0..MAX_CONNECTIONS).map(|count| {
+        if count % 64 == 0 {
+            // On macOS, the queue of the kernel is shorter than the limit.
+            thread::sleep(Duration::from_millis(5));
+        }
+        let mut program = HostProgram::connect(&directory.path("guest"));
+        program.send(b"connect");
+        program
+    });
+    let mut silent: Vec<_> = silent.collect();
+
+    let mut program = directory.connect(PORT);
+    guest.accept();
+    assert_eq!(program.line(), "connected\n");
+    assert_eq!(silent[0].line(), "refused too-many-connections\n");
+    guest.send(PORTS, Operation::Request);
+    guest.expect(Operation::Response);
+    let _accepted = listener.accept().unwrap();
+    assert_eq!(silent[1].line(), "refused too-many-connections\n");
+    // The others can still complete their line.
+    silent[2].send(format!(" {PORT}\n").as_bytes());
+    guest.accept();
+    assert_eq!(silent[2].line(), "connected\n");
+}
+
+#[test]
 fn reserved_file_descriptors_are_not_used() {
     let directory = Directory::new();
     let listener = UnixListener::bind(directory.path("host")).unwrap();

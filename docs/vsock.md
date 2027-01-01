@@ -38,7 +38,7 @@ the line has a reason, and the connection is closed:
 |---|---|
 | `refused port-closed` | No program in the guest listens on the port |
 | `refused invalid-request` | The first line is not `connect` and a port |
-| `refused too-many-connections` | The device has 1024 connections already, or the process of the VM has [few free file descriptors](jail.md#restrictions) |
+| `refused too-many-connections` | The device has 1024 connections already, a new connection has replaced this one before its request, or the process of the VM has [few free file descriptors](jail.md#restrictions) |
 
 The SDKs do this in `connect_to_guest` (Rust, Python), `connectToGuest` (TypeScript) and `DialGuest`
 (Go).
