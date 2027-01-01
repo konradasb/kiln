@@ -220,18 +220,13 @@ impl MachineEvents {
     /// Returns the next event, if there is one.
     #[must_use]
     pub fn take(&self) -> Option<MachineEvent> {
-        let event = self.receiver.try_recv().ok();
-        if event.is_none() {
+        let event = self.receiver.try_recv().or_else(|_| {
             // A later event signals the file again. An event that arrived in the meantime is
-            // returned by the next call, because callers repeat the call until it returns `None`.
+            // returned now.
             self.signal.take();
-            return self
-                .receiver
-                .try_recv()
-                .ok()
-                .map(|event| self.received(event));
-        }
-        event.map(|event| self.received(event))
+            self.receiver.try_recv()
+        });
+        event.ok().map(|event| self.received(event))
     }
 
     /// Waits for the next event. Returns `None` after the timeout.
