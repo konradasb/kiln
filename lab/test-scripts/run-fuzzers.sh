@@ -54,17 +54,23 @@ export -f save_thread_states
 run_one() {
   local name=$1 temporary options=() program watcher status=0
   temporary=$(mktemp -d /dev/shm/kiln-fuzz-XXXXXX)
-  trap 'rm -rf "$temporary"' RETURN
+  # The guest of `file_server` can remove the permissions of its directories.
+  trap 'chmod -R u+rwX "$temporary"; rm -rf "$temporary"' RETURN
   mkdir -p "corpus/$name" "failures/$name" "seeds/$name"
   if [[ $name == machine_state ]]; then
     if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
       report_skipped "$name" "this user has no access to /dev/kvm"
       return
     fi
-    # libFuzzer starts with short inputs and increases their length slowly. This target is too slow
-    # to reach the length of several state changes. It mostly waits for the kernel to release
-    # machines, so several processes run at once.
-    options=(-len_control=0 -max_len=64 -fork=4 -ignore_timeouts=0 -ignore_ooms=0)
+    # This target mostly waits for the kernel to release machines, so several processes run at once.
+    options=(-max_len=64 -fork=4 -ignore_timeouts=0 -ignore_ooms=0)
+  fi
+  # libFuzzer starts with short inputs and increases their length slowly. A short run never reaches
+  # the length of a sequence of several actions. In 15 s with a new corpus, long inputs from the
+  # start reached 12 to 44 % more edges of `block`, `content_server`, `file_server` and `oci_image`.
+  # They reached 8 and 10 % fewer edges of these two parsers.
+  if [[ $name != migration && $name != snapshot ]]; then
+    options+=(-len_control=0)
   fi
   TMPDIR=$temporary taskset --cpu-list "$CPUS" "programs/$name" \
     -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=1024 -print_final_stats=1 \
