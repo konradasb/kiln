@@ -226,6 +226,27 @@ fn a_socket_has_nothing_to_copy() {
 }
 
 #[test]
+fn a_file_name_cannot_control_a_terminal() {
+    let scratch = Scratch::new("terminal");
+    let name = "a\u{1b}[2J\u{9b}\n";
+    fs::create_dir(scratch.at(name)).unwrap();
+    let mut destination = Destination::new(&scratch.0, "x").unwrap();
+    destination.add(&entry(&[], EntryKind::Directory)).unwrap();
+    destination
+        .add(&entry(&[name], EntryKind::Directory))
+        .unwrap();
+    let in_the_way = destination.add(&entry(&[name], EntryKind::File));
+    let missing = destination.add(&entry(&[name, name, "b"], EntryKind::File));
+    let nothing = Destination::new(&scratch.at(&format!("{name}/c")), "x");
+    let nothing = nothing.unwrap().finish();
+    for result in [in_the_way, missing, nothing] {
+        let error = result.unwrap_err().to_string();
+        assert!(!error.contains(char::is_control), "{error:?}");
+        assert!(error.contains("a\u{fffd}[2J"), "{error:?}");
+    }
+}
+
+#[test]
 fn a_copy_needs_a_place() {
     let scratch = Scratch::new("place");
     Destination::new(&scratch.at("missing/to"), "x").unwrap_err();

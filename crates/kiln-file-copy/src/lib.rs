@@ -11,7 +11,7 @@ mod destination;
 mod source;
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use kiln_units::ByteSize;
 use thiserror::Error;
@@ -19,12 +19,13 @@ use thiserror::Error;
 pub use destination::Destination;
 pub use source::{Piece, send};
 
-/// Error while copying files.
+/// Error while copying files. The message contains no control characters from file names, because the
+/// sender must not control the terminal in which a program prints the error.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CopyError {
     /// A file operation failed.
-    #[error("cannot {action} {}: {source}", path.display())]
+    #[error("cannot {action} {}: {source}", printable(path))]
     Refused {
         /// The operation.
         action: &'static str,
@@ -34,25 +35,25 @@ pub enum CopyError {
         source: io::Error,
     },
     /// The file is a socket, a device or a pipe.
-    #[error("{} is not a regular file, a directory or a symbolic link", .0.display())]
+    #[error("{} is not a regular file, a directory or a symbolic link", printable(.0))]
     NothingToCopy(PathBuf),
     /// A name is not valid UTF-8.
-    #[error("the name of {} is not valid UTF-8", .0.display())]
+    #[error("the name of {} is not valid UTF-8", printable(.0))]
     UnreadableName(PathBuf),
     /// The sender sent an invalid file name.
     #[error("the sender sent an invalid file name: {0:?}")]
     InvalidName(String),
     /// The sender sent a symbolic link as the copy itself.
-    #[error("the sender sent a symbolic link in place of {}", .0.display())]
+    #[error("the sender sent a symbolic link in place of {}", printable(.0))]
     LinkAsCopy(PathBuf),
     /// The sender sent nothing.
-    #[error("the sender sent no file for {}", .0.display())]
+    #[error("the sender sent no file for {}", printable(.0))]
     NothingSent(PathBuf),
     /// The sender sent content without a file.
     #[error("the sender sent content that does not belong to a file")]
     StrayContent,
     /// The destination of a file is an existing directory.
-    #[error("{} is a directory", .0.display())]
+    #[error("{} is a directory", printable(.0))]
     IsDirectory(PathBuf),
     /// The sender sent more than [`Destination::with_max_size`] permits.
     #[error("the sender sent more than the maximum size of {max_size}")]
@@ -60,6 +61,12 @@ pub enum CopyError {
         /// The maximum size.
         max_size: ByteSize,
     },
+}
+
+/// Returns a path with a replacement character for each control character.
+fn printable(path: &Path) -> String {
+    let path = path.display().to_string();
+    path.replace(char::is_control, "\u{fffd}")
 }
 
 #[cfg(test)]

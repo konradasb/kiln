@@ -30,6 +30,7 @@ import {
   MessageKind,
   readObject,
   refusal,
+  withPrintableMessage,
 } from "./messages.js";
 
 const { O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = constants;
@@ -124,6 +125,9 @@ export async function copyOut(
         return;
       }
     }
+  } catch (error) {
+    // Errors of the file system contain the names that the guest has sent.
+    throw withPrintableMessage(error);
   } finally {
     await destination.close();
   }

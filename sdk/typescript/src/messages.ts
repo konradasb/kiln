@@ -122,14 +122,34 @@ export function readObject(content: Buffer): Record<string, unknown> {
   try {
     object = JSON.parse(content.toString("utf8"));
   } catch (error) {
-    throw new AgentError(`invalid message from the guest agent: ${messageOf(error)}`, {
-      cause: error,
-    });
+    // The message of the cause quotes the content.
+    const cause = withPrintableMessage(error);
+    throw new AgentError(`invalid message from the guest agent: ${messageOf(cause)}`, { cause });
   }
   if (typeof object !== "object" || object === null || Array.isArray(object)) {
     throw new AgentError("invalid message from the guest agent");
   }
   return object as Record<string, unknown>;
+}
+
+/**
+ * Replaces the control characters of a text from the guest, which must not control the terminal in
+ * which a program prints an error.
+ */
+function printable(text: string): string {
+  return text.replace(/\p{Cc}/gu, "\ufffd");
+}
+
+/** Does the same in the message of an error, and returns the error. */
+export function withPrintableMessage(error: unknown): unknown {
+  if (error instanceof Error) {
+    const { message, stack } = error;
+    error.message = printable(message);
+    if (stack !== undefined) {
+      error.stack = stack.replace(message, () => error.message);
+    }
+  }
+  return error;
 }
 
 /** Returns the reason in a refusal, or undefined for any other message. */
@@ -143,9 +163,7 @@ export function refusal({ kind, content }: Message): KilnError {
     return new AgentError(`unexpected message of kind ${kind} from the guest agent`);
   }
   const { reason, message } = readObject(content);
-  // The guest must not control the terminal in which a program prints the error.
-  const printable = String(message).replace(/\p{Cc}/gu, "\ufffd");
-  const text = `the guest agent refused the request: ${printable}`;
+  const text = `the guest agent refused the request: ${printable(String(message))}`;
   switch (reason) {
     case "not-found":
       return new GuestFileNotFoundError(text);

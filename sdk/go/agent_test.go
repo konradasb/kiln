@@ -18,6 +18,7 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+	"unicode"
 )
 
 func TestDialGuestWaitsUntilSomebodyListens(t *testing.T) {
@@ -482,6 +483,22 @@ func TestAPathCanEndWithASlash(t *testing.T) {
 	} {
 		if name, err := copyName(path); name != expected || (err == nil) != (expected != "") {
 			t.Errorf("%q: got %q, %v", path, name, err)
+		}
+	}
+}
+
+func TestAFileNameOfTheGuestCannotControlATerminal(t *testing.T) {
+	const root = `{"path":[],"kind":"directory","mode":493}`
+	const name = `a\u001b[2J\u009b\n`
+	for _, last := range []string{
+		`{"path":["` + name + `"],"kind":"file","mode":420}`,
+		`{"path":["` + name + `","b","c"],"kind":"file","mode":420}`,
+		`{"path":["` + name + `/"],"kind":"file","mode":420}`,
+	} {
+		directory := `{"path":["` + name + `"],"kind":"directory","mode":493}`
+		err := fakeAgent(t, send(root, directory, last)).CopyOut(t.Context(), "/srv/site", scratch(t))
+		if err == nil || strings.ContainsFunc(err.Error(), unicode.IsControl) {
+			t.Errorf("%s: got %q", last, err)
 		}
 	}
 }

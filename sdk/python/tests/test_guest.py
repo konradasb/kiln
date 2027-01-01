@@ -632,6 +632,18 @@ class CopyTest(FakeTest):
         with self.assertRaises(kiln.CopyTooLargeError):
             copy(8192, root, empty, empty, empty)
 
+    def test_a_file_name_of_the_guest_cannot_control_a_terminal(self) -> None:
+        name = b"a\\u001b[2J\\u009b\\n"
+        directory = b'{"path":["%s"],"kind":"directory","mode":493}' % name
+        for number, path in enumerate([b'"%s"', b'"%s","b","c"', b'"%s/"']):
+            with self.subTest(path):
+                file = b'{"path":[' + path % name + b'],"kind":"file","mode":420}'
+                with self.assertRaises((kiln.AgentError, OSError)) as raised:
+                    self.sending(ROOT, directory, file).copy_out(
+                        "/srv/site", self.directory / f"copy-{number}"
+                    )
+                self.assertNotRegex(str(raised.exception), r"[\x00-\x1f\x7f-\x9f]")
+
     def test_a_guest_cannot_write_outside_the_copy(self) -> None:
         outside, inside = self.directory / "outside", self.directory / "inside"
         file = b'{"path":["x"],"kind":"file","mode":420}'

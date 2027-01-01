@@ -97,8 +97,8 @@ func (a *Agent) CopyOut(ctx context.Context, from, to string) error {
 		}
 		return receiveTree(conn, destination)
 	})
-	if closed := destination.close(); err == nil {
-		err = closed
+	if closed := destination.close(); err == nil && closed != nil {
+		err = &copyError{closed}
 	}
 	return err
 }
@@ -256,7 +256,21 @@ func receiveTree(conn net.Conn, destination *copyDestination) error {
 			return strayMessage(kind)
 		}
 		if err != nil {
-			return err
+			return &copyError{err}
 		}
 	}
+}
+
+// copyError is an error that may contain file names from the guest. Its message
+// has no control characters, as that of a refusal.
+type copyError struct {
+	err error
+}
+
+func (e *copyError) Error() string {
+	return withoutControlCharacters(e.err.Error())
+}
+
+func (e *copyError) Unwrap() error {
+	return e.err
 }

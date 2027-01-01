@@ -639,6 +639,20 @@ describe("copies", () => {
     assert.deepEqual(await readdir(join(directory, "site")), []);
   });
 
+  test("a file name of the guest cannot control a terminal", async (t) => {
+    const name = "a\u001b[2J\u009b\n";
+    const directory = JSON.stringify({ path: [name], kind: "directory", mode: 0o755 });
+    for (const path of [[name], [name, "b", "c"], [`${name}/`]]) {
+      const file = JSON.stringify({ path, kind: "file", mode: 0o644 });
+      const agent = await sending(t, ROOT, directory, file);
+      await assert.rejects(agent.copyOut("/srv/site", await newDirectory(t)), (error: Error) => {
+        assert.doesNotMatch(error.message, /\p{Cc}/u);
+        assert.doesNotMatch(String(error.stack).replaceAll("\n", ""), /\p{Cc}/u);
+        return true;
+      });
+    }
+  });
+
   test("a link cannot take the place of the copy", async (t) => {
     const directory = await newDirectory(t);
     const link = JSON.stringify({ path: [], kind: "link", mode: 0o777, target: "/tmp" });

@@ -153,13 +153,18 @@ func refusalOf(content []byte) error {
 	if err := readDocument(content, refusal); err != nil {
 		return err
 	}
-	refusal.Message = strings.Map(func(character rune) rune {
+	refusal.Message = withoutControlCharacters(refusal.Message)
+	return refusal
+}
+
+// withoutControlCharacters replaces each control character of a text.
+func withoutControlCharacters(text string) string {
+	return strings.Map(func(character rune) rune {
 		if unicode.IsControl(character) {
 			return unicode.ReplacementChar
 		}
 		return character
-	}, refusal.Message)
-	return refusal
+	}, text)
 }
 
 // strayMessage returns the error for a message that is not valid at this point.
