@@ -89,8 +89,11 @@ impl Connections {
     /// a random port, so that conflicts are unlikely.
     pub(crate) fn after_restore(counters: Arc<VsockCounters>) -> Self {
         let mut count = [0; 4];
-        // Without a random number, a few connections may fail, which is acceptable.
-        let _ = fill_now(&mut count);
+        // A fuzz target must know the ports, because it does not read the packets to the guest.
+        if !cfg!(fuzzing) {
+            // Without a random number, a few connections may fail, which is acceptable.
+            let _ = fill_now(&mut count);
+        }
         Self {
             host_port_count: u32::from_ne_bytes(count),
             ..Self::new(counters)

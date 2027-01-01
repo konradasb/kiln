@@ -21,11 +21,35 @@ const CID: u32 = 3;
 const HOST_PORT: u32 = 1;
 
 /// The first port of host programs that connect to the guest. After a restore, the device starts at
-/// a random port instead, so the packets of the driver do not belong to these connections.
+/// a random port instead, but not in a libFuzzer program.
 const FIRST_PROGRAM_PORT: u32 = 1 << 30;
 
-/// The number of ports at each end, which is small so that packets refer to the same connections.
-const PORT_COUNT: u8 = 8;
+/// The number of guest ports, which is small so that packets refer to the same connections.
+const GUEST_PORT_COUNT: u8 = 2;
+
+/// The number of ports of host programs.
+const PROGRAM_PORT_COUNT: u8 = 4;
+
+/// The operations of half of the packets. Most packets of a real guest contain data.
+const USUAL_OPERATIONS: [u16; 10] = [
+    DATA, DATA, REQUEST, RESPONSE, SHUTDOWN, DATA, DATA, REQUEST, DATA, DATA,
+];
+
+/// `VIRTIO_VSOCK_OP_REQUEST`.
+const REQUEST: u16 = 1;
+
+/// `VIRTIO_VSOCK_OP_RESPONSE`.
+const RESPONSE: u16 = 2;
+
+/// `VIRTIO_VSOCK_OP_SHUTDOWN`.
+const SHUTDOWN: u16 = 4;
+
+/// `VIRTIO_VSOCK_OP_RW`.
+const DATA: u16 = 5;
+
+/// The size of the device-writable buffers after a packet. The device uses them only if the driver
+/// adds the chain to the receive queue.
+const ROOM: u32 = 0x1000;
 
 /// A valid or almost valid packet.
 #[derive(Arbitrary, Debug)]
@@ -47,22 +71,32 @@ struct Packet {
 }
 
 impl Packet {
+    /// Returns the number of the operation.
+    fn operation(&self) -> u16 {
+        let (group, number) = (self.operation / 10, self.operation % 10);
+        if group % 2 == 1 {
+            USUAL_OPERATIONS[usize::from(number)]
+        } else {
+            number.into()
+        }
+    }
+
     /// Returns the bytes of the packet.
     fn bytes(self) -> Vec<u8> {
         let host_port = self.program_port.map_or(HOST_PORT, |number| {
-            FIRST_PROGRAM_PORT + u32::from(number % PORT_COUNT)
+            FIRST_PROGRAM_PORT + u32::from(number % PROGRAM_PORT_COUNT)
         });
         let size = u32::try_from(self.data.len()).unwrap();
         let (allocated, forwarded) = self.credit.unwrap_or((0x1000, 0));
         let mut bytes = Vec::new();
         bytes.extend(u64::from(CID).to_le_bytes());
         bytes.extend(2_u64.to_le_bytes());
-        bytes.extend(u32::from(self.guest_port % PORT_COUNT).to_le_bytes());
+        bytes.extend(u32::from(self.guest_port % GUEST_PORT_COUNT).to_le_bytes());
         bytes.extend(host_port.to_le_bytes());
         bytes.extend(self.wrong_size.unwrap_or(size).to_le_bytes());
         // The type `VIRTIO_VSOCK_TYPE_STREAM`.
         bytes.extend(1_u16.to_le_bytes());
-        bytes.extend(u16::from(self.operation % 10).to_le_bytes());
+        bytes.extend(self.operation().to_le_bytes());
         bytes.extend(u32::from(self.flags).to_le_bytes());
         bytes.extend(allocated.to_le_bytes());
         bytes.extend(forwarded.to_le_bytes());
@@ -76,9 +110,10 @@ fn packet(bytes: &mut Unstructured<'_>) -> arbitrary::Result<Request> {
     if bytes.ratio(1, 4)? {
         return any_request(bytes);
     }
+    let packet = Packet::arbitrary(bytes)?;
     Ok(Request {
-        content: Packet::arbitrary(bytes)?.bytes(),
-        room: 0,
+        room: if packet.wrong_size.is_none() { ROOM } else { 0 },
+        content: packet.bytes(),
     })
 }
 
@@ -100,7 +135,7 @@ impl HostSide<Vsock> for Programs {
                 if let Ok(mut stream) = UnixStream::connect(&self.socket) {
                     stream.set_nonblocking(true).unwrap();
                     // The device may have refused the connection already.
-                    let port = index % usize::from(PORT_COUNT);
+                    let port = index % usize::from(GUEST_PORT_COUNT);
                     let _ = writeln!(stream, "connect {port}");
                     self.connections.push(stream);
                 }
@@ -183,37 +218,55 @@ mod tests {
     use std::time::Duration;
 
     use kiln_event_loop::Step;
-    use kiln_virtio::{Device, DeviceUnderTest};
+    use kiln_virtio::{Device, DeviceUnderTest, SessionOrigin};
 
     use super::*;
 
     /// Detects a target whose host programs are all refused.
     #[test]
     fn a_host_program_reaches_the_guest() {
-        const DATA: u64 = DeviceUnderTest::<Vsock>::DATA;
+        connect(SessionOrigin::NewDriver);
+    }
+
+    /// Detects ports that the packets of the driver never match. Without `cfg(fuzzing)`, the port
+    /// after a restore is random.
+    #[cfg(fuzzing)]
+    #[test]
+    fn a_host_program_reaches_a_restored_guest() {
+        connect(SessionOrigin::Resumed);
+    }
+
+    /// Connects a host program to a program in the guest.
+    fn connect(origin: SessionOrigin) {
+        const START: u64 = DeviceUnderTest::<Vsock>::DATA;
         const HEADER_SIZE: u64 = 44;
-        const RESPONSE: u8 = 2;
         let directory = TestDirectory::new("fuzz");
         let (worker, device, mut programs) = device_in(&directory);
         let settle = || while worker.step(Duration::ZERO) != Step::Idle {};
-        let mut session = DeviceUnderTest::start(device, 0);
+        let mut session = DeviceUnderTest::start_as(origin, device, 0);
+        // After a restore, the device sends an event, and waits until the driver has processed it
+        // and provides another buffer.
+        for _ in 0..2 {
+            session.ask(2, &[], &[(START + 0x2000, 4)]);
+            settle();
+        }
         programs.act(&session.device, 0, &[]);
         // The device reads the request once the driver has room for the packet.
-        session.ask(0, &[], &[(DATA + 0x1000, 0x1000)]);
+        session.ask(0, &[], &[(START + 0x1000, 0x1000)]);
         settle();
         assert_eq!(session.device.activity().begun_by_host, 1);
 
         let response = Packet {
             guest_port: 0,
             program_port: Some(0),
-            operation: RESPONSE,
+            operation: RESPONSE.try_into().unwrap(),
             flags: 0,
             wrong_size: None,
             credit: None,
             data: Vec::new(),
         };
-        session.write(DATA, &response.bytes());
-        session.ask(1, &[(DATA, HEADER_SIZE)], &[]);
+        session.write(START, &response.bytes());
+        session.ask(1, &[(START, HEADER_SIZE)], &[]);
         settle();
         let mut reply = [0; 10];
         programs.connections[0].read_exact(&mut reply).unwrap();
