@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use kiln_api::{CreateVm, Problem, Stop, StopReason, Vm, VmState};
 use kiln_error_codes::ErrorCode;
-use kiln_sdk::Client;
+use kiln_sdk::{Client, Error as ClientError};
 
 use crate::command_trace;
 use crate::concurrent_operations::for_all;
@@ -177,6 +177,18 @@ impl BackgroundVm {
         }
     }
 
+    /// Returns the state that the process reports, or `None` if the process has ended or no longer
+    /// has the VM.
+    fn reported_within(&self, timeout: Duration) -> Result<Option<Vm>, ClientError> {
+        match self.client.vm(timeout) {
+            Ok(vm) => Ok(Some(vm)),
+            Err(error) if is_gone(&error) || error.code() == Some(ErrorCode::VmNotFound) => {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Returns the metrics of the VM in the Prometheus text format. If its process was killed,
     /// these are only its state and the reason, because the counters were in the memory of the
     /// process.
@@ -269,10 +281,13 @@ impl BackgroundVm {
         self.end_process()?;
         let lock = self.directory.lock_after_end()?;
         let lock = lock.ok_or_else(|| self.removed_meanwhile())?;
-        if self.directory.unfinished_fork()?.is_some() {
-            // The process can have completed the fork of a killed command just before its end.
+        if self.directory.unfinished_fork()?.is_some()
+            || self.directory.unfinished_merge()?.is_some()
+        {
+            // The process can have completed the request of a killed command just before its end.
             self.directory.write_vm(&recorded)?;
             self.complete_interrupted_fork()?;
+            self.complete_interrupted_merge()?;
             recorded = self.directory.read_vm()?;
         }
         self.launch(&lock, &CreateVm::new(recorded.spec), &change.signals)

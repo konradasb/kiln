@@ -666,6 +666,7 @@ Linux, and `~/.local/state/kiln` on macOS. It contains a directory for each VM:
 | `lock` | Locked for as long as the VM's process lives |
 | `vm.json` | The output of `kiln inspect` |
 | `vm.json.fork` | Exists while `kiln fork` changes the VM, or creates it as a child |
+| `vm.json.merge` | The merged layer. Exists while `kiln disk merge --vm` replaces the layers of a disk |
 | `vm.json.migration` | The destination. Exists during `kiln migrate`, and while the outcome of an interrupted migration is unknown |
 | `store` | The path of the [image directory](#container-images-1) with the VM's record and data |
 | `waiting` | Exists while a process of `kiln serve --detach` has no VM yet |
@@ -681,8 +682,8 @@ killed is shown as stopped.
 Several commands can use the same VM at the same time. `start`, `fork`, `rm`, `device` and the end of
 `disk merge` wait for each other, for up to 60 s. Ctrl-C ends a command only once `vm.json` and the
 VM process agree. If a command is killed, the next command that uses the VM completes its record. The
-files `vm.json.fork` and `vm.json.migration` of a VM with a record on the disk are beside this record
-([decision 0279](decisions/0279-records-of-interrupted-commands.md)).
+files `vm.json.fork`, `vm.json.merge` and `vm.json.migration` of a VM with a record on the disk are
+beside this record ([decision 0279](decisions/0279-records-of-interrupted-commands.md)).
 
 On Linux, the runtime directory is in memory. Each background VM therefore also has a record on the disk,
 `vms/NAME/vm.json` in the directory of the images (`KILN_IMAGES`). It contains the spec, the runtime

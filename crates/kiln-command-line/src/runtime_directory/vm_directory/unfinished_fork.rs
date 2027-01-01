@@ -8,17 +8,16 @@
 //! 0279).
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kiln_api::Vm;
-use kiln_spec::UnknownFields;
 use kiln_vmm::OverlayPosition;
 use serde::{Deserialize, Serialize};
 
-use super::{Attempt, VmDirectory, not_usable, remove_file_if_present};
+use super::{Attempt, VmDirectory, remove_file_if_present};
 use crate::failure::Failure;
 
 /// The name of the file. An earlier version of Kiln removes it like a temporary file.
@@ -91,41 +90,18 @@ impl From<&UnfinishedFork> for Document {
 impl VmDirectory {
     /// Records that a fork of this VM begins. This precedes the request.
     pub(crate) fn write_unfinished_fork(&self, fork: &UnfinishedFork) -> Result<(), Failure> {
-        let [path, _] = self.paths_beside_record(UNFINISHED_FORK);
-        // The rename is atomic, so that a kill leaves no incomplete file.
-        let unfinished = path.with_extension("fork.new");
-        let write = || {
-            fs::write(
-                &unfinished,
-                serde_json::to_vec_pretty(&Document::from(fork))?,
-            )?;
-            fs::rename(&unfinished, &path)
-        };
-        write().map_err(|error| {
-            // No other command removes this file from the runtime directory.
-            let _ = fs::remove_file(&unfinished);
-            not_usable(&path, &error)
-        })
+        self.write_beside_record(UNFINISHED_FORK, &Document::from(fork))
     }
 
     /// Returns the fork of this VM whose result is not recorded, if there is one.
     pub(crate) fn unfinished_fork(&self) -> Result<Option<UnfinishedFork>, Failure> {
-        for path in self.paths_beside_record(UNFINISHED_FORK) {
-            let text = match fs::read(&path) {
-                Ok(text) => text,
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Err(error) => return Err(not_usable(&path, &error)),
-            };
-            let document: Document = kiln_spec::read_json(&text, UnknownFields::Ignore)?;
-            return Ok(Some(document.into()));
-        }
-        Ok(None)
+        let document: Option<Document> = self.read_beside_record(UNFINISHED_FORK)?;
+        Ok(document.map(Into::into))
     }
 
     /// Records the end of the fork. This follows the record of its result.
     pub(crate) fn remove_unfinished_fork(&self) -> Result<(), Failure> {
-        let mut paths = self.paths_beside_record(UNFINISHED_FORK).into_iter();
-        paths.try_for_each(|path| remove_file_if_present(&path))
+        self.remove_beside_record(UNFINISHED_FORK)
     }
 
     /// Lists the child of a fork whose command was killed before it had recorded the child. If the

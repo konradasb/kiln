@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use kiln_api::{AddDisk, CreateForks, UpdateVm, Vm, VmState};
+use kiln_api::{AddDisk, CreateForks, UpdateVm, UseMergedLayer, Vm, VmState};
 use kiln_unix_socket::receive_with_files;
 use serde_json::{Value, json};
 
@@ -120,6 +120,13 @@ impl State {
         let vm = &mut *shared.lock().unwrap();
         let document = match head.split(' ').collect::<Vec<_>>()[..2] {
             ["GET", _] => json!(vm),
+            ["PUT", path] if path.ends_with("/merged-layer") => {
+                let request: UseMergedLayer = serde_json::from_slice(&body).unwrap();
+                let layers = &mut vm.spec.disks[0].layers;
+                // Further layers are former temporary overlays, without a path.
+                layers.splice(..request.count.min(layers.len()), [request.path]);
+                json!(vm)
+            }
             ["PUT", path] => {
                 let request: AddDisk = serde_json::from_slice(&body).unwrap();
                 assert!(path.ends_with(request.disk.id.as_deref().unwrap()));

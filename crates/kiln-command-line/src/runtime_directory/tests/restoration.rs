@@ -329,8 +329,14 @@ fn an_arrived_vm_keeps_its_unfinished_changes() {
         let unfinished = |path: &str| UnfinishedFork::Parent {
             new_overlays: [("disk0".to_owned(), vec![path.into()])].into(),
         };
+        let merge = |path: &str| UnfinishedMerge {
+            disk: "disk0".to_owned(),
+            layers: Vec::new(),
+            merged: path.into(),
+        };
         for (vm, path) in [(&of_source, "/of-source"), (&arrived, "/arrived")] {
             vm.write_unfinished_fork(&unfinished(path)).unwrap();
+            vm.write_unfinished_merge(&merge(path)).unwrap();
             drop(vm.begin_migration(path).unwrap());
         }
         let (removed, left, path) = if removes_source {
@@ -340,6 +346,7 @@ fn an_arrived_vm_keeps_its_unfinished_changes() {
         };
         removed.remove_record().unwrap();
         assert_eq!(left.unfinished_fork().unwrap(), Some(unfinished(path)));
+        assert_eq!(left.unfinished_merge().unwrap(), Some(merge(path)));
         let migration = left.unfinished_migration().unwrap().unwrap();
         let failure = migration.failure("web", VmState::Stopped);
         assert!(failure.detail.contains(path));

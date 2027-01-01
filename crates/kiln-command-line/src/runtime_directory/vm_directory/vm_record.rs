@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use super::host_identity;
 use super::process_identity::ProcessIdentity;
 use super::unfinished_fork::UNFINISHED_FORK;
+use super::unfinished_merge::UNFINISHED_MERGE;
 use super::unfinished_migration::UNFINISHED_MIGRATION;
 use crate::failure::Failure;
 use crate::runtime_directory::not_usable;
@@ -237,7 +238,7 @@ impl RecordPlace {
     /// Removes the files about unfinished changes of this VM. Those of an arrival replace them, if
     /// this is not the arrival itself.
     fn replace_unfinished_changes(&self, arrival: &Path) -> io::Result<()> {
-        for change in [UNFINISHED_FORK, UNFINISHED_MIGRATION] {
+        for change in [UNFINISHED_FORK, UNFINISHED_MERGE, UNFINISHED_MIGRATION] {
             let suffix = change.strip_prefix(RECORD).unwrap_or(change);
             let path = with_suffix(&self.path(), suffix);
             let replaced = if self.file == ARRIVAL {

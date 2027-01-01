@@ -25,6 +25,10 @@ pub(super) enum KillPoint {
     UpdateRecorded,
     /// The VM has the new settings.
     Updated,
+    /// The directory of the VM names a merged layer.
+    MergeAnnounced,
+    /// The VM uses a merged layer that the record does not contain yet.
+    LayersReplaced,
     /// The directory of the VM contains the file for a migration.
     MigrationBegun,
     /// The guest runs at the destination.

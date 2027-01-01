@@ -6,6 +6,8 @@
 //! Only the process can read layers without a path, such as former temporary overlays. It first
 //! merges them into a file that this command creates.
 
+mod interrupted;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,8 +16,10 @@ use kiln_spec::{DiskSpec, PassedPath, VmSpec};
 use kiln_vmm::merge_layers;
 
 use super::BackgroundVm;
+use super::kill_points::{KillPoint, reach};
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
+use crate::runtime_directory::UnfinishedMerge;
 use crate::vm_client::leaves_files_unused;
 
 /// The suffix of the file for the layers without a path, until they are merged with the others.
@@ -31,6 +35,8 @@ impl BackgroundVm {
         merged: &Path,
         signals: &DeferredSignals,
     ) -> Result<(), Failure> {
+        // An interrupted merge can have replaced the layers already.
+        drop(self.begin_change()?);
         let spec = self.recorded()?.spec;
         let is_running = !self.has_stopped();
         let disk = disk_to_merge(&spec, id, is_running)?;
@@ -46,7 +52,7 @@ impl BackgroundVm {
 
     /// Makes the VM use the file `merged` in place of the lowest `count` layers of a disk. Removes
     /// the file after a failure, unless the VM may use it.
-    fn replace_merged_layers(
+    pub(super) fn replace_merged_layers(
         &self,
         disk: &DiskSpec,
         count: usize,
@@ -59,34 +65,60 @@ impl BackgroundVm {
             .recorded()
             .and_then(|recorded| self.directory.check_writable(&recorded));
         is_writable.inspect_err(|_| remove_unused(merged))?;
+        let merge = UnfinishedMerge {
+            disk: disk.id.clone().unwrap_or_default(),
+            layers: disk.layers.clone(),
+            merged: merged.to_owned(),
+        };
         // A VM that has stopped in the meantime has lost its temporary overlays, and must not start
         // with their content. The request then fails.
         let is_in_use = count > disk.layers.len() || !self.has_stopped();
         if is_in_use {
-            let id = disk.id.as_deref().unwrap_or_default();
-            let replaced = self.client.use_merged_layer(id, count, merged);
-            if replaced.as_ref().is_err_and(leaves_files_unused) {
-                remove_unused(merged);
-            }
-            replaced.map_err(|error| self.client.failure(error))?;
+            self.request_replacement(&merge, count)?;
         }
         let mut recorded = self.recorded()?;
-        if replace_layers(&mut recorded.spec, disk, merged) {
-            return self.directory.write_vm(&recorded);
+        let is_replaced = replace_layers(&mut recorded.spec, &merge);
+        if is_replaced {
+            self.directory.write_vm(&recorded)?;
         }
         if is_in_use {
+            return self.directory.remove_unfinished_merge();
+        }
+        if is_replaced {
             return Ok(());
         }
         // Another command has removed the disk, or has merged its layers. The process of a running
         // VM refuses the file in this case.
         remove_unused(merged);
-        let id = disk.id.as_deref().unwrap_or_default();
         Err(Failure {
             code: ErrorCode::DeviceNotFound,
             ..invalid(format!(
-                "the VM no longer has the disk `{id}` with the layers that were merged"
+                "the VM no longer has the disk `{}` with the layers that were merged",
+                merge.disk
             ))
         })
+    }
+
+    /// Makes the process use the merged layer in place of the lowest `count` ones. After a failure
+    /// with an unknown result, the next command completes the merge.
+    fn request_replacement(&self, merge: &UnfinishedMerge, count: usize) -> Result<(), Failure> {
+        let written = self.directory.write_unfinished_merge(merge);
+        written.inspect_err(|_| remove_unused(&merge.merged))?;
+        reach(KillPoint::MergeAnnounced);
+        let replaced = self
+            .client
+            .use_merged_layer(&merge.disk, count, &merge.merged);
+        reach(KillPoint::LayersReplaced);
+        let Err(error) = replaced else {
+            return Ok(());
+        };
+        if leaves_files_unused(&error) {
+            remove_unused(&merge.merged);
+            if let Err(failure) = self.directory.remove_unfinished_merge() {
+                log::warn!("{}", failure.detail);
+            }
+        }
+        Err(self.client.failure(error))
     }
 
     /// Merges the layers in the spec of a disk and those that only the VM can read. Returns the
@@ -125,17 +157,30 @@ impl BackgroundVm {
     }
 }
 
-/// Replaces the merged layers of a disk in a spec. Returns false without a change if the disk no
-/// longer has them. Further layers, which a fork may have added during the merge, remain.
-fn replace_layers(spec: &mut VmSpec, before: &DiskSpec, merged: &Path) -> bool {
-    let mut disks = spec.disks.iter_mut();
-    let disk = disks.find(|disk| disk.id == before.id && disk.layers.starts_with(&before.layers));
-    let Some(disk) = disk else {
+/// Replaces the merged layers of a disk in a recorded spec. Returns false without a change if the
+/// disk no longer has them, or has the merged one already. Further layers, which a fork may have
+/// added during the merge, remain.
+fn replace_layers(recorded: &mut VmSpec, merge: &UnfinishedMerge) -> bool {
+    if uses(recorded, merge) {
+        return false;
+    }
+    let mut disks = recorded.disks.iter_mut();
+    let is_merged = |disk: &&mut DiskSpec| {
+        disk.id.as_deref() == Some(&merge.disk) && disk.layers.starts_with(&merge.layers)
+    };
+    let Some(disk) = disks.find(is_merged) else {
         return false;
     };
-    let count = before.layers.len();
-    disk.layers.splice(..count, [merged.to_owned()]);
+    let count = merge.layers.len();
+    disk.layers.splice(..count, [merge.merged.clone()]);
     true
+}
+
+/// Returns whether the lowest layer of the disk is the merged one.
+fn uses(spec: &VmSpec, merge: &UnfinishedMerge) -> bool {
+    let mut disks = spec.disks.iter();
+    let disk = disks.find(|disk| disk.id.as_deref() == Some(&merge.disk));
+    disk.is_some_and(|disk| disk.layers.first() == Some(&merge.merged))
 }
 
 /// Removes a new file that no VM uses.
@@ -290,16 +335,20 @@ mod tests {
     #[test]
     fn only_the_merged_layers_are_replaced() {
         let mut spec = spec(&[0, 2]);
-        let before = spec.disks[1].clone();
+        let merge = |merged: &str| UnfinishedMerge {
+            disk: "disk1".to_owned(),
+            layers: vec!["/layer".into(); 2],
+            merged: merged.into(),
+        };
         spec.disks[1].layers.push("/new".into());
         let merged = Path::new("/merged");
-        assert!(replace_layers(&mut spec, &before, merged));
+        assert!(replace_layers(&mut spec, &merge("/merged")));
         assert_eq!(spec.disks[1].layers, [merged, Path::new("/new")]);
         // Another merge of the same layers ends later.
-        assert!(!replace_layers(&mut spec, &before, Path::new("/late")));
+        assert!(!replace_layers(&mut spec, &merge("/late")));
         assert_eq!(spec.disks[1].layers, [merged, Path::new("/new")]);
         spec.disks.pop();
-        assert!(!replace_layers(&mut spec, &before, Path::new("/late")));
+        assert!(!replace_layers(&mut spec, &merge("/late")));
     }
 
     #[test]

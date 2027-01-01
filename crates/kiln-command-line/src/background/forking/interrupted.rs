@@ -3,13 +3,11 @@
 use std::mem;
 
 use kiln_api::Vm;
-use kiln_error_codes::ErrorCode;
 
 use super::settling::{Candidates, VmNow, remove_overlays, take_blank};
 use crate::background::{BackgroundVm, PATIENCE};
 use crate::failure::Failure;
 use crate::runtime_directory::{Overlays, UnfinishedFork};
-use crate::vm_client::is_gone;
 
 impl BackgroundVm {
     /// Records the result of a fork whose command was killed, if there is one. Each change of a VM
@@ -20,11 +18,8 @@ impl BackgroundVm {
         let Some(fork) = self.directory.unfinished_fork()? else {
             return Ok(());
         };
-        let answer = match self.client.vm(PATIENCE) {
-            Ok(vm) => Some(vm),
-            Err(error) if is_gone(&error) || error.code() == Some(ErrorCode::VmNotFound) => None,
-            Err(error) => return Err(self.client.failure(error)),
-        };
+        let answer = self.reported_within(PATIENCE);
+        let answer = answer.map_err(|error| self.client.failure(error))?;
         let mut recorded = self.directory.read_vm()?;
         match fork {
             UnfinishedFork::Parent { new_overlays } => {

@@ -11,6 +11,7 @@ mod process_identity;
 mod restoration;
 mod store_path;
 mod unfinished_fork;
+mod unfinished_merge;
 mod unfinished_migration;
 mod vm_record;
 
@@ -37,6 +38,8 @@ pub(crate) use claim::Claim;
 use process_identity::has_as_input;
 use unfinished_fork::UNFINISHED_FORK;
 pub(crate) use unfinished_fork::{Overlays, UnfinishedFork};
+use unfinished_merge::UNFINISHED_MERGE;
+pub(crate) use unfinished_merge::UnfinishedMerge;
 pub(crate) use unfinished_migration::MigrationLock;
 use unfinished_migration::UNFINISHED_MIGRATION;
 pub(crate) use vm_record::RECORDS;
@@ -52,10 +55,11 @@ const INTERVAL: Duration = Duration::from_millis(1);
 const MINIMUM_AGE: Duration = Duration::from_secs(10);
 
 /// The files in the directory. The lock is removed last.
-const FILES: [&str; 12] = [
+const FILES: [&str; 13] = [
     VM,
     UNFINISHED_VM,
     UNFINISHED_FORK,
+    UNFINISHED_MERGE,
     UNFINISHED_MIGRATION,
     STORE,
     UNFINISHED_STORE,

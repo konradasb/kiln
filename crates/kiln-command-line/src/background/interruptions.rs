@@ -4,6 +4,7 @@
 //! [`KillPoint`]. The next command must then find a record that agrees with the VM.
 
 mod forks;
+mod merges;
 mod migrations;
 mod settings;
 pub(super) mod simulated_vm;

@@ -3,16 +3,20 @@
 //! The first command that looks for a VM creates its directory again from the record on the disk.
 //! The directory is then like that of a VM whose process was killed, so all commands work with it.
 
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
 use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
-use kiln_spec::VmSpec;
+use kiln_spec::{UnknownFields, VmSpec};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use super::vm_record::{RecordPlace, VmRecord, with_suffix};
-use super::{INTERVAL, Lock, PATIENCE, STORE, VM, VmDirectory, not_usable};
+use super::{INTERVAL, Lock, PATIENCE, STORE, VM, VmDirectory, not_usable, remove_file_if_present};
 use crate::failure::Failure;
 
 impl VmDirectory {
@@ -154,6 +158,49 @@ impl VmDirectory {
         let record = self.place_of_own_record().ok().flatten();
         let record = record.map(|place| with_suffix(&place.path(), suffix));
         [record.unwrap_or_else(|| here.clone()), here]
+    }
+
+    /// Writes a document about an unfinished change to a file with this name.
+    pub(super) fn write_beside_record(
+        &self,
+        file: &str,
+        document: &impl Serialize,
+    ) -> Result<(), Failure> {
+        let [path, _] = self.paths_beside_record(file);
+        // The rename is atomic, so that a kill leaves no incomplete file.
+        let unfinished = with_suffix(&path, ".new");
+        let write = || {
+            fs::write(&unfinished, serde_json::to_vec_pretty(document)?)?;
+            fs::rename(&unfinished, &path)
+        };
+        write().map_err(|error| {
+            // No other command removes this file from the runtime directory.
+            let _ = fs::remove_file(&unfinished);
+            not_usable(&path, &error)
+        })
+    }
+
+    /// Reads the document about an unfinished change, if there is one.
+    pub(super) fn read_beside_record<Document: DeserializeOwned>(
+        &self,
+        file: &str,
+    ) -> Result<Option<Document>, Failure> {
+        for path in self.paths_beside_record(file) {
+            match fs::read(&path) {
+                Ok(text) => {
+                    return Ok(Some(kiln_spec::read_json(&text, UnknownFields::Ignore)?));
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(not_usable(&path, &error)),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Removes the file about an unfinished change.
+    pub(super) fn remove_beside_record(&self, file: &str) -> Result<(), Failure> {
+        let mut paths = self.paths_beside_record(file).into_iter();
+        paths.try_for_each(|path| remove_file_if_present(&path))
     }
 
     /// Returns the place of the arrival if it is that of this VM, and that of the record otherwise.

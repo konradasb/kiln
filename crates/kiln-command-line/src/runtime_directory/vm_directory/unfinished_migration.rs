@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use kiln_api::VmState;
 use kiln_error_codes::ErrorCode;
 
-use super::{VmDirectory, not_usable, remove_file_if_present};
+use super::{VmDirectory, not_usable};
 use crate::failure::Failure;
 use crate::terminal_text::escape_line;
 
@@ -130,7 +130,6 @@ impl VmDirectory {
 
     /// Records the end of the migration. This follows the record of a successful one.
     pub(crate) fn end_migration(&self) -> Result<(), Failure> {
-        let mut paths = self.paths_beside_record(UNFINISHED_MIGRATION).into_iter();
-        paths.try_for_each(|path| remove_file_if_present(&path))
+        self.remove_beside_record(UNFINISHED_MIGRATION)
     }
 }

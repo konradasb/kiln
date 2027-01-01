@@ -93,6 +93,28 @@ of the destination, the user removes the VM with `kiln rm`, or deletes the file 
 If the file cannot be written, the migration continues with a warning. A full disk is a reason to
 migrate a VM.
 
+## Merges of disk layers
+
+After a kill of `kiln disk merge --vm` between the request and the record, `vm.json` named the
+original layers. The user can remove these, because the VM uses the merged one. The VM could then not
+start again. The command therefore writes the file `vm.json.merge` before its request, with the disk,
+its recorded layers and the path of the merged one. It removes the file after the record. The next
+command that changes the VM settles an interrupted merge:
+
+| Answer of the process | Result |
+|---|---|
+| The lowest layer of the disk is the merged one | The merged layer is recorded, and the file is removed |
+| Any other layer | The record keeps the original layers. The file remains until the end of the process, which may still have the request |
+| The process has ended | The record keeps the original layers if all exist, and otherwise receives the merged one. The file is removed |
+| No answer | The record and the file remain |
+
+The guest may have compromised the process, so no path in its answer is recorded. Without the process,
+only the presence of the files decides. Both alternatives have the same content, except for a
+temporary overlay that was merged too. Its content is lost with the end of the process, as without a
+merge, unless the original layers are gone.
+
+An unused merged layer is not removed. Its content is complete, and the user has chosen its path.
+
 ## Other changes
 
 | Change | Order | After a kill in between |
@@ -101,7 +123,6 @@ migrate a VM.
 | `device rm` | request, then record | While the process runs, its report corrects the record. If it has ended, the next start has the device again. No data is lost |
 | `update`, `resize`, `balloon` | record, then request (before: the reverse) | The next start uses the requested values |
 | growth of a disk | the size is that of the file | nothing to record |
-| `disk merge` | request, then record | The record names the earlier layers. They still exist, with the same content |
 | `rm` | record, name, files | The rest is removed by the next `kiln rm` or `kiln ps` |
 
 If the process refuses a request, the command restores the earlier record.
@@ -121,6 +142,9 @@ test depends on the time of a kill.
   records decide which files the commands open and delete.
 - *An entry for each step in a journal.* The state of the process and the headers already show which
   steps have happened.
+- *A merged layer that the headers of the overlay and the layer confirm.* The process can write its
+  overlay, and would then select the layer. Read-only disks and temporary overlays have no such
+  header.
 - *A search for processes without a record.* A process ID does not prove which VM it has.
 
 **Known limits.**
