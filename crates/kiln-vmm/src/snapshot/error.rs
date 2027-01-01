@@ -20,7 +20,7 @@ use crate::{MachineError, VmState};
 #[non_exhaustive]
 pub enum SnapshotError {
     /// The guest is not running or paused.
-    #[error("the VM is {state}, so a snapshot is not possible")]
+    #[error("the VM is {state}, so its state cannot be saved")]
     NothingToSave {
         /// The state of the VM.
         state: VmState,
