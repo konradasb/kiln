@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::fs::File;
 use std::io;
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
 use std::os::fd::AsRawFd;
 
 use kiln_units::{ByteSize, GuestAddress};
@@ -134,7 +134,7 @@ impl GuestMemory {
                     let source = io::Error::other("the memory is mapped from a file");
                     return Err(not_read(part.region.range, source));
                 }
-                let read = part.region.read_data(&mut search, file, &part);
+                let read = part.read_data(&mut search, file);
                 read.map_err(|source| not_read(part.region.range, source))?;
             }
         }
@@ -159,12 +159,7 @@ impl GuestMemory {
                 (HostPages::Partial, whole.end..end),
             ];
             let parts = parts.into_iter().filter(|(_, offsets)| !offsets.is_empty());
-            parts.map(move |(pages, offsets)| {
-                (
-                    pages,
-                    part.position_of(offsets.start)..part.position_of(offsets.end),
-                )
-            })
+            parts.map(move |(pages, offsets)| (pages, part.positions_of(offsets)))
         })
     }
 
@@ -346,6 +341,28 @@ impl GuestMemory {
         })
     }
 
+    /// Calls a function for each piece of these parts of the file, with its offsets in the region.
+    /// `goes_on` is called before each piece with its size, and stops the operation by returning
+    /// `false`.
+    fn for_each_piece<E>(
+        &self,
+        parts: impl IntoIterator<Item = Range<u64>>,
+        mut goes_on: impl FnMut(u64) -> bool,
+        mut call: impl FnMut(&RegionPart<'_>, Range<usize>) -> Result<(), E>,
+    ) -> Result<ControlFlow<()>, E> {
+        for positions in parts {
+            for part in self.parts_in_regions(positions) {
+                for piece in part.pieces() {
+                    if !goes_on(u64::try_from(piece.len()).unwrap_or(u64::MAX)) {
+                        return Ok(ControlFlow::Break(()));
+                    }
+                    call(&part, piece)?;
+                }
+            }
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
     /// Returns each region and its position in the file.
     fn places_in_file(&self) -> impl Iterator<Item = (RamRange, u64)> {
         let mut position = 0_u64;
@@ -400,6 +417,37 @@ impl RegionPart<'_> {
         let offset = u64::try_from(offset).unwrap_or(u64::MAX);
         self.region_position.saturating_add(offset)
     }
+
+    /// Returns the positions in the file for these offsets into the region.
+    fn positions_of(&self, offsets: Range<usize>) -> Range<u64> {
+        self.position_of(offsets.start)..self.position_of(offsets.end)
+    }
+
+    /// Reads the content of the part from a file, and skips the holes.
+    fn read_data<'files>(
+        &self,
+        search: &mut DataSearch<'files>,
+        file: &'files File,
+    ) -> io::Result<()> {
+        for_each_data(
+            search,
+            file,
+            self.positions_of(self.offsets.clone()),
+            |data| {
+                let offset = usize::try_from(data.start.abs_diff(self.region_position));
+                let length = usize::try_from(data.end.abs_diff(data.start));
+                let (Ok(offset), Ok(length)) = (offset, length) else {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                };
+                let mapping = &self.region.mapping;
+                let read = mapping.read_from_file(offset, length, file, data.start);
+                read.ok_or(io::ErrorKind::InvalidInput)??;
+                let size = ByteSize::from_usize(length);
+                self.region.mark_written(offset, size);
+                Ok(())
+            },
+        )
+    }
 }
 
 /// Returns the piece of a region that contains the byte at this offset, if there is one.
@@ -421,35 +469,6 @@ fn not_read(range: RamRange, source: io::Error) -> MemoryError {
         address: range.start,
         size: range.size,
         source,
-    }
-}
-
-impl Region {
-    /// Reads the content of a file for a part of the region, and skips the holes.
-    fn read_data<'files>(
-        &self,
-        search: &mut DataSearch<'files>,
-        file: &'files File,
-        part: &RegionPart<'_>,
-    ) -> io::Result<()> {
-        let position_of = |offset: usize| {
-            let offset = u64::try_from(offset).ok();
-            let position = offset.and_then(|offset| part.region_position.checked_add(offset));
-            position.ok_or(io::ErrorKind::InvalidInput)
-        };
-        let positions = position_of(part.offsets.start)?..position_of(part.offsets.end)?;
-        for_each_data(search, file, positions, |data| {
-            let offset = usize::try_from(data.start.abs_diff(part.region_position));
-            let length = usize::try_from(data.end.abs_diff(data.start));
-            let (Ok(offset), Ok(length)) = (offset, length) else {
-                return Err(io::ErrorKind::InvalidInput.into());
-            };
-            self.mapping
-                .read_from_file(offset, length, file, data.start)
-                .ok_or(io::ErrorKind::InvalidInput)??;
-            self.mark_written(offset, ByteSize::from_usize(length));
-            Ok(())
-        })
     }
 }
 

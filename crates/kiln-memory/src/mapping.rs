@@ -168,39 +168,27 @@ impl Mapping {
 
     /// Excludes the mapping from core dumps, because the guest memory is confidential.
     fn keep_from_core_dumps(&self) -> io::Result<()> {
-        // SAFETY: this only changes the content of core dumps, and the range is the mapping of this
-        // value.
-        unsafe {
-            advise(
-                self.start.as_ptr().cast(),
-                self.mapped_length(),
-                PageAdvice::ExcludeFromCoreDumps,
-            )
-        }?;
-        Ok(())
+        self.advise_use(PageAdvice::ExcludeFromCoreDumps)
     }
 
     /// Excludes the mapping from forked processes.
     pub(crate) fn keep_from_forks(&self) -> io::Result<()> {
-        // SAFETY: this does not affect the current process, and the range is the mapping of this
-        // value.
-        unsafe {
-            advise(
-                self.start.as_ptr().cast(),
-                self.mapped_length(),
-                PageAdvice::ExcludeFromForks,
-            )
-        }?;
-        Ok(())
+        self.advise_use(PageAdvice::ExcludeFromForks)
     }
 
     /// Reverses [`Self::keep_from_forks`].
     pub(crate) fn include_in_forks(&self) -> io::Result<()> {
-        let start = self.start.as_ptr().cast();
-        // SAFETY: this does not affect the current process, and the range is the mapping of this
-        // value.
-        unsafe { advise(start, self.mapped_length(), PageAdvice::IncludeInForks) }?;
-        Ok(())
+        self.advise_use(PageAdvice::IncludeInForks)
+    }
+
+    /// Gives advice on the whole mapping that preserves its content.
+    fn advise_use(&self, advice: PageAdvice) -> io::Result<()> {
+        debug_assert!(!matches!(
+            advice,
+            PageAdvice::Discard | PageAdvice::Clear | PageAdvice::RemoveFromFile
+        ));
+        // SAFETY: the range is the mapping of this value, and the advice preserves its content.
+        Ok(unsafe { advise(self.start.as_ptr().cast(), self.mapped_length(), advice) }?)
     }
 
     /// Maps `length` bytes of private memory. Linux 6.7 and later usually align a large mapping to

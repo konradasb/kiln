@@ -31,28 +31,17 @@ impl GuestMemory {
     pub fn visit_page_runs<E>(
         &self,
         parts: impl IntoIterator<Item = Range<u64>>,
-        mut goes_on: impl FnMut(u64) -> bool,
+        goes_on: impl FnMut(u64) -> bool,
         mut visit: impl FnMut(PageRun<u64>) -> Result<(), E>,
     ) -> Result<ControlFlow<()>, E> {
-        for part in parts
-            .into_iter()
-            .flat_map(|positions| self.parts_in_regions(positions))
-        {
-            for piece in part.pieces() {
-                if !goes_on(u64::try_from(piece.len()).unwrap_or(u64::MAX)) {
-                    return Ok(ControlFlow::Break(()));
-                }
-                let positions =
-                    |run: Range<usize>| part.position_of(run.start)..part.position_of(run.end);
-                for run in part.region.page_runs(piece) {
-                    visit(match run {
-                        PageRun::Content(run) => PageRun::Content(positions(run)),
-                        PageRun::Zeros(run) => PageRun::Zeros(positions(run)),
-                    })?;
-                }
-            }
-        }
-        Ok(ControlFlow::Continue(()))
+        self.for_each_piece(parts, goes_on, |part, piece| {
+            part.region.page_runs(piece).try_for_each(|run| {
+                visit(match run {
+                    PageRun::Content(run) => PageRun::Content(part.positions_of(run)),
+                    PageRun::Zeros(run) => PageRun::Zeros(part.positions_of(run)),
+                })
+            })
+        })
     }
 }
 

@@ -20,26 +20,17 @@ impl GuestMemory {
     pub fn read_parts_of_whole_file<E: From<MemoryError>>(
         &self,
         parts: impl IntoIterator<Item = Range<u64>>,
-        mut goes_on: impl FnMut(u64) -> bool,
+        goes_on: impl FnMut(u64) -> bool,
         mut write: impl FnMut(u64, &[u8]) -> Result<(), E>,
     ) -> Result<ControlFlow<()>, E> {
         let mut buffer = vec![0; PIECE];
-        for part in parts
-            .into_iter()
-            .flat_map(|positions| self.parts_in_regions(positions))
-        {
-            for piece in part.pieces() {
-                let data = &mut buffer[..piece.len()];
-                if !goes_on(u64::try_from(data.len()).unwrap_or(u64::MAX)) {
-                    return Ok(ControlFlow::Break(()));
-                }
-                let position = part.position_of(piece.start);
-                let read = part.region.mapping.read(piece.start, data);
-                read.ok_or_else(|| out_of_bounds(position, data))?;
-                write(position, data)?;
-            }
-        }
-        Ok(ControlFlow::Continue(()))
+        self.for_each_piece(parts, goes_on, |part, piece| {
+            let data = &mut buffer[..piece.len()];
+            let position = part.position_of(piece.start);
+            let read = part.region.mapping.read(piece.start, data);
+            read.ok_or_else(|| out_of_bounds(position, data))?;
+            write(position, data)
+        })
     }
 
     /// Writes data to the memory at this position of the file.

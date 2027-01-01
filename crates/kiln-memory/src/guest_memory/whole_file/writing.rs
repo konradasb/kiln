@@ -6,7 +6,7 @@ use std::ops::{ControlFlow, Range};
 
 use kiln_units::ByteSize;
 
-use super::{PageRun, RegionPart};
+use super::PageRun;
 use crate::MemoryError;
 use crate::guest_memory::{GuestMemory, Region};
 
@@ -65,7 +65,8 @@ impl GuestMemory {
         let FilePlace { file, start } = place.into();
         let written = self.for_each_piece(parts, goes_on, |part, piece| {
             let position = part.region_position.saturating_add(start);
-            part.region.write_piece(piece, file, position)
+            let written = part.region.write_piece(piece, file, position);
+            written.map_err(|source| not_written(part.region.range.size, source))
         })?;
         if written.is_break() {
             return Ok(ControlFlow::Break(()));
@@ -91,30 +92,9 @@ impl GuestMemory {
         let FilePlace { file, start } = place.into();
         self.for_each_piece(parts, goes_on, |part, piece| {
             let position = part.region_position.saturating_add(start);
-            part.region.write_bytes(piece, file, position)
+            let written = part.region.write_bytes(piece, file, position);
+            written.map_err(|source| not_written(part.region.range.size, source))
         })
-    }
-
-    /// Calls `write` for each piece of these parts, with its region and its offsets there.
-    /// `goes_on` is called before each piece, with its size.
-    fn for_each_piece(
-        &self,
-        parts: impl IntoIterator<Item = Range<u64>>,
-        mut goes_on: impl FnMut(u64) -> bool,
-        mut write: impl FnMut(&RegionPart<'_>, Range<usize>) -> io::Result<()>,
-    ) -> Result<ControlFlow<()>, MemoryError> {
-        for positions in parts {
-            for part in self.parts_in_regions(positions) {
-                for piece in part.pieces() {
-                    if !goes_on(u64::try_from(piece.len()).unwrap_or(u64::MAX)) {
-                        return Ok(ControlFlow::Break(()));
-                    }
-                    write(&part, piece)
-                        .map_err(|source| not_written(part.region.range.size, source))?;
-                }
-            }
-        }
-        Ok(ControlFlow::Continue(()))
     }
 }
 
