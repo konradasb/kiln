@@ -103,6 +103,8 @@ mod tests {
     use std::net::TcpListener;
     use std::process::Command;
 
+    use kiln_test_process::in_own_process;
+
     use super::super::tests::{run, run_task};
     use super::*;
     use crate::error::StoreError;
@@ -110,49 +112,58 @@ mod tests {
     /// The C library needs these files to connect to a registry by name.
     #[test]
     fn a_download_reads_no_files_but_those_for_names_of_hosts() {
-        let work = || {
-            for path in RESOLVER_FILES {
-                // `io::read_to_string` would also request the size, which the process may not do.
-                let read = |mut file: File| file.read(&mut [0; 4096]);
-                let error = File::open(path).and_then(read).err();
-                let is_unexpected = error.filter(|error| error.kind() != io::ErrorKind::NotFound);
-                assert!(is_unexpected.is_none(), "{path}: {is_unexpected:?}");
-            }
-            let error = File::open("/etc/passwd").unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-            Ok(())
-        };
-        run_task(Task::Download, work).unwrap();
+        in_own_process(|| {
+            let work = || {
+                for path in RESOLVER_FILES {
+                    // `io::read_to_string` would also request the size, which the process may not
+                    // do.
+                    let read = |mut file: File| file.read(&mut [0; 4096]);
+                    let error = File::open(path).and_then(read).err();
+                    let is_unexpected =
+                        error.filter(|error| error.kind() != io::ErrorKind::NotFound);
+                    assert!(is_unexpected.is_none(), "{path}: {is_unexpected:?}");
+                }
+                let error = File::open("/etc/passwd").unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+                Ok(())
+            };
+            run_task(Task::Download, work).unwrap();
+        });
     }
 
     /// An image could exploit a bug in the decompression.
     #[test]
     fn a_forbidden_action_ends_the_process() {
-        let actions: [fn(); 3] = [
-            || drop(File::open("/dev/null")),
-            || drop(TcpListener::bind("127.0.0.1:0")),
-            || drop(Command::new("/bin/true").status()),
-        ];
-        for action in actions {
-            let work = || {
-                action();
-                Ok(())
-            };
-            let error = run(work).unwrap_err();
-            let is_violation = matches!(&error, StoreError::Crashed { end, .. } if end == "SIGSYS");
-            assert!(is_violation, "{error:?}");
-        }
+        in_own_process(|| {
+            let actions: [fn(); 3] = [
+                || drop(File::open("/dev/null")),
+                || drop(TcpListener::bind("127.0.0.1:0")),
+                || drop(Command::new("/bin/true").status()),
+            ];
+            for action in actions {
+                let work = || {
+                    action();
+                    Ok(())
+                };
+                let error = run(work).unwrap_err();
+                let is_violation =
+                    matches!(&error, StoreError::Crashed { end, .. } if end == "SIGSYS");
+                assert!(is_violation, "{error:?}");
+            }
+        });
     }
 
     #[test]
     fn the_memory_has_a_limit() {
-        let work = || {
-            let size = MEMORY.as_usize();
-            let mut memory: Vec<u8> = Vec::new();
-            assert!(memory.try_reserve_exact(size).is_err());
-            memory.try_reserve_exact(size / 2).unwrap();
-            Ok(())
-        };
-        run(work).unwrap();
+        in_own_process(|| {
+            let work = || {
+                let size = MEMORY.as_usize();
+                let mut memory: Vec<u8> = Vec::new();
+                assert!(memory.try_reserve_exact(size).is_err());
+                memory.try_reserve_exact(size / 2).unwrap();
+                Ok(())
+            };
+            run(work).unwrap();
+        });
     }
 }

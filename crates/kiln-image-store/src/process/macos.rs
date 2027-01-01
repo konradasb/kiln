@@ -53,6 +53,8 @@ mod tests {
     use std::net::TcpListener;
     use std::process::Command;
 
+    use kiln_test_process::in_own_process;
+
     use super::super::tests::{run, run_task};
     use super::*;
     use crate::error::StoreError;
@@ -60,47 +62,53 @@ mod tests {
     /// An image could exploit a bug in the decompression.
     #[test]
     fn a_forbidden_action_fails() {
-        let work = || {
-            for result in [
-                File::open("/etc/passwd").map(drop),
-                TcpListener::bind("127.0.0.1:0").map(drop),
-                Command::new("/usr/bin/true").status().map(drop),
-            ] {
-                let error = result.unwrap_err();
-                assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-            }
-            Ok(())
-        };
-        run_task(Task::Conversion, work).unwrap();
-        run_task(Task::Download, work).unwrap();
+        in_own_process(|| {
+            let work = || {
+                for result in [
+                    File::open("/etc/passwd").map(drop),
+                    TcpListener::bind("127.0.0.1:0").map(drop),
+                    Command::new("/usr/bin/true").status().map(drop),
+                ] {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+                }
+                Ok(())
+            };
+            run_task(Task::Conversion, work).unwrap();
+            run_task(Task::Download, work).unwrap();
+        });
     }
 
     #[test]
     fn the_memory_has_a_limit() {
-        let work = || {
-            let mut memory = Vec::new();
-            loop {
-                memory.push(black_box(vec![1_u8; 1 << 24]));
-            }
-        };
-        let error = run(work).unwrap_err();
-        assert!(matches!(error, StoreError::TooMuchMemory), "{error:?}");
+        in_own_process(|| {
+            let work = || {
+                let mut memory = Vec::new();
+                loop {
+                    memory.push(black_box(vec![1_u8; 1 << 24]));
+                }
+            };
+            let error = run(work).unwrap_err();
+            assert!(matches!(error, StoreError::TooMuchMemory), "{error:?}");
+        });
     }
 
     #[test]
     fn a_result_arrives_up_to_its_maximum_size() {
-        for (size, max_size) in [(0, 10), (10, 10), (100_000, 200_000)] {
-            let mut memory = ResultMemory::new(max_size).unwrap();
-            let result = vec![7; size];
-            run(|| {
-                memory.write(&result).unwrap();
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(memory.read().unwrap(), result);
-        }
-        let mut memory = ResultMemory::new(10).unwrap();
-        let error = memory.write(&[7; 11]).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        in_own_process(|| {
+            for (size, max_size) in [(0, 10), (10, 10), (100_000, 200_000)] {
+                let mut memory = ResultMemory::new(max_size).unwrap();
+                let result = vec![7; size];
+                run(|| {
+                    memory.write(&result).unwrap();
+                    Ok(())
+                })
+                .unwrap();
+                assert_eq!(memory.read().unwrap(), result);
+            }
+            let mut memory = ResultMemory::new(10).unwrap();
+            let error = memory.write(&[7; 11]).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        });
     }
 }
