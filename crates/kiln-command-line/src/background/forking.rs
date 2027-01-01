@@ -33,7 +33,7 @@ use crate::vm_client::{is_gone, leaves_files_unused};
 use child_networks::check_networks;
 use new_child::NewVm;
 use new_overlays::NewOverlays;
-use settling::VmNow;
+use settling::{VmNow, check_overlays};
 
 pub(crate) use child_networks::ChildNetworks;
 
@@ -126,6 +126,7 @@ impl BackgroundVm {
     ) -> Result<Vec<Result<String, Failure>>, Failure> {
         // Without a record of its new overlays, the VM could not start again.
         self.directory.check_writable(recorded)?;
+        check_overlays(&recorded.spec, &self.earlier_overlays()?)?;
         // The recorded specs of the children keep `vhost`, for their next start.
         let parent = without_unaccepted_vhost(&self.client.quick(), recorded.spec.clone())?;
         let mut own = NewOverlays::default();

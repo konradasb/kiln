@@ -214,6 +214,25 @@ fn a_child_whose_process_does_not_end_remains_for_its_removal() {
 }
 
 #[test]
+fn a_vm_with_an_unknown_overlay_is_not_forked() {
+    let files = TestDirectory::new("forking");
+    let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+    let claim = directory.clone().claim().unwrap();
+    let overlay = files.join("web.overlay");
+    // A client of the API has forked the VM.
+    write_header(&overlay, 1, 0, true);
+    let disks = json!([{ "path": "/disk", "overlay": overlay }]);
+    let mut recorded = running_vm(spec(json!({ "disks": disks })));
+    let vm = BackgroundVm::new(directory);
+    let names = &mut OverlayNames::default();
+    let forked = vm.fork_once(Vec::new(), &no_children(), &mut recorded, names);
+    assert_eq!(forked.unwrap_err().code, ErrorCode::OverlayNotUsable);
+    // No request was sent, and no new overlay remains.
+    assert!(!files.join("web.overlay.1").exists());
+    drop(claim);
+}
+
+#[test]
 fn a_new_overlay_with_data_survives_the_end_of_the_process() {
     let files = TestDirectory::new("forking");
     let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");

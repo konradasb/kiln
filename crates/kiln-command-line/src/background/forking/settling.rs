@@ -10,7 +10,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DiskSpec, VmSpec};
+use kiln_spec::{DiskSpec, VmSpec, descriptor_in};
 use kiln_vmm::OverlayPosition;
 
 use crate::failure::Failure;
@@ -115,6 +115,50 @@ impl Candidates<'_> {
     }
 }
 
+/// Checks before a fork that the guest writes to the recorded overlays, or to those in `new` that an
+/// interrupted fork has left. A frozen overlay without a known successor means that a client of the
+/// API has forked the VM. The records of another fork would then lack a layer, and neither the VM
+/// nor its children could start again.
+///
+/// The name of the successor is known only to the process of the VM, which the guest may have
+/// compromised, so it is not recorded.
+///
+/// # Errors
+///
+/// Fails if the current overlay of a disk is unknown.
+pub(super) fn check_overlays(recorded: &VmSpec, new: &Overlays) -> Result<(), Failure> {
+    for disk in &recorded.disks {
+        // The number of a descriptor was only valid for the request that created the VM.
+        let Some(overlay) = disk
+            .overlay
+            .as_ref()
+            .filter(|path| descriptor_in(path).is_none())
+        else {
+            continue;
+        };
+        let id = disk.id.clone().unwrap_or_default();
+        let mut paths = new.get(&id).cloned().unwrap_or_default();
+        let used = Candidates::Above(new).take_used(&mut paths, overlay)?;
+        let current = used.last().unwrap_or(overlay);
+        if position_of(current)?.is_some_and(|position| position.is_frozen()) {
+            return Err(Failure {
+                code: ErrorCode::OverlayNotUsable,
+                detail: format!(
+                    "a client of the API has forked the VM, so the disk `{id}` has another overlay \
+                     than {}, and Kiln does not know its path",
+                    current.display()
+                ),
+                fix: Some(
+                    "fork the VM with this client, or save it with `kiln snapshot create \
+                     --with-disks`, and fork a VM that is restored from this snapshot"
+                        .to_owned(),
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Takes the overlays from `paths` that a process reports for a disk, from the lowest to the
 /// highest.
 fn take_reported(paths: &mut Vec<PathBuf>, reported: Option<&DiskSpec>) -> Vec<PathBuf> {
@@ -161,7 +205,7 @@ fn position_of(path: &Path) -> Result<Option<OverlayPosition>, Failure> {
     let failed = |reason: String| Failure {
         code: ErrorCode::OverlayNotUsable,
         detail: format!(
-            "a fork was interrupted, and Kiln cannot read the overlay {} to complete it: {reason}",
+            "cannot read the overlay {} to find the current one of its disk: {reason}",
             path.display()
         ),
         fix: None,
@@ -247,6 +291,29 @@ mod tests {
         fs::write(&one, "no overlay, but longer than nothing").unwrap();
         let failed = Candidates::Above(&new).settle(&mut spec(&[], &old), &VmNow::Ended);
         assert_eq!(failed.unwrap_err().code, ErrorCode::OverlayNotUsable);
+    }
+
+    #[test]
+    fn a_frozen_overlay_without_a_successor_prevents_another_fork() {
+        let files = TestDirectory::new("unknown-overlays");
+        let [old, one, other] = ["0", "1", "2"].map(|name| files.join(name));
+        let recorded = spec(&["/first".into()], &old);
+        let check = |new: &Overlays| check_overlays(&recorded, new).map_err(|error| error.code);
+        let new = overlays(&[&other, &one]);
+        // The VM has never run.
+        assert_eq!(check(&Overlays::new()), Ok(()));
+        write_header(&old, 1, 0, false);
+        assert_eq!(check(&Overlays::new()), Ok(()));
+        write_header(&old, 1, 0, true);
+        assert_eq!(check(&Overlays::new()), Err(ErrorCode::OverlayNotUsable));
+        assert_eq!(check(&new), Err(ErrorCode::OverlayNotUsable));
+        // The process has executed the request of a killed command.
+        write_header(&one, 2, 1, false);
+        assert_eq!(check(&new), Ok(()));
+        write_header(&one, 2, 1, true);
+        assert_eq!(check(&new), Err(ErrorCode::OverlayNotUsable));
+        // The path of a descriptor has no meaning in this process.
+        check_overlays(&spec(&[], Path::new("/dev/fd/0")), &new).unwrap();
     }
 
     #[test]

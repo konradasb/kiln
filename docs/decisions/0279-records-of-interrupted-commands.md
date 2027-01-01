@@ -157,4 +157,8 @@ test depends on the time of a kill.
 - A fork into many children needs several requests, and pauses the VM meanwhile. A kill leaves the VM
   paused. `kiln ps` shows this, and `kiln resume` continues the guest.
 - A child that has ended, and that had no persistent overlay with content, is removed and not listed.
-- The records do not contain forks by other clients of the API of a background VM.
+- The records do not contain forks by other clients of the API of a background VM. The recorded
+  overlay is then frozen, and only the process knows the path of its successor. `kiln fork` refuses
+  such a VM before its request, because the records of the VM and its children would lack a layer. A
+  comparison of the recorded paths with those of the process would need another request, and would
+  refuse two names of the same file.
