@@ -134,6 +134,12 @@ the VM ends instead.
 **A server that keeps its cache file across a crash of the host** must sync the data of a piece
 before it records the piece as present. Otherwise the file can contain zeros in its place.
 
+**The host can lose data that the server has written,** for example if its storage is full. Linux
+reports this to the next `fsync`, or to `sync_file_range`, once for each open file. The server must
+then send `failed`, and must not offer the file again. The libraries do so. A running VM still reads
+the pieces that are ready, possibly as zeros, so stop it and remove the file. [Decision
+0302](decisions/0302-lost-writes-to-cache-files.md) records the rationale.
+
 A server should expect Kiln to close the connection at any time. If the cache file is for one VM
 only, the server can delete it then.
 

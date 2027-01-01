@@ -71,6 +71,11 @@ impl Client {
         None
     }
 
+    /// Interrupts the thread of the connection, so that it checks the image.
+    pub(super) fn interrupt(&self) {
+        self.signal.raise();
+    }
+
     /// Returns whether the guest waits for a piece.
     pub(super) fn is_waiting_for(&mut self, piece: u64) -> bool {
         self.waiting_mut(piece).is_some_and(|waiting| *waiting)

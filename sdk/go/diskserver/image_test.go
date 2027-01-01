@@ -216,7 +216,7 @@ func TestInvalidImagesAreRefused(t *testing.T) {
 			source := numbered(2)
 			cache := imageOf(t, source).cache
 			test.change(&source)
-			if _, err := NewImage(cache, source); err == nil || !strings.Contains(err.Error(), test.failure) {
+			if _, err := NewImage(cache.File, source); err == nil || !strings.Contains(err.Error(), test.failure) {
 				t.Errorf("got %v", err)
 			}
 		})

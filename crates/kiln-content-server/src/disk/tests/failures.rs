@@ -89,6 +89,36 @@ fn a_violation_of_the_protocol_ends_the_connection() {
 }
 
 #[test]
+fn a_lost_cache_file_ends_all_connections() {
+    const REASON: &str = "the host has lost writes to the cache file";
+    let (gate, starts) = Gate::new();
+    let source = Numbered {
+        ready: vec![0],
+        gate: Some(gate),
+        ..Numbered::default()
+    };
+    let source = Arc::new(source);
+    let image = Image::new(cache(), settings(3), source.clone());
+    let image = image.unwrap();
+    let [(waiting, _), (idle, _)] = [attach(&image), attach(&image)];
+    for vm in [&waiting, &idle] {
+        assert_eq!(hear_ready(vm, 1), [0]);
+    }
+    want(&waiting, 1..2);
+    assert_eq!(starts.recv_timeout(LIMIT), Ok(1));
+    image.lose_data();
+    source.gate.as_ref().unwrap().release(1);
+    for vm in [waiting, idle] {
+        check_failure(&vm, &[], REASON);
+    }
+    // The server refuses new VMs, and offers them no file.
+    let vm = connect(&image);
+    vm.say(HELLO);
+    assert!(matches!(vm.hear(), ServerMessage::Failed(_)));
+    assert!(vm.end().unwrap_err().to_string().contains(REASON));
+}
+
+#[test]
 fn a_server_that_stops_reports_no_failure() {
     let stop = Cancellation::new().unwrap();
     let vm = connect_until(&image(2, Numbered::default()), &stop);

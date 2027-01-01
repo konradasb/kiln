@@ -4811,6 +4811,8 @@ If a piece cannot be fetched, the guest gets an I/O error for the read, and the 
 
 A server can be restarted while VMs run. They connect to the new server, which must use the same cache file.
 
+If the host loses writes to the cache file, for example because its file system is full, the server ends all connections with this image, and refuses new ones. Stop the VMs, and remove the file.
+
 VM processes are untrusted, because a guest may have taken one over. The package therefore limits what a VM process can do to the server and to other VMs:
 
   - An invalid message ends the connection.

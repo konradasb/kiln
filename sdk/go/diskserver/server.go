@@ -96,6 +96,9 @@ func (s *Server) converse(
 	if err != nil {
 		return err
 	}
+	if err := image.cache.check(); err != nil {
+		return err
+	}
 	// From the welcome on, the fetches must not end with another VM.
 	client := image.attach(s.Log)
 	defer image.detach(client)
@@ -103,6 +106,9 @@ func (s *Server) converse(
 		return err
 	}
 	for {
+		if err := image.cache.check(); err != nil {
+			return err
+		}
 		for _, news := range image.newsFor(client) {
 			if err := connection.Send(image.message(news), nil); err != nil {
 				return err
@@ -141,7 +147,7 @@ func (s *Server) open(ctx context.Context, message fromKiln) (*Image, error) {
 // welcomeTo offers an image to a VM. Each VM receives its own open file, because
 // the status flags of a file apply to all its users.
 func welcomeTo(connection messagesocket.Connection, image *Image) error {
-	file, err := readonly.Reopen(image.cache)
+	file, err := readonly.Reopen(image.cache.File)
 	if err != nil {
 		return fmt.Errorf("cannot open the cache file for reading: %w", err)
 	}

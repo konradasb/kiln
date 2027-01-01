@@ -52,7 +52,12 @@
 //!
 //! A server can be restarted while VMs run. They connect to the new server, which must use the same
 //! cache file.
+//!
+//! If the host loses writes to the cache file, for example because its file system is full, the
+//! server ends all connections with this image, and refuses new ones. Stop the VMs, and remove the
+//! file.
 
+mod cache_file;
 mod client;
 mod image;
 #[cfg(test)]
@@ -174,6 +179,7 @@ where
             disk_bytes: pieces.disk_size(),
             piece_bytes: pieces.piece_size(),
         };
+        image.check()?;
         let file = image.open_for_vm().map_err(ServerError::Reopen)?;
         // From the welcome on, the fetches must not end with another VM.
         let client = image.attach(connection.signal())?;
@@ -181,6 +187,7 @@ where
         // Kiln has its own descriptor now.
         drop(file);
         loop {
+            image.check()?;
             while let Some(report) = client.next_report() {
                 connection.send(&report, None)?;
             }

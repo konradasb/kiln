@@ -795,6 +795,7 @@ dependencies = [
  "kiln-disk-protocol",
  "kiln-event",
  "kiln-event-loop",
+ "kiln-file-sync",
  "kiln-memory",
  "kiln-memory-protocol",
  "kiln-message-socket",

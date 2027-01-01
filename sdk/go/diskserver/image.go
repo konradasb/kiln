@@ -105,7 +105,7 @@ func (s *Source) part(first, count int) part {
 // first reads them. Several VMs can use an image concurrently.
 type Image struct {
 	source Source
-	cache  *os.File
+	cache  *cacheFile
 
 	// mu protects the fields below, and the state of the clients.
 	mu sync.Mutex
@@ -163,12 +163,16 @@ func NewImage(cache *os.File, source Source) (*Image, error) {
 		return nil, fmt.Errorf("cannot open the cache file for reading: %w", err)
 	}
 	file.Close()
+	lasting := &cacheFile{File: cache}
+	if err := lasting.check(); err != nil {
+		return nil, err
+	}
 	if source.Parallel <= 0 {
 		source.Parallel = defaultParallel
 	}
 	pieces := source.pieces()
 	image := &Image{
-		source: source, cache: cache,
+		source: source, cache: lasting,
 		queue: fetchqueue.New(pieces),
 		ready: make([]bool, pieces), waited: make([]bool, pieces),
 	}
@@ -328,8 +332,7 @@ func (i *Image) store(ctx context.Context, log *slog.Logger, index int) error {
 	if int64(len(content)) != part.Size {
 		return fmt.Errorf("the content has %d bytes instead of %d", len(content), part.Size)
 	}
-	_, err = i.cache.WriteAt(content, part.Position)
-	return err
+	return i.cache.write(content, part.Position)
 }
 
 // finish reports the result of a fetch to the clients, and starts further
@@ -353,6 +356,10 @@ func (i *Image) finish(used context.Context, index int, ahead bool, err error) {
 		}
 	}
 	for _, client := range i.clients {
+		if err != nil {
+			// The reason can be the loss of the cache file, which ends all connections.
+			client.interrupt()
+		}
 		waiting := client.waiting[index]
 		switch {
 		case err != nil && waiting && used.Err() != nil:

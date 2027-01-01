@@ -78,6 +78,11 @@ pub enum ServerError {
     /// The file for the VM cannot be opened again for reading.
     #[error("cannot open the file for the VM: {0}")]
     Reopen(io::Error),
+    /// The host has lost writes to the cache file, so a guest could read zeros or old data.
+    #[error(
+        "the host has lost writes to the cache file: stop all VMs that use the file, and remove it"
+    )]
+    CacheLost,
     /// A chunk of the memory could not be fetched.
     #[error("chunk {chunk}: {source}")]
     Fetch {

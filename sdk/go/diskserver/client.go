@@ -16,7 +16,7 @@ type client struct {
 	wanted fetchqueue.UniqueRuns
 	// news contains the reports that were not sent yet.
 	news []news
-	// wake receives a value after an addition to news.
+	// wake receives a value after an addition to news, and after a failure.
 	wake chan struct{}
 }
 
@@ -64,6 +64,11 @@ func (c *client) tell(report news) {
 	} else {
 		c.news = append(c.news, report)
 	}
+	c.interrupt()
+}
+
+// interrupt wakes the connection of the client, which then checks the image.
+func (c *client) interrupt() {
 	select {
 	case c.wake <- struct{}{}:
 	default:

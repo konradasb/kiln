@@ -86,6 +86,7 @@ sent.
 |---|---|---|
 | A fetch fails or panics | The VM ends with the error message, because a guest cannot continue without its memory | The read of the guest fails with an I/O error. The next read fetches the piece again |
 | The server stops | VMs connect to the next server if the memory has an identity (`Memory::with_identity`). Otherwise, VMs with missing memory end | VMs continue, and connect to the next server |
+| The host loses writes to the cache file | – | All connections with the image end, and new ones are refused. Stop the VMs, and remove the file |
 | The VM disconnects | The fetches are cancelled | The fetches are cancelled after the last VM |
 
 The library does not repeat a failed fetch, because only the store knows which errors are transient.
@@ -132,6 +133,7 @@ With all three VMMs, a vhost-user back end can also supply a disk.
 | `memory/chunk.rs` | the content of a chunk: a file, bytes or zeros |
 | `disk.rs` | the disk server, and the conversation with one VM |
 | `disk/image.rs` | `Image`, which several VMs share, and the trait `DiskSource` |
+| `disk/cache_file.rs` | the cache file, and the detection of lost writes |
 | `disk/client.rs` | the requests of one VM, and the reports for it |
 | `listener.rs` | the socket, and a thread for each connection |
 | `process_limit.rs` | the limit of connections for each process |
@@ -170,5 +172,6 @@ The tests require Linux, but neither KVM nor root. They use real sockets:
 - [0053](../../docs/decisions/0053-the-memory-server-protocol.md) and
   [0158](../../docs/decisions/0158-disk-server-protocol.md): the protocols
 - [0229](../../docs/decisions/0229-memory-server-restarts.md): restarts of memory servers
+- [0302](../../docs/decisions/0302-lost-writes-to-cache-files.md): lost writes to cache files
 - [0079](../../docs/decisions/0079-the-go-library-for-memory-servers.md) and
   [0160](../../docs/decisions/0160-the-go-library-for-disk-servers.md): the Go libraries

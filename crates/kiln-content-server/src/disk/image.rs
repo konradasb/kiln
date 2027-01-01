@@ -8,15 +8,16 @@ use std::fs::File;
 use std::io;
 use std::num::NonZeroUsize;
 use std::ops::Range;
-use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
 
 use kiln_disk_protocol::{InvalidPieces, Pieces, ServerMessage};
+use kiln_file_sync::check_write_back;
 use thiserror::Error;
 
+use super::cache_file::CacheFile;
 use super::client::Client;
 use crate::connection::failure_text;
-use crate::error::catch;
+use crate::error::{ServerError, catch};
 use crate::fetch_queue::FetchQueue;
 use crate::fetch_threads::FetchThreads;
 use crate::read_only::{protect, reopen};
@@ -126,7 +127,7 @@ pub struct Image(Arc<Shared>);
 /// The state that all clones of an image share.
 struct Shared {
     /// The cache file, for writing.
-    cache: File,
+    cache: CacheFile,
     /// The division of the disk into pieces.
     pieces: Pieces,
     /// The number of pieces to prefetch after each range that a guest waits for.
@@ -222,8 +223,9 @@ impl Image {
             }
         }
         protect(&cache)?;
-        // This fails here rather than for each VM.
+        // These calls fail here rather than for each VM.
         reopen(&cache)?;
+        check_write_back(&cache)?;
         let progress = (0..count).map(|piece| PieceProgress {
             is_ready: source.is_ready(piece),
             was_waited_for: false,
@@ -239,7 +241,7 @@ impl Image {
             queue.expect(piece);
         }
         Ok(Self(Arc::new(Shared {
-            cache,
+            cache: CacheFile::new(cache),
             pieces,
             read_ahead: settings.read_ahead,
             parallel: settings.parallel.get(),
@@ -265,7 +267,18 @@ impl Image {
     /// Opens the cache file for a VM. Each VM needs its own descriptor, because the status flags of
     /// an open file apply to all its users.
     pub(super) fn open_for_vm(&self) -> io::Result<File> {
-        reopen(&self.0.cache)
+        self.0.cache.reopen()
+    }
+
+    /// Checks that the host has not lost data of the cache file.
+    pub(super) fn check(&self) -> Result<(), ServerError> {
+        self.0.cache.check()
+    }
+
+    /// Records that the host has lost data of the cache file.
+    #[cfg(test)]
+    pub(super) fn lose_data(&self) {
+        self.0.cache.lose_data();
     }
 
     /// Adds a VM, and reports the ready pieces to it. `signal` is raised after each new report.
@@ -430,6 +443,8 @@ impl State {
         let is_cancelled = fetch.cancellation.is_cancelled();
         let message = failure_text(&format_args!("piece {piece}: {error}"));
         for (_, client) in &mut self.clients {
+            // The reason can be the loss of the cache file, which ends all connections.
+            client.interrupt();
             if !client.is_waiting_for(piece) {
                 continue;
             }
@@ -475,6 +490,6 @@ impl Shared {
             let actual = content.len();
             return Err(format!("the content has {actual} bytes instead of {}", part.size).into());
         }
-        Ok(self.cache.write_all_at(&content, part.position)?)
+        Ok(self.cache.write(&content, part.position)?)
     }
 }
