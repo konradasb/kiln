@@ -72,8 +72,9 @@ atomic!(AtomicUsize, usize, swap fetch_or fetch_add fetch_sub);
 /// An `AtomicBool` that threads both store and swap.
 ///
 /// Loom permits a store between the two halves of a concurrent `swap`, which then hides the stored
-/// value. C11 forbids this. A store is therefore a swap here. Use this type only if no thread relies
-/// on a store that another thread has replaced, because a swap also keeps the order of that one.
+/// value. C11 forbids this. A store is therefore a swap here. Use this type only if no thread
+/// relies on a store that another thread has replaced, because a swap also keeps the order of that
+/// one.
 #[derive(Debug, Default)]
 pub struct SwappedBool(AtomicBool);
 

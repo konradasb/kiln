@@ -438,8 +438,8 @@ fn a_request_is_repeated_after_a_temporary_error() {
     drop(steered.end());
 }
 
-/// Another sync could not show whether the sync by the VMM has consumed an error, and would only add
-/// to the load of the storage.
+/// Another sync could not show whether the sync by the VMM has consumed an error, and would only
+/// add to the load of the storage.
 #[test]
 fn a_flush_waits_for_the_end_of_a_sync_by_the_vmm_without_another_one() {
     for (is_lost, expected) in [(false, DONE), (true, FAILED)] {

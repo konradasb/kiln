@@ -122,8 +122,8 @@ fn a_flush_reports_an_error_that_a_sync_of_the_vmm_has_consumed() {
     assert_eq!(ask(&mut guest, &[0]), [1]);
 }
 
-/// The driver learns of a failed flush before the device takes later requests, so the device need not
-/// remember the failure if it can no longer answer them.
+/// The driver learns of a failed flush before the device takes later requests, so the device need
+/// not remember the failure if it can no longer answer them.
 #[test]
 fn a_failed_flush_is_answered_before_a_later_violation() {
     let mut guest = start_passed();

@@ -70,8 +70,8 @@ impl Disk {
     }
 }
 
-/// Has each queue write its number to its sectors, one range after the other. Each range is given by
-/// its start and its end. Returns whether a write is lost.
+/// Has each queue write its number to its sectors, one range after the other. Each range is given
+/// by its start and its end. Returns whether a write is lost.
 fn loses_write(queues: &'static [&'static [[usize; 2]]], claims_blocks: bool) -> bool {
     let disk = Arc::new(Disk {
         sectors: Mutex::new([0; SECTORS]),
