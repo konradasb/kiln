@@ -193,6 +193,25 @@ fn the_events_continue_after_a_restart_in_the_same_process() {
 }
 
 #[test]
+fn the_events_end_with_the_host_of_the_vm() {
+    let vm = RemoteVm::start();
+    let mut command = vm.command(&["events", "VM"]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut follower = RunningProgram::start(&mut command).unwrap();
+    let mut events = BufReader::new(LimitedReader::new(follower.stdout.take().unwrap()));
+    let mut first = String::new();
+    events.read_line(&mut first).unwrap();
+    assert!(first.ends_with("created\n"), "{first}");
+    drop(vm);
+    let mut message = String::new();
+    let errors = LimitedReader::new(follower.stderr.take().unwrap());
+    BufReader::new(errors).read_to_string(&mut message).unwrap();
+    assert!(message.starts_with("warning: `https://"), "{message}");
+    assert!(message.contains("no event of its stop"), "{message}");
+    assert!(end_of(&mut follower).unwrap().success());
+}
+
+#[test]
 fn an_unknown_device_does_not_affect_the_others() {
     let vm = RemoteVm::start();
     let output = vm.run(&["device", "rm", "VM", "first", "data", "last"]);
