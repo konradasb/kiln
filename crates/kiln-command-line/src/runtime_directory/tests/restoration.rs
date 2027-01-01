@@ -231,7 +231,9 @@ fn a_damaged_file_is_named_with_the_way_to_remove_the_vm() {
     for file in ["vm.json.fork", "vm.json.merge"] {
         fs::write(host.record("web").with_file_name(file), "").unwrap();
     }
-    fs::write(host.runtime.0.path.join("web/vm.json"), "").unwrap();
+    // The error quotes the value.
+    let record = r#"{ "name": "web", "state": "\n\u001b[2J" }"#;
+    fs::write(host.runtime.0.path.join("web/vm.json"), record).unwrap();
     for (failure, file) in [
         (web.unfinished_fork().unwrap_err(), "vm.json.fork"),
         (web.unfinished_merge().unwrap_err(), "vm.json.merge"),
@@ -239,6 +241,7 @@ fn a_damaged_file_is_named_with_the_way_to_remove_the_vm() {
     ] {
         assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
         assert!(failure.detail.contains(file), "{failure:?}");
+        assert!(!failure.detail.contains(char::is_control), "{failure:?}");
         assert!(failure.fix.unwrap().contains("`kiln rm web`"));
     }
 }

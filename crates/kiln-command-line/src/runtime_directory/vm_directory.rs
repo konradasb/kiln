@@ -486,14 +486,13 @@ fn is_from_removal(error: &io::Error) -> bool {
 
 /// Returns the failure for a file about the VM `name` with invalid content.
 fn damaged_record(path: &Path, name: &str, error: &SpecError) -> Failure {
-    Failure {
-        code: ErrorCode::RuntimeDirectoryNotUsable,
-        detail: format!("cannot use the record {}: {error}", path.display()),
-        fix: Some(format!(
-            "use the version of Kiln that wrote it, or delete the VM and its data with \
-             `kiln rm {name}`"
-        )),
-    }
+    let fix = format!(
+        "use the version of Kiln that wrote it, or delete the VM and its data with \
+         `kiln rm {name}`"
+    );
+    // The error can quote the content of the file.
+    let detail = format!("cannot use the record {}: {error}", path.display());
+    Failure::of(ErrorCode::RuntimeDirectoryNotUsable, &detail, Some(fix))
 }
 
 /// Returns whether a path still refers to an open file.
