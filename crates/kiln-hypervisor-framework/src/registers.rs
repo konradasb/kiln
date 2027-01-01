@@ -129,14 +129,18 @@ const FEATURES: &[(u16, u32)] = &[
     (0xd807, 11), // DCZID_EL0
 ];
 
-/// `ID_AA64PFR1_EL1`, which declares SME.
+/// `ID_AA64PFR1_EL1`, which declares SME and MTE.
 const PROCESSOR_FEATURES_1: u16 = 0xc021;
 
 /// The field of [`PROCESSOR_FEATURES_1`] for SME.
 const MATRIX_EXTENSION: u64 = 0xf << 24;
 
-/// The feature registers that describe only SVE and SME: `ID_AA64ZFR0_EL1` and `ID_AA64SMFR0_EL1`.
-const VECTOR_FEATURES: [u16; 2] = [0xc024, 0xc025];
+/// The fields of [`PROCESSOR_FEATURES_1`] for MTE: `MTE`, `MTE_frac` and `MTEX`.
+const MEMORY_TAGGING: u64 = 0xf << 8 | 0xf << 40 | 0xf << 52;
+
+/// The feature registers that are 0 for the guest: `ID_AA64PFR2_EL1` with the parts of MTE, and
+/// `ID_AA64ZFR0_EL1` and `ID_AA64SMFR0_EL1`, which describe only SVE and SME.
+const HIDDEN_FEATURES: [u16; 3] = [0xc022, 0xc024, 0xc025];
 
 /// The model of the processor: Apple as the manufacturer, and no particular model. This is the
 /// default of the framework.
@@ -258,7 +262,7 @@ impl Register {
         let feature = FEATURES.iter().find(|(register, _)| *register == number);
         if let Some((_, feature)) = feature {
             let hidden = if number == PROCESSOR_FEATURES_1 {
-                MATRIX_EXTENSION
+                MATRIX_EXTENSION | MEMORY_TAGGING
             } else {
                 0
             };
@@ -292,8 +296,11 @@ impl Register {
     ///
     /// They hide SME. The framework offers it from Apple M4, but its state would then be part of
     /// each vCPU, and some programs assume that a processor with SME also has SVE.
+    ///
+    /// They also hide MTE. Snapshots and forks contain no tags of the memory, and the framework has
+    /// no access to the registers of MTE.
     pub(crate) fn all_constant() -> impl Iterator<Item = Self> {
-        let hidden = [PROCESSOR_FEATURES_1].into_iter().chain(VECTOR_FEATURES);
+        let hidden = [PROCESSOR_FEATURES_1].into_iter().chain(HIDDEN_FEATURES);
         [MAIN_ID, AFFINITY]
             .into_iter()
             .chain(hidden.map(Self::System))
@@ -377,6 +384,17 @@ mod tests {
         for register in Register::all_constant() {
             assert!(register.initial_value(0).is_some(), "{register:?}");
         }
+    }
+
+    #[test]
+    fn the_guest_sees_neither_matrices_nor_memory_tags() {
+        let initial = Register::System(PROCESSOR_FEATURES_1).initial_value(0);
+        let Some(InitialValue::Feature { hidden, .. }) = initial else {
+            panic!("{initial:?}");
+        };
+        // A processor with MTE3, SME2, and the features BTI and SSBS2.
+        let processor = 0x0010_0100_0200_0321;
+        assert_eq!(processor & !hidden, 0x21);
     }
 
     #[test]

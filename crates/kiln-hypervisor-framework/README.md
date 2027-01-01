@@ -92,7 +92,7 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
   writable again ([`write_log.rs`](src/write_log.rs)). When the record is read, only the pages in it
   are protected again. Incremental snapshots, live migration and `kiln reclaim` use the
   record.
-- **Features.** The processor has the generic model of Apple. The guest does not see SME.
+- **Features.** The processor has the generic model of Apple. The guest sees neither SME nor MTE.
 - **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
   A program with this crate therefore also starts on older versions of macOS.
 
