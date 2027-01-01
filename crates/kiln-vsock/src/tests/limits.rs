@@ -112,6 +112,39 @@ fn a_guest_without_receive_buffers_cannot_queue_unlimited_resets() {
 }
 
 #[test]
+fn the_end_of_a_connection_keeps_the_waiting_data_of_others() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let [(mut ending, ended), (mut program, ports)] = [(); 2].map(|()| {
+        let mut program = directory.connect(PORT);
+        let ports = guest.accept();
+        assert_eq!(program.line(), "connected\n");
+        (program, ports)
+    });
+    // The resets use up the receive buffers, so the data of both programs has to wait.
+    let count = u32::try_from(ROOM_COUNT).unwrap();
+    for port in 0..count {
+        guest.send(
+            Ports {
+                host: 1,
+                guest: port,
+            },
+            Operation::Request,
+        );
+    }
+    ending.send(b"first");
+    program.send(b"second");
+    thread::sleep(Duration::from_millis(20));
+    guest.send(ended, Operation::Reset);
+    for _ in 0..count {
+        guest.expect(Operation::Reset);
+    }
+    let packet = guest.packet();
+    assert_eq!(packet.header.ports_to_guest(), ports);
+    assert_eq!(packet.data, b"second");
+}
+
+#[test]
 fn a_receive_buffer_without_room_for_data_is_reported() {
     let directory = Directory::new();
     let mut guest = Guest::start(&directory);
