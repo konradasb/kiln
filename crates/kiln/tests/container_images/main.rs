@@ -153,6 +153,30 @@ fn an_image_is_imported_listed_and_removed() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_damaged_image_is_reported_and_replaced() {
+    let user = User::new();
+    user.write_archive("one.tar", "app:1", b"one");
+    let import_and_damage = || {
+        user.image(&["import", "one.tar"]);
+        assert_eq!(user.list().len(), 1);
+        let disk = user.list()[0]["disk"].as_str().unwrap().to_owned();
+        fs::write(PathBuf::from(disk).with_extension("json"), "").unwrap();
+    };
+    import_and_damage();
+    let output = run_program(&mut user.command(&["list"])).unwrap();
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{warning}");
+    assert!(
+        warning.contains("is damaged: pull or import it again"),
+        "{warning}"
+    );
+    import_and_damage();
+    user.image(&["remove", "app:1"]);
+    assert_eq!(user.files(), ["names.json"]);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_compressed_archive_is_read_from_a_pipe_or_a_file() {
     let user = User::new();
     user.write_archive("one.tar", "app:1", b"one");

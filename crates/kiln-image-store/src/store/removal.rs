@@ -25,7 +25,7 @@ pub enum Removed {
 impl ImageStore {
     /// Removes a name of an image, or the image itself if this is its only name or a digest.
     /// `user_of` returns who uses a disk, if anyone does. A disk that a running VM has opened
-    /// cannot be removed in any case.
+    /// cannot be removed in any case. A damaged image can be removed like any other.
     ///
     /// # Errors
     ///
@@ -42,12 +42,12 @@ impl ImageStore {
         let _lock = Lock::of_store(&self.directory)?;
         self.remove_abandoned_files()?;
         let mut names = self.names()?;
-        let digest = names.resolve(name, &self.images()?)?;
+        let mut disks = self.disks()?;
+        let digest = names.resolve(name, &disks)?;
         if names.remove_one_of_several(name, &digest) {
             names.write(&self.directory)?;
             return Ok(Removed::Name);
         }
-        let mut disks = self.disks()?;
         disks.retain(|disk| disk.digest == digest);
         // This also keeps other programs from opening the disks until they are removed.
         let mut claims = Vec::new();
@@ -66,12 +66,15 @@ impl ImageStore {
                 return Err(StoreError::InUse { image, user });
             }
         }
-        names.remove_all(&digest);
-        names.write(&self.directory)?;
         for disk in &disks {
             remove_file(&disk.disk(&self.directory))?;
             remove_file(&disk.record(&self.directory))?;
         }
+        // The names come last, because a full disk has no room for them before. If this command is
+        // killed first, they belong to no image. The storage is free only after the last close.
+        drop(claims);
+        names.remove_all(&digest);
+        names.write(&self.directory)?;
         Ok(Removed::Image)
     }
 

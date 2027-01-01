@@ -1294,3 +1294,9 @@ the release page on GitHub shows this text.
   simultaneous connections failed. This requires the new version of the agent in the guest.
 - `kiln image pull`, `kiln image import` and `kiln run` succeed if `kiln image remove` removes the
   same image at the same time. Previously, they could fail with `KILN-E1101`.
+- `kiln image remove` removes images from a full disk. Previously, it first had to write a small
+  file, and failed.
+- `kiln image list` warns of damaged images, and `kiln image remove` removes them. Previously, the
+  commands ignored these images, which still occupied their storage.
+- `kiln image remove` removes 100 of 5,000 images in 5.4 s instead of 41 s (one run each, Apple
+  M4).

@@ -1,13 +1,14 @@
 //! The names of the images in the store.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use kiln_oci_image::{Digest, ImageReference};
 
-use super::{StoredImage, write_document};
+use super::record::DiskName;
+use super::write_document;
 use crate::error::StoreError;
 
 /// The file with the names.
@@ -45,6 +46,15 @@ impl Names {
             .extend(names.iter().map(|name| (name.clone(), digest)));
     }
 
+    /// Returns the names of all images, each list sorted.
+    pub(super) fn by_digest(&self) -> HashMap<Digest, Vec<ImageReference>> {
+        let mut names: HashMap<_, Vec<_>> = HashMap::new();
+        for (name, digest) in &self.0 {
+            names.entry(*digest).or_default().push(name.clone());
+        }
+        names
+    }
+
     /// Returns the names of an image, sorted.
     pub(super) fn of(&self, digest: &Digest) -> Vec<ImageReference> {
         let names = self.0.iter().filter(|(_, other)| *other == digest);
@@ -53,12 +63,12 @@ impl Names {
 
     /// Returns the digest of the image with a name, a digest or the start of a digest. As in
     /// Docker, a name takes precedence over the start of a digest, but not over a complete one.
-    pub(super) fn resolve(&self, name: &str, images: &[StoredImage]) -> Result<Digest, StoreError> {
+    pub(super) fn resolve(&self, name: &str, disks: &[DiskName]) -> Result<Digest, StoreError> {
         let is_digest = name.parse::<Digest>().is_ok();
         let reference = name.parse().ok().filter(|_| !is_digest);
         let named = reference.and_then(|name| self.0.get(&name));
         if let Some(digest) = named
-            && images.iter().any(|image| image.digest == *digest)
+            && disks.iter().any(|disk| disk.digest == *digest)
         {
             return Ok(*digest);
         }
@@ -67,7 +77,7 @@ impl Names {
         if start.is_empty() {
             return Err(not_found());
         }
-        let matching = images.iter().map(|image| image.digest);
+        let matching = disks.iter().map(|disk| disk.digest);
         let mut matching: Vec<_> = matching
             .filter(|digest| digest.digits().starts_with(start))
             .collect();

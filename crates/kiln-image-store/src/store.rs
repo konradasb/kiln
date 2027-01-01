@@ -54,6 +54,9 @@ const VM_DIRECTORY: &str = "vms";
 /// The size of the unit in which the kernel counts the storage of a file.
 const STORAGE_UNIT: u64 = 512;
 
+/// The number of digits of a digest in a message. Docker shows as many.
+const SHORT_DIGEST: usize = 12;
+
 /// The extension of a document until it is complete.
 const UNFINISHED: &str = "new";
 
@@ -189,7 +192,7 @@ impl ImageStore {
         let mut all_names = self.names()?;
         all_names.add(names, name.digest);
         all_names.write(&self.directory)?;
-        Ok(self.stored(&name, record, &disk, &all_names))
+        Ok(self.stored(&name, record, &disk, all_names.of(&name.digest)))
     }
 
     /// Moves a complete disk to its final place. Returns the lock of the store, so that the caller
@@ -227,17 +230,19 @@ impl ImageStore {
     ///
     /// Fails if the store cannot be read.
     pub fn images(&self) -> Result<Vec<StoredImage>, StoreError> {
-        let names = self.names()?;
+        let mut names = self.names()?.by_digest();
         let mut images = Vec::new();
         for name in self.disks()? {
-            // Another command can remove an image at any time.
-            if let Some((record, disk)) = self.record(&name) {
-                images.push(self.stored(&name, record, &disk, &names));
+            if let Some((record, disk)) = self.record_or_warning(&name) {
+                // An image can have disks in several versions of the format.
+                let names = names.entry(name.digest).or_default().clone();
+                images.push(self.stored(&name, record, &disk, names));
             }
         }
         images.sort_by(|one: &StoredImage, other| {
-            let key = |image: &StoredImage| (image.names.is_empty(), image.names.first().cloned());
-            key(one).cmp(&key(other)).then(one.disk.cmp(&other.disk))
+            let by_name = one.names.is_empty().cmp(&other.names.is_empty());
+            let by_name = by_name.then_with(|| one.names.first().cmp(&other.names.first()));
+            by_name.then_with(|| one.disk.cmp(&other.disk))
         });
         Ok(images)
     }
@@ -250,13 +255,17 @@ impl ImageStore {
     pub fn find(&self, name: &str) -> Result<StoredImage, StoreError> {
         // Another command adds a disk before its name, so the names come first here.
         let names = self.names()?;
-        let images = self.images()?;
-        let digest = names.resolve(name, &images)?;
+        let disks = self.disks()?;
+        let digest = names.resolve(name, &disks)?;
         // A disk in an older version of the format is as good, and is still there after an update
         // of Kiln.
-        let versions = images.into_iter().filter(|image| image.digest == digest);
-        let newest = versions.max_by(|one, other| one.imported.cmp(&other.imported));
-        newest.ok_or_else(|| StoreError::NotFound(name.to_owned()))
+        let versions = disks.iter().filter(|disk| disk.digest == digest);
+        let versions = versions.filter_map(|disk| Some((disk, self.record_or_warning(disk)?)));
+        let newest =
+            versions.max_by(|(_, (one, _)), (_, (other, _))| one.imported.cmp(&other.imported));
+        let (disk, (record, metadata)) =
+            newest.ok_or_else(|| StoreError::NotFound(name.to_owned()))?;
+        Ok(self.stored(disk, record, &metadata, names.of(&digest)))
     }
 
     /// Returns a new file without a name. Its storage is free as soon as it is closed.
@@ -315,6 +324,22 @@ impl ImageStore {
         (disk.is_file() && disk.len() == record.size).then_some((record, disk))
     }
 
+    /// Returns the same as [`ImageStore::record`], and warns the user of a damaged image.
+    fn record_or_warning(&self, name: &DiskName) -> Option<(Record, Metadata)> {
+        let record = self.record(name);
+        // Another command can remove an image at any time. It removes the disk first.
+        if record.is_none() && name.disk(&self.directory).exists() {
+            let digits = name.digest.digits();
+            log::warn!(
+                "the image {} is damaged: pull or import it again, or remove it with \
+                 `kiln image remove {}`",
+                name.digest,
+                digits.get(..SHORT_DIGEST).unwrap_or(&digits)
+            );
+        }
+        record
+    }
+
     /// Returns whether the store has the disk of an image in the current version of the format.
     pub(crate) fn has_current_disk(&self, digest: Digest) -> bool {
         let format = FORMAT_VERSION;
@@ -332,11 +357,11 @@ impl ImageStore {
         name: &DiskName,
         record: Record,
         disk: &Metadata,
-        names: &Names,
+        names: Vec<ImageReference>,
     ) -> StoredImage {
         StoredImage {
             digest: name.digest,
-            names: names.of(&name.digest),
+            names,
             disk: name.disk(&self.directory),
             size: ByteSize::from_bytes(disk.len()),
             storage: ByteSize::from_bytes(disk.blocks().saturating_mul(STORAGE_UNIT)),

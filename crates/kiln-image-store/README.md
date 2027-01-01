@@ -165,9 +165,10 @@ sequenceDiagram
 | The image exploits a bug, or the process has one | The kernel kills the process. The import fails and names the signal |
 | The image needs too much time or memory | The import fails |
 | The user removes a disk | The image is no longer in the list. A new import creates the same disk |
+| The storage is full, and the user removes an image | The disk is removed before the new names are written, which need storage |
 | The user removes `names.json` | The images have no names, but still their digests |
 | The user removes the whole directory during an import | The import fails |
-| A disk has the wrong size | The image is no longer in the list, and a new import replaces the disk |
+| A disk has the wrong size, or its record is damaged or missing | The commands warn of the image, and do not use it. A new import or pull replaces the disk, and `remove` removes it |
 
 Kiln does not check the content of a disk again. The user who owns the store can change it.
 

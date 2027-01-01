@@ -171,6 +171,35 @@ fn an_image_is_removed_with_its_last_name() {
     assert_eq!(store.files(), ["names.json"]);
 }
 
+/// On a full disk, the names can only be written after the disk of the image is removed.
+#[test]
+fn an_image_is_removed_although_the_names_cannot_be_written() {
+    let store = TestStore::new();
+    let image = store.add("one", &["one"]).unwrap();
+    let obstacle = store.0.directory.join("names.new");
+    fs::create_dir(&obstacle).unwrap();
+    let error = store.0.remove("one", &unused).unwrap_err();
+    assert!(matches!(error, StoreError::Files { .. }), "{error:?}");
+    assert!(!image.disk.exists());
+    fs::remove_dir(obstacle).unwrap();
+    let error = store.0.find("one").unwrap_err();
+    assert!(matches!(error, StoreError::NotFound(_)), "{error:?}");
+}
+
+#[test]
+fn a_damaged_image_can_be_removed() {
+    let store = TestStore::new();
+    let digest = store.add("one", &[]).unwrap().digest.to_string();
+    for name in ["one", &digest, &digest[7..19]] {
+        let image = store.add("one", &["one"]).unwrap();
+        fs::write(image.disk.with_extension("json"), "").unwrap();
+        let error = store.0.find(name).unwrap_err();
+        assert!(matches!(error, StoreError::NotFound(_)), "{error:?}");
+        assert_eq!(store.0.remove(name, &unused).unwrap(), Removed::Image);
+        assert_eq!(store.files(), ["names.json"]);
+    }
+}
+
 #[test]
 fn an_image_is_removed_with_its_disks_in_all_formats() {
     let store = TestStore::new();
