@@ -12,7 +12,7 @@ use rustix::net::netlink::NETFILTER;
 
 use super::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket};
 use crate::address_pairs::{FIRST_ADDRESS, PREFIX};
-use crate::{GuestAddresses, HostRules};
+use crate::{GuestAddresses, HostNetwork, HostRules};
 
 /// Starts a batch: `NFNL_MSG_BATCH_BEGIN`.
 const FIRST: u16 = 16;
@@ -162,9 +162,9 @@ impl Steps {
         self.with("payload", &load).if_loaded(comparison, value)
     }
 
-    /// Matches packets whose address at this offset of the IPv4 header is outside a network.
-    fn if_outside(self, offset: u32, network: Ipv4Addr, prefix: u8) -> Self {
-        let mask = Ipv4Addr::from_bits(u32::MAX << (u32::BITS - u32::from(prefix)));
+    /// Matches packets by whether their address at this offset of the IPv4 header is one of Kiln.
+    fn if_of_kiln(self, offset: u32, comparison: Comparison) -> Self {
+        let mask = Ipv4Addr::from_bits(u32::MAX << (u32::BITS - u32::from(PREFIX)));
         let value = |address| Attributes::default().with_address(step::VALUE, address);
         let load = numbers(&[(1, REGISTER), (2, 1), (3, offset), (4, 4)]);
         let cut = numbers(&[(1, REGISTER), (2, REGISTER), (3, 4)])
@@ -172,7 +172,7 @@ impl Steps {
             .with_nested(5, &value(Ipv4Addr::UNSPECIFIED));
         self.with("payload", &load)
             .with("bitwise", &cut)
-            .if_loaded(Comparison::Different, &network.octets())
+            .if_loaded(comparison, &FIRST_ADDRESS.octets())
     }
 
     /// Compares the value in the register.
@@ -316,8 +316,9 @@ impl PacketRules {
     /// `interface`:
     ///
     /// - Packets from the guest to other hosts receive the source address of the host.
-    /// - Packets to other VMs keep their source address. Other VMs accept only packets from the
-    ///   host, and therefore drop them.
+    /// - Packets to other VMs are dropped on arrival. The namespaces of other VMs accept only
+    ///   packets from the host, but a rule of the administrator that replaces the source address of
+    ///   all packets would make these look like packets from the host.
     /// - Packets with a forged source address are dropped. The rules in the namespace do not
     ///   translate invalid packets, so a guest could otherwise send them with any source address.
     pub(crate) fn let_out(mut self, interface: u32, address: Ipv4Addr) -> io::Result<HostRules> {
@@ -331,7 +332,7 @@ impl PacketRules {
                 Comparison::Equal,
                 &address.octets(),
             )
-            .if_outside(RECEIVER, FIRST_ADDRESS, PREFIX)
+            .if_of_kiln(RECEIVER, Comparison::Different)
             .if_known(known::OUTGOING_INTERFACE, Comparison::Different, &interface)
             .hide_sender();
         let forged = Steps::default()
@@ -343,10 +344,21 @@ impl PacketRules {
                 &address.octets(),
             )
             .drop();
+        let to_others = Steps::default()
+            .if_known(known::INCOMING_INTERFACE, Comparison::Equal, &interface)
+            .if_of_kiln(RECEIVER, Comparison::Equal)
+            .if_in_header(
+                Header::Network,
+                RECEIVER,
+                Comparison::Different,
+                &HostNetwork::host_for(address).octets(),
+            )
+            .drop();
         self.apply(&[
             table.create(OWNED),
             table.chain(Hook::Arriving),
             table.rule(Hook::Arriving, &forged),
+            table.rule(Hook::Arriving, &to_others),
             table.chain(Hook::Outgoing),
             table.rule(Hook::Outgoing, &steps),
         ])?;

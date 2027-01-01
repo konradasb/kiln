@@ -68,7 +68,7 @@ flowchart LR
   the host that is not on the loopback interface.
 
 **Isolation.** Only the host can open connections to a guest. Other VMs and other hosts cannot. The
-host drops packets with a forged source address.
+host drops packets with a forged source address, and packets from one VM to another.
 
 **Cleanup.** Kiln removes nothing itself. Each part of the network depends on an open file
 descriptor, and the kernel closes these when the process ends, even after `kill -9`:

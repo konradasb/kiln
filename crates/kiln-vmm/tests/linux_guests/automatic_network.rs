@@ -324,3 +324,27 @@ fn a_guest_does_not_receive_addresses_that_are_in_use() {
         wait_for_answer((address, PORT).into());
     }
 }
+
+/// A rule of the administrator can replace the source address of all packets with that of the host.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_host_that_masquerades_all_packets_keeps_guests_apart() {
+    let _outside = Outside::of_new_host();
+    let chain = "{ type nat hook postrouting priority 90; masquerade; }";
+    let rules = format!("table ip administrator {{ chain hide {chain} }}");
+    let status = Command::new("nft").arg(rules).status().unwrap();
+    assert!(status.success());
+    let vm = start_answering();
+    let address = guest_address();
+    wait_for_answer(address);
+    let script = format!(
+        "busybox nc 10.88.0.2 5000 </dev/null; \
+         echo OTHER-GUEST: $(busybox nc -w 2 {} {PORT} </dev/null) END",
+        address.ip()
+    );
+    let output = run_script(spec(), &script);
+    assert!(output.contains(&format!("SEEN-AS {HOST}")), "{output}");
+    assert!(output.contains("\nOTHER-GUEST: END"), "{output}");
+    wait_for_answer(address);
+    drop(vm);
+}
