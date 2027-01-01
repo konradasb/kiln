@@ -44,6 +44,14 @@ pub(crate) struct PartialLayer {
     path: Option<PathBuf>,
 }
 
+impl Drop for PartialLayer {
+    fn drop(&mut self) {
+        // A child process that starts now would keep a lock that only ends with the open file, and
+        // the next command would not continue the download.
+        let _ = self.file.unlock();
+    }
+}
+
 impl PartialLayer {
     /// Opens the file of a layer, or creates an empty one. The caller has locked the store.
     fn open(directory: &Path, digest: &Digest) -> Result<Self, StoreError> {
@@ -160,7 +168,8 @@ impl ImageStore {
 
 /// Returns whether a command uses the file of a layer. An unreadable file counts as unused.
 fn is_in_use(path: &Path) -> bool {
-    let lock = open_for_lock(path).and_then(|file| file.try_lock().map_err(io::Error::from));
+    let check = |file: File| file.try_lock().map_err(io::Error::from).and(file.unlock());
+    let lock = open_for_lock(path).and_then(check);
     lock.is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
 }
 

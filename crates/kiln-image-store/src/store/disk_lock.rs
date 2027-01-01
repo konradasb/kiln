@@ -27,7 +27,15 @@ const INTERVAL: Duration = Duration::from_millis(5);
 #[derive(Debug)]
 pub struct ImageLock {
     /// The disk.
-    _disk: File,
+    pub(super) disk: File,
+}
+
+impl Drop for ImageLock {
+    fn drop(&mut self) {
+        // A child process that starts now would keep a lock that only ends with the open file.
+        // Without the lock, or on a file system without locks, this has no effect.
+        let _ = self.disk.unlock();
+    }
 }
 
 impl ImageStore {
@@ -52,7 +60,7 @@ impl ImageStore {
             }
             thread::sleep(INTERVAL);
         }
-        Ok(is_at(&disk, &image.disk).then_some(ImageLock { _disk: disk }))
+        Ok(is_at(&disk, &image.disk).then_some(ImageLock { disk }))
     }
 }
 

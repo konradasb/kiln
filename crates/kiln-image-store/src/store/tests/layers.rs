@@ -68,6 +68,26 @@ fn the_file_of_a_killed_command_can_be_continued() {
 }
 
 #[test]
+fn a_child_process_does_not_keep_the_locks() {
+    let store = store();
+    let layer = open(&store, "one");
+    (&layer.file).write_all(b"on").unwrap();
+    // A new process has a copy of each open file until its program runs.
+    let copy = layer.file.try_clone().unwrap();
+    drop(layer);
+    assert_eq!(open(&store, "one").size(), ByteSize::from_bytes(2));
+    drop(copy);
+
+    let image = store.add("two", &["two"]).unwrap();
+    let lock = store.0.lock(&image).unwrap().unwrap();
+    let copy = lock.disk.try_clone().unwrap();
+    drop(lock);
+    let nobody = |_: &Path| Ok::<_, StoreError>(None);
+    store.0.remove("two", nobody).unwrap();
+    drop(copy);
+}
+
+#[test]
 fn an_empty_file_is_not_kept() {
     let store = store();
     let layer = open(&store, "one");
