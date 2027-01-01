@@ -1,7 +1,7 @@
 //! The responses to requests for a snapshot or a migration.
 //!
-//! The VM process creates a snapshot while it serves other clients. A connection therefore waits for
-//! the snapshot without blocking, and its client can cancel the snapshot meanwhile.
+//! The VM process creates a snapshot while it serves other clients. A connection therefore waits
+//! for the snapshot without blocking, and its client can cancel the snapshot meanwhile.
 
 use kiln_error_codes::ErrorCode;
 use kiln_unix_socket::{has_finished, has_hung_up};
