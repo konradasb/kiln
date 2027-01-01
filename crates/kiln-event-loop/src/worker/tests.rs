@@ -1,6 +1,6 @@
 //! Tests of a worker with tasks that count.
 
-use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use super::*;

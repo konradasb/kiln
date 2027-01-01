@@ -16,6 +16,7 @@ mod epoll;
 #[cfg(target_os = "macos")]
 mod kernel_queue;
 mod sources;
+mod synchronization;
 mod task;
 mod worker;
 

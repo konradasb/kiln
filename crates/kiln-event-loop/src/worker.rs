@@ -1,9 +1,9 @@
-//! The thread that runs tasks, and the handles with which other threads control them.
+//! The thread that runs tasks.
 
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 
 use kiln_confinement::{Confinement, ThreadKind};
@@ -17,10 +17,13 @@ use crate::system::{Poller, make_timeouts_precise};
 use crate::{Source, Sources, Task, Token};
 
 mod event_loop;
+mod handles;
 #[cfg(any(test, feature = "stepped"))]
 mod stepped;
 
-use event_loop::{EventLoop, TaskWithOutput};
+use event_loop::EventLoop;
+use handles::{Command, Commands};
+pub use handles::{PreparedTask, RunningTask, StoppingTask, TaskWaker};
 #[cfg(any(test, feature = "stepped"))]
 pub use stepped::Step;
 
@@ -65,38 +68,6 @@ impl StartingWorker {
     pub fn wait(self) -> io::Result<Worker> {
         self.confined.recv().map_err(io::Error::other)??;
         Ok(self.worker)
-    }
-}
-
-/// A command from another thread to a worker.
-enum Command {
-    /// Run a new task.
-    Run(TaskId, Box<dyn event_loop::ErasedTask>),
-    /// Stop a task.
-    Stop(TaskId),
-    /// Cancel the stop of a task.
-    GoOn(TaskId),
-    /// Run a task, which then checks all its sources.
-    Wake(TaskId),
-    /// End the thread.
-    Quit,
-}
-
-/// The channel for commands to a worker.
-#[derive(Debug)]
-struct Commands {
-    /// The queue of commands.
-    sender: Sender<Command>,
-    /// The event that wakes up the worker after each command.
-    event: Arc<Event>,
-}
-
-impl Commands {
-    /// Sends a command. It has no effect if the thread has ended.
-    fn send(&self, command: Command) {
-        if self.sender.send(command).is_ok() {
-            self.event.signal();
-        }
     }
 }
 
@@ -166,7 +137,7 @@ impl Worker {
         let event_loop = EventLoop::new(Arc::clone(&poller), receiver, wakeups);
         let worker = Self {
             poller,
-            commands: Arc::new(Commands { sender, event }),
+            commands: Arc::new(Commands::new(sender, event)),
             last_task: AtomicU64::new(TaskId::WORKER.0),
             thread: None,
             #[cfg(any(test, feature = "stepped"))]
@@ -204,11 +175,8 @@ impl Worker {
         let sources = Sources::new(Arc::clone(&self.poller), id);
         #[cfg(any(test, feature = "stepped"))]
         let sources = sources.with_limit(self.source_limit.clone());
-        Ok(PreparedTask {
-            id,
-            task: create(&sources)?,
-            commands: Arc::clone(&self.commands),
-        })
+        let task = create(&sources)?;
+        Ok(PreparedTask::new(id, task, Arc::clone(&self.commands)))
     }
 
     /// Lets the drop of the worker end the thread without waiting for it. This is for a thread that
@@ -227,135 +195,6 @@ impl Drop for Worker {
         {
             log::error!("a worker panicked");
         }
-    }
-}
-
-/// A task that has registered its sources, and does not run yet.
-#[derive(Debug)]
-#[must_use = "the task does not run yet"]
-pub struct PreparedTask<T> {
-    /// The identifier of the task.
-    id: TaskId,
-    /// The task.
-    task: T,
-    /// The channel to its worker.
-    commands: Arc<Commands>,
-}
-
-impl<T: Task> PreparedTask<T> {
-    /// Passes the task to its worker.
-    pub fn run(self) -> RunningTask<T::Output> {
-        let Self { id, task, commands } = self;
-        let (sender, output) = channel();
-        let task = Box::new(TaskWithOutput::new(task, sender));
-        commands.send(Command::Run(id, task));
-        let stop = StopWhenDropped { id, commands };
-        RunningTask { stop, output }
-    }
-
-    /// Ends the task, which has never run, and returns its output.
-    pub fn finish(self) -> T::Output {
-        self.task.finish()
-    }
-}
-
-/// A handle to a running task, which stops when this is dropped.
-#[derive(Debug)]
-#[must_use = "the task stops when this is dropped"]
-pub struct RunningTask<Output> {
-    /// Stops the task on drop.
-    stop: StopWhenDropped,
-    /// Receives the output.
-    output: Receiver<Output>,
-}
-
-impl<Output> RunningTask<Output> {
-    /// Makes the task check all its sources soon, even during a pause.
-    pub fn wake(&self) {
-        self.waker().wake();
-    }
-
-    /// Returns a handle that wakes the task, for other threads and tasks.
-    #[must_use]
-    pub fn waker(&self) -> TaskWaker {
-        TaskWaker {
-            id: self.stop.id,
-            commands: Arc::clone(&self.stop.commands),
-        }
-    }
-
-    /// Asks the task to stop. The returned channel receives its output once no operation is in
-    /// flight, or is disconnected if the worker ends earlier.
-    #[must_use = "the output arrives later"]
-    pub fn stop(self) -> Receiver<Output> {
-        self.begin_stop().1
-    }
-
-    /// Asks the task to stop as [`Self::stop`] does, and also returns a handle to cancel that.
-    #[must_use = "the output arrives later"]
-    pub fn begin_stop(self) -> (StoppingTask, Receiver<Output>) {
-        let Self { stop, output } = self;
-        let stopping = StoppingTask {
-            id: stop.id,
-            commands: Arc::clone(&stop.commands),
-        };
-        drop(stop);
-        (stopping, output)
-    }
-}
-
-/// A handle that wakes a task. It does not keep the task running.
-#[derive(Debug)]
-pub struct TaskWaker {
-    /// The identifier of the task.
-    id: TaskId,
-    /// The channel to its worker.
-    commands: Arc<Commands>,
-}
-
-impl TaskWaker {
-    /// Makes the task check all its sources soon, even during a pause. If the task is stopping, its
-    /// worker also checks whether the task is idle. This has no effect if the task has ended.
-    pub fn wake(&self) {
-        self.commands.send(Command::Wake(self.id));
-    }
-}
-
-/// A handle to a stopping task, which may still have operations in flight.
-#[derive(Debug)]
-pub struct StoppingTask {
-    /// The identifier of the task.
-    id: TaskId,
-    /// The channel to its worker.
-    commands: Arc<Commands>,
-}
-
-impl StoppingTask {
-    /// Cancels the stop, without waiting for the worker, which another task may block.
-    ///
-    /// This has no effect if the task has already stopped. The next stop then returns its output. A
-    /// caller that must know this has to agree with the task on the end, as
-    /// [`Task::is_idle`] allows.
-    pub fn go_on<Output>(self, output: Receiver<Output>) -> RunningTask<Output> {
-        let Self { id, commands } = self;
-        commands.send(Command::GoOn(id));
-        let stop = StopWhenDropped { id, commands };
-        RunningTask { stop, output }
-    }
-}
-
-/// Stops a task on drop.
-#[derive(Debug)]
-struct StopWhenDropped {
-    /// The identifier of the task.
-    id: TaskId,
-    /// The channel to its worker.
-    commands: Arc<Commands>,
-}
-
-impl Drop for StopWhenDropped {
-    fn drop(&mut self) {
-        self.commands.send(Command::Stop(self.id));
     }
 }
 

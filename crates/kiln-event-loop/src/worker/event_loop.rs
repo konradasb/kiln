@@ -3,13 +3,11 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use kiln_event::Event;
-
-use super::Command;
+use super::handles::Command;
 use crate::sources::TaskId;
+use crate::synchronization::{Event, Receiver, Sender};
 use crate::system::{Poller, Reports};
 use crate::{Progress, Source, Task, Token, Wakeup};
 

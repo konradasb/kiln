@@ -24,5 +24,9 @@ log.workspace = true
 rustix = { workspace = true, features = ["thread"] }
 vmm-sys-util.workspace = true
 
+[target.'cfg(loom)'.dev-dependencies]
+kiln-model-checking.workspace = true
+loom.workspace = true
+
 [lints]
 workspace = true

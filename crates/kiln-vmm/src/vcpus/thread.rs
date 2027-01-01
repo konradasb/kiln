@@ -21,7 +21,7 @@ use super::{EventListener, Preparation};
 use super::{VcpuActivity, VcpuEvent, VcpuEventKind, VcpuThreadError};
 use crate::Devices;
 use crate::prepared_threads::start_thread;
-use requests::{Request, Requests, SavedState};
+use requests::{Request, Requests, Response, SavedState};
 use vcpu_loop::VcpuLoop;
 
 /// Starts a thread.
@@ -246,11 +246,7 @@ impl VcpuThread {
     /// Waits for the requested reset, which does not depend on other threads and is therefore
     /// short.
     pub(super) fn wait_until_reset(&self) -> Result<(), VcpuThreadError> {
-        let response = self
-            .requests
-            .wait_for_response()
-            .ok_or_else(|| self.unresponsive())?;
-        response.map_err(|source| VcpuThreadError::Reset {
+        self.response()?.map_err(|source| VcpuThreadError::Reset {
             vcpu_index: self.vcpu_index,
             source,
         })
@@ -308,14 +304,11 @@ impl VcpuThread {
 
     /// Waits for the requested change of the availability.
     pub(super) fn wait_for_availability(&self) -> Result<(), VcpuThreadError> {
-        let response = self
-            .requests
-            .wait_for_response()
-            .ok_or_else(|| self.unresponsive())?;
-        response.map_err(|source| VcpuThreadError::Withhold {
-            vcpu_index: self.vcpu_index,
-            source,
-        })
+        self.response()?
+            .map_err(|source| VcpuThreadError::Withhold {
+                vcpu_index: self.vcpu_index,
+                source,
+            })
     }
 
     /// Requests a change of the clock of a paused vCPU without waiting for it.
@@ -329,11 +322,7 @@ impl VcpuThread {
 
     /// Waits for the requested restore of the state or the clock.
     pub(super) fn wait_until_restored(&self) -> Result<(), VcpuThreadError> {
-        let response = self
-            .requests
-            .wait_for_response()
-            .ok_or_else(|| self.unresponsive())?;
-        response.map_err(|source| VcpuThreadError::Restore {
+        self.response()?.map_err(|source| VcpuThreadError::Restore {
             vcpu_index: self.vcpu_index,
             source,
         })
@@ -350,6 +339,12 @@ impl VcpuThread {
     fn ask(&self, request: Request) -> Result<(), VcpuThreadError> {
         let is_sent = self.requests.send(request);
         is_sent.then_some(()).ok_or_else(|| self.unresponsive())
+    }
+
+    /// Waits for the response to a request that is not about the execution of the vCPU.
+    fn response(&self) -> Result<Response, VcpuThreadError> {
+        let response = self.requests.wait_for_response();
+        response.ok_or_else(|| self.unresponsive())
     }
 
     /// Returns the error for a thread that does not respond.

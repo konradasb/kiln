@@ -14,6 +14,10 @@
 //! ```
 #![cfg(loom)]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+#![expect(
+    clippy::arc_with_non_send_sync,
+    reason = "loom checks the accesses of its threads to the memory"
+)]
 
 #[path = "../src/vcpus/thread/requests.rs"]
 #[expect(dead_code, reason = "the models request only pauses")]

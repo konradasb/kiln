@@ -133,20 +133,25 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | `epoll.rs` | registration and wait on Linux |
 | `epoll/precise_wait.rs` | the system call for a wait with a precise timeout (`unsafe`) |
 | `kernel_queue.rs` | registration and wait on macOS, with `kqueue` (`unsafe`) |
-| `worker.rs` | the thread, and the handles to running and stopping tasks |
+| `worker.rs` | the thread |
+| `worker/handles.rs` | the commands to the thread, and the handles to running and stopping tasks |
 | `worker/event_loop.rs` | the loop itself |
 | `worker/stepped.rs` | a worker without a thread (feature `stepped`) |
+| `synchronization.rs` | the primitives for shared state, which the concurrency model replaces |
 
 ## Tests
 
 ```bash
 cargo test -p kiln-event-loop
+RUSTFLAGS="--cfg loom" cargo test -p kiln-event-loop --test restart_model
 ```
 
 - Unit tests run tasks that report each wakeup. They cover fairness, pauses, both phases of a stop
   and its cancellation.
 - With the feature `stepped`, a test runs the loop turn by turn on its own thread. The fuzz targets
   for devices use it to be deterministic.
+- `restart_model.rs` checks with [loom](https://github.com/tokio-rs/loom) that no command to a
+  worker is lost during a stop, its cancellation and the start of the next task.
 
 ## Design decisions
 

@@ -972,9 +972,11 @@ version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-event",
+ "kiln-model-checking",
  "kiln-thread",
  "libc",
  "log",
+ "loom",
  "rustix",
  "vmm-sys-util",
 ]

@@ -3,6 +3,7 @@
 //! The channels of loom have no end and no timeouts.
 
 use std::collections::VecDeque;
+use std::fmt::{self, Debug, Formatter};
 use std::sync::mpsc::{RecvError, RecvTimeoutError, SendError, TryRecvError};
 use std::sync::{Arc, PoisonError};
 use std::thread::panicking;
@@ -13,15 +14,12 @@ use loom::sync::{Mutex, MutexGuard};
 use crate::Condvar;
 
 /// The side of a channel that sends messages, with methods of the standard library.
-#[derive(Debug)]
 pub struct Sender<T>(Arc<Channel<T>>);
 
 /// The side of a channel that receives messages, with methods of the standard library.
-#[derive(Debug)]
 pub struct Receiver<T>(Arc<Channel<T>>);
 
 /// The state that both sides share.
-#[derive(Debug)]
 struct Channel<T> {
     /// The messages and the sides.
     state: Mutex<State<T>>,
@@ -30,7 +28,6 @@ struct Channel<T> {
 }
 
 /// The messages and the sides of a channel.
-#[derive(Debug)]
 struct State<T> {
     /// The messages that were not received yet.
     messages: VecDeque<T>,
@@ -145,5 +142,17 @@ impl<T> Drop for Receiver<T> {
         if !panicking() {
             self.0.state().has_receiver = false;
         }
+    }
+}
+
+impl<T> Debug for Sender<T> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Sender").finish_non_exhaustive()
+    }
+}
+
+impl<T> Debug for Receiver<T> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Receiver").finish_non_exhaustive()
     }
 }
