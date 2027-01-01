@@ -61,9 +61,9 @@ pub(crate) struct OverlayFile {
     /// reports a write error once for each descriptor, so another sync through this descriptor can
     /// succeed although data was lost.
     has_earlier_sync: AtomicBool,
-    /// Whether a sync through the read-only descriptor has failed, so that this descriptor does not
-    /// report the error again.
-    has_failed_sync: AtomicBool,
+    /// Whether the read-only descriptor has reported lost data, in a sync or after a copy. It does
+    /// not report the error again.
+    has_lost_data: Arc<AtomicBool>,
     /// Whether the overlay is frozen, and therefore a layer.
     is_frozen: AtomicBool,
     /// Orders writes and the copy of the overlay for a snapshot.
@@ -143,7 +143,7 @@ impl OverlayFile {
             lifetime,
             below,
             has_earlier_sync: AtomicBool::new(false),
-            has_failed_sync: AtomicBool::new(false),
+            has_lost_data: Arc::default(),
             is_frozen: AtomicBool::new(false),
             guard: Mutex::new(None),
         }
@@ -192,6 +192,7 @@ impl OverlayFile {
         DiskSource {
             overlay: Arc::clone(&self.file.readable),
             layers,
+            has_lost_data: Arc::clone(&self.has_lost_data),
         }
     }
 
@@ -205,12 +206,17 @@ impl OverlayFile {
         Ok(self.with_state(|overlay| overlay.check_syncs())??)
     }
 
-    /// Checks that no sync through the read-only descriptor has failed.
-    fn check_readable_syncs(&self) -> Result<(), DiskError> {
-        if self.has_failed_sync.load(Ordering::Relaxed) {
-            return Err(OverlayError::from(io::Error::other(SyncFailed)).into());
+    /// Checks that the read-only descriptor has not reported lost data.
+    fn check_readable_syncs(&self) -> Result<(), OverlayError> {
+        if self.has_lost_data() {
+            return Err(io::Error::other(SyncFailed).into());
         }
         Ok(())
+    }
+
+    /// Returns whether the read-only descriptor has reported lost data.
+    fn has_lost_data(&self) -> bool {
+        self.has_lost_data.load(Ordering::Relaxed)
     }
 
     /// Makes the next driver observe the guard of a copy.
@@ -368,9 +374,14 @@ impl OverlayFile {
         self.spare.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Returns whether the file lacks changes of the map.
+    /// Returns whether the file lacks changes of the map, or data that the storage has lost. The
+    /// device must be at rest.
     pub(crate) fn is_behind(&self) -> bool {
-        self.spare().as_ref().is_some_and(Overlay::has_changes)
+        let spare = self.spare();
+        let is_behind = |overlay: &Overlay| {
+            overlay.has_changes() || overlay.check_syncs().is_err() || self.has_lost_data()
+        };
+        spare.as_ref().is_some_and(is_behind)
     }
 
     /// Makes the data and then the map durable. Stops between the two if `is_wanted` returns false.
@@ -404,9 +415,14 @@ impl OverlayFile {
         self.note_result(kiln_file_sync::sync_all(&self.file.readable))
     }
 
-    /// Records whether a sync through the read-only descriptor has failed.
+    /// Records whether a sync through the read-only descriptor has failed. Returns an error also
+    /// after an earlier failure, which the host has reported only once.
     fn note_result(&self, synced: io::Result<()>) -> io::Result<()> {
-        synced.inspect_err(|_| self.has_failed_sync.store(true, Ordering::Relaxed))
+        synced.inspect_err(|_| self.has_lost_data.store(true, Ordering::Relaxed))?;
+        if self.has_lost_data() {
+            return Err(io::Error::other(SyncFailed));
+        }
+        Ok(())
     }
 }
 

@@ -104,7 +104,7 @@ impl OverlayFile {
         begun.map_err(|error| DiskError::Overlay(error.into()))?;
         let mut overlay = spare.take().ok_or(DiskError::NotShareable)?;
         let has_earlier_sync = self.has_earlier_sync();
-        if has_earlier_sync && self.has_failed_sync.load(Ordering::Relaxed) {
+        if has_earlier_sync && self.has_lost_data() {
             // Neither descriptor may report the errors of the data so far.
             record_failed_sync(&mut overlay);
         }

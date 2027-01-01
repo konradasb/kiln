@@ -74,7 +74,7 @@ impl DiskPass {
     ///
     /// # Errors
     ///
-    /// Fails if a file cannot be read, or if `write` fails.
+    /// Fails if a file cannot be read, if the storage has lost data, or if `write` fails.
     pub fn read(
         &self,
         goes_on: impl FnMut(u64) -> bool,

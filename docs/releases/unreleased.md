@@ -248,11 +248,13 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   without this disk had failed or was cancelled. Writes in flight when the guest driver violated the
   virtio protocol could be missing too.
 - After a failed sync of an overlay, a raw disk or a pmem image, later snapshots and migrations
-  succeeded although the disk lacked writes of the guest. They now fail.
+  succeeded although the disk lacked writes of the guest. They now fail. A snapshot or a migration
+  that copies an overlay also fails if the host loses data of this overlay before the end of the
+  copy, in a write in the background too.
 - The overlay of a VM lacked the writes since the last flush of the guest if a resume, a reboot or a
   pause failed on the host, if another device was stuck, or if a memory or disk server did not
   respond at the end of the VM. A stop and `kiln device rm` now report writes that the host could
-  not store.
+  not store, also if a flush of the guest has failed before.
 - Two simultaneous forks of a background VM could record the wrong layers, with which the VMs
   started again without part of their data. A failed, cancelled or killed `kiln fork`, also of the
   SDKs, could delete an overlay with the latest writes of the parent.

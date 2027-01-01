@@ -42,7 +42,9 @@ mod write_back;
 mod written_pages;
 
 #[cfg(target_os = "macos")]
-pub use absent::{JointSync, PageUse, UsedPages, WithheldMemory, begin_write_back};
+pub use absent::{
+    JointSync, PageUse, UsedPages, WithheldMemory, begin_write_back, check_write_back,
+};
 pub use backing::{Backing, ReservedPageSize};
 pub use data_search::DataSearch;
 pub use device_memory::DeviceMemory;
@@ -66,4 +68,4 @@ pub use shared_write_log::SharedWriteLog;
 #[cfg(target_os = "linux")]
 pub use withheld_memory::WithheldMemory;
 #[cfg(target_os = "linux")]
-pub use write_back::begin_write_back;
+pub use write_back::{begin_write_back, check_write_back};

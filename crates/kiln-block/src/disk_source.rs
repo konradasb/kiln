@@ -2,11 +2,14 @@
 
 use std::fs::File;
 use std::io;
+use std::iter;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kiln_direct_io::AlignedBuffer;
-use kiln_overlay::{LocatedSectors, Piece, Place, SECTOR_SIZE};
+use kiln_memory::check_write_back;
+use kiln_overlay::{LocatedSectors, Piece, Place, SECTOR_SIZE, SyncFailed};
 
 /// The size of the buffer for reads, which is a multiple of the sector size.
 const BUFFER_SIZE: usize = 1 << 20;
@@ -18,9 +21,28 @@ pub(crate) struct DiskSource {
     pub(crate) overlay: Arc<File>,
     /// The files of the layers, the lowest first.
     pub(crate) layers: Vec<Arc<File>>,
+    /// Whether the storage has lost data of the disk. The host reports this only once.
+    pub(crate) has_lost_data: Arc<AtomicBool>,
 }
 
 impl DiskSource {
+    /// Checks that the storage has not lost data of the disk. After a read, this shows that the
+    /// read has returned what the guest has written.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the storage has lost data, also in all later calls.
+    pub(crate) fn check(&self) -> io::Result<()> {
+        for file in iter::once(&self.overlay).chain(&self.layers) {
+            check_write_back(file)
+                .inspect_err(|_| self.has_lost_data.store(true, Ordering::Relaxed))?;
+        }
+        if self.has_lost_data.load(Ordering::Relaxed) {
+            return Err(io::Error::other(SyncFailed));
+        }
+        Ok(())
+    }
+
     /// Returns the file that contains a piece of these sectors, and the position of the piece in
     /// it.
     pub(crate) fn locate(
@@ -47,7 +69,7 @@ impl DiskSource {
     ///
     /// # Errors
     ///
-    /// Fails if a file cannot be read, or if `write` fails.
+    /// Fails if a file cannot be read, if the storage has lost data, or if `write` fails.
     pub(crate) fn read(
         &self,
         sectors: &LocatedSectors,
@@ -56,7 +78,7 @@ impl DiskSource {
     ) -> io::Result<ControlFlow<()>> {
         // The files can be open for direct I/O.
         let mut buffer = AlignedBuffer::with_room_for(BUFFER_SIZE);
-        for_each_piece(sectors, |piece| {
+        let outcome = for_each_piece(sectors, |piece| {
             if !goes_on(size_of(&piece.sectors)) {
                 return Ok(ControlFlow::Break(()));
             }
@@ -71,7 +93,9 @@ impl DiskSource {
                 sector = sector.saturating_add(size / SECTOR_SIZE);
             }
             Ok(ControlFlow::Continue(()))
-        })
+        })?;
+        self.check()?;
+        Ok(outcome)
     }
 }
 

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::process;
 
 use super::*;
-use crate::WhenFull;
 use crate::settling::{Settler, settling};
+use crate::{WhenFull, write_copies};
 
 /// The number of sectors of the disk.
 const COUNT: u64 = 256;
@@ -30,13 +30,12 @@ fn unsyncable() -> Arc<File> {
 
 /// Freezes an overlay after a session with a sync in flight, and runs the settler after `change`.
 /// Returns whether the layer becomes durable.
-fn becomes_durable(name: &str, has_failed_sync: bool, change: impl FnOnce(&mut Settler)) -> bool {
+fn becomes_durable(name: &str, has_lost_data: bool, change: impl FnOnce(&mut Settler)) -> bool {
     let (file, path) = create(name);
     let mut overlay = file.take().unwrap();
     overlay.insert(0..8);
     file.put_back(overlay, true);
-    file.has_failed_sync
-        .store(has_failed_sync, Ordering::Relaxed);
+    file.has_lost_data.store(has_lost_data, Ordering::Relaxed);
     let (sender, below) = settling().unwrap();
     let mut settler = file.freeze(sender).unwrap();
     // The process of the settler keeps the second descriptor.
@@ -86,8 +85,55 @@ fn a_disk_stays_unusable_for_copies_after_a_failed_sync() {
         };
         synced.unwrap_err();
         file.file.readable = storage;
-        file.write_known(|| true).unwrap();
+        file.write_known(|| true).unwrap_err();
         assert!(!is_usable(&file));
         fs::remove_file(&path).unwrap();
     }
+}
+
+/// The copy may have read the old content of the storage in place of a lost write.
+#[test]
+fn a_copy_fails_if_the_storage_loses_data_before_its_end() {
+    for is_lost in [false, true] {
+        let (file, path) = create("lost-during-copy");
+        let mut overlay = file.take().unwrap();
+        overlay.insert(0..8);
+        file.put_back(overlay, false);
+        let lose = |_| {
+            file.has_lost_data.store(is_lost, Ordering::Relaxed);
+            true
+        };
+        let copy = || file.copy(Vec::new(), 0, SnapshotBasis::ListedLayers);
+
+        let in_files = copy().unwrap();
+        let target = File::create_new(path.with_extension("copy")).unwrap();
+        let written = write_copies(&[(&in_files, &target)], lose);
+        assert_eq!(written.is_err(), is_lost);
+        fs::remove_file(path.with_extension("copy")).unwrap();
+
+        file.has_lost_data.store(false, Ordering::Relaxed);
+        let in_stream = copy().unwrap().read(lose, |_, _| Ok(()));
+        assert_eq!(in_stream.is_err(), is_lost);
+
+        file.has_lost_data.store(false, Ordering::Relaxed);
+        let mut transfer = file.begin_transfer(Vec::new(), 0).unwrap();
+        let migrated = transfer.begin_pass().read(lose, |_, _| Ok(()));
+        assert_eq!(migrated.is_err(), is_lost);
+        fs::remove_file(&path).unwrap();
+    }
+}
+
+/// A removal or a stop of the VM would otherwise report no error.
+#[test]
+fn an_overlay_with_lost_data_is_behind_until_the_disk_is_opened_again() {
+    let (file, path) = create("behind");
+    file.with_state(|overlay| overlay.insert(0..8)).unwrap();
+    assert!(file.is_behind());
+    file.write_known(|| true).unwrap();
+    assert!(!file.is_behind());
+    // The guest overwrites the same sectors, so the map does not change.
+    file.with_state(record_failed_sync).unwrap();
+    assert!(file.is_behind());
+    file.write_known(|| true).unwrap_err();
+    fs::remove_file(&path).unwrap();
 }

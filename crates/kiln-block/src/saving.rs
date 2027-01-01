@@ -50,7 +50,7 @@ pub struct CopyError {
 ///
 /// # Errors
 ///
-/// Fails if a file cannot be read or written.
+/// Fails if a file cannot be read or written, or if the storage of a disk has lost data.
 pub fn write_copies(
     copies: &[(&DiskCopy, &File)],
     mut goes_on: impl FnMut(u64) -> bool,
@@ -75,6 +75,7 @@ pub fn write_copies(
         }
     }
     for (position, (copy, target)) in copies.iter().enumerate() {
+        copy.source.check().map_err(failed(position))?;
         if copy.part() != SavedPart::Nothing {
             copy.layer.complete(target).map_err(failed(position))?;
         }
@@ -179,7 +180,7 @@ impl DiskCopy {
     ///
     /// # Errors
     ///
-    /// Fails if a file cannot be read, or if `write` fails.
+    /// Fails if a file cannot be read, if the storage has lost data, or if `write` fails.
     pub fn read(
         &self,
         goes_on: impl FnMut(u64) -> bool,
