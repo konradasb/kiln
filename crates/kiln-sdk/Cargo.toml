@@ -45,6 +45,7 @@ kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-tls-gateway = { workspace = true, features = ["test-router"] }
 proptest.workspace = true
+rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kiln-disk-protocol = { workspace = true, features = ["client", "server"] }

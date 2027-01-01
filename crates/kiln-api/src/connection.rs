@@ -20,6 +20,10 @@ use crate::{Problem, VmService, request_span};
 /// The number of bytes to read at once.
 const READ_SIZE: usize = 16 << 10;
 
+/// The reason for the refusal of a request whose files exceed the limit of this process.
+const TOO_FEW_DESCRIPTORS: &str = "the process of the VM cannot receive the files of the request, \
+     because it has too many open files";
+
 /// A non-blocking connection. It has one request at a time: the next request is read after the
 /// client has received the response. Files belong to the request whose bytes they arrived with.
 #[derive(Debug)]
@@ -146,12 +150,29 @@ impl Connection {
             }
             match self.receive() {
                 Ok(0) => return Ok(Liveness::Over),
+                Ok(_) if self.files.len() > MAX_PASSED_FILES => {
+                    let detail = format!("a request can have at most {MAX_PASSED_FILES} files");
+                    self.refuse(&http::malformed(detail));
+                }
                 Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(Liveness::Open),
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                // The bytes that came with the files are lost, but the client can learn the reason.
+                Err(error) if error.kind() == ErrorKind::InvalidData => {
+                    self.refuse(&Problem::new(ErrorCode::HostExhausted, TOO_FEW_DESCRIPTORS));
+                }
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// Answers an incomplete request with a problem, and ends the connection afterwards, because
+    /// the start of the next request is unknown.
+    fn refuse(&mut self, problem: &Problem) {
+        self.incoming.clear();
+        self.files.clear();
+        self.persistence = Persistence::Close;
+        self.outgoing = Response::problem(problem).to_bytes(self.persistence);
     }
 
     /// Sends the response to a snapshot request if the snapshot is complete, and cancels the
@@ -295,11 +316,13 @@ impl Connection {
         Ok(Liveness::Open)
     }
 
-    /// Detects whether the client of an event stream has disconnected. Received bytes are
+    /// Detects whether the client of an event stream has disconnected. Received bytes and files are
     /// discarded.
     fn look_after_follower(&mut self) -> io::Result<Liveness> {
+        let received = self.receive();
         self.incoming.clear();
-        match self.receive() {
+        self.files.clear();
+        match received {
             Ok(0) => Ok(Liveness::Over),
             Ok(_) => Ok(Liveness::Open),
             Err(error) if is_temporary(&error) => Ok(Liveness::Open),
@@ -348,11 +371,7 @@ impl Connection {
                 self.outgoing = CONTINUE.to_vec();
             }
             Ok(Parsed::AwaitsContinue | Parsed::Beginning) => return Next::Request,
-            // The start of the next request is unknown.
-            Err(problem) => {
-                self.persistence = Persistence::Close;
-                self.outgoing = Response::problem(&problem).to_bytes(self.persistence);
-            }
+            Err(problem) => self.refuse(&problem),
         }
         Next::Answer
     }
@@ -363,9 +382,6 @@ impl Connection {
         debug_assert!(self.incoming.len() <= MAX_REQUEST_SIZE);
         let mut bytes = [0; READ_SIZE];
         let count = receive_with_files(&self.stream, &mut bytes, &mut self.files)?;
-        if self.files.len() > MAX_PASSED_FILES {
-            return Err(ErrorKind::InvalidData.into());
-        }
         self.incoming
             .extend_from_slice(bytes.get(..count).unwrap_or_default());
         Ok(count)

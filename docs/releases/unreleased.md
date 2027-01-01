@@ -1158,3 +1158,7 @@ the release page on GitHub shows this text.
 - A disk on storage that does not respond, such as NFS or FUSE, no longer delays new disks and forks
   of other VMs of the same family. Before, the process that prepares their disks could wait for this
   storage.
+- A request with open files, such as a fork, gets the error
+  [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104) if the process
+  of the VM has too many open files to receive them. Before, the process closed the connection
+  without a reason.
