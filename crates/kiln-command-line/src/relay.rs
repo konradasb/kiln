@@ -12,13 +12,17 @@ use std::num::NonZero;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use std::{str, thread};
 
 use clap::Args;
+use kiln_error_codes::ErrorCode;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{connect_to_disk_server, open_vhost_user};
 use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, VhostUserSpec, descriptor_in};
-use kiln_unix_socket::{BlockingReader, SocketOwner, SocketPath, listen, send_with_files};
+use kiln_unix_socket::{
+    BlockingReader, SocketOwner, SocketPath, connect_now, listen, send_with_files,
+};
 use kiln_vmm::{MachineError, Tap, TapError};
 
 use crate::Error;
@@ -30,6 +34,12 @@ use crate::signals::CancelSignal;
 
 /// The size of a single read in bytes.
 const PIECE_SIZE: usize = 64 << 10;
+
+/// The time limit for the connection to a process with a full accept queue.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The interval between two attempts to connect. The system cannot report free space in the queue.
+const INTERVAL: Duration = Duration::from_millis(1);
 
 /// The arguments of `kiln relay`.
 #[derive(Debug, Args)]
@@ -220,24 +230,41 @@ impl PassedFiles {
 
 /// Connects to a socket, if its process has the user of the socket. The clients that start this
 /// program, such as the SDK for TypeScript, cannot check all of this.
-fn connect(socket: &Path) -> io::Result<UnixStream> {
-    let owner = SocketOwner::of(socket)?;
-    let connection = UnixStream::connect(socket)?;
-    owner.check(&connection)?;
-    Ok(connection)
+///
+/// On Linux, a blocking connection to a process with a full accept queue waits without a limit.
+///
+/// All failures have the same code, also those without a process. Released versions of the SDK for
+/// TypeScript know no other one for a failed connection.
+fn connect(socket: &Path, timeout: Duration) -> Result<UnixStream, Failure> {
+    let started = Instant::now();
+    let attempt = || {
+        let owner = SocketOwner::of(socket)?;
+        let connection = loop {
+            match connect_now(socket) {
+                Err(error) if error.kind() != ErrorKind::WouldBlock => return Err(error),
+                Err(_) if started.elapsed() >= timeout => return Err(ErrorKind::TimedOut.into()),
+                Err(_) => thread::sleep(INTERVAL),
+                Ok(connection) => break UnixStream::from(connection),
+            }
+        };
+        owner.check(&connection)?;
+        connection.set_nonblocking(false)?;
+        Ok(connection)
+    };
+    attempt().map_err(|source| {
+        let socket = socket.to_owned();
+        Failure {
+            code: ErrorCode::ProcessNotAnswering,
+            ..ClientError::NotConnected { socket, source }.into()
+        }
+    })
 }
 
 impl Relay {
     /// Transfers data until the VM closes the connection.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let files = PassedFiles::open(&self.files)?;
-        let connection = connect(&self.socket);
-        let connection = connection.map_err(|source| {
-            Failure::from(ClientError::NotConnected {
-                socket: self.socket.clone(),
-                source,
-            })
-        })?;
+        let connection = connect(&self.socket, TIMEOUT)?;
         let sender = connection.try_clone();
         let sender =
             sender.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
@@ -323,8 +350,11 @@ fn interrupted(error: io::Error) -> Failure {
 
 #[cfg(test)]
 mod tests {
-    use kiln_error_codes::ErrorCode;
+    use std::iter;
+    use std::os::unix::net::UnixListener;
+
     use kiln_spec::{NetworkBackend, VhostUserType};
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
@@ -387,6 +417,25 @@ mod tests {
         ] {
             parse_source(wrong).unwrap_err();
         }
+    }
+
+    #[test]
+    fn a_process_with_a_full_queue_of_connections_does_not_respond() {
+        let files = TestDirectory::new("full-queue");
+        let socket = files.join("api");
+        let has_no_process = || {
+            let failure = connect(&socket, Duration::ZERO).unwrap_err();
+            assert_eq!(failure.code, ErrorCode::ProcessNotAnswering);
+            failure
+                .fix
+                .is_some_and(|fix| fix.contains("start the process"))
+        };
+        assert!(has_no_process());
+        let listener = UnixListener::bind(&socket).unwrap();
+        let waiting: Vec<_> = iter::from_fn(|| connect_now(&socket).ok()).collect();
+        assert!(!has_no_process());
+        drop((waiting, listener));
+        assert!(has_no_process());
     }
 
     #[test]

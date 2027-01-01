@@ -12,6 +12,7 @@ use kiln_snapshot::{ReceiveError, StreamError};
 use kiln_spec::SpecError;
 
 use crate::terminal_text::escape_line;
+use crate::vm_client::is_gone;
 
 /// The error codes of the guest agent.
 const AGENT_CODES: [ErrorCode; 6] = [
@@ -136,7 +137,12 @@ pub(crate) fn host_failure(what: &str, error: &io::Error) -> Failure {
 
 impl From<ClientError> for Failure {
     fn from(error: ClientError) -> Self {
-        let code = error.code();
+        let (code, fix) = if is_gone(&error) {
+            let fix = "check the path, or start the process again, for example with its service";
+            (Some(ErrorCode::ProcessGone), Some(fix.to_owned()))
+        } else {
+            (error.code(), None)
+        };
         let (detail, fix) = match error {
             // The message can be from a process that a guest has compromised.
             ClientError::Problem(problem) => (
@@ -144,7 +150,7 @@ impl From<ClientError> for Failure {
                 problem.fix.as_deref().map(escape_line),
             ),
             ClientError::HostDevice(error) => (error.to_string(), error.fix()),
-            other => (escape_line(&other.to_string()), None),
+            other => (escape_line(&other.to_string()), fix),
         };
         Self {
             code: code.unwrap_or(ErrorCode::ProcessNotAnswering),
