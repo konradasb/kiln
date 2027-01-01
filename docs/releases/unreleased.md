@@ -1225,3 +1225,6 @@ the release page on GitHub shows this text.
 - `kiln image pull` and `kiln run IMAGE` download with fewer threads if the host permits no more.
   Before, the command ended with a panic. `kiln debug` and `kiln relay` report this lack as
   [KILN-E0104](https://github.com/konradasb/kiln/blob/main/docs/errors.md#kiln-e0104).
+- In a shared image store, a VM that arrives no longer replaces the record of another VM that has
+  arrived under the same name and whose source still exists. The other VM was missing after a restart
+  of its host.

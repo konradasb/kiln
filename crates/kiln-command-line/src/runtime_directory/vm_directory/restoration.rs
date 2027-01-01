@@ -31,14 +31,19 @@ impl VmDirectory {
 
     /// Records a background VM that arrives from another host or runtime directory, like
     /// [`Self::write_background_vm`]. The source can have the same name and image store. Its record
-    /// then remains until its removal.
+    /// then remains until its removal. The record of a third VM that has arrived under this name is
+    /// not replaced.
     pub(crate) fn write_arrived_vm(&self, vm: &Vm) -> Result<Option<PathBuf>, Failure> {
         self.write_document(vm)?;
         let place = self.new_record_place();
         let place = if self.check_that_it_is_not_elsewhere().is_ok() {
             place
         } else {
-            place.map(|place| place.of_arrival())
+            place.and_then(|place| {
+                let arrival = place.of_arrival();
+                self.check_that_record_is_not_elsewhere(&arrival)?;
+                Ok(arrival)
+            })
         };
         Ok(self.write_record(place, vm))
     }
@@ -144,7 +149,14 @@ impl VmDirectory {
     /// runtime directory. A damaged record could be that of any VM, and is accepted.
     pub(crate) fn check_that_it_is_not_elsewhere(&self) -> Result<(), Failure> {
         let place = self.record_place()?;
-        let record = place.and_then(|place| place.read().ok().flatten());
+        place.map_or(Ok(()), |place| {
+            self.check_that_record_is_not_elsewhere(&place)
+        })
+    }
+
+    /// Implements [`Self::check_that_it_is_not_elsewhere`] for one record.
+    fn check_that_record_is_not_elsewhere(&self, place: &RecordPlace) -> Result<(), Failure> {
+        let record = place.read().ok().flatten();
         let Some(record) = record.filter(|record| !self.owns(record)) else {
             return Ok(());
         };

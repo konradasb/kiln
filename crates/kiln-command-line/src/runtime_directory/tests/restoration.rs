@@ -279,6 +279,28 @@ fn an_arrived_vm_with_the_name_of_its_source_has_a_record() {
     assert!(!source.record("web").parent().unwrap().exists());
 }
 
+/// Hosts that share a store can each have a VM with the same name, for example after two migrations
+/// whose sources were not removed.
+#[test]
+fn an_arrived_vm_does_not_replace_the_record_of_another_one() {
+    let source = Host::new();
+    source.add(&ended("web"));
+    let arrivals = [Scratch::new(), Scratch::new()];
+    let [first, second] = arrivals.map(|host| host.with_store(source.store.clone()));
+    let arrive = |host: &Scratch| {
+        let claim = host.0.vm("web").claim().unwrap();
+        let written = claim.directory().write_arrived_vm(&ended("web"));
+        claim.keep();
+        written.unwrap()
+    };
+    let arrival = arrive(&first).unwrap();
+    let record = fs::read(&arrival).unwrap();
+    assert_eq!(arrive(&second), None);
+    assert_eq!(fs::read(&arrival).unwrap(), record);
+    remove(&second.0.vm("web"));
+    assert_eq!(fs::read(&arrival).unwrap(), record);
+}
+
 #[test]
 fn the_removal_of_an_arrived_vm_keeps_the_record_of_its_source() {
     let source = Host::new();
