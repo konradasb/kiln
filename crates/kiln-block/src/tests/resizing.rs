@@ -160,10 +160,7 @@ fn a_disk_with_an_overlay_can_be_larger_than_its_image() {
     assert_eq!(read(&mut guest, 1021, 3), [0, 0, 0xbb]);
     assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
     let refused = resize(&guest, 1023).unwrap_err();
-    assert_eq!(
-        refused.to_string(),
-        "a disk with an overlay cannot become smaller"
-    );
+    assert_eq!(refused.to_string(), "a disk with an overlay can only grow");
     drop(guest);
 
     // The overlay keeps the size.

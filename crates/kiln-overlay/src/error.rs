@@ -66,7 +66,7 @@ pub enum OverlayError {
     #[error("no layers to merge")]
     NoLayers,
     /// The disk would become smaller, and lose data.
-    #[error("a disk with an overlay cannot become smaller")]
+    #[error("a disk with an overlay can only grow")]
     Shrinking,
     /// The map cannot represent the new size of the disk, or the file would be too large.
     #[error("the overlay has space for a disk of no more than {limit} sectors")]

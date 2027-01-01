@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use kiln_block::{Block, DiskError};
+use kiln_block::{Block, DiskError, OverlayError};
 use kiln_error_codes::ErrorCode;
 use kiln_units::ByteSize;
 use thiserror::Error;
@@ -49,6 +49,33 @@ impl ResizeDiskError {
             Self::SnapshotInProgress => ErrorCode::SnapshotInProgress,
             Self::MachineGone => ErrorCode::StateNotAllowed,
             Self::Disk { source, .. } => code_of_disk_error(source),
+        }
+    }
+
+    /// Returns the fix, if there is a specific one.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        let Self::Disk { source, .. } = self else {
+            return None;
+        };
+        match source {
+            DiskError::Overlay(OverlayError::Shrinking) => Some(
+                "specify a size above the current one; to return the space of deleted files to \
+                 the host, run `fstrim` in the guest"
+                    .to_owned(),
+            ),
+            DiskError::OtherSize {
+                place,
+                actual,
+                wanted,
+            } if wanted < actual => Some(format!(
+                "reduce the file system in the guest, then the {place}, and then repeat the \
+                 request; Kiln does not shrink a {place}, because this could destroy data"
+            )),
+            DiskError::OtherSize { place, .. } => Some(format!(
+                "enlarge the {place} first, and then repeat the request"
+            )),
+            _ => None,
         }
     }
 }
@@ -107,5 +134,35 @@ impl Vm {
             id: id.to_owned(),
             known: super::list_of_ids(self.disk_ids()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_image::ImagePlace;
+
+    use super::*;
+
+    #[test]
+    fn a_refused_size_has_a_fix() {
+        let fix = |source| {
+            let id = "disk0".to_owned();
+            ResizeDiskError::Disk { id, source }.fix()
+        };
+        let other = |place, actual, wanted| {
+            fix(DiskError::OtherSize {
+                place,
+                actual: ByteSize::from_bytes(actual),
+                wanted: ByteSize::from_bytes(wanted),
+            })
+            .unwrap()
+        };
+        let shrinking = other(ImagePlace::File, 1024, 512);
+        assert!(shrinking.contains("does not shrink a file"), "{shrinking}");
+        let growing = other(ImagePlace::BlockDevice, 512, 1024);
+        assert!(growing.starts_with("enlarge the block device"), "{growing}");
+        let overlay = fix(OverlayError::Shrinking.into()).unwrap();
+        assert!(overlay.contains("above the current one"), "{overlay}");
+        assert_eq!(fix(DiskError::NotWholeSectors(ByteSize::ZERO)), None);
     }
 }

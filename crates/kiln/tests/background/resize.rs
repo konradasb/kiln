@@ -76,7 +76,11 @@ fn a_disk_can_be_resized() {
     user.kiln(&["resize", "web", "--disk=data=2MiB"]);
     assert_eq!(user.inspect("web")["disks"]["data"]["size"], "2MiB");
     assert_eq!(path.metadata().unwrap().len(), 2 << 20);
-    user.expect_failure(&["resize", "web", "--disk=data=1MiB"], 1, "KILN-E0414");
+    user.expect_failure(
+        &["resize", "web", "--disk=data=1MiB"],
+        1,
+        "reduce the file system in the guest",
+    );
     user.expect_failure(&["resize", "web", "--disk=data=2"], 2, "no unit");
     user.expect_failure(
         &["resize", "web", "--disk=vdb=2MiB"],
@@ -127,7 +131,11 @@ fn a_fork_has_a_disk_of_the_same_size() {
     }
     user.kiln(&["resize", "child", "--disk=data=3GiB"]);
     assert_eq!(user.inspect("web")["disks"]["data"]["size"], "2GiB");
-    user.expect_failure(&["resize", "web", "--disk=data=1GiB"], 1, "KILN-E0414");
+    user.expect_failure(
+        &["resize", "web", "--disk=data=1GiB"],
+        1,
+        "a disk with an overlay can only grow",
+    );
     assert_eq!(path.metadata().unwrap().len(), 1 << 20);
     user.kiln(&["rm", "--force", "web", "child"]);
 

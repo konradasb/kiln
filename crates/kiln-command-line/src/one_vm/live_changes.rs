@@ -93,7 +93,10 @@ fn update_disk(vm: &mut Vm, id: &str, update: DiskUpdate) -> Result<(), Box<Prob
     let pointer = Pointer::new(["disks", id, "rate_limit"]);
     change_limit(vm, &Limited::Disk(id.to_owned()), rate_limit, pointer)?;
     size.map_or(Ok(()), |size| vm.resize_disk(id, size))
-        .map_err(|error| problem_of(Pointer::new(["disks", id]), error.code(), &error))
+        .map_err(|error| {
+            let problem = problem_of(Pointer::new(["disks", id]), error.code(), &error);
+            Box::new(problem.with_fix(error.fix()))
+        })
 }
 
 /// Changes a network card.
