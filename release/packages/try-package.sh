@@ -41,6 +41,10 @@ files=(
 for file in "${files[@]}"; do
   [[ -s $file ]]
 done
+# Only root can change what root runs and reads. A link has no mode of its own.
+writable=$(find "${files[@]}" /usr/lib/kiln /usr/share/man/man1/kiln* ! -type l \
+  \( ! -user root -o ! -group root -o -perm /022 \))
+[[ -z $writable ]]
 kiln --version
 kiln explain KILN-E0102 >/dev/null
 # The container has no KVM, which is another finding.

@@ -14,6 +14,8 @@ description: |-
 rpm:
   group: System Environment/Daemons
   buildhost: localhost
+# Files without a mode get that of the source, which depends on the umask of the checkout.
+umask: 0o022
 contents:
   - { src: "${PARTS}/kiln-agent", dst: /usr/sbin/kiln-agent, file_info: { mode: 0755 } }
   - { src: "${HERE}/packages/kiln-agent.service", dst: /usr/lib/systemd/system/kiln-agent.service }

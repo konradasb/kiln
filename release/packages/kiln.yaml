@@ -17,6 +17,8 @@ recommends: [passt, curl]
 rpm:
   group: System Environment/Base
   buildhost: localhost
+# Files without a mode get that of the source, which depends on the umask of the checkout.
+umask: 0o022
 contents:
   - { src: "${PARTS}/kiln", dst: /usr/bin/kiln, file_info: { mode: 0755 } }
   # The kernel and the agent for VMs from container images. The package kiln-agent is for other guests.
