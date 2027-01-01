@@ -3201,7 +3201,7 @@ A completed snapshot.
 | <a name="Snapshot.disks"></a>`disks` | `list[str]` | The IDs of the disks in the snapshot. |
 | <a name="Snapshot.id"></a>`id` | `str` | The unique ID of the snapshot. |
 | <a name="Snapshot.kiln"></a>`kiln` | `str` | The version of Kiln that wrote the snapshot. |
-| <a name="Snapshot.memory_size"></a>`memory_size` | `str` | The memory size of the guest. For a VM with a `memory.max`, this is the maximum, and the unused part takes no disk space. |
+| <a name="Snapshot.memory_size"></a>`memory_size` | `str` | The length of the guest memory in the snapshot. For a VM with a `memory.max`, it includes the range for more memory, which is a multiple of 2GiB. It can therefore exceed the maximum, but the unused part takes no disk space. |
 | <a name="Snapshot.parent"></a>`parent` | `str \| None` | The ID of the parent, if the snapshot is incremental. |
 
 <a name="SnapshotFormats"></a>

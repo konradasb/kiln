@@ -91,8 +91,9 @@ pub struct Snapshot {
     /// The time of creation, in UTC, in the format of RFC 3339.
     #[schemars(extend("format" = "date-time"))]
     pub created: String,
-    /// The memory size of the guest. For a VM with a `memory.max`, this is the maximum, and the
-    /// unused part takes no disk space.
+    /// The length of the guest memory in the snapshot. For a VM with a `memory.max`, it includes the
+    /// range for more memory, which is a multiple of 2GiB. It can therefore exceed the maximum, but
+    /// the unused part takes no disk space.
     #[schemars(schema_with = "size_schema")]
     pub memory_size: ByteSize,
     /// The IDs of the disks in the snapshot.

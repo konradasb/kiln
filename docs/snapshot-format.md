@@ -42,7 +42,7 @@ Two lines of JSON. The first describes the snapshot:
 | `kiln` | Version of Kiln that wrote the snapshot |
 | `architecture` | Guest architecture |
 | `created` | Creation time |
-| `memory_bytes` | Guest memory size, including all the room it has to grow, and the length of `memory` |
+| `memory_bytes` | Length of `memory`: the guest memory at boot and, with a `memory.max`, the range for more memory. The size of this range is a multiple of 2 GiB, so the sum can exceed `memory.max` |
 | `page_bytes` | Page size |
 | `changed_pages_crc32` | CRC-32 of `changed-pages`. Incremental snapshots only |
 | `disks` | Disks included in the snapshot, if any: the `id` and `contents` of each |

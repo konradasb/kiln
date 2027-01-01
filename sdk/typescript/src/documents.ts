@@ -1889,8 +1889,9 @@ export interface Snapshot {
   /** The version of Kiln that wrote the snapshot. */
   kiln: string;
   /**
-   * The memory size of the guest. For a VM with a `memory.max`, this is the maximum, and the unused
-   * part takes no disk space.
+   * The length of the guest memory in the snapshot. For a VM with a `memory.max`, it includes the
+   * range for more memory, which is a multiple of 2GiB. It can therefore exceed the maximum, but
+   * the unused part takes no disk space.
    */
   memory_size: string;
   /** The ID of the parent, if the snapshot is incremental. */

@@ -94,7 +94,11 @@ impl InspectedSnapshot {
 
 /// Writes a line for each known value, without the spec.
 fn write_lines(output: &mut dyn Write, inspected: &InspectedSnapshot) -> io::Result<()> {
-    let InspectedSnapshot { snapshot, cpu, .. } = inspected;
+    let InspectedSnapshot {
+        snapshot,
+        cpu,
+        spec,
+    } = inspected;
     let list = |values: &[String]| (!values.is_empty()).then(|| values.join(" "));
     let mut lines = vec![
         ("id", Some(snapshot.id.clone())),
@@ -102,7 +106,12 @@ fn write_lines(output: &mut dyn Write, inspected: &InspectedSnapshot) -> io::Res
         ("created", Some(snapshot.created.clone())),
         ("kiln version", Some(snapshot.kiln.clone())),
         ("architecture", Some(snapshot.architecture.clone())),
-        ("memory size", Some(snapshot.memory_size.to_string())),
+        // The size in `snapshot` is the length of a file, with unused ranges of addresses.
+        ("memory size", Some(spec.memory.size.to_string())),
+        (
+            "maximum memory size",
+            spec.memory.max.map(|max| max.to_string()),
+        ),
         ("disks", list(&snapshot.disks)),
     ];
     if let Some(cpu) = cpu {
@@ -159,6 +168,7 @@ mod tests {
     use std::fs;
 
     use kiln_test_files::TestDirectory;
+    use kiln_units::ByteSize;
     use serde_json::{Value, json};
 
     use super::*;
@@ -214,6 +224,21 @@ mod tests {
             table.contains("\ncpu vendor                 intel\n"),
             "{table}"
         );
+    }
+
+    #[test]
+    fn the_table_contains_the_memory_sizes_of_the_spec() {
+        let (mut description, mut state): (_, InspectedState) = read_state(RELEASED).unwrap();
+        // The range for the additional memory has 2 GiB.
+        description.memory_bytes = 2304 << 20;
+        state.spec.memory.size = ByteSize::from_mib(256);
+        state.spec.memory.max = Some(ByteSize::from_gib(1));
+        let inspected = InspectedSnapshot::new(&description, state);
+        let mut table = Vec::new();
+        inspected.write(Format::Table, &mut table).unwrap();
+        let table = String::from_utf8(table).unwrap();
+        let sizes = "memory size                256MiB\nmaximum memory size        1GiB\n";
+        assert!(table.contains(sizes), "{table}");
     }
 
     #[test]

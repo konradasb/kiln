@@ -3949,8 +3949,10 @@ type Snapshot struct {
     // Created is the creation time.
     Created time.Time `json:"created"`
 
-    // MemorySize is the memory size of the guest, including memory that can be
-    // added later. That memory uses no disk space.
+    // MemorySize is the length of the guest memory in the snapshot. For a VM
+    // with a maximum memory size, it includes the range for more memory, which is
+    // a multiple of 2 GiB. It can therefore exceed the maximum, but the unused
+    // part takes no disk space.
     MemorySize ByteSize `json:"memory_size"`
 
     // Disks contains the IDs of the disks in the snapshot.
