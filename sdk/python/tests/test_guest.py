@@ -216,10 +216,12 @@ class GuestConnectionTest(FakeTest):
             lambda connection: connect_to_server(connection, 80),
             lambda connection: copy_out(connection, "/etc/hosts", target, None),
         ):
-            with self.assertRaisesRegex(kiln.AgentError, "too many connections"):
-                request(closed(refused))
-            with self.assertRaisesRegex(kiln.AgentError, "ended early"):
-                request(closed(b""))
+            for answer, problem in ((refused, "too many connections"), (b"", "ended early")):
+                with (
+                    closed(answer) as connection,
+                    self.assertRaisesRegex(kiln.AgentError, problem),
+                ):
+                    request(connection)
 
     def test_an_http_client_can_use_a_connection(self) -> None:
         def converse(guest: FakeGuest) -> None:
