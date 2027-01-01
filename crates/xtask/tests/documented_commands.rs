@@ -29,7 +29,8 @@ fn guides() -> Vec<String> {
             let name = entry.map(|entry| entry.file_name());
             let name = name.unwrap_or_else(|error| panic!("{directory}: {error}"));
             let guide = format!("{directory}/{}", name.display());
-            if guide.ends_with(".md") && guide != "docs/commands.md" {
+            let is_markdown = Path::new(&guide).extension() == Some("md".as_ref());
+            if is_markdown && guide != "docs/commands.md" {
                 guides.push(guide);
             }
         }
