@@ -187,6 +187,12 @@ source.
 | The destination refuses the VM after its release, and another VM has locked a disk meanwhile | The error of the disk, such as `KILN-E0403`. The VM stays paused on the source. End the other VM, and then run `kiln resume` |
 | `kiln migrate` is killed | For a destination on the same host, like Ctrl-C. Otherwise, the connection ends, because all data passes through the command |
 
+| `kiln migrate` is killed | During the copy, the guest continues on the source. During the handover, the guest can run on the destination. The next command that changes the VM records the outcome. If the outcome is unknown, `kiln start` refuses the VM |
+
+**If `kiln start` reports an interrupted migration,** check whether the guest runs on the destination
+that the error names. If it does, remove the VM on the source with `kiln rm`. Otherwise, delete the
+file `vm.json.migration` that the error names, and start the VM again.
+
 After a failure before or during the copy, the process on the destination accepts another VM. After
 a failure during the handover, the process exits.
 
@@ -244,7 +250,8 @@ field is new in version 1.4 of the API.
 The second request returns when the guest runs on the destination. The VM on the source is then
 stopped, with the reason `migrated`, and cannot be started again. A client removes it with
 `DELETE /v1/vms/web`. It must do so at once if the source is a background VM. Only `kiln migrate`
-records the migration in the files of the VM. After a restart of the source host, or if the process
+records the migration in the files of the VM, and only after a kill of this command does `kiln start`
+refuse a VM with an unknown outcome. After a restart of the source host, or if the process
 of the VM was killed, `kiln start` would otherwise start a second copy of the guest.
 
 The SDKs do both, also over TLS:
@@ -279,3 +286,4 @@ Decision records:
 - [0254](decisions/0254-migration-of-persistent-overlays.md): Migration of persistent overlays
 - [0262](decisions/0262-unchanged-hotplug-memory-during-a-migration.md): Unchanged hotplug memory
   during a migration
+- [0279](decisions/0279-records-of-interrupted-commands.md): Records of interrupted commands

@@ -91,7 +91,7 @@ impl From<&UnfinishedFork> for Document {
 impl VmDirectory {
     /// Records that a fork of this VM begins. This precedes the request.
     pub(crate) fn write_unfinished_fork(&self, fork: &UnfinishedFork) -> Result<(), Failure> {
-        let [path, _] = self.paths_of_unfinished_fork();
+        let [path, _] = self.paths_beside_record(UNFINISHED_FORK);
         let write = || {
             // The rename is atomic, so that a kill leaves no incomplete file.
             let unfinished = path.with_extension("fork.new");
@@ -106,7 +106,7 @@ impl VmDirectory {
 
     /// Returns the fork of this VM whose result is not recorded, if there is one.
     pub(crate) fn unfinished_fork(&self) -> Result<Option<UnfinishedFork>, Failure> {
-        for path in self.paths_of_unfinished_fork() {
+        for path in self.paths_beside_record(UNFINISHED_FORK) {
             let text = match fs::read(&path) {
                 Ok(text) => text,
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
@@ -120,21 +120,8 @@ impl VmDirectory {
 
     /// Records the end of the fork. This follows the record of its result.
     pub(crate) fn remove_unfinished_fork(&self) -> Result<(), Failure> {
-        let mut paths = self.paths_of_unfinished_fork().into_iter();
+        let mut paths = self.paths_beside_record(UNFINISHED_FORK).into_iter();
         paths.try_for_each(|path| remove_file_if_present(&path))
-    }
-
-    /// Returns the paths of the file. The first one is that of a new file. It is next to the record
-    /// on the disk if there is one, so that it also exists after a restart of the host.
-    fn paths_of_unfinished_fork(&self) -> [PathBuf; 2] {
-        let here = self.path.join(UNFINISHED_FORK);
-        let record = self.place_of_own_record().ok().flatten();
-        let record = record.map(|place| {
-            let mut path = place.path().into_os_string();
-            path.push(".fork");
-            PathBuf::from(path)
-        });
-        [record.unwrap_or_else(|| here.clone()), here]
     }
 
     /// Lists the child of a fork whose command was killed before it had recorded the child. If the

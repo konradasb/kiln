@@ -1,4 +1,4 @@
-//! A process of a VM that handles forks like a real one, except that it has no guest. It is a
+//! A process of a VM that handles changes like a real one, except that it has no guest. It is a
 //! thread of the test.
 
 use std::fs::{self, OpenOptions};
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use kiln_api::{CreateForks, Vm};
+use kiln_api::{AddDisk, CreateForks, UpdateVm, Vm, VmState};
 use kiln_unix_socket::receive_with_files;
 use serde_json::{Value, json};
 
@@ -19,12 +19,7 @@ const HEADER: usize = 4096;
 
 /// Writes the header of an overlay with an ID on top of the content with another ID. ID 0 is the
 /// base of the disk.
-pub(in crate::background::forking) fn write_header(
-    path: &Path,
-    id: u8,
-    below: u8,
-    is_frozen: bool,
-) {
+pub(in crate::background) fn write_header(path: &Path, id: u8, below: u8, is_frozen: bool) {
     let mut header = [
         &b"KILN-OVL"[..],
         &2_u32.to_le_bytes(),
@@ -56,14 +51,16 @@ pub(super) struct Processes(Arc<Mutex<Vec<Process>>>);
 struct Process {
     /// The path of its socket.
     socket: PathBuf,
+    /// The VM.
+    vm: Arc<Mutex<Vm>>,
     /// The thread.
     thread: JoinHandle<()>,
 }
 
 /// The state of a process.
 struct State {
-    /// The VM.
-    vm: Vm,
+    /// The VM, which a test can change.
+    vm: Arc<Mutex<Vm>>,
     /// The runtime directory.
     parent: PathBuf,
     /// The files that only keep their locks.
@@ -77,8 +74,9 @@ impl Processes {
     pub(super) fn start(&self, parent: &Path, listener: UnixListener, vm: Vm, files: Vec<OwnedFd>) {
         listener.set_nonblocking(false).unwrap();
         let socket = parent.join(&vm.name).join("api.sock");
-        let mut state = State {
-            vm,
+        let vm = Arc::new(Mutex::new(vm));
+        let state = State {
+            vm: Arc::clone(&vm),
             parent: parent.to_owned(),
             _files: files,
             processes: self.clone(),
@@ -90,7 +88,12 @@ impl Processes {
                 }
             }
         });
-        self.0.lock().unwrap().push(Process { socket, thread });
+        self.0.lock().unwrap().push(Process { socket, vm, thread });
+    }
+
+    /// Changes the VM of the first process.
+    pub(super) fn change(&self, change: impl FnOnce(&mut Vm)) {
+        change(&mut self.0.lock().unwrap()[0].vm.lock().unwrap());
     }
 
     /// Ends all processes, and waits until they have released their files.
@@ -110,12 +113,30 @@ impl Processes {
 
 impl State {
     /// Answers one request. Returns `None` for the end of the process.
-    fn answer(&mut self, mut connection: UnixStream) -> Option<()> {
+    fn answer(&self, mut connection: UnixStream) -> Option<()> {
         let mut files = Vec::new();
         let (head, body) = receive(&connection, &mut files)?;
+        let shared = Arc::clone(&self.vm);
+        let vm = &mut *shared.lock().unwrap();
         let document = match head.split(' ').collect::<Vec<_>>()[..2] {
-            ["GET", _] => json!(self.vm),
-            ["POST", _] => self.fork(&body, files),
+            ["GET", _] => json!(vm),
+            ["PUT", path] => {
+                let request: AddDisk = serde_json::from_slice(&body).unwrap();
+                assert!(path.ends_with(request.disk.id.as_deref().unwrap()));
+                vm.spec.disks.push(request.disk);
+                json!(vm)
+            }
+            ["PATCH", _] => {
+                let request: UpdateVm = serde_json::from_slice(&body).unwrap();
+                let card = &request.networks["net0"];
+                vm.spec.networks[0].reach.clone_from(&card.reach);
+                json!(vm)
+            }
+            ["POST", path] if path.ends_with("/resume") => {
+                vm.state = VmState::Running;
+                json!(vm)
+            }
+            ["POST", _] => self.fork(vm, &body, files),
             ["DELETE", _] => Value::Null,
             _ => panic!("{head}"),
         };
@@ -129,10 +150,10 @@ impl State {
     }
 
     /// Forks the VM: freezes the overlay, and starts the children.
-    fn fork(&mut self, request: &[u8], files: Vec<OwnedFd>) -> Value {
+    fn fork(&self, vm: &mut Vm, request: &[u8], files: Vec<OwnedFd>) -> Value {
         let request: CreateForks = serde_json::from_slice(request).unwrap();
         let mut files: Vec<_> = files.into_iter().map(Some).collect();
-        let disk = &mut self.vm.spec.disks[0];
+        let disk = &mut vm.spec.disks[0];
         let new = request.disks["disk0"].overlay.clone().unwrap();
         let old = disk.overlay.replace(new.clone()).unwrap();
         let below = id_of(&old);
@@ -141,18 +162,19 @@ impl State {
         disk.layers.push(old);
         let mut children = Vec::new();
         for (id, child) in (100..).zip(request.children) {
-            let mut vm = self.vm.clone();
-            vm.name.clone_from(&child.name);
-            vm.process.id = u32::from(id);
+            let mut new = vm.clone();
+            new.name.clone_from(&child.name);
+            new.process.id = u32::from(id);
             let overlay = child.disks["disk0"].overlay.clone().unwrap();
             write_header(&overlay, id, below, false);
-            vm.spec.disks[0].overlay = Some(overlay);
+            new.spec.disks[0].overlay = Some(overlay);
             let listener = files[child.listener.fd].take().unwrap().into();
             let lock = files[child.stdin.unwrap().fd].take().unwrap();
-            self.processes.start(&self.parent, listener, vm, vec![lock]);
+            self.processes
+                .start(&self.parent, listener, new, vec![lock]);
             children.push(json!({ "name": child.name, "process": { "id": id } }));
         }
-        json!({ "vm": self.vm, "children": children })
+        json!({ "vm": vm, "children": children })
     }
 }
 
@@ -160,7 +182,7 @@ impl State {
 fn receive(connection: &UnixStream, files: &mut Vec<OwnedFd>) -> Option<(String, Vec<u8>)> {
     let mut received = Vec::new();
     loop {
-        let mut part = [0; 1 << 12];
+        let mut part = [0; 4096];
         let count = receive_with_files(connection, &mut part, files).ok()?;
         if count == 0 {
             return None;

@@ -18,7 +18,7 @@ use kiln_spec::VmSpec;
 use crate::failure::Failure;
 
 pub(crate) use vm_directory::{
-    ChangeLock, Claim, Lock, Overlays, RECORDS, UnfinishedFork, VmDirectory,
+    ChangeLock, Claim, Lock, MigrationLock, Overlays, RECORDS, UnfinishedFork, VmDirectory,
 };
 
 /// The directory of all VMs of the current user.

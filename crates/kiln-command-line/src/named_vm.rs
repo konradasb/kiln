@@ -68,10 +68,10 @@ impl NamedVm {
     }
 
     /// Changes the settings of the VM.
-    pub(crate) fn update(&self, update: UpdateVm) -> Result<(), Failure> {
+    pub(crate) fn update(&self, update: &UpdateVm) -> Result<(), Failure> {
         match self {
             Self::Background(vm) => vm.update(update),
-            Self::AtSocket(client) | Self::Remote(client) => client.update(&update),
+            Self::AtSocket(client) | Self::Remote(client) => client.update(update),
         }
     }
 
@@ -108,6 +108,14 @@ impl NamedVm {
             _ => self.client().agent(),
         };
         Ok(agent.with_timeout(wait))
+    }
+
+    /// Resumes the guest.
+    pub(crate) fn resume(&self) -> Result<(), Failure> {
+        match self {
+            Self::Background(vm) => vm.resume(),
+            Self::AtSocket(client) | Self::Remote(client) => client.resume(),
+        }
     }
 
     /// Starts the VM. A stopped background VM starts again in a new process.

@@ -17,6 +17,18 @@ pub(super) enum KillPoint {
     ForkRecorded,
     /// The first child is recorded.
     ChildRecorded,
+    /// The record contains a device that the VM does not have yet.
+    DeviceRecorded,
+    /// The VM has a new device.
+    DeviceAdded,
+    /// The record contains new settings that the VM does not have yet.
+    UpdateRecorded,
+    /// The VM has the new settings.
+    Updated,
+    /// The directory of the VM contains the file for a migration.
+    MigrationBegun,
+    /// The guest runs at the destination.
+    Migrated,
 }
 
 /// Does nothing.

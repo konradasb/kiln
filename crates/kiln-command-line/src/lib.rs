@@ -392,7 +392,7 @@ impl Command {
             Self::Start(names) => names.start()?,
             Self::Stop(stop) => stop.run()?,
             Self::Pause(names) => names.for_each(|vm| vm.client().pause())?,
-            Self::Resume(names) => names.for_each(|vm| vm.client().resume())?,
+            Self::Resume(names) => names.for_each(named_vm::NamedVm::resume)?,
             Self::Remove(remove) => remove.into_inner().run(output)?,
             Self::List(list) => list.run(output)?,
             Self::Inspect(inspect) => inspect.run(output)?,

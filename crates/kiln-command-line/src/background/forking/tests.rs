@@ -1,8 +1,5 @@
 //! Tests of the preparation of children, and of forks without a guest.
 
-mod interruptions;
-pub(super) mod simulated_vm;
-
 use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::{fs, thread};
@@ -10,9 +7,9 @@ use std::{fs, thread};
 use kiln_test_files::TestDirectory;
 use kiln_unix_socket::receive_with_files;
 use serde_json::json;
-use simulated_vm::write_header;
 
 use super::*;
+use crate::background::interruptions::simulated_vm::write_header;
 use crate::background::tests::running_vm;
 
 /// Returns a spec whose devices have IDs.

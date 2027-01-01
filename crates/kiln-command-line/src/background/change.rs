@@ -25,6 +25,7 @@ impl BackgroundVm {
         let change = self.begin_change_if_present()?;
         let change = change.ok_or_else(|| self.removed_meanwhile())?;
         self.complete_interrupted_fork()?;
+        self.complete_interrupted_migration()?;
         Ok(change)
     }
 

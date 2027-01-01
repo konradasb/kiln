@@ -1253,3 +1253,7 @@ the release page on GitHub shows this text.
   [decision 0279](https://github.com/konradasb/kiln/blob/main/docs/decisions/0279-records-of-interrupted-commands.md).
 - After a kill of `kiln fork`, `kiln start` uses the overlay with the newest data. Previously, it
   refused the VM, because its record named the overlay from before the fork.
+- After a kill of `kiln migrate`, `kiln start` starts no second copy of a guest that may run on the
+  destination.
+- After a kill of `kiln device add`, the next start of the VM has the device with its overlay if the
+  guest has used it.

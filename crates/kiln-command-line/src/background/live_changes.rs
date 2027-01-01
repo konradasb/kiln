@@ -7,34 +7,43 @@
 use kiln_api::{DiskUpdate, LifecycleUpdate, NetworkUpdate, PmemUpdate, SerialUpdate, UpdateVm};
 use kiln_spec::{BalloonOverrides, DeadlineSpec, RateLimitSpec, VmSpec};
 
+use super::kill_points::{KillPoint, reach};
 use super::{BackgroundVm, PATIENCE};
 use crate::failure::Failure;
+use crate::vm_client::is_gone;
 
 impl BackgroundVm {
     /// Changes the settings of the VM. If a part of the changes fails, the VM keeps the others.
-    pub(crate) fn update(&self, update: UpdateVm) -> Result<(), Failure> {
+    pub(crate) fn update(&self, update: &UpdateVm) -> Result<(), Failure> {
         let _change = self.begin_change()?;
-        let mut recorded = self.recorded()?;
-        // Without a record of the change, the next start would undo it.
-        self.directory.check_writable(&recorded)?;
-        let result = self.client.update(&update);
-        let mut requested = recorded.spec.clone();
-        apply(update, &mut requested);
-        if let Err(failure) = result {
-            match self.client.vm(PATIENCE) {
-                Ok(now) => keep_applied(&mut recorded.spec, requested, &now.spec),
-                Err(error) => {
-                    log::warn!("the next start of the VM may undo a part of the changes: {error}");
-                    return Err(failure);
-                }
+        let before = self.recorded()?;
+        let mut requested = before.clone();
+        apply(update.clone(), &mut requested.spec);
+        // If this command is killed after the request, the next start must not undo the change. A
+        // guest would regain a network that it has lost.
+        self.directory.write_vm(&requested)?;
+        reach(KillPoint::UpdateRecorded);
+        let result = self.client.update(update);
+        reach(KillPoint::Updated);
+        let Err(failure) = result else {
+            return Ok(());
+        };
+        let mut recorded = before;
+        match self.client.vm(PATIENCE) {
+            Ok(now) => keep_applied(&mut recorded.spec, requested.spec, &now.spec),
+            Err(error) if is_gone(&error) => {}
+            Err(error) => {
+                log::warn!("the next start of the VM may complete the changes: {error}");
+                return Err(failure);
             }
-            if let Err(error) = self.directory.write_vm(&recorded) {
-                log::warn!("the next start of the VM undoes a part of the changes: {error}");
-            }
-            return Err(failure);
         }
-        recorded.spec = requested;
-        self.directory.write_vm(&recorded)
+        if let Err(error) = self.directory.write_vm(&recorded) {
+            log::warn!(
+                "the next start of the VM completes the changes: {}",
+                error.detail
+            );
+        }
+        Err(failure)
     }
 }
 

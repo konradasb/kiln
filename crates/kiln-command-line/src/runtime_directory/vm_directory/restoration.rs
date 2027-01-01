@@ -11,8 +11,8 @@ use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::VmSpec;
 
-use super::vm_record::{RecordPlace, VmRecord};
-use super::{INTERVAL, Lock, PATIENCE, STORE, VmDirectory, not_usable};
+use super::vm_record::{RecordPlace, VmRecord, with_suffix};
+use super::{INTERVAL, Lock, PATIENCE, STORE, VM, VmDirectory, not_usable};
 use crate::failure::Failure;
 
 impl VmDirectory {
@@ -143,6 +143,17 @@ impl VmDirectory {
             Err(_) => true,
         };
         Ok(place.filter(has_record))
+    }
+
+    /// Returns the paths of a file, such as `vm.json.fork`, about an unfinished change of this VM.
+    /// The first one is that of a new file. It is next to the record on the disk if there is one,
+    /// so that it also exists after a restart of the host.
+    pub(super) fn paths_beside_record(&self, file: &str) -> [PathBuf; 2] {
+        let here = self.path.join(file);
+        let suffix = file.strip_prefix(VM).unwrap_or(file);
+        let record = self.place_of_own_record().ok().flatten();
+        let record = record.map(|place| with_suffix(&place.path(), suffix));
+        [record.unwrap_or_else(|| here.clone()), here]
     }
 
     /// Returns the place of the arrival if it is that of this VM, and that of the record otherwise.

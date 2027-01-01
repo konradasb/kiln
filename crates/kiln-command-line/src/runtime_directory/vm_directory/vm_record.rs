@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use super::host_identity;
 use super::process_identity::ProcessIdentity;
+use super::unfinished_fork::UNFINISHED_FORK;
+use super::unfinished_migration::UNFINISHED_MIGRATION;
 use crate::failure::Failure;
 use crate::runtime_directory::not_usable;
 
@@ -215,15 +217,39 @@ impl RecordPlace {
     /// the directory, unless it contains other files of the VM.
     pub(super) fn remove(&self) -> Result<(), Failure> {
         let arrival = self.directory.join(ARRIVAL);
-        let removed = if self.file == ARRIVAL {
-            fs::remove_file(arrival)
-        } else {
-            match fs::rename(arrival, self.path()) {
+        let remove = || {
+            self.replace_unfinished_changes(&arrival)?;
+            if self.file == ARRIVAL {
+                return fs::remove_file(&arrival);
+            }
+            match fs::rename(&arrival, self.path()) {
                 Err(error) if error.kind() == ErrorKind::NotFound => self.remove_files(),
                 replaced => replaced,
             }
         };
-        removed.map_err(|error| not_usable(&self.directory, &error))
+        remove().map_err(|error| not_usable(&self.directory, &error))
+    }
+
+    /// Removes the files about unfinished changes of this VM. Those of an arrival replace them, if
+    /// this is not the arrival itself.
+    fn replace_unfinished_changes(&self, arrival: &Path) -> io::Result<()> {
+        for change in [UNFINISHED_FORK, UNFINISHED_MIGRATION] {
+            let suffix = change.strip_prefix(RECORD).unwrap_or(change);
+            let path = with_suffix(&self.path(), suffix);
+            let replaced = if self.file == ARRIVAL {
+                fs::remove_file(path)
+            } else {
+                match fs::rename(with_suffix(arrival, suffix), &path) {
+                    Err(error) if error.kind() == ErrorKind::NotFound => fs::remove_file(path),
+                    renamed => renamed,
+                }
+            };
+            match replaced {
+                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Removes the record, the temporary files of killed commands, and the empty directory.
@@ -244,6 +270,13 @@ impl RecordPlace {
             result => result,
         }
     }
+}
+
+/// Returns a path with a suffix after the file name.
+pub(super) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut path = path.as_os_str().to_owned();
+    path.push(suffix);
+    path.into()
 }
 
 /// Creates an empty file that only the current user can access, or empties an existing one.

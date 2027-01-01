@@ -5,10 +5,13 @@ mod created;
 mod data_users;
 mod devices;
 mod forking;
+#[cfg(test)]
+mod interruptions;
 mod kill_points;
 mod launching;
 mod live_changes;
 mod merged_layers;
+mod migration;
 mod open_networks;
 pub(crate) mod own_resources;
 mod removal;
@@ -189,19 +192,6 @@ impl BackgroundVm {
         }
     }
 
-    /// Records that the VM has migrated, so that it does not start again after the end of its
-    /// process.
-    pub(crate) fn record_migration(&self) -> Result<(), Failure> {
-        let _change = self.begin_change()?;
-        let mut recorded = self.directory.read_vm()?;
-        recorded.stop = Some(Stop {
-            reason: StopReason::Migrated,
-            problem: None,
-            exit_code: None,
-        });
-        self.directory.write_vm(&recorded)
-    }
-
     /// Returns the state of a VM whose process ended without removing the directory.
     fn vm_without_process(&self) -> Result<Vm, Failure> {
         self.check_that_it_has_arrived()?;
@@ -245,6 +235,7 @@ impl BackgroundVm {
         match current.state {
             VmState::Stopped => {
                 check_not_migrated(name, current.stop.as_ref())?;
+                vm.check_migration_finished()?;
                 // The end of a process in the foreground removes the VM.
                 if !vm.is_in_foreground()? {
                     vm.make_again(&change)?;

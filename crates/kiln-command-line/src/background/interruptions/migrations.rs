@@ -1,0 +1,124 @@
+//! Tests of migrations whose command is killed.
+
+use std::fs;
+use std::path::PathBuf;
+
+use kiln_api::{Stop, StopReason, VmState};
+use kiln_error_codes::ErrorCode;
+use serde_json::json;
+
+use super::{Interrupted, run_command};
+use crate::background::kill_points::KillPoint;
+use crate::failure::Failure;
+
+impl Interrupted {
+    /// Starts a VM, migrates it, and kills the command at this point.
+    fn migrated(point: KillPoint) -> Self {
+        let vm = Self::start(|_| json!({}));
+        vm.kill(point, "migrations", "the_killed_command")
+    }
+
+    /// Returns the failure for a start of the VM.
+    fn refused_start(&self) -> Failure {
+        let failure = self.vm("web").start().unwrap_err();
+        assert_eq!(failure.code, ErrorCode::StateNotAllowed, "{failure:?}");
+        failure
+    }
+
+    /// Returns the path of the file about the migration.
+    fn marker(&self) -> PathBuf {
+        self.files.join("images/vms/web/vm.json.migration")
+    }
+}
+
+#[test]
+#[ignore = "is the command of the other tests"]
+fn the_killed_command() {
+    run_command(|vm, _| {
+        // The simulated VM does not migrate itself.
+        let migrated = vm.migrate_with("other", || vm.vm());
+        migrated.unwrap();
+    });
+}
+
+#[test]
+fn a_guest_that_may_run_elsewhere_does_not_start() {
+    for point in [KillPoint::MigrationBegun, KillPoint::Migrated] {
+        let interrupted = Interrupted::migrated(point);
+        interrupted.restart();
+        for _ in 0..2 {
+            let failure = interrupted.refused_start();
+            assert!(failure.detail.contains("to `other`"), "{failure:?}");
+            let fix = failure.fix.unwrap();
+            let marker = interrupted.marker();
+            assert!(fix.contains(marker.to_str().unwrap()), "{fix}");
+        }
+        fs::remove_file(interrupted.marker()).unwrap();
+        interrupted.vm("web").check_migration_finished().unwrap();
+    }
+}
+
+#[test]
+fn the_process_of_the_vm_knows_the_outcome() {
+    let interrupted = Interrupted::migrated(KillPoint::Migrated);
+    interrupted.processes.change(|vm| {
+        vm.state = VmState::Stopped;
+        vm.stop = Some(Stop {
+            reason: StopReason::Migrated,
+            problem: None,
+            exit_code: None,
+        });
+    });
+    drop(interrupted.vm("web").begin_change().unwrap());
+    assert!(!interrupted.marker().exists());
+    interrupted.restart();
+    let failure = interrupted.refused_start();
+    assert!(failure.detail.contains("has migrated"), "{failure:?}");
+
+    // The guest continues here after the end of the command.
+    let interrupted = Interrupted::migrated(KillPoint::MigrationBegun);
+    drop(interrupted.vm("web").begin_change().unwrap());
+    assert!(!interrupted.marker().exists());
+}
+
+#[test]
+fn a_resumed_guest_belongs_to_this_host() {
+    let interrupted = Interrupted::migrated(KillPoint::MigrationBegun);
+    interrupted
+        .processes
+        .change(|vm| vm.state = VmState::Paused);
+    // The guest may run at the destination.
+    drop(interrupted.vm("web").begin_change().unwrap());
+    assert!(interrupted.marker().exists());
+    interrupted.vm("web").resume().unwrap();
+    assert!(!interrupted.marker().exists());
+}
+
+#[test]
+fn a_failed_migration_is_recorded_if_its_outcome_is_known() {
+    let interrupted = Interrupted::start(|_| json!({}));
+    let vm = interrupted.vm("web");
+    let fail = |code| {
+        let failure = || Failure {
+            code,
+            detail: String::new(),
+            fix: None,
+        };
+        let migrate = || {
+            // Another command meanwhile does not take the file for that of a killed command.
+            drop(vm.begin_change().unwrap());
+            assert!(interrupted.marker().exists());
+            // A second migration does not remove it either.
+            vm.migrate_with("third", || Err(failure())).unwrap_err();
+            assert!(interrupted.marker().exists());
+            Err(failure())
+        };
+        vm.migrate_with("other", migrate).unwrap_err();
+        interrupted.marker().exists()
+    };
+    assert!(!fail(ErrorCode::MigrationRefused));
+    assert!(fail(ErrorCode::MigrationOutcomeUnknown));
+    // The guest runs here.
+    drop(vm.begin_change().unwrap());
+    assert!(!interrupted.marker().exists());
+}

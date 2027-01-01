@@ -316,6 +316,38 @@ fn the_removal_of_an_arrived_vm_keeps_the_record_of_its_source() {
 }
 
 #[test]
+fn an_arrived_vm_keeps_its_unfinished_changes() {
+    for removes_source in [true, false] {
+        let source = Host::new();
+        source.add(&ended("web"));
+        let other = Scratch::new();
+        let other = other.with_store(source.store.clone());
+        let claim = other.0.vm("web").claim().unwrap();
+        claim.directory().write_arrived_vm(&ended("web")).unwrap();
+        claim.keep();
+        let (of_source, arrived) = (source.runtime.0.vm("web"), other.0.vm("web"));
+        let unfinished = |path: &str| UnfinishedFork::Parent {
+            new_overlays: [("disk0".to_owned(), vec![path.into()])].into(),
+        };
+        for (vm, path) in [(&of_source, "/of-source"), (&arrived, "/arrived")] {
+            vm.write_unfinished_fork(&unfinished(path)).unwrap();
+            drop(vm.begin_migration(path).unwrap());
+        }
+        let (removed, left, path) = if removes_source {
+            (&of_source, &arrived, "/arrived")
+        } else {
+            (&arrived, &of_source, "/of-source")
+        };
+        removed.remove_record().unwrap();
+        assert_eq!(left.unfinished_fork().unwrap(), Some(unfinished(path)));
+        let migration = left.unfinished_migration().unwrap().unwrap();
+        assert!(migration.failure("web").detail.contains(path));
+        left.remove_record().unwrap();
+        assert!(!source.record("web").parent().unwrap().exists());
+    }
+}
+
+#[test]
 fn concurrent_commands_restore_a_vm_once() {
     let host = Host::new();
     host.add(&ended("web"));

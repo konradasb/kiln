@@ -37,7 +37,7 @@ impl ShowBalloon {
         let vm = NamedVm::find(&self.name)?;
         if self.size.is_some() {
             let balloon = Some(BalloonOverrides { size: self.size });
-            vm.update(UpdateVm {
+            vm.update(&UpdateVm {
                 balloon,
                 ..UpdateVm::default()
             })?;

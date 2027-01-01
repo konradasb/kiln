@@ -90,15 +90,14 @@ impl Migrate {
         // The source receives its request only after the response of the destination.
         let destination = destination.with_cancellation(signals.file()?);
         let progress = ProgressLine::show(&source);
-        let migrated = source.migrate(&destination, &options)?;
+        let migrate = || source.migrate(&destination, &options);
+        // A stopped background VM can be started again, which must not happen to this one.
+        let migrated = match &vm {
+            NamedVm::Background(vm) => vm.migrate_with(&self.destination, migrate),
+            NamedVm::AtSocket(_) | NamedVm::Remote(_) => migrate(),
+        };
         drop(progress);
-        // A stopped background VM can be started again, which must not happen to this one. The
-        // record also counts if this process is killed before the removal.
-        if let NamedVm::Background(vm) = &vm
-            && let Err(failure) = vm.record_migration()
-        {
-            log::warn!("cannot record the migration: {}", failure.detail);
-        }
+        let migrated = migrated?;
         let removed = vm.remove(Removable::Any);
         // The destination can have reserved another name. The migration has succeeded even if the
         // destination does not answer any more.

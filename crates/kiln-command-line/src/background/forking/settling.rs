@@ -179,8 +179,8 @@ mod tests {
     use kiln_test_files::TestDirectory;
     use serde_json::json;
 
-    use super::super::tests::simulated_vm::write_header;
     use super::*;
+    use crate::background::interruptions::simulated_vm::write_header;
 
     /// Returns a spec with a disk that has these layers and this overlay.
     fn spec(layers: &[PathBuf], overlay: &Path) -> VmSpec {
@@ -236,13 +236,13 @@ mod tests {
         assert_eq!(settled(), (spec(&[], &old), new.clone()));
         write_header(&old, 1, 0, true);
         fs::write(&other, "").unwrap();
-        let single = spec(std::slice::from_ref(&old), &one);
-        assert_eq!(settled(), (single, overlays(&[&two, &other])));
+        let first = spec(std::slice::from_ref(&old), &one);
+        assert_eq!(settled(), (first, overlays(&[&two, &other])));
         write_header(&one, 2, 1, true);
         write_header(&two, 3, 2, false);
         write_header(&other, 4, 9, false);
-        let twice = spec(&[old.clone(), one.clone()], &two);
-        assert_eq!(settled(), (twice, overlays(&[&other])));
+        let second = spec(&[old.clone(), one.clone()], &two);
+        assert_eq!(settled(), (second, overlays(&[&other])));
 
         fs::write(&one, "no overlay, but longer than nothing").unwrap();
         let failed = Candidates::Above(&new).settle(&mut spec(&[], &old), &VmNow::Ended);
