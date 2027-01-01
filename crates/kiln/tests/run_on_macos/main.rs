@@ -200,6 +200,35 @@ fn linux_boots_to_a_shell_and_a_power_off() {
     assert_eq!(remaining_files(&host.directory), ["kiln"]);
 }
 
+/// The memory is a shared memory object, whose pages macOS cannot free before the next boot.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_vm_with_shared_memory_reboots() {
+    let host = Host::new();
+    let mut vm = Foreground::start(host.run(&[
+        "--set=memory.shared=true",
+        "--set=lifecycle.on_reboot=restart",
+        "--extra-arguments=init=/bin/sh rw",
+    ]));
+    for boot in 1..=3 {
+        vm.wait_for("Run /bin/sh as init process");
+        // Most of the memory has another content at each boot.
+        vm.enter("busybox mount -t tmpfs none /mnt");
+        vm.enter("busybox dd if=/dev/urandom of=/mnt/data bs=1M count=96 2>/dev/null");
+        vm.enter("sum=$(busybox md5sum </mnt/data)");
+        vm.enter("[ \"$sum\" = \"$(busybox md5sum </mnt/data)\" ] && echo x >>/boots");
+        vm.enter("busybox sync; echo boot: $(busybox wc -l </boots)");
+        vm.wait_for(&format!("boot: {boot}"));
+        vm.enter(if boot < 3 {
+            "busybox reboot -f"
+        } else {
+            "busybox poweroff -f"
+        });
+    }
+    let (code, messages) = vm.end();
+    assert_eq!(code, Some(0), "{messages}");
+}
+
 #[test]
 #[ignore = "needs a Mac with the guest of the lab"]
 fn a_vm_without_input_survives_the_end_of_its_terminal() {
