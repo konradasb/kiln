@@ -134,13 +134,13 @@ impl RingSupply {
     }
 
     /// Returns a supply without rings. This system has no ring server, so a confined VM cannot
-    /// connect to further programs.
+    /// connect to further programs, and there is no file that reports the end of the server.
     ///
     /// # Errors
     ///
     /// Never.
-    pub fn with_server(_types: SocketTypes) -> io::Result<Self> {
-        Ok(Self(()))
+    pub fn with_server(_types: SocketTypes) -> io::Result<(Self, Option<OwnedFd>)> {
+        Ok((Self(()), None))
     }
 
     /// Confines the calling thread, which is the control thread of the VM.

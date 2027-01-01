@@ -68,7 +68,8 @@ pub(crate) fn start(
     unsafe { kiln_fork::fork(&kept, main) }
 }
 
-/// Starts the starter in a new process, which exits when the other end of the socket is closed.
+/// Starts the starter in a new process, which exits when the other end of the socket is closed, or
+/// when `end_of_vms` is readable.
 ///
 /// # Errors
 ///
@@ -76,11 +77,13 @@ pub(crate) fn start(
 /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
 pub(crate) fn start_starter(
     socket: UnixStream,
+    end_of_vms: Option<OwnedFd>,
     barrier: Barrier,
     forks: ServerForks,
 ) -> io::Result<()> {
     kiln_fork::check_threads()?;
-    let kept = [socket.as_raw_fd()];
+    let end = end_of_vms.as_ref().map(AsRawFd::as_raw_fd);
+    let kept: Vec<_> = [socket.as_raw_fd()].into_iter().chain(end).collect();
     // The child must own the only copy of the socket, or the VM could not detect that it is closed.
     let main = move || {
         let serve = || -> io::Result<()> {
@@ -89,12 +92,12 @@ pub(crate) fn start_starter(
             let (unconnected, _) = UnixStream::pair()?;
             replace_input_and_output(&unconnected)?;
             system::confine_starter()?;
-            starter::serve(socket, barrier, privileges, open_files)
+            starter::serve(socket, end_of_vms, barrier, privileges, open_files)
         };
         exit_code(serve())
     };
-    // SAFETY: the child uses only the descriptor in `kept`, and no value of another thread. It also
-    // allocates memory and writes to the log, which is possible after the check above.
+    // SAFETY: the child uses only the descriptors in `kept`, and no value of another thread. It
+    // also allocates memory and writes to the log, which is possible after the check above.
     unsafe { kiln_fork::fork(&kept, main) }?;
     Ok(())
 }

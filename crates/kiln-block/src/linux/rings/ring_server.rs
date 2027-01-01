@@ -12,7 +12,9 @@
 //! therefore passes `io_uring_setup` to this process, which can answer the call with a file.
 //!
 //! The server also serves all forks of the VM, which inherit the filter. Each VM has a connection
-//! of its own, and the server ends when all of them are closed.
+//! of its own. The server ends when all connections are closed, or when no process has the filter
+//! any more. The second condition holds even if an open file somewhere still refers to the far end
+//! of a connection, such as a file in a message to this server.
 //!
 //! A confined VM may not connect to sockets either. The server therefore also establishes the
 //! [connections to disk servers and back ends](socket_connection).
@@ -38,7 +40,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
-use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
+use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage, end_of};
 use kiln_unix_socket::{ReceivedMessage, receive_message};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
@@ -206,13 +208,15 @@ struct Server {
     closing: ClosingFiles,
 }
 
-/// Starts the server in a new process. Returns the socket for messages.
+/// Starts the server in a new process. Returns the socket for messages, and a file that becomes
+/// readable when the server ends.
 ///
 /// # Errors
 ///
-/// Fails if the host cannot create a process, or if the program has not [allowed
-/// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-pub(crate) fn start(types: SocketTypes) -> io::Result<OwnedFd> {
+/// Fails if the host cannot create a process, if this process has reached its limit of open files,
+/// or if the program has not [allowed forks](kiln_fork::allow_forks_with_threads) and has several
+/// threads.
+pub(crate) fn start(types: SocketTypes) -> io::Result<(OwnedFd, Option<OwnedFd>)> {
     kiln_fork::check_threads()?;
     let (client, socket) = UnixStream::pair()?;
     let socket = OwnedFd::from(socket);
@@ -226,11 +230,11 @@ pub(crate) fn start(types: SocketTypes) -> io::Result<OwnedFd> {
     };
     // SAFETY: the child uses only the descriptor in `kept`, and no value of another thread. It also
     // allocates memory and writes to the log, which is possible after the check above.
-    unsafe { kiln_fork::fork(&kept, main) }?;
-    Ok(client.into())
+    let process = unsafe { kiln_fork::fork(&kept, main) }?;
+    Ok((client.into(), end_of(process)?))
 }
 
-/// Confines this process, and answers requests until all VMs have closed their connections.
+/// Confines this process, and answers requests until all VMs have ended.
 fn run(socket: OwnedFd, types: SocketTypes) -> io::Result<()> {
     set_name(c"kiln-rings")?;
     // Signals from the terminal are for the VM.
@@ -276,11 +280,11 @@ impl Server {
     /// Waits for messages or a system call, and handles them.
     fn serve_once(&mut self) -> io::Result<()> {
         let calls = self.receive_messages(None)?;
-        // No thread has the filter any more, which the kernel would report without end. In
-        // contrast, `ERR` only means that the kernel has interrupted its own wait for the lock of
-        // the filter.
+        // No thread has the filter any more, so the processes of all VMs have ended. In contrast,
+        // `ERR` only means that the kernel has interrupted its own wait for the lock of the filter.
         if calls.contains(PollFlags::HUP) {
-            self.listener = None;
+            self.clients.clear();
+            return Ok(());
         }
         if calls.contains(PollFlags::IN)
             && let Some(call) = self.receive_call()

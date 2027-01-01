@@ -245,13 +245,17 @@ sequenceDiagram
 
 The kernel feature is `SECCOMP_RET_USER_NOTIF`. The server is forked from the VM process before the
 guest memory exists, and has a filter of its own. It also serves all children of the VM, each over a
-connection of its own, and ends when the last of them has ended. For these connections, the server
-raises its limit of open files to 16,384, or to the hard limit if that is lower. It reserves up to
-384 of them for messages and requests. A child of the first VM can use at most half of the others,
-together with its own descendants, so that it cannot exclude the other children. A random token in
-the message and in the first argument connects a call with its request. If a container already has
-such a filter, the kernel refuses a second one, and new disks use synchronous system calls
+connection of its own. For these connections, the server raises its limit of open files to 16,384,
+or to the hard limit if that is lower. It reserves up to 384 of them for messages and requests. A
+child of the first VM can use at most half of the others, together with its own descendants, so that
+it cannot exclude the other children. A random token in the message and in the first argument
+connects a call with its request. If a container already has such a filter, the kernel refuses a
+second one, and new disks use synchronous system calls
 ([0214](../../docs/decisions/0214-rings-from-another-process.md)).
+
+The server ends when the last VM of the family has ended. It notices this by the end of the
+connections, or by the kernel's report that no thread has the filter any more
+([0289](../../docs/decisions/0289-end-of-helper-processes.md)).
 
 `close` can wait for storage that does not respond: NFS writes back data, and FUSE asks its server.
 The server must meanwhile serve the other VMs, so it closes the files of a request through an
@@ -287,7 +291,7 @@ to them only if the guest memory is shared, because no such device can be added 
 | Direct I/O on a file system without support for it | The VM is not created |
 | Disk in use by another VM | The VM is not created |
 | Host without `io_uring` | The disk uses synchronous system calls |
-| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again, nor can a vhost-user device that was added |
+| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again, nor can a vhost-user device that was added. No shared directory can be added either |
 | Ring server with too many open files | It closes the connection of the new child, whose fork fails if it has disks. Other VMs continue |
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk

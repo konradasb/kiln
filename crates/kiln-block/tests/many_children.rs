@@ -21,7 +21,7 @@ fn a_vm_can_have_more_children_than_the_default_limit_of_open_files() {
         ..limit
     };
     setrlimit(Resource::Nofile, low).unwrap();
-    let parent = RingSupply::with_server(SocketTypes::Messages).unwrap();
+    let (parent, _) = RingSupply::with_server(SocketTypes::Messages).unwrap();
     setrlimit(Resource::Nofile, limit).unwrap();
 
     let children: Vec<_> = (0..200).map(|_| parent.for_child().unwrap()).collect();

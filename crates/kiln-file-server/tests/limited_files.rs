@@ -37,7 +37,7 @@ fn starter() -> ServerStarter {
         maximum: Some(LIMIT),
     };
     setrlimit(Resource::Nofile, limit).unwrap();
-    ServerStarter::start(ServerForks::Refused).unwrap()
+    ServerStarter::start(ServerForks::Refused, None).unwrap()
 }
 
 /// Starts a server for a directory, and waits until it is ready.

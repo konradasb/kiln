@@ -3,9 +3,10 @@
 #![expect(unsafe_code, reason = "only the program can allow forks")]
 
 use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, pipe};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerForks, ServerStarter};
@@ -13,6 +14,9 @@ use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 use kiln_unix_socket::send_with_files;
 use rustix::fs::{Mode, OFlags, open};
+
+/// The message that passes the connection of a new VM.
+const CONNECTION: [u8; 3] = [0; 3];
 
 /// The message that requests a server for a directory to which the guest may write.
 const WRITABLE: [u8; 3] = [1, 1, 0];
@@ -47,7 +51,7 @@ fn when_confined<T: Send + 'static>(
 ) {
     // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
     unsafe { kiln_fork::allow_forks_with_threads() };
-    let starter = ServerStarter::start(forks).unwrap();
+    let starter = ServerStarter::start(forks, None).unwrap();
     let files = open();
     let thread = std::thread::spawn(move || {
         let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
@@ -71,7 +75,7 @@ fn when_confined<T>(
     // value of another thread.
     unsafe { kiln_fork::allow_forks_with_threads() };
     let main = || {
-        let starter = ServerStarter::start(forks).unwrap();
+        let starter = ServerStarter::start(forks, None).unwrap();
         let files = open();
         let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
         confinement.apply().unwrap();
@@ -218,4 +222,20 @@ fn a_child_uses_the_starter_after_an_invalid_message_of_its_parent() {
         let refused = start(starter, &readable, Access::ReadOnly);
         refused.and_then(|server| server.restore(None)).unwrap_err();
     });
+}
+
+/// The starter then has both ends of its connection, so it cannot notice that the VM has closed it.
+#[test]
+fn a_starter_with_both_ends_of_a_connection_exits_after_the_vm() {
+    // SAFETY: the tests use an allocator that supports forks, and no logger.
+    unsafe { kiln_fork::allow_forks_with_threads() };
+    let (end_of_vms, vms) = pipe().unwrap();
+    let starter = ServerStarter::start(ServerForks::Allowed, Some(end_of_vms.into())).unwrap();
+    send_with_files(&starter, &CONNECTION, &[starter.as_fd()]).unwrap();
+    drop(vms);
+    // The exit of the starter closes the other end. On macOS, a confirmation can precede this.
+    let mut socket = UnixStream::from(starter.as_fd().try_clone_to_owned().unwrap());
+    let timeout = Duration::from_secs(10);
+    socket.set_read_timeout(Some(timeout)).unwrap();
+    socket.read_to_end(&mut Vec::new()).unwrap();
 }

@@ -9,6 +9,7 @@ use std::time::Duration;
 use kiln_confinement::ThreadKind;
 use kiln_disk_protocol::DiskServer;
 use kiln_test_files::TestDirectory;
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::OFlags;
 use vmm_sys_util::signal::{Killable, SIGRTMIN};
 
@@ -29,7 +30,7 @@ fn supply_with_server() -> RingSupply {
 fn supply_with_types(types: SocketTypes) -> RingSupply {
     // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
     unsafe { kiln_fork::allow_forks_with_threads() };
-    RingSupply::with_server(types).unwrap()
+    RingSupply::with_server(types).unwrap().0
 }
 
 /// Runs a function in a confined thread with this supply and an open file.
@@ -167,6 +168,30 @@ fn a_child_uses_the_server_after_an_invalid_message_of_its_parent() {
         }
         assert!(supply.create(&[file.as_fd()], SIZE).is_err());
     });
+}
+
+/// The server then has both ends of the connection, so it cannot notice that the other one is
+/// closed.
+#[test]
+fn a_server_with_both_ends_of_a_connection_ends_after_the_vm() {
+    // The server also connects to other programs on a host that forbids `io_uring`.
+    for source in [Source::ThisThread, Source::Nowhere] {
+        // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
+        unsafe { kiln_fork::allow_forks_with_threads() };
+        let (supply, end) = RingSupply::with_server(SocketTypes::Messages).unwrap();
+        *supply.lock() = source;
+        let end = end.unwrap();
+        let has_ended = |timeout: Duration| {
+            let timeout = timeout.try_into().unwrap();
+            poll(&mut [PollFd::new(&end, PollFlags::IN)], Some(&timeout)).unwrap() == 1
+        };
+        assert!(!has_ended(Duration::ZERO));
+        in_confined_thread(supply, ThreadKind::HotplugControl, |supply, _| {
+            let server = supply.server.as_ref().unwrap();
+            send(server, Message::Connection, &[server.as_fd()]).unwrap();
+        });
+        assert!(has_ended(Duration::from_secs(10)), "{source:?}");
+    }
 }
 
 /// A directory with a disk server, which is removed on drop.

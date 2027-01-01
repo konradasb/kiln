@@ -68,16 +68,22 @@ impl RingSupply {
     /// memory, or while the memory is excluded from forks. The server connects only to sockets of
     /// these types.
     ///
+    /// Also returns a file that becomes readable when the server ends. This happens when the
+    /// processes of the VM and of all its forks have ended.
+    ///
     /// # Errors
     ///
-    /// Fails if the host cannot create a process, or if the program has not [allowed
-    /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-    pub fn with_server(types: SocketTypes) -> io::Result<Self> {
-        Ok(Self {
+    /// Fails if the host cannot create a process, if this process has reached its limit of open
+    /// files, or if the program has not [allowed forks](kiln_fork::allow_forks_with_threads) and
+    /// has several threads.
+    pub fn with_server(types: SocketTypes) -> io::Result<(Self, Option<OwnedFd>)> {
+        let (server, end) = ring_server::start(types)?;
+        let supply = Self {
             // The connections to disk servers also need it on a host that forbids `io_uring`.
-            server: Some(ring_server::start(types)?),
+            server: Some(server),
             ..Self::until_confinement()
-        })
+        };
+        Ok((supply, end))
     }
 
     /// Confines the calling thread, which is the control thread of the VM. The rings come from the
@@ -87,12 +93,11 @@ impl RingSupply {
     ///
     /// Fails if the confinement fails.
     pub fn confine(&self, confinement: &Confinement) -> Result<(), ConfinementError> {
-        let source = match &self.server {
-            Some(server) if self.has_rings() => hand_over(server, confinement)?,
-            _ => {
-                confinement.apply()?;
-                Source::Nowhere
-            }
+        let source = if let Some(server) = &self.server {
+            hand_over(server, confinement, self.source())?
+        } else {
+            confinement.apply()?;
+            Source::Nowhere
         };
         *self.lock() = source;
         Ok(())
@@ -181,8 +186,15 @@ impl RingSupply {
 }
 
 /// Confines the calling thread, and makes the server answer its system calls for new rings. Returns
-/// the source of rings from now on.
-fn hand_over(server: &OwnedFd, confinement: &Confinement) -> Result<Source, ConfinementError> {
+/// the source of rings from now on. `current` is the source before.
+///
+/// The listener also shows the server when all VMs have ended, so the server receives it on a host
+/// that forbids `io_uring` too.
+fn hand_over(
+    server: &OwnedFd,
+    confinement: &Confinement,
+    current: Source,
+) -> Result<Source, ConfinementError> {
     let Some(listener) = confinement.apply_with_trapped_rings()? else {
         log::warn!(
             "new disks use synchronous I/O, because this process already has a seccomp filter with a \
@@ -195,7 +207,10 @@ fn hand_over(server: &OwnedFd, confinement: &Confinement) -> Result<Source, Conf
         log::warn!("new disks use synchronous I/O, because the ring server has failed: {error}");
         return Ok(Source::Nowhere);
     }
-    Ok(Source::Server)
+    Ok(match current {
+        Source::Nowhere => Source::Nowhere,
+        Source::ThisThread | Source::Server => Source::Server,
+    })
 }
 
 /// Requests a ring from the server, and repeats a refused request.

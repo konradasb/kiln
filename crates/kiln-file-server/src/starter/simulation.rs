@@ -42,7 +42,7 @@ impl SimulatedStarter {
             running.borrow_mut().push(far);
             Ok(Some(near.into()))
         });
-        let starter = Starter::new(socket, SharedOpenFiles::new(open_files), start);
+        let starter = Starter::new(socket, None, SharedOpenFiles::new(open_files), start);
         Ok((Self { starter, processes }, client))
     }
 

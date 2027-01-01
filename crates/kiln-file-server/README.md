@@ -169,7 +169,10 @@ The starter and its servers inherit nothing from the guest, because the starter 
 guest memory. The starter has no Landlock rules: a server would inherit them, and could not allow
 itself more. Its [system call filter](../kiln-confinement/README.md) is that of a file server plus
 the calls that confine one, and `pidfd_open`. As root, it also keeps `CAP_SYS_CHROOT`. A forked VM
-shares the starter of its parent, over a connection of its own.
+shares the starter of its parent, over a connection of its own. The starter ends when all
+connections are closed. On Linux, it also ends with the
+[ring server](../kiln-block/README.md#the-ring-server), which ends after the last VM of the family
+([0289](../../docs/decisions/0289-end-of-helper-processes.md)).
 
 A forked VM cannot use up the starter for the others. Each connection is an open file, and so is a
 *pidfd*, the descriptor with which the starter notices the exit of a file server. The starter

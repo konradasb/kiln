@@ -104,7 +104,9 @@ impl Servers {
     ///
     /// Fails if a shared directory cannot be opened, or if the host cannot create a process.
     pub(super) fn start(spec: &VmSpec, passed: &PassedFiles) -> Result<Self, MachineError> {
-        let rings = if Self::need_rings(spec) {
+        // The ring server ends after the processes of this VM and of all its forks. Every VM with a
+        // starter has one.
+        let (rings, end_of_vms) = if Self::need_rings(spec) {
             // A client can then add vhost-user devices, whose back ends have streams.
             let types = if spec.lifecycle.hotplug && spec.has_shared_memory() {
                 SocketTypes::MessagesAndStreams
@@ -113,11 +115,11 @@ impl Servers {
             };
             RingSupply::with_server(types).map_err(MachineError::exhausted("to start a process"))?
         } else {
-            RingSupply::until_confinement()
+            (RingSupply::until_confinement(), None)
         };
         let forks = shares::forks_of_servers(spec);
         let starter = spec.lifecycle.hotplug;
-        let starter = starter.then(|| ServerStarter::start(forks));
+        let starter = starter.then(|| ServerStarter::start(forks, end_of_vms));
         let starter = starter.transpose();
         Ok(Self {
             files: shares::start_servers(spec, passed)?,

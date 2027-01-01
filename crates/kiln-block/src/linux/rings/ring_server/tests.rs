@@ -152,6 +152,23 @@ fn an_interrupted_poll_does_not_end_the_listener() {
 }
 
 #[test]
+fn the_server_ends_when_no_thread_has_the_filter() {
+    let (mut server, client) = server();
+    // The server then has both ends of this connection, so it cannot notice their end.
+    send_file(&client, Message::Connection, &client);
+    receive_all(&mut server);
+    drop(client);
+    assert!(!server.has_message().unwrap());
+    assert_eq!(server.clients.len(), 2);
+    // `poll` reports `HUP` for this file, as for a listener whose threads have ended.
+    let (reader, writer) = pipe().unwrap();
+    drop(writer);
+    server.listener = Some(OwnedFd::from(reader).into());
+    server.serve_once().unwrap();
+    assert!(server.clients.is_empty());
+}
+
+#[test]
 fn the_server_does_not_wait_for_a_message_that_has_disappeared() {
     let (mut server, client) = server();
     // The VM has received its message itself, after the server has noticed the message.

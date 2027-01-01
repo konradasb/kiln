@@ -30,7 +30,7 @@ fn a_vm_keeps_its_connection_after_a_message_with_too_many_files() {
         maximum: Some(128),
     };
     setrlimit(Resource::Nofile, limit).unwrap();
-    let parent = RingSupply::with_server(SocketTypes::Messages).unwrap();
+    let (parent, _) = RingSupply::with_server(SocketTypes::Messages).unwrap();
     let socket = parent.socket().unwrap();
     let file = File::open("/dev/null").unwrap();
     let mut request = [0; MESSAGE_SIZE];

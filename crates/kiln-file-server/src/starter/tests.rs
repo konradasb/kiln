@@ -1,4 +1,5 @@
 use std::fs::File;
+use std::io::pipe;
 
 use super::simulation::SimulatedStarter;
 use super::*;
@@ -64,6 +65,20 @@ fn the_starter_does_not_wait_for_a_message_that_has_disappeared() {
     request(&client);
     starter.serve().unwrap();
     assert_eq!(starter.server_count(), 1);
+}
+
+#[test]
+fn the_starter_ends_with_the_vms() {
+    let (mut starter, client) = starter(100);
+    let (reader, writer) = pipe().unwrap();
+    starter.starter.end_of_vms = Some(reader.into());
+    // The connections stay open, like those whose far ends are in the starter itself.
+    let _child = connect(&mut starter, &client);
+    starter.serve().unwrap();
+    assert_eq!(starter.connection_count(), 2);
+    drop(writer);
+    starter.starter.serve_once().unwrap();
+    assert_eq!(starter.connection_count(), 0);
 }
 
 #[test]

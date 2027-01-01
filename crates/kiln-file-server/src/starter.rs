@@ -22,6 +22,10 @@
 //! The starter also serves all forks of the VM. Each VM has a connection of its own, and the
 //! starter exits when all of them are closed. An invalid message ends only its own connection.
 //!
+//! The end of the connections alone is not a reliable sign for the end of the VMs: the far end of
+//! a connection can itself be in a message to the starter. The starter therefore also exits when
+//! [another file](ServerStarter::start) reports the end of the VMs.
+//!
 //! A forked VM cannot use up the resources of the starter. Each connection is an open file, and so
 //! is the descriptor that reports the end of each file server that the starter has forked. The VM
 //! and its own descendants can have only [a share of these files](SharedOpenFiles), and therefore
@@ -97,7 +101,7 @@ impl Message {
 }
 
 /// The connection of a VM to the process that starts its file servers. The process exits when all
-/// VMs that use it have closed their connections.
+/// VMs that use it have closed their connections or ended.
 #[derive(Debug)]
 pub struct ServerStarter {
     /// The socket for messages.
@@ -111,14 +115,18 @@ impl ServerStarter {
     /// the allocation of the guest memory, or while the memory is excluded from forks. `forks`
     /// applies to all servers that it starts.
     ///
+    /// `end_of_vms` becomes readable when the processes of this VM and of all its forks have ended.
+    /// The VMs must not be able to influence this file. Without it, the process relies on the
+    /// connections.
+    ///
     /// # Errors
     ///
     /// Fails if the host cannot create a process, or if the program has not [allowed
     /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-    pub fn start(forks: ServerForks) -> io::Result<Self> {
+    pub fn start(forks: ServerForks, end_of_vms: Option<OwnedFd>) -> io::Result<Self> {
         let barrier = Barrier::of_this_process()?;
         let (near, far) = UnixStream::pair()?;
-        process::start_starter(far, barrier, forks)?;
+        process::start_starter(far, end_of_vms, barrier, forks)?;
         Ok(Self {
             socket: near,
             barrier,
@@ -270,6 +278,8 @@ struct RunningServer {
 struct Starter<S> {
     /// The connections to the VMs.
     clients: Vec<Client>,
+    /// Becomes readable when all VMs have ended, if the host can report this.
+    end_of_vms: Option<OwnedFd>,
     /// The file servers that have not exited.
     servers: Vec<RunningServer>,
     /// The open files that the VMs share. Each connection is one, and so is each file server, so
@@ -279,20 +289,21 @@ struct Starter<S> {
     start: S,
 }
 
-/// Starts servers until all VMs have closed their connections. `socket` is the connection to the
-/// first VM, and `privileges` are those of each server.
+/// Starts servers until all VMs have closed their connections, or until `end_of_vms` is readable.
+/// `socket` is the connection to the first VM, and `privileges` are those of each server.
 ///
 /// # Errors
 ///
 /// Fails if the host cannot wait for messages.
 pub(crate) fn serve(
     socket: UnixStream,
+    end_of_vms: Option<OwnedFd>,
     barrier: Barrier,
     privileges: Privileges,
     open_files: SharedOpenFiles,
 ) -> io::Result<()> {
     let start = |request: &Request| start_server(request, barrier, privileges);
-    let mut starter = Starter::new(socket, open_files, start);
+    let mut starter = Starter::new(socket, end_of_vms, open_files, start);
     while !starter.clients.is_empty() {
         starter.serve_once()?;
     }
@@ -327,12 +338,18 @@ fn start_server(
 
 impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
     /// Creates a starter for the first VM with the connection `socket`.
-    fn new(socket: UnixStream, open_files: SharedOpenFiles, start: S) -> Self {
+    fn new(
+        socket: UnixStream,
+        end_of_vms: Option<OwnedFd>,
+        open_files: SharedOpenFiles,
+        start: S,
+    ) -> Self {
         Self {
             clients: vec![Client {
                 socket,
                 branch: None,
             }],
+            end_of_vms,
             servers: Vec::new(),
             open_files,
             start,
@@ -340,12 +357,14 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
     }
 
     /// Waits for messages and the exit of servers. Returns whether each client has sent a message
-    /// or closed its connection, and then whether each server has exited.
+    /// or closed its connection, then whether each server has exited, and then whether all VMs have
+    /// ended, if a file reports this.
     fn wait(&self, timeout: Option<&Timespec>) -> io::Result<Vec<bool>> {
         let sockets = self.clients.iter().map(|client| client.socket.as_fd());
         let processes = self.servers.iter().map(|server| server.process.as_fd());
         let mut files: Vec<_> = sockets
             .chain(processes)
+            .chain(self.end_of_vms.iter().map(AsFd::as_fd))
             .map(|file| PollFd::from_borrowed_fd(file, PollFlags::IN))
             .collect();
         retry_on_intr(|| poll(&mut files, timeout))?;
@@ -357,7 +376,12 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
     /// of each VM.
     fn serve_once(&mut self) -> io::Result<()> {
         let is_ready = self.wait(None)?;
-        let (of_clients, of_servers) = is_ready.split_at(self.clients.len());
+        let (of_clients, others) = is_ready.split_at(self.clients.len());
+        let (of_servers, of_vms) = others.split_at(self.servers.len());
+        if of_vms.contains(&true) {
+            self.clients.clear();
+            return Ok(());
+        }
         // The requests can then use the files of the servers that have exited.
         let mut has_exited = of_servers.iter();
         self.servers.retain(|_| has_exited.next() != Some(&true));
