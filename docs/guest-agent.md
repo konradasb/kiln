@@ -137,8 +137,8 @@ leaves the vCPUs that are offline at its start unchanged.
 
 ## Wall clock on aarch64
 
-After a pause or a restore, the clocks of an aarch64 guest advance by at most 10 s ([decision
-0116](decisions/0116-aarch64-restore.md)). After a longer gap, the agent sets the wall clock to the
+After a pause, a restore or the [sleep of a Mac](macos.md#differences), the clocks of an aarch64
+guest advance by at most 10 s ([decision 0116](decisions/0116-aarch64-restore.md)). After a longer gap, the agent sets the wall clock to the
 time of the host. It reads this time from the real-time clock in `/sys/class/rtc`, so `/sys` must be
 mounted. The agent does not change the clock of a guest that:
 

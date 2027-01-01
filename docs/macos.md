@@ -215,10 +215,11 @@ macOS](threat-model.md#vms-on-macos).
 
 - **The runtime directory is `~/.local/state/kiln`,** unless `XDG_RUNTIME_DIR` is set. It contains the
   [files of each VM](INTERFACE.md#files), and remains after a restart of the Mac.
-- **The clock of a guest is late after the Mac has slept,** because the counter of the guest stops
-  meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because
-  it only corrects the clock after a jump of the counter. To set the clock from the real-time clock
-  of the VM, run `kiln exec one -- hwclock -s -u`.
+- **The sleep of the Mac is a pause for its guests.** When the Mac wakes up, the clocks of a guest
+  advance by at most 10 s, and the [guest agent](guest-agent.md#wall-clock-on-aarch64) then sets the
+  wall clock. In a guest without the agent, the wall clock is late after a longer sleep. To set it
+  from the real-time clock of the VM, run `hwclock -s -u` in the guest. Decision
+  [0311](decisions/0311-guest-clocks-after-the-sleep-of-a-mac.md) explains the design.
 - **A VM can have at most 64 vCPUs,** including those of `cpu.max` (Apple M4). The limit depends on
   the processor, and the error for a larger number contains it.
 - **The host has pages of 16 KiB.** The balloon and [`kiln reclaim`](memory.md) return memory only

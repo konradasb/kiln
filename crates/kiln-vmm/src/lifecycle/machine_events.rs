@@ -33,6 +33,7 @@ impl Vm {
         if let Some(Err(error)) = content {
             self.end(StopReason::Failed, Some(error.into()));
         }
+        self.catch_up_after_sleep();
         self.check_files();
         self.start_waiting_devices();
     }

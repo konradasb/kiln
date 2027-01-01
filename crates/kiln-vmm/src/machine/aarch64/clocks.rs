@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use super::GuestProcessors;
 use crate::PausedVcpus;
 use crate::machine::MachineError;
+use crate::machine::host_sleep::PauseLength;
 
 /// The longest time by which the counters advance at once.
 const LONGEST_JUMP: Duration = Duration::from_secs(10);
@@ -68,14 +69,14 @@ impl SavedClocks {
         at: &ClockReading,
         _processors: &GuestProcessors,
         vcpus: Vec<VcpuClock>,
-        paused: Duration,
+        pause: PauseLength,
     ) -> Self {
-        let wall = at.wall.saturating_sub(paused);
+        let wall = at.wall.saturating_sub(pause.total());
         Self {
             // The limit of a `u64` is more than five centuries after the epoch.
             wall_ns: u64::try_from(wall.as_nanos()).unwrap_or(u64::MAX),
             counter_hz: counter_frequency(),
-            vcpus: set_back(vcpus, paused, counter_frequency()),
+            vcpus: set_back(vcpus, pause.counted, counter_frequency()),
         }
     }
 
@@ -125,17 +126,27 @@ pub(super) fn check_frequency(guest_hz: u64) -> Result<(), MachineError> {
 pub(in crate::machine) fn end_pause(
     vm: &dyn Vm,
     vcpus: PausedVcpus,
-    paused: Duration,
+    pause: PauseLength,
     _memory: &GuestMemory,
 ) -> Result<PausedVcpus, MachineError> {
-    if paused <= LONGEST_JUMP {
+    if pause.total().min(LONGEST_JUMP) == pause.counted {
         return Ok(vcpus);
     }
     let now = vm.clock()?;
     let (_, clocks) = vcpus.states(now)?;
-    let hidden = paused.saturating_sub(LONGEST_JUMP);
-    let clocks = set_back(clocks, hidden, counter_frequency());
+    let clocks = after_pause(clocks, pause, counter_frequency());
     Ok(vcpus.set_clocks(clocks, now)?)
+}
+
+/// Returns the counters after a pause, which have advanced by the counted part of it, with the
+/// advance that the guest is to see: the whole pause, but at most [`LONGEST_JUMP`].
+fn after_pause(clocks: Vec<VcpuClock>, pause: PauseLength, counter_hz: u64) -> Vec<VcpuClock> {
+    let advance = pause.total().min(LONGEST_JUMP);
+    let hidden = pause.counted.saturating_sub(advance);
+    let missing = ticks(advance.saturating_sub(pause.counted), counter_hz);
+    let clocks = set_back(clocks, hidden, counter_hz);
+    // A guest of a Mac can have any counter value after a restore, so an overflow is possible.
+    change(clocks, |counter| counter.wrapping_add(missing))
 }
 
 impl PauseStart {
@@ -236,7 +247,7 @@ mod tests {
                 &at,
                 &GuestProcessors::default(),
                 counters.map(clock).to_vec(),
-                Duration::ZERO,
+                PauseLength::default(),
             )
         }
     }
@@ -278,14 +289,53 @@ mod tests {
             wall: Duration::from_secs(1000),
             host_counter: 5,
         };
-        let paused = Duration::from_secs(30);
-        let saved = SavedClocks::new(&at, &GuestProcessors::default(), vec![clock], paused);
+        let pause = PauseLength {
+            counted: Duration::from_secs(30),
+            asleep: Duration::from_secs(200),
+        };
+        let saved = SavedClocks::new(&at, &GuestProcessors::default(), vec![clock], pause);
+        // The counter stood still while the host slept, but the wall clock did not.
         assert_eq!(saved.vcpus[0].virtual_counter, 70 * hz);
-        assert_eq!(saved.wall_ns, 970_000_000_000);
+        assert_eq!(saved.wall_ns, 770_000_000_000);
         // A longer pause than the uptime of the host is impossible, but causes no panic.
         let processors = GuestProcessors::default();
-        let odd = SavedClocks::new(&at, &processors, vec![clock], Duration::MAX);
+        let pause = PauseLength {
+            counted: Duration::MAX,
+            asleep: Duration::MAX,
+        };
+        let odd = SavedClocks::new(&at, &processors, vec![clock], pause);
         assert_eq!(odd.wall_ns, 0);
+    }
+
+    #[test]
+    fn the_counter_advances_by_a_pause_and_a_sleep_up_to_the_limit() {
+        /// The value of the counter at the start of the pause, in seconds.
+        const START: u64 = 1000;
+
+        let seconds = Duration::from_secs;
+        for (counted, asleep, expected) in [
+            (0, 0, 0),
+            (3, 0, 3),
+            (30, 0, 10),
+            (0, 7, 7),
+            (0, 3600, 10),
+            (4, 5, 9),
+            (4, 3600, 10),
+            (30, 3600, 10),
+        ] {
+            let pause = PauseLength {
+                counted: seconds(counted),
+                asleep: seconds(asleep),
+            };
+            // The counter does not include the sleep.
+            let clock = VcpuClock {
+                virtual_counter: (START + counted) * 24_000_000,
+                physical_counter: None,
+            };
+            let clocks = after_pause(vec![clock], pause, 24_000_000);
+            let advance = clocks[0].virtual_counter / 24_000_000 - START;
+            assert_eq!(advance, expected, "{pause:?}");
+        }
     }
 
     #[test]

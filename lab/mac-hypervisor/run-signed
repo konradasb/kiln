@@ -9,7 +9,7 @@ set -eu
 
 program=$1
 case ${program##*/} in
-kiln | guests-* | linux_guests-* | kiln_hypervisor_framework-*)
+kiln | guests-* | linux_guests-* | kiln_hypervisor_framework-* | kiln_vmm-*)
 	directory=$(dirname "$0")
 	codesign --sign - --force --entitlements "$directory/entitlements.plist" "$program" 2>/dev/null
 	;;

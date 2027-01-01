@@ -252,6 +252,10 @@ fn take_turn(
             .map(|alarm| PollFd::from_borrowed_fd(alarm, PollFlags::IN)),
     );
     files.extend(
+        vm.wake_alarm()
+            .map(|alarm| PollFd::from_borrowed_fd(alarm, PollFlags::IN)),
+    );
+    files.extend(
         vm.debugger_interest()
             .map(|(debugger, events)| PollFd::from_borrowed_fd(debugger, events)),
     );

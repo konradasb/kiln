@@ -204,6 +204,8 @@ column has the 95% confidence interval of the change.
 - The redistributors of the interrupt controller occupy 32 MiB of guest addresses for any number of
   vCPUs. The address map of Kiln has room for them.
 - The counter of the guest stops while the Mac sleeps, so its wall clock is late afterwards.
+  *Update:* the sleep now counts as a pause
+  ([0311](0311-guest-clocks-after-the-sleep-of-a-mac.md)).
 - The program needs the entitlement `com.apple.security.hypervisor`, so each build must be signed. A
   local signature is sufficient, and the release task writes it on Linux
   ([0156](0156-macos-client-in-releases.md)).

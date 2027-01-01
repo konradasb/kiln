@@ -14,6 +14,7 @@ use super::GuestProcessors;
 use super::stolen_time::{self, StolenTimeRecords};
 use crate::PausedVcpus;
 use crate::machine::MachineError;
+use crate::machine::host_sleep::PauseLength;
 
 /// The values of all clocks of a guest at the same moment.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -55,8 +56,9 @@ impl SavedClocks {
         at: &ClockReading,
         processors: &GuestProcessors,
         vcpus: Vec<VcpuClock>,
-        paused: Duration,
+        pause: PauseLength,
     ) -> Self {
+        let paused = pause.total();
         Self {
             paused_ns: (paused >= stolen_time::SHORTEST).then(|| nanoseconds(paused)),
             ..Self::with_frequency(at, processors.tsc_khz, vcpus)
@@ -116,9 +118,10 @@ fn nanoseconds(time: Duration) -> u64 {
 pub(in crate::machine) fn end_pause(
     vm: &dyn Vm,
     vcpus: PausedVcpus,
-    paused: Duration,
+    pause: PauseLength,
     memory: &GuestMemory,
 ) -> Result<PausedVcpus, MachineError> {
+    let paused = pause.total();
     if paused >= stolen_time::SHORTEST {
         let (states, _) = vcpus.states(vm.clock()?)?;
         StolenTimeRecords::of(&states).add(memory, paused);

@@ -61,10 +61,10 @@ The kernel sends an event for it to a netlink socket, on which a thread of the a
 thread then writes to the file `online` of the vCPU in `/sys`.
 
 **The wall clock of an aarch64 guest.** Linux on aarch64 does not tolerate a long jump of its
-clocks, so at most 10 s pass for a guest during a pause or between a snapshot and its restore. The
-wall clock is then behind. The agent compares the clocks every 5 s. A jump ends its sleep
-immediately, and the agent then sets the wall clock from the real-time clock, which has the time of
-the host. On x86-64, KVM notifies Linux of the gap, and no correction is necessary.
+clocks, so at most 10 s pass for a guest during a pause, between a snapshot and its restore, or
+during the sleep of a Mac. The wall clock is then behind. The agent compares the clocks every 5 s. A
+jump ends its sleep immediately, and the agent then sets the wall clock from the real-time clock,
+which has the time of the host. On x86-64, KVM notifies Linux of the gap, and no correction is necessary.
 
 **Access control.** The agent executes everything as root, so it must accept only the host:
 

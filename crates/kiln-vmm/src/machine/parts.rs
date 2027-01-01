@@ -7,6 +7,7 @@ use std::fmt;
 use std::io;
 use std::mem;
 use std::net::Ipv4Addr;
+use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use super::address_limit::AddressLimit;
 use super::architecture::{GuestProcessors, PauseStart, StoppedClocks, end_pause};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
+use super::host_sleep::{HostSleep, PauseLength};
 use super::hotplug::EjectedDisks;
 use super::loader::{LateFiles, Loader};
 use super::memory_changes::MemoryChanges;
@@ -51,6 +53,8 @@ pub(crate) struct Parts {
     pub(super) stopped_clocks: Option<StoppedClocks>,
     /// The start of the current pause, if the guest has run.
     pub(super) paused_at: Option<PauseStart>,
+    /// The sleep of the host that the clocks of the guest lack.
+    pub(super) host_sleep: HostSleep,
     /// The receiver of machine events.
     pub(super) events: MachineEvents,
     /// The sender of machine events, for new devices.
@@ -180,9 +184,31 @@ impl Parts {
     }
 
     /// Returns the length of the current pause.
-    pub(super) fn pause_length(&self) -> Duration {
+    pub(super) fn pause_length(&self) -> PauseLength {
         let since = self.paused_at.as_ref();
-        since.map_or(Duration::ZERO, PauseStart::elapsed)
+        since.map_or_else(PauseLength::default, |since| PauseLength {
+            counted: since.elapsed(),
+            asleep: self.host_sleep.missed(),
+        })
+    }
+
+    /// Returns the file that is readable after the host has slept, if there is one.
+    pub(crate) fn wake_alarm(&self) -> Option<BorrowedFd<'_>> {
+        self.host_sleep.alarm()
+    }
+
+    /// Resets the file of [`Self::wake_alarm`], and returns whether the clocks of the guest lack a
+    /// sleep of the host. A pause corrects them.
+    pub(crate) fn has_missed_sleep(&mut self) -> bool {
+        self.host_sleep.reset_alarm();
+        !self.host_sleep.missed().is_zero()
+    }
+
+    /// Lets a test continue as if the host had slept.
+    #[cfg(test)]
+    #[cfg(target_os = "macos")]
+    pub(crate) fn simulate_sleep(&mut self, time: Duration) {
+        self.host_sleep.simulate(time);
     }
 
     /// Returns the time limit for the pause of the vCPUs, if this pause has already waited for some
@@ -359,13 +385,19 @@ impl Parts {
         self.board.grant_memory()?;
         self.end_unused_log();
         let (vm, memory) = (&*self.board.vm, self.board.memory());
-        let mut vcpus = match self.stopped_clocks.take() {
-            Some(clocks) => {
-                self.board.notify_of_identity();
-                clocks.start(vm, vcpus, memory)?
-            }
-            None => end_pause(vm, vcpus, self.pause_length(), memory)?,
+        let mut vcpus = if let Some(clocks) = self.stopped_clocks.take() {
+            self.board.notify_of_identity();
+            self.host_sleep.note_correct_clocks();
+            clocks.start(vm, vcpus, memory)?
+        } else if self.paused_at.is_some() {
+            let pause = self.pause_length();
+            self.host_sleep.note_known(pause.asleep);
+            end_pause(vm, vcpus, pause, memory)?
+        } else {
+            self.host_sleep.note_correct_clocks();
+            vcpus
         };
+        self.host_sleep.set_alarm();
         self.paused_at = None;
         self.io_devices.end_pause();
         if let Some(read_ahead) = self.read_ahead.take() {

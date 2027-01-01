@@ -131,16 +131,26 @@ impl Drop for SendRight {
 
 /// The right to receive from a port. A drop destroys the port.
 #[derive(Debug)]
-struct ReceiveRight(mach_port_t);
+pub struct ReceiveRight(mach_port_t);
 
 impl ReceiveRight {
     /// Creates a port.
-    fn new() -> io::Result<Self> {
+    ///
+    /// # Errors
+    ///
+    /// Fails if this process has reached its limit of ports.
+    pub fn new() -> io::Result<Self> {
         let mut name = 0;
         // SAFETY: the kernel writes one name.
         let result = unsafe { mach_port_allocate(this_task(), RECEIVE, &raw mut name) };
         check("create a port", result)?;
         Ok(Self(name))
+    }
+
+    /// Returns the name of the port in this process. It is valid as long as this value exists.
+    #[must_use]
+    pub fn name(&self) -> mach_port_t {
+        self.0
     }
 
     /// Returns a new right to send to this port.

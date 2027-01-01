@@ -13,8 +13,9 @@ cases in [Upgrade](#upgrade).
 ## Highlights
 
 - **VMs on a Mac.** `kiln run` boots aarch64 Linux guests and container images on Apple silicon with
-  macOS 26, with snapshots, forks and live migration. In 1.0, Kiln was only a client on macOS. See
-  [VMs on a Mac](https://github.com/konradasb/kiln/blob/main/docs/macos.md).
+  macOS 26, with snapshots, forks and live migration. The guest agent corrects the clock of a guest
+  after the Mac has slept. In 1.0, Kiln was only a client on macOS. See [VMs on a
+  Mac](https://github.com/konradasb/kiln/blob/main/docs/macos.md).
 - **Background VMs survive a restart of the host.** `kiln ps` lists them as stopped, and
   `kiln start` boots them again. `kiln attach` connects the terminal to the program of a background
   VM from a container image.

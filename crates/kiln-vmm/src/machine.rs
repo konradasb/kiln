@@ -16,6 +16,7 @@ mod free_memory;
 mod handover;
 mod host_files;
 mod host_hypervisor;
+mod host_sleep;
 mod host_support;
 mod hotplug;
 mod image_check;

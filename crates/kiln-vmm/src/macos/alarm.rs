@@ -26,6 +26,12 @@ pub(crate) fn time_since_boot() -> Duration {
     Duration::from_nanos(clock_gettime_nsec_np(libc::CLOCK_MONOTONIC_RAW))
 }
 
+/// Returns the time since the boot of the host during which it was not suspended. The counter of a
+/// guest is based on the same clock.
+pub(super) fn time_awake() -> Duration {
+    Duration::from_nanos(clock_gettime_nsec_np(libc::CLOCK_UPTIME_RAW))
+}
+
 /// Returns a file that is readable from this time after the boot on.
 pub(crate) fn alarm_at(time: Duration) -> io::Result<OwnedFd> {
     let queue = kqueue()?;

@@ -5,6 +5,7 @@ mod alarm;
 mod kill_timer;
 mod passed_file;
 mod placement;
+mod wake_alarm;
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -25,6 +26,7 @@ pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
 pub(crate) use passed_file::{path_of, type_and_size};
 pub(crate) use placement::Placement;
+pub(crate) use wake_alarm::{WakeAlarm, time_asleep};
 
 use crate::machine::HostFeature;
 

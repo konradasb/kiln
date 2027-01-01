@@ -298,6 +298,15 @@ impl OneVm {
         }
     }
 
+    /// Returns the file that is readable after the host has slept, if any.
+    /// [`Self::take_machine_events`] then corrects the clocks of the guest.
+    pub(crate) fn wake_alarm(&self) -> Option<BorrowedFd<'_>> {
+        match self {
+            Self::Present { vm, .. } => vm.wake_alarm(),
+            Self::Awaited { .. } | Self::Deleted { .. } => None,
+        }
+    }
+
     /// Returns the connection of a debugger and the events to wait for, if any.
     pub(crate) fn debugger_interest(&self) -> Option<(BorrowedFd<'_>, PollFlags)> {
         match self {

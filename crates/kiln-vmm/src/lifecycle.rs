@@ -15,6 +15,7 @@ mod file_checks;
 mod forking;
 mod guest_connections;
 mod guest_resources;
+mod host_sleep;
 mod hotplug;
 mod limits;
 mod machine_events;
@@ -246,7 +247,7 @@ impl Vm {
 
     /// Returns the receiver of machine events, unless the VM has stopped. When the receiver is
     /// readable, the caller must call [`Vm::take_events`], and also after
-    /// [`Vm::time_to_next_check`].
+    /// [`Vm::time_to_next_check`], and if [`Vm::wake_alarm`] is readable.
     #[must_use]
     pub fn events(&self) -> Option<&MachineEvents> {
         match &self.phase {

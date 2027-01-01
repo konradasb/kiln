@@ -15,6 +15,7 @@ use super::architecture::{BoardState, GuestProcessors};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
 use super::host_files::HostFiles;
+use super::host_sleep::HostSleep;
 use super::hotplug::EjectedDisks;
 use super::io_devices::IoDevices;
 use super::loader::{LateFiles, Loader};
@@ -126,6 +127,7 @@ impl Assembly {
             processors,
             stopped_clocks: None,
             paused_at: None,
+            host_sleep: HostSleep::new(),
             events,
             sender,
             board: self.board,

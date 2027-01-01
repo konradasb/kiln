@@ -4,6 +4,7 @@
 mod alarm;
 mod kill_timer;
 mod placement;
+mod wake_alarm;
 
 use std::fs::File;
 use std::io;
@@ -18,6 +19,7 @@ use rustix::io::retry_on_intr;
 pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
 pub(crate) use placement::Placement;
+pub(crate) use wake_alarm::{WakeAlarm, time_asleep};
 
 use crate::machine::HostFeature;
 

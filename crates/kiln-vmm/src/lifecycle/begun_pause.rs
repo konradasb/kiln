@@ -53,7 +53,7 @@ impl Vm {
     }
 
     /// Returns whether a pause was begun, and no operation has used it yet.
-    fn has_begun_pause(&self) -> bool {
+    pub(super) fn has_begun_pause(&self) -> bool {
         matches!(&self.phase, Phase::Running(machine) if machine.has_begun_pause())
     }
 }
