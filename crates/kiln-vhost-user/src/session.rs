@@ -236,7 +236,13 @@ impl SessionTask {
 
     /// Connects to a new back end. Returns `false` if it has not answered yet. The task does not
     /// wait for the answer any longer, because a reset of the device must not wait for it.
+    ///
+    /// Fails while an earlier back end could still execute a request that the new one repeats. A
+    /// late write of the earlier one would replace newer data of the guest.
     fn connect(&mut self) -> Result<bool, BackEndError> {
+        if self.phase == Phase::Lost && !is_in_order(self.shared.settings.kind) {
+            self.shared.wait_for_lost_back_ends(Instant::now())?;
+        }
         let contacted = match self.contacted.take() {
             Some(contacted) => contacted,
             None => self.shared.contact()?,

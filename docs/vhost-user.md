@@ -71,6 +71,16 @@ Without the record, Kiln cannot tell which writes the old back end has executed.
 outstanding, the device then reports an error to the guest instead of losing or repeating one.
 Network cards do not need the record.
 
+**End a back end that hangs before you start the next one.** Except for network cards, Kiln connects
+to a new back end only after the old one has closed its connection. The old one could otherwise
+complete a write late, and replace newer data of the guest.
+
+**A back end that crashes can lose writes that the guest has not flushed**, if it keeps them in its
+own memory. An example is the metadata of a qcow2 image in `qemu-storage-daemon`. The guest continues
+without them, and its next flush succeeds. Kiln cannot detect this. After such a crash, stop the VM
+and check the file systems of the disk, or use a back end that leaves all writes to the kernel of the
+host.
+
 A new back end must support the virtio features that the guest uses. Kiln logs the reason if it does
 not, and continues to wait.
 

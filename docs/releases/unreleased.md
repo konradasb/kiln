@@ -285,6 +285,9 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   end with `.new` or begin with `partial-`.
 - After the migration of a fork, another VM on the first host could open the base images of its
   disks for writes, although the parent and the other forks still used them.
+- A vhost-user back end that did not respond in time could complete a write after the next back end
+  had repeated it, and replace newer data of the guest. Except for network cards, Kiln now connects
+  to the next one only after the old one has closed its connection.
 - A damaged grain of a compressed VMDK image could be read as wrong data.
 
 **Snapshots and restores**

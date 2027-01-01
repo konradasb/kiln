@@ -237,6 +237,27 @@ fn lost_back_ends_cannot_use_up_the_files_of_the_process() {
     shared.contact().unwrap();
 }
 
+/// Two back ends with the same request could write in the wrong order.
+#[test]
+fn a_disk_waits_until_the_failed_back_end_closes_its_connection() {
+    let path = socket("still-writing");
+    let service = disk();
+    let failed = TestBackEnd::start(&path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    failed.hold_requests(true);
+    read_sector(&mut device, 0, 1);
+    failed.wait_for_held(1);
+    failed.set_failed(true);
+    let back_end = TestBackEnd::start(&path, service, FEATURES);
+    std::thread::sleep(PATIENCE);
+    assert_eq!(back_end.connection_count(), 0);
+    failed.set_failed(false);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+    assert_eq!(failed.completed_count(), 0);
+    assert_eq!(back_end.completed_count(), 1);
+}
+
 #[test]
 fn a_cancelled_pause_keeps_the_requests_in_flight() {
     let (mut device, service, path) = disk_with_lost_request("cancelled-pause");

@@ -36,7 +36,10 @@ front end, the crate `kiln-vhost-user`, implements all of them.
   - The back end supports `INFLIGHT_SHMFD`, and keeps a record of them in shared memory.
   - The device is a network card, which returns buffers in order.
 
-  In any other case, a device with outstanding requests reports `DEVICE_NEEDS_RESET`.
+  In any other case, a device with outstanding requests reports `DEVICE_NEEDS_RESET`. *Update:* With
+  a record, Kiln connects to a new back end only after the old one has closed its connection. An old
+  back end that only did not reply in time can otherwise complete a write after the new one has
+  repeated it, and replace newer data of the guest. Network cards do not wait.
 - **A driver reset, a reboot and a stop of the VM do not wait for a lost back end.** A pause and a
   snapshot do, and can be cancelled. *Update:* A process can listen long before it answers. The
   thread therefore waits for the first answer in steps of 100 ms, between which it executes such

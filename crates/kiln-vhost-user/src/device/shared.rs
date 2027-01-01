@@ -79,8 +79,24 @@ impl Shared {
         lost.push(connection);
     }
 
+    /// Waits until no earlier back end can access the guest memory or its own storage for this
+    /// device any more.
+    ///
+    /// # Errors
+    ///
+    /// Fails at the deadline.
+    pub(crate) fn wait_for_lost_back_ends(&self, deadline: Instant) -> Result<(), BackEndError> {
+        let mut lost = self.lost();
+        lost.retain(|connection| !connection.wait_until_closed(deadline));
+        if lost.is_empty() {
+            Ok(())
+        } else {
+            Err(BackEndError::StillRunning)
+        }
+    }
+
     /// Locks the connections to earlier back ends.
-    pub(super) fn lost(&self) -> MutexGuard<'_, Vec<LostConnection>> {
+    fn lost(&self) -> MutexGuard<'_, Vec<LostConnection>> {
         self.lost.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

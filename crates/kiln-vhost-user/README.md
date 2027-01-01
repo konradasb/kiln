@@ -154,6 +154,9 @@ completed all requests, and must not delay other devices.
 - **No back end listens, or it lacks a feature** (KILN-E0421). The VM is not created.
 - **The back end exits or hangs.** The requests of the guest wait for a new one. A message has a
   time limit of 10 s, after which the connection counts as lost.
+- **A lost back end keeps its connection open.** Except for network cards, Kiln waits for the end of
+  this connection before it connects to a new back end. Both would otherwise execute the same
+  requests, and a late write of the old one could replace newer data.
 - **The new back end listens, but does not answer yet.** Kiln keeps the connection and waits for up to
   10 s, then connects again. A reset of the device or a cancellation of a pause waits for at most
   100 ms of this time.

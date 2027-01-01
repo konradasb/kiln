@@ -191,13 +191,7 @@ impl VhostUser {
     ///
     /// Fails at the deadline.
     pub fn wait_for_lost_back_ends(&self, deadline: Instant) -> Result<(), BackEndError> {
-        let mut lost = self.shared.lost();
-        lost.retain(|connection| !connection.wait_until_closed(deadline));
-        if lost.is_empty() {
-            Ok(())
-        } else {
-            Err(BackEndError::StillRunning)
-        }
+        self.shared.wait_for_lost_back_ends(deadline)
     }
 
     /// Returns whether the back end can log its writes to the guest memory.
