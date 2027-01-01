@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{OneVm, document};
 use crate::control_thread::take_turns_until;
-use crate::diagnostics::{limit_waits, report};
+use crate::diagnostics::{forget_vm, limit_waits, name_vm_in_text, report};
 use crate::failure::{Failure, host_failure};
 use crate::signals::EndSignals;
 #[cfg(target_os = "linux")]
@@ -349,6 +349,7 @@ fn refuse_others<T>(
 impl ChildPlan<'_> {
     /// Carries out the plan, and returns the exit code of the process.
     fn exit_code(self, vm: Result<Vm, MachineError>, files: Vec<OwnedFd>) -> u8 {
+        forget_vm();
         let result = self.carry_out(vm, files);
         log::logger().flush();
         match result {
@@ -376,6 +377,7 @@ impl ChildPlan<'_> {
             replaced.map_err(|error| host_failure("to replace a standard file", &error.into()))?;
         }
         limit_waits();
+        name_vm_in_text();
         // The child must not receive the signals of its parent's terminal.
         setsid().map_err(|error| host_failure("to create a session", &error.into()))?;
         let signals =

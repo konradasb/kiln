@@ -212,5 +212,5 @@ fn the_metrics_count_snapshots_and_forks() {
     user.kiln(&["fork", "--name=child", "web"]);
     check(&[(completed, 1.0), (failed, 1.0), (forks, 1.0)]);
     let log = user.kiln(&["logs", "--kiln", "web"]);
-    assert!(log.contains("the snapshot has failed"), "{log}");
+    assert!(log.contains("warn: web: the snapshot has failed"), "{log}");
 }

@@ -13,6 +13,9 @@ use super::{MAX_MESSAGE_LENGTH, TARGET};
 use crate::failure::Failure;
 use crate::terminal_text::{escape, escape_line};
 
+/// The start of a failure in the text format.
+const FAILURE: &str = "error: ";
+
 /// A message of the log.
 #[derive(Debug)]
 pub(super) struct Entry<'message> {
@@ -119,15 +122,21 @@ impl<'message> Entry<'message> {
         }
     }
 
-    /// Returns the text for people. A logged message is always one line, because it can contain
-    /// text of the guest.
-    pub(super) fn to_text(&self) -> String {
+    /// Returns the text for people, with the name of the VM after the level. A logged message is
+    /// always one line, because it can contain text of the guest.
+    pub(super) fn to_text(&self, vm: Option<&str>) -> String {
+        let vm = vm.map_or_else(String::new, |vm| format!("{vm}: "));
         if let Some(text) = &self.text {
             // It can have several lines, but must not control the terminal.
-            return escape(text);
+            let text = escape(text);
+            return match text.strip_prefix(FAILURE) {
+                Some(rest) if self.failure.is_some() => format!("{FAILURE}{vm}{rest}"),
+                _ => format!("{vm}{text}"),
+            };
         }
         let message = escape_line(&self.message);
-        format!("{}: {message}", self.level.as_str().to_ascii_lowercase())
+        let level = self.level.as_str().to_ascii_lowercase();
+        format!("{level}: {vm}{message}")
     }
 
     /// Returns the JSON object.
@@ -161,7 +170,7 @@ pub(crate) fn message_of_line(line: &str) -> String {
     }
     match serde_json::from_str::<Message>(line) {
         Ok(Message { message }) => message,
-        Err(_) => line.strip_prefix("error: ").unwrap_or(line).to_owned(),
+        Err(_) => line.strip_prefix(FAILURE).unwrap_or(line).to_owned(),
     }
 }
 
@@ -211,7 +220,7 @@ mod tests {
         let entry = Entry::of_record(&record);
         let line = entry.to_json(Some("web"));
         assert!(!line.contains(char::is_control), "{line}");
-        (entry.to_text(), serde_json::from_str(&line).unwrap())
+        (entry.to_text(None), serde_json::from_str(&line).unwrap())
     }
 
     #[test]
@@ -244,7 +253,7 @@ mod tests {
             fix: Some("create it".to_owned()),
         };
         let entry = Entry::failure(&failure);
-        assert_eq!(entry.to_text(), failure.to_string());
+        assert_eq!(entry.to_text(None), failure.to_string());
         let line = entry.to_json(None);
         let json: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(json["level"], "error");
@@ -255,15 +264,30 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_text_names_the_vm_after_the_level() {
+        let failure = Failure {
+            code: ErrorCode::VmNotFound,
+            detail: "no kernel".to_owned(),
+            fix: None,
+        };
+        let text = Entry::failure(&failure).to_text(Some("web"));
+        assert!(text.starts_with("error: web: no kernel\n"), "{text}");
+        let notice = Entry::notice(format_args!("the VM has stopped"));
+        assert_eq!(notice.to_text(Some("web")), "web: the VM has stopped");
+        let suppressed = Entry::new(Level::Warn, "bad queue".to_owned());
+        assert_eq!(suppressed.to_text(Some("web")), "warn: web: bad queue");
+    }
+
+    #[test]
     fn a_notice_and_a_failure_cannot_control_the_terminal() {
         let notice = Entry::notice(format_args!("a\n{}", "\u{1b}[2J"));
-        assert_eq!(notice.to_text(), "a\n\\u001b[2J");
+        assert_eq!(notice.to_text(None), "a\n\\u001b[2J");
         let failure = Failure {
             code: ErrorCode::VmNotFound,
             detail: "\u{9b}2J".to_owned(),
             fix: None,
         };
-        let text = Entry::failure(&failure).to_text();
+        let text = Entry::failure(&failure).to_text(None);
         assert!(text.starts_with("error: \\u009b2J\n"), "{text}");
     }
 

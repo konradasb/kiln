@@ -372,6 +372,9 @@ the release page on GitHub shows this text.
 - `kiln metrics --socket NAME=PATH` adds the metrics of a jailed VM, or of another VM of `kiln serve
   --socket`. See [a timer for the node
   exporter](https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-timer-for-the-node-exporter).
+- The log of a background VM and of `kiln serve` contains the name of the VM also in the text format,
+  such as `warn: web: …`. Programs that parse these lines should use `--log-format json`. See
+  [logs](https://github.com/konradasb/kiln/blob/main/docs/tracing.md#logs).
 - The new metric `kiln_vm_operations_total` counts completed, failed and cancelled snapshots, forks
   and migrations, and the new alert `KilnOperationFailed` reports failures. The process of the VM logs
   the error. See [results of

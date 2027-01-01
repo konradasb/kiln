@@ -12,7 +12,7 @@ use kiln_api::{Server, Version};
 use crate::Error;
 use crate::background::BackgroundVm;
 use crate::control_thread::{OwnPaths, Turn, take_turns_until};
-use crate::diagnostics::{limit_waits, tell};
+use crate::diagnostics::{limit_waits, name_vm_in_text, tell};
 use crate::failure::{Failure, host_failure};
 use crate::one_vm::{OneVm, Preparations};
 use crate::open_file_limit::raise_open_file_limit;
@@ -102,6 +102,7 @@ fn serve(socket: &Path, launch_id: Option<String>) -> Result<(), Failure> {
     let dependence = observe_parent()?;
     raise_open_file_limit();
     limit_waits();
+    name_vm_in_text();
     // This must precede the start of other threads, so that they inherit the blocked signals.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;

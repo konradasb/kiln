@@ -182,8 +182,12 @@ address that does not change, or a collector on the same host with a `unix://` a
 
 ## Logs
 
-Kiln writes its own log to standard error, or to `kiln.log` for a background VM. `--log-format json`
-or `KILN_LOG_FORMAT=json` writes a JSON object per line, for tools such as Loki or Elasticsearch:
+Kiln writes its own log to standard error, or to `kiln.log` for a background VM. A line has the
+level, the name of the VM and the message, such as `warn: web: …`. Messages before the creation of
+the VM have no name, nor have those of `kiln run` in a terminal.
+
+`--log-format json` or `KILN_LOG_FORMAT=json` writes a JSON object per line, for tools such as Loki
+or Elasticsearch:
 
 ```json
 {"time":"2026-12-26T18:49:04.601Z","level":"warn","target":"kiln_block::task::served_queue","message":"…","vm":"web","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}

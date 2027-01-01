@@ -53,11 +53,21 @@ impl LogFormat {
     }
 }
 
+/// What a line in the text format names as its subject. The JSON format always contains the VM.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TextSubject {
+    /// Nothing: the user has started this process in a terminal, and knows the VM.
+    Process,
+    /// The VM: the log can be in a journal together with those of other VMs.
+    Vm,
+}
+
 /// The logger of this process.
 static LOGGER: StandardError = StandardError(Mutex::new(State {
     format: LogFormat::Text,
     destination: Destination::Unlimited,
     vm: None,
+    text_subject: TextSubject::Process,
     call_sites: CallSites::new(),
 }));
 
@@ -78,6 +88,8 @@ struct State {
     destination: Destination,
     /// The name of the VM in this process, if there is one.
     vm: Option<String>,
+    /// What a line in the text format names.
+    text_subject: TextSubject,
     /// The numbers of messages from each place in the code.
     call_sites: CallSites,
 }
@@ -103,7 +115,10 @@ impl State {
     /// Returns a message in the format of the log, with the end of the line.
     fn line(&self, entry: &Entry<'_>) -> String {
         let mut line = match self.format {
-            LogFormat::Text => entry.to_text(),
+            LogFormat::Text => {
+                let is_named = self.text_subject == TextSubject::Vm;
+                entry.to_text(self.vm.as_deref().filter(|_| is_named))
+            }
             LogFormat::Json => entry.to_json(self.vm.as_deref()),
         };
         line.push('\n');
@@ -169,9 +184,20 @@ pub(crate) fn format() -> LogFormat {
     LOGGER.state(&io::stderr().lock()).format
 }
 
-/// Sets the name of the VM that all further messages in JSON contain.
+/// Sets the name of the VM that all further messages contain: those in JSON, and those in the text
+/// format after a call of [`name_vm_in_text`].
 pub(crate) fn set_vm(name: &str) {
     LOGGER.state(&io::stderr().lock()).vm = Some(name.to_owned());
+}
+
+/// Removes the name of the VM. A forked process calls this, because its VM has another name.
+pub(crate) fn forget_vm() {
+    LOGGER.state(&io::stderr().lock()).vm = None;
+}
+
+/// Adds the name of the VM to all further messages in the text format.
+pub(crate) fn name_vm_in_text() {
+    LOGGER.state(&io::stderr().lock()).text_subject = TextSubject::Vm;
 }
 
 /// Writes a notice for the user, whatever the level of the log.

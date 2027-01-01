@@ -305,9 +305,8 @@ space](monitoring.md#conditions-of-the-host) before that.
 
 - **Kiln's own log** goes to standard error, and to `kiln.log` for a background VM, which `kiln logs
   --kiln web` prints. It contains the error of each crash or failure of the VM. `--log debug` or
-  `KILN_LOG=debug` adds detail. `--log-format json` writes [JSON](tracing.md#logs), which also
-  contains the name of the VM. In the text format, only the unit of the journal or the directory of
-  `kiln.log` identifies the VM.
+  `KILN_LOG=debug` adds detail. Each line contains the name of the VM, such as `warn: web: …`, once
+  the VM exists. `--log-format json` writes [JSON](tracing.md#logs).
 - **A process killed for a forbidden system call** leaves a record with `type=1326` in the kernel
   log (`journalctl --dmesg`). It means either a bug in Kiln or a guest that has taken over a thread.
   Treat the guest as compromised, and report the record.
