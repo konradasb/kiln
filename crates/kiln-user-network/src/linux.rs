@@ -5,15 +5,18 @@
 
 use std::ffi::OsString;
 use std::fmt::Display;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
 
 use kiln_net::FrameStream;
 use kiln_spec::{NetworkSpec, PortProtocol, PublishedPort};
-use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::{FdFlags, fcntl_setfd, retry_on_intr};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 
-use crate::{UserNetworkError, refused, socket_pair};
+use crate::{START_TIMEOUT, UserNetworkError, refused, socket_pair};
 
 /// The program that serves the network.
 pub(crate) const PROGRAM: &str = "passt";
@@ -41,19 +44,48 @@ pub(crate) fn try_to_start(ports: &[PublishedPort]) -> Result<FrameStream, UserN
     // passt inherits this descriptor under the same number. Another process that starts at the same
     // time may inherit it too. That is harmless: passt reacts to the closing of Kiln's end.
     fcntl_setfd(&far, FdFlags::empty()).map_err(|error| refused("a socket")(error.into()))?;
-    let output = Command::new(PROGRAM)
-        .args(arguments(far.as_raw_fd(), ports))
-        .stdin(Stdio::null())
-        .output();
-    let output = output.map_err(|error| match error.kind() {
-        ErrorKind::NotFound => UserNetworkError::NotInstalled,
-        _ => refused("a process")(error),
-    })?;
+    let mut command = Command::new(PROGRAM);
+    command.args(arguments(far.as_raw_fd(), ports));
+    let output =
+        output_within(START_TIMEOUT, &mut command).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => UserNetworkError::NotInstalled,
+            ErrorKind::TimedOut => UserNetworkError::without_answer(),
+            _ => refused("a process")(error),
+        })?;
     if output.status.success() {
         return Ok(stream);
     }
     let messages = String::from_utf8_lossy(&output.stderr);
     Err(UserNetworkError::Refused(reason(&messages, &output.status)))
+}
+
+/// Runs a command, and returns its output. Ends the process if it still runs after `limit`, and
+/// fails with [`ErrorKind::TimedOut`].
+fn output_within(limit: Duration, command: &mut Command) -> io::Result<Output> {
+    command.stdin(Stdio::null());
+    let mut process = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    match ends_within(limit, &process) {
+        // The few messages of passt fit into the pipe, so it does not wait for their reader.
+        Ok(true) => process.wait_with_output(),
+        ended => {
+            // This fails only if the process has just ended.
+            let _ = process.kill();
+            process.wait()?;
+            ended?;
+            Err(ErrorKind::TimedOut.into())
+        }
+    }
+}
+
+/// Waits up to `limit` for the end of a process. Returns whether it has ended.
+fn ends_within(limit: Duration, process: &Child) -> io::Result<bool> {
+    let process = pidfd_open(Pid::from_child(process), PidfdFlags::empty())?;
+    let limit = Timespec::try_from(limit).map_err(io::Error::other)?;
+    let mut ends = [PollFd::new(&process, PollFlags::IN)];
+    Ok(retry_on_intr(|| poll(&mut ends, Some(&limit)))? > 0)
 }
 
 /// Returns the arguments of passt. Versions from February 2024 on support all of them.
@@ -128,7 +160,29 @@ fn is_recent_version(output: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+
+    #[test]
+    fn a_program_that_hangs_at_its_start_is_ended() {
+        let start = Instant::now();
+        let mut command = Command::new("sleep");
+        let error = output_within(Duration::from_millis(50), command.arg("60")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn the_messages_of_a_program_are_returned() {
+        let mut command = Command::new("sh");
+        let command = command.args(["-c", "echo Listen failed >&2; exit 1"]);
+        let output = output_within(START_TIMEOUT, command).unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.stderr, b"Listen failed\n");
+        let error = output_within(START_TIMEOUT, &mut Command::new("/nothing/passt"));
+        assert_eq!(error.unwrap_err().kind(), ErrorKind::NotFound);
+    }
 
     #[test]
     fn ports_become_arguments() {

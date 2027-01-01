@@ -22,13 +22,12 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::Duration;
 
 use kiln_net::FrameStream;
 use kiln_spec::{NetworkSpec, PublishedPort};
 
 use crate::installation::path_of_program;
-use crate::{UserNetworkError, refused, socket_pair};
+use crate::{START_TIMEOUT, UserNetworkError, refused, socket_pair};
 use settings::Settings;
 
 /// The program that serves the network.
@@ -59,9 +58,6 @@ const NO_MESSAGE: &str = "it ended without a message";
 
 /// The beginning of the last message of gvproxy.
 const LAST_MESSAGE: &str = "gvproxy exiting: ";
-
-/// How long gvproxy may take to start. It takes less than 0.1 s on an idle host.
-const START_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The stack size of the thread that waits for the end of a process.
 const STACK_SIZE: usize = 64 << 10;
@@ -94,8 +90,7 @@ pub(crate) fn try_to_start(ports: &[PublishedPort]) -> Result<FrameStream, UserN
     match stream.wait_for_peer(NetworkSpec::GATEWAY, START_TIMEOUT) {
         Ok(()) => Ok(stream),
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-            let reason = format!("it did not answer within {} s", START_TIMEOUT.as_secs());
-            Err(UserNetworkError::Refused(reason))
+            Err(UserNetworkError::without_answer())
         }
         Err(_) => Err(cause_of_failure(&program, &settings)),
     }

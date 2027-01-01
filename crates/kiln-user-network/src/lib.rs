@@ -77,6 +77,17 @@ pub enum UserNetworkError {
     },
 }
 
+impl UserNetworkError {
+    /// Returns the error for a program that is not ready after [`START_TIMEOUT`].
+    fn without_answer() -> Self {
+        let limit = START_TIMEOUT.as_secs();
+        Self::Refused(format!("it did not answer within {limit} s"))
+    }
+}
+
+/// How long the program may take to start. On an idle host, it takes less than 0.1 s.
+const START_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How long to wait for a port that is in use. The process of a VM that has just ended or
 /// restarted closes its ports a moment later.
 const PORT_TIMEOUT: Duration = Duration::from_millis(500);

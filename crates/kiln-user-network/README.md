@@ -83,6 +83,7 @@ connection, median of 10 transfers).
 - **passt or gvproxy is not installed:** an error states this. `kiln doctor` checks for it too.
 - **A port is in use:** Kiln tries again for 500 ms, because the passt process of a stopped VM
   closes its ports with a short delay. After that, the error contains the message of passt.
+- **passt or gvproxy hangs at its start:** the VM is not created, and the error comes after 10 s.
 - **No program listens on `socket`,** or the VM process may not write to it: the VM is not created.
 - **passt crashes:** the guest has no network until the VM is restarted.
 - **passt is older than May 2026:** uploads stall for about 0.6 s, and `kiln doctor` reports it.

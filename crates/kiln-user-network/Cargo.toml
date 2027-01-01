@@ -15,6 +15,9 @@ kiln-unix-socket.workspace = true
 rustix = { workspace = true, features = ["fs", "net"] }
 thiserror.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["event", "process"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 kiln-random.workspace = true
 serde_json.workspace = true
