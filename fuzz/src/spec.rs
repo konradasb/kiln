@@ -79,7 +79,11 @@ fn check(result: Result<VmSpec, SpecError>) {
         spec
     );
     spec.resolve_paths(Path::new("/images"));
-    assert_eq!(spec.absolute_descriptors(), Ok(spec.descriptors()));
+    match spec.absolute_descriptors() {
+        Ok(numbers) => assert_eq!(numbers, spec.descriptors()),
+        // No relative path is left.
+        Err(error) => assert!(error.to_string().ends_with("is empty"), "{error}"),
+    }
     spec.name_devices();
     if let Err(error) = spec.validate() {
         check_error(&error);

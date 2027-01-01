@@ -61,6 +61,8 @@ enum Input<'data> {
     Stream(&'data [u8]),
     /// A stream of valid records, which can contradict each other.
     Records(Records<'data>),
+    /// The ranges of read and written pages in a working set file, as first pages and counts.
+    PageRanges([Vec<(u8, u8)>; 2]),
 }
 
 /// Snapshots, one of which is restored.
@@ -133,6 +135,7 @@ pub fn snapshot(data: &[u8]) {
         Some(Input::ChangedPages(page_count, map)) => check_map(map, page_count.into()),
         Some(Input::Chain(chain)) => chain.check(),
         Some(Input::WorkingSet(file)) => check_working_set(file),
+        Some(Input::PageRanges(ranges)) => check_working_set(&working_set_file(&ranges)),
         Some(Input::Stream(stream)) => _ = check_stream(stream),
         Some(Input::Records(records)) => _ = check_stream(&records.to_stream()),
         None => {}
@@ -180,10 +183,27 @@ fn check_state(format: u32, state: &[u8]) {
     }
 }
 
+/// Returns the snapshot of all working sets.
+fn snapshot_id() -> SnapshotId {
+    SnapshotId::from_random([0; 16])
+}
+
+/// Returns a working set file with these ranges of pages, which can be invalid.
+fn working_set_file([read, written]: &[Vec<(u8, u8)>; 2]) -> Vec<u8> {
+    let document = json!({
+        "kiln_working_set": 1,
+        "snapshot": snapshot_id(),
+        "page_bytes": PAGE_SIZE,
+        "read": read,
+        "written": written,
+    });
+    document.to_string().into_bytes()
+}
+
 /// Parses an arbitrary working set. Its pages are in guest memory, and it is unchanged after
 /// serialization and parsing.
 fn check_working_set(file: &[u8]) {
-    let id = SnapshotId::from_random([0; 16]);
+    let id = snapshot_id();
     let Ok(set) = WorkingSet::read(file, id, PAGE_COUNT) else {
         return;
     };
@@ -455,6 +475,13 @@ fn set_architecture_state(state: &mut Value) {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn the_generated_working_sets_are_valid() {
+        let file = working_set_file(&[vec![(0, 2), (4, 1)], vec![(15, 1)]]);
+        let set = WorkingSet::read(&file[..], snapshot_id(), PAGE_COUNT).unwrap();
+        assert_eq!(set.page_counts(), [3, 1]);
+    }
 
     #[test]
     fn the_state_of_the_chains_is_valid_in_all_formats() {
