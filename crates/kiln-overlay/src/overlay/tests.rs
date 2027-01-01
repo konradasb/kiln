@@ -20,6 +20,15 @@ pub(super) fn open(file: &File) -> Result<Overlay, OverlayError> {
     Overlay::open(file, COUNT, Layers::none(COUNT), WhenNew::Refuse)
 }
 
+/// Returns consecutive layers of a disk, which may be above other layers.
+fn part_of(files: &[Arc<File>]) -> Layers {
+    let below = Layers::none_below(&files[0]).unwrap();
+    let layers = files
+        .iter()
+        .try_fold(below, |layers, file| layers.with_next(file));
+    layers.unwrap()
+}
+
 #[test]
 fn an_overlay_has_what_was_committed() {
     let file = unlinked_file(b"");
@@ -287,7 +296,7 @@ fn the_highest_layers_can_be_merged_from_memory() {
     assert_eq!(highest.run(5..COUNT).place, Place::Layer(0));
     merge(&highest, &part, &[5..15, 20..25]);
     let files = [first, part].map(Arc::new);
-    let lowest_and_part = Layers::open_part(&files).unwrap();
+    let lowest_and_part = part_of(&files);
     merge(&lowest_and_part, &all, &[0..15, 20..25]);
     let replaced = layers.with_lowest_merged(3, &all).unwrap();
     assert_eq!((replaced.count(), replaced.id()), (1, layers.id()));
@@ -396,7 +405,7 @@ fn layers_are_only_replaced_by_the_same_content() {
 
     // The file contains more layers than it would replace, starts above another layer, has not
     // been completed, or is no overlay.
-    let above = Layers::open_part(&[Arc::new(second)]).unwrap();
+    let above = part_of(&[Arc::new(second)]);
     let mut target = Overlay::for_merged(&other, &above).unwrap();
     let refusal = |count, file: &File| layers.with_lowest_merged(count, file).unwrap_err();
     let error = refusal(1, &merged);
@@ -555,7 +564,7 @@ fn a_layer_can_be_smaller_than_the_disk() {
 
     // The merged layer has the size of the highest one, and no reserve.
     let files = [first, second].map(Arc::new);
-    let layers = Layers::open_part(&files).unwrap();
+    let layers = part_of(&files);
     let mut target = Overlay::for_merged(&merged, &layers).unwrap();
     target.insert(0..10);
     target.insert(COUNT + 5..COUNT + 6);

@@ -270,6 +270,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - Two simultaneous forks of a background VM could record the wrong layers, with which the VMs
   started again without part of their data. A failed, cancelled or killed `kiln fork`, also of the
   SDKs, could delete an overlay with the latest writes of the parent.
+- The error for a damaged or exchanged layer of a disk did not name the file. This includes the disks
+  in a snapshot.
 - `kiln fork` of a background VM that another client of the API had forked created children that
   could not start again. It now refuses such a VM.
 - A fork of a VM whose memory server provides less than 2 MiB at once found zeros in place of pages

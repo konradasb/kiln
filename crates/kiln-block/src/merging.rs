@@ -16,7 +16,7 @@ use kiln_image::PageCache;
 use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
-use crate::layer_files::{LayerFile, open_complete_layers};
+use crate::layer_files::{LayerFile, open_complete_layers, read_layers};
 use crate::new_file::write_new_file;
 use crate::{Block, DiskError};
 
@@ -52,11 +52,15 @@ pub fn write_merged_layers(
     merged: &File,
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), DiskError> {
-    let files: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
+    let layers: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
     // The merge reads each layer once, so the page cache does no harm.
-    let files = open_complete_layers(&files, PageCache::Used)?;
+    let files = open_complete_layers(&layers, PageCache::Used)?;
+    let (Some(lowest), Some(file)) = (layers.first(), files.first()) else {
+        return Err(OverlayError::NoLayers.into());
+    };
+    let below = Layers::none_below(&file.file).map_err(|source| lowest.error(source.into()))?;
+    let layers = read_layers(below, &layers, &files)?;
     let files: Vec<_> = files.into_iter().map(|layer| layer.file).collect();
-    let layers = Layers::open_part(&files)?;
     Ok(copy(&layers, &files, merged, is_wanted)?)
 }
 

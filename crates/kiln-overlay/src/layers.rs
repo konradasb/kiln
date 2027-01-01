@@ -92,16 +92,15 @@ impl Layers {
         Self::none(base_sector_count).with(files)
     }
 
-    /// Reads consecutive layers of a disk, which may be above other layers.
+    /// Returns no layers, as the start of a part of a disk whose lowest layer is in this file. The
+    /// part may be above other layers.
     ///
     /// # Errors
     ///
-    /// Fails like [`Self::open`], or if there are no files.
-    pub fn open_part(files: &[Arc<File>]) -> Result<Self, OverlayError> {
-        let lowest = files.first().ok_or(OverlayError::NoLayers)?;
+    /// Fails if the file cannot be read or is not an overlay.
+    pub fn none_below(lowest: &File) -> Result<Self, OverlayError> {
         let (_, lowest) = read_header(lowest)?.check()?;
-        let below = Self::on_top_of(lowest.below, lowest.base_sector_count);
-        below.with(files.iter().map(Arc::as_ref))
+        Ok(Self::on_top_of(lowest.below, lowest.base_sector_count))
     }
 
     /// Returns the same layers with the lowest `count` ones replaced by a merged layer.
@@ -140,25 +139,32 @@ impl Layers {
         self,
         files: impl IntoIterator<Item = &'file File>,
     ) -> Result<Self, OverlayError> {
-        let mut layers = self;
-        for file in files {
-            let header = read_header(file)?;
-            let (layout, identity) = header.check()?;
-            layers.check_base(&identity)?;
-            match header.state()? {
-                State::Frozen => {}
-                State::Freezing => return Err(OverlayError::Freezing),
-                State::Writable => return Err(OverlayError::NotFrozen),
-                State::Incomplete => return Err(OverlayError::Incomplete),
-            }
-            layers.check_below(&layout, &identity)?;
-            layers.push(Layer {
-                id: identity.id,
-                layout,
-                map: read_map(file, &layout)?,
-            })?;
+        files.into_iter().try_fold(self, Self::with_next)
+    }
+
+    /// Reads the next higher layer from its file, and adds it on top. A caller that opens several
+    /// layers can thus name the file of an error.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::open`].
+    pub fn with_next(mut self, file: &File) -> Result<Self, OverlayError> {
+        let header = read_header(file)?;
+        let (layout, identity) = header.check()?;
+        self.check_base(&identity)?;
+        match header.state()? {
+            State::Frozen => {}
+            State::Freezing => return Err(OverlayError::Freezing),
+            State::Writable => return Err(OverlayError::NotFrozen),
+            State::Incomplete => return Err(OverlayError::Incomplete),
         }
-        Ok(layers)
+        self.check_below(&layout, &identity)?;
+        self.push(Layer {
+            id: identity.id,
+            layout,
+            map: read_map(file, &layout)?,
+        })?;
+        Ok(self)
     }
 
     /// Returns whether an overlay is being frozen, that is, becomes a layer as soon as it is

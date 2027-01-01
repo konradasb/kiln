@@ -53,6 +53,18 @@ impl LayerFile {
         }
     }
 
+    /// Returns an error that names this layer. The number of layers is a problem of the disk, and
+    /// not of this layer.
+    pub(crate) fn error(&self, source: DiskError) -> DiskError {
+        match source {
+            DiskError::Overlay(OverlayError::TooManyLayers) => source,
+            _ => DiskError::Layer {
+                path: self.path(),
+                source: Box::new(source),
+            },
+        }
+    }
+
     /// Opens, checks and locks the layer.
     fn open(&self, page_cache: PageCache) -> Result<OpenLayer, DiskError> {
         match self {
@@ -128,13 +140,25 @@ fn open_each(
     layers: &[LayerFile],
     open: impl Fn(&LayerFile) -> Result<OpenLayer, DiskError>,
 ) -> Result<Vec<OpenLayer>, DiskError> {
-    let opened = layers.iter().map(|layer| {
-        open(layer).map_err(|source| DiskError::Layer {
-            path: layer.path(),
-            source: Box::new(source),
-        })
-    });
+    let opened = layers
+        .iter()
+        .map(|layer| open(layer).map_err(|source| layer.error(source)));
     opened.collect()
+}
+
+/// Reads the headers and the maps of open layers, and adds them on top of `below`. `layers` are the
+/// same layers, whose paths are for errors.
+pub(crate) fn read_layers<'layer>(
+    below: Layers,
+    layers: impl IntoIterator<Item = &'layer LayerFile>,
+    files: &[OpenLayer],
+) -> Result<Layers, DiskError> {
+    let mut layers = layers.into_iter().zip(files);
+    layers.try_fold(below, |below, (layer, open)| {
+        below
+            .with_next(&open.file)
+            .map_err(|source| layer.error(source.into()))
+    })
 }
 
 /// Connects to the disk server of a layer, and waits for the header and the map. The disk needs

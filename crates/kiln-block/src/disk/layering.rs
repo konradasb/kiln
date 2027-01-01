@@ -13,7 +13,7 @@ use kiln_served_image::ServedImage;
 use super::Disk;
 use crate::disk_error::DiskError;
 use crate::layer_files::{
-    LayerFile, OpenLayer, check_passed_layer, open_complete_layers, open_layers,
+    LayerFile, OpenLayer, check_passed_layer, open_complete_layers, open_layers, read_layers,
 };
 use crate::overlay_file::{Lifetime, NewOverlay, OverlayFile, PassedOverlay};
 use crate::received_overlay::ReceivedOverlayFile;
@@ -35,7 +35,7 @@ impl Disk {
     ) -> Result<Self, DiskError> {
         let page_cache = self.image.page_cache();
         let files = open_layers(layers, page_cache)?;
-        let layers = self.read_layers(&files)?;
+        let layers = read_layers(self.no_layers(), layers, &files)?;
         let min_sector_count = self.min_sector_count;
         let overlay = OverlayFile::open(overlay, page_cache, min_sector_count, layers, when_new)?;
         Ok(Self {
@@ -84,7 +84,7 @@ impl Disk {
         let page_cache = self.image.page_cache();
         let mut files = open_layers(layers, page_cache)?;
         files.extend(open_complete_layers(saved, page_cache)?);
-        let layers = self.read_layers(&files)?;
+        let layers = read_layers(self.no_layers(), layers.iter().chain(saved), &files)?;
         let overlay = OverlayFile::new(overlay, self.min_sector_count, layers, None)?;
         self.check_page_cache(overlay.alignment())?;
         Ok(Self {
@@ -110,7 +110,8 @@ impl Disk {
         outline: &OverlayOutline,
     ) -> Result<ReceivedOverlayFile, DiskError> {
         let files = open_layers(layers, self.image.page_cache())?;
-        ReceivedOverlayFile::create(overlay, outline, self.read_layers(&files)?)
+        let layers = read_layers(self.no_layers(), layers, &files)?;
+        ReceivedOverlayFile::create(overlay, outline, layers)
     }
 
     /// Adds an overlay that another process has opened. Unlike a [`NewOverlay`], the overlay can
@@ -120,8 +121,7 @@ impl Disk {
     ///
     /// Fails if another VM uses the overlay, or if it does not match the disk.
     pub fn with_passed_overlay(self, overlay: PassedOverlay) -> Result<Self, DiskError> {
-        let layers = self.read_layers(&[])?;
-        let overlay = OverlayFile::from_passed(overlay, self.min_sector_count, layers)?;
+        let overlay = OverlayFile::from_passed(overlay, self.min_sector_count, self.no_layers())?;
         self.check_page_cache(overlay.alignment())?;
         Ok(Self {
             overlay: Some(Arc::new(overlay)),
@@ -138,10 +138,9 @@ impl Disk {
         }
     }
 
-    /// Reads the layers above the base from their files.
-    fn read_layers(&self, files: &[OpenLayer]) -> Result<Layers, OverlayError> {
-        let base_sector_count = self.base_sector_count.load(Ordering::Relaxed);
-        Layers::open(files.iter().map(|layer| &*layer.file), base_sector_count)
+    /// Returns the base without layers.
+    fn no_layers(&self) -> Layers {
+        Layers::none(self.base_sector_count.load(Ordering::Relaxed))
     }
 
     /// Returns a disk with the same content, for a process that is about to be forked. The files

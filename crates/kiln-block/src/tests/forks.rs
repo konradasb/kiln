@@ -580,3 +580,30 @@ fn a_layer_can_be_an_open_file() {
         assert!(matches!(*source, DiskError::NotAPassedLayer), "{source}");
     }
 }
+
+#[test]
+fn an_error_names_the_layer_that_does_not_match() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    for (sector, name) in [(1, "second"), (2, "third")] {
+        write(&mut guest, sector, 0xaa);
+        let settler = freeze(&mut guest, image.create_overlay(name));
+        settler.run(WhenFull::Fail).unwrap();
+    }
+    drop(guest);
+    let [first, second] = [image.overlay(), image.new_overlay("second")];
+    let refusal = |layers: [PathBuf; 2]| {
+        let base = image.open(ImageAccess::ReadOnly).unwrap();
+        let layers = layers.map(LayerFile::from);
+        let disk = base.with_overlay(&image.new_overlay("third"), &layers, WhenNew::Refuse);
+        let DiskError::Layer { path, .. } = disk.unwrap_err() else {
+            panic!("the error does not name the layer");
+        };
+        path
+    };
+    assert_eq!(refusal([second.clone(), first.clone()]), second);
+    // A copy that did not finish.
+    let file = File::options().write(true).open(&second).unwrap();
+    file.set_len(5000).unwrap();
+    assert_eq!(refusal([first, second.clone()]), second);
+}
