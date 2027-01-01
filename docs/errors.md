@@ -606,7 +606,8 @@ kiln run --net tap0 ...
 ```
 
 If Kiln runs as root, the host kernel may lack a feature. Kiln needs nftables with address
-translation support, `veth`, and Linux 5.12 or newer.
+translation and connection tracking (`CONFIG_NFT_MASQ`, `CONFIG_NFT_NAT`, `CONFIG_NFT_CT`,
+`CONFIG_NF_CONNTRACK_MARK`), `veth`, and Linux 5.12 or newer.
 
 A process in a jail cannot create a network. Create the network outside the jail and
 [pass it with the request](INTERFACE.md#networks-of-the-client), or

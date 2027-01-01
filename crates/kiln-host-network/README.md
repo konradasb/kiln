@@ -71,7 +71,8 @@ flowchart LR
   the number of dynamic entries of a host, but not that of permanent ones.
 
 **Isolation.** Only the host can open connections to a guest. Other VMs and other hosts cannot. The
-namespace drops packets with a forged source address, and packets to other VMs.
+namespace drops packets with a forged source address, and packets to other VMs. It also limits the
+number of connections that Linux has to track for a guest to an eighth of the table of the host.
 
 **Cost for the host.** Linux evaluates the filters of a namespace only for the packets in it. The
 host has no filter of Kiln, so its cost for a packet does not depend on the number of VMs. It has
@@ -105,6 +106,7 @@ rules created with the program `nft` would disappear when `nft` exits.
 - **The host has about 1,000 networks of Kiln.** Linux accepts at most 1,024 chains of packet rules
   for each hook, and each network needs one. The creation of another network fails, unless the
   administrator has created the rule for all VMs.
+- **The guest has too many connections.** The first packet of each further connection is dropped.
 - **Any other error** names the step that failed, such as `cannot create a veth pair`. The kernel
   removes the parts that already exist.
 
@@ -133,6 +135,7 @@ namespace per VM and address translation. Users set it up with `ip` and `iptable
 | `creation/links.rs` | interfaces, addresses and routes |
 | `creation/packet_rules.rs`, `host_rules.rs` | the nftables rules |
 | `creation/packet_rules/steps.rs` | the expressions of a rule |
+| `flow_limit.rs` | the limit of connections |
 | `creation/netlink.rs` | the netlink protocol |
 | `name_servers.rs` | the choice of the name server |
 | `creation/namespace.rs` | the system call that creates a namespace |
@@ -150,7 +153,7 @@ cargo xtask test                   # with real networks
   check that a guest reaches other hosts and the name server, that only the host reaches the guest,
   and that nothing remains after the VM ends.
 - `host_networks.rs` in the same directory writes packets to the TAP device without a VM. The tests
-  cover forged packets and many networks.
+  cover forged packets, the limit of connections, and many networks.
 - `forked_networks.rs` in the same directory tests the networks of clones.
 
 ## Design decisions
@@ -158,5 +161,6 @@ cargo xtask test                   # with real networks
 - [0038](../../docs/decisions/0038-a-network-for-each-vm.md): the design and its measurements
 - [0299](../../docs/decisions/0299-networks-for-thousands-of-vms.md): the place of the rules, and the
   alternatives
+- [0300](../../docs/decisions/0300-limit-of-connections-per-guest.md): the limit of connections
 - [0105](../../docs/decisions/0105-udev-rule-for-kiln-interfaces.md): one queue per interface, and a
   udev rule for faster clones

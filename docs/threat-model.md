@@ -329,6 +329,8 @@ to the user that the VM runs as.**
 
 - **`--net`** gives a VM its own network behind address translation. Other VMs and other hosts
   cannot reach the guest, and the guest cannot send from a source address other than its own.
+  A guest can occupy at most an eighth of the host's table of [tracked
+  connections](networks.md#limit-of-connections).
   However, **the guest can reach the host and everything that the host can reach**, such as services
   on the local network or a cloud's metadata service, unless [`reach`](networks.md) restricts it.
   The VM process enforces this restriction. It therefore holds against the guest, but not against an

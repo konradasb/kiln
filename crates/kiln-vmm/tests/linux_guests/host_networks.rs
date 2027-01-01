@@ -137,6 +137,35 @@ fn forged_packets_and_packets_to_other_guests_do_not_reach_the_host() {
     assert!(!rules.contains("hook prerouting priority raw"), "{rules}");
 }
 
+/// Linux refuses new connections of the host, too, once its table is full.
+#[test]
+#[ignore = "needs root"]
+fn a_guest_fills_only_a_part_of_the_connection_table() {
+    let _outside = Outside::of_new_host();
+    let (socket, host) = listener();
+    let network = network();
+    let setting = |name| {
+        let text = fs::read_to_string(format!("/proc/sys/net/netfilter/{name}")).unwrap();
+        text.trim().parse::<u32>().unwrap()
+    };
+    let limit = (setting("nf_conntrack_max") / 8).max(1024);
+    send_datagram(&network, host, [1000, LISTENER], 1);
+    assert_eq!(receive(&socket), Some((1, network.address.into())));
+    for number in 0..limit + limit / 4 {
+        let source = u16::try_from(2000 + number % 50_000).unwrap();
+        let target = u16::try_from(7000 + number / 50_000).unwrap();
+        send_datagram(&network, host, [source, target], 0);
+    }
+    let count = setting("nf_conntrack_count");
+    assert!(count <= limit + limit / 100, "{count} of {limit}");
+    assert!(count >= limit - limit / 100, "{count} of {limit}");
+    // The table of the namespace is full, which affects only new connections.
+    send_datagram(&network, host, [1001, LISTENER], 2);
+    send_datagram(&network, host, [1000, LISTENER], 3);
+    assert_eq!(receive(&socket), Some((3, network.address.into())));
+    assert_eq!(receive(&socket), None);
+}
+
 /// The limit of Linux for ARP entries does not apply to permanent ones.
 #[test]
 #[ignore = "needs root"]

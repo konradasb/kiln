@@ -14,6 +14,7 @@ use kiln_tap::Tap;
 use kiln_units::MacAddress;
 
 use crate::address_pairs::{self, AddressPair};
+use crate::flow_limit::{TABLE_SIZE, flow_limit};
 use crate::name_servers::host_name_server;
 use crate::{FORWARDING, GuestAddresses, HostNetwork, HostNetworkError, failed_to};
 use links::{Link, Links, NewLink};
@@ -59,15 +60,16 @@ pub(crate) fn make(
     let mut links = Links::open().map_err(failed_to("open a socket for interfaces"))?;
     let (uplink, pair) = connect_to_host(&mut links, &host, &mut host_links)?;
     let tap = Tap::create(TAP, queue_count)?;
-    links
+    let tap_link = links
         .find(TAP)
         .and_then(|link| {
             links.set_mac_address(link.index, GATEWAY_MAC_ADDRESS)?;
-            links.set_up(link.index, guest.gateway, guest.prefix)
+            links.set_up(link.index, guest.gateway, guest.prefix)?;
+            Ok(link)
         })
         .map_err(failed_to("configure the tap device"))?;
     fs::write(FORWARDING, "1").map_err(failed_to("enable packet forwarding"))?;
-    create_rules(guest, pair, uplink)?;
+    create_rules(guest, pair, uplink, tap_link)?;
     let rules = host_rules
         .let_out(uplink.peer, pair.own)
         .map_err(PacketRules::explain);
@@ -116,6 +118,7 @@ fn create_rules(
     guest: GuestAddresses,
     pair: AddressPair,
     uplink: Link,
+    tap: Link,
 ) -> Result<(), HostNetworkError> {
     let name_server = host_name_server();
     if name_server.is_none() {
@@ -125,7 +128,13 @@ fn create_rules(
         );
     }
     PacketRules::open()
-        .and_then(|mut rules| rules.connect_guest(uplink.index, pair, guest, name_server))
+        .and_then(|mut rules| {
+            rules.connect_guest(uplink.index, pair, guest, name_server)?;
+            // The setting exists since the first rules have activated the connection tracking.
+            let table_size = fs::read_to_string(TABLE_SIZE).ok();
+            let limit = flow_limit(table_size.as_deref());
+            rules.limit_flows(tap.index, uplink.index, limit)
+        })
         .map_err(failed_to("create the packet rules of the namespace"))
 }
 

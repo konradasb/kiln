@@ -14,8 +14,9 @@ use rustix::net::netlink::NETFILTER;
 
 use super::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket, attribute};
 use crate::address_pairs::AddressPair;
+use crate::flow_limit::{FLOW_TIMES, FlowTime, TIME_AFTER_END};
 use crate::{GuestAddresses, HostRules};
-use steps::{Comparison, Header, Steps, known};
+use steps::{Comparison, Header, Steps, connection, known};
 
 /// Starts a batch: `NFNL_MSG_BATCH_BEGIN`.
 const FIRST: u16 = 16;
@@ -38,12 +39,16 @@ const GET_CHAIN: u16 = TABLES << 8 | 4;
 /// Creates a rule: `NFT_MSG_NEWRULE`.
 const NEW_RULE: u16 = TABLES << 8 | 6;
 
+/// Creates a set: `NFT_MSG_NEWSET`.
+const NEW_SET: u16 = TABLES << 8 | 9;
+
 /// The protocol family IPv4: `NFPROTO_IPV4`.
 const IPV4: u8 = 2;
 
-/// The attributes of tables, chains and rules: `NFTA_TABLE_*`, `NFTA_CHAIN_*` and `NFTA_RULE_*`.
+/// The attributes of tables, chains, rules and sets: `NFTA_TABLE_*`, `NFTA_CHAIN_*`, `NFTA_RULE_*`
+/// and `NFTA_SET_*`.
 mod object {
-    /// The name of the table, for all three.
+    /// The name of the table, for all of them.
     pub(super) const TABLE: u16 = 1;
     /// The flags of a table.
     pub(super) const TABLE_FLAGS: u16 = 2;
@@ -61,18 +66,45 @@ mod object {
     pub(super) const RULE_CHAIN: u16 = 2;
     /// The expressions of a rule.
     pub(super) const RULE_STEPS: u16 = 4;
+    /// The name of a set.
+    pub(super) const SET_NAME: u16 = 2;
+    /// The flags of a set.
+    pub(super) const SET_FLAGS: u16 = 3;
+    /// The size of a key, in bytes.
+    pub(super) const SET_KEY_SIZE: u16 = 5;
+    /// The description of a set, as nested attributes.
+    pub(super) const SET_DESCRIPTION: u16 = 9;
+    /// In [`SET_DESCRIPTION`]: the maximum number of elements.
+    pub(super) const SET_CAPACITY: u16 = 1;
+    /// The number of a set within a transaction.
+    pub(super) const SET_NUMBER: u16 = 10;
 }
 
 /// The flag of a table that is removed with the socket that created it: `NFT_TABLE_F_OWNER`.
 const OWNED: u32 = 2;
 
+/// The flags of a set whose elements are added by rules and expire:
+/// `NFT_SET_TIMEOUT | NFT_SET_EVAL`.
+const DYNAMIC: u32 = 0x10 | 0x20;
+
 /// The table in the namespace of a VM. On the host, the administrator can create a table with this
 /// name, whose chain [`Hook::Outgoing`] serves all VMs.
 const TABLE: Table<'_> = Table("kiln");
 
+/// The set of the connections of a guest.
+const FLOWS: &str = "flows";
+
+/// The mark of a connection that the guest has opened.
+const OPENED: u32 = 1;
+
+/// The mark of such a connection after one side has closed it.
+const ENDING: u32 = 2;
+
 /// The point in packet processing at which a chain is evaluated.
 #[derive(Clone, Copy, Debug)]
 enum Hook {
+    /// On reception, after the assignment to a connection.
+    Assigned,
     /// On reception, before routing.
     Incoming,
     /// Before transmission, after routing.
@@ -85,6 +117,7 @@ impl Hook {
     /// Returns the name of the chain.
     fn chain(self) -> &'static str {
         match self {
+            Self::Assigned => "assigned",
             Self::Incoming => "incoming",
             Self::Outgoing => "outgoing",
             Self::Leaving => "leaving",
@@ -94,15 +127,16 @@ impl Hook {
     /// Returns the type of the chain.
     fn chain_kind(self) -> &'static str {
         match self {
-            Self::Leaving => "filter",
+            Self::Assigned | Self::Leaving => "filter",
             Self::Incoming | Self::Outgoing => "nat",
         }
     }
 
-    /// Returns the number of the hook (`NF_INET_*`) and the priority of the chain. Linux translates
-    /// addresses at -100 and 100.
+    /// Returns the number of the hook (`NF_INET_*`) and the priority of the chain. Linux assigns
+    /// packets to connections at -200, and translates addresses at -100 and 100.
     fn position(self) -> (u32, i32) {
         match self {
+            Self::Assigned => (0, -150),
             Self::Incoming => (0, -100),
             Self::Outgoing => (4, 100),
             Self::Leaving => (4, 150),
@@ -192,6 +226,69 @@ impl PacketRules {
         messages.push(TABLE.rule(Hook::Incoming, &come_in));
         messages.push(TABLE.rule(Hook::Outgoing, &go_out));
         messages.extend(Self::isolation(uplink, pair));
+        self.apply(&messages)
+    }
+
+    /// Creates the rules in the namespace that limit the number of connections that the guest opens
+    /// through `tap`. Linux tracks each of them in the namespace and on the host.
+    /// [`Self::connect_guest`] must come first.
+    ///
+    /// A set contains these connections, for as long as the host tracks them. If the set is full,
+    /// the first packet of a further connection is dropped. The mark of a connection tells whether
+    /// the guest has opened it, because packets in both directions extend its time on the host.
+    pub(crate) fn limit_flows(&mut self, tap: u32, uplink: u32, limit: u32) -> io::Result<()> {
+        let hook = Hook::Assigned;
+        let from = |interface: u32| {
+            let interface = interface.to_ne_bytes();
+            Steps::default().if_known(known::INCOMING_INTERFACE, Comparison::Equal, &interface)
+        };
+        let marked =
+            |steps: Steps, mark: u32| steps.if_connection(connection::MARK, &mark.to_ne_bytes());
+        let in_state =
+            |steps: Steps, state: u32| steps.if_connection(connection::STATE, &state.to_ne_bytes());
+        let of = |steps: Steps, protocol| steps.if_connection(connection::PROTOCOL, &[protocol]);
+        let opened = || marked(Steps::default(), OPENED);
+
+        let opening = in_state(from(tap), connection::NEW).mark_connection(OPENED);
+        let end_from_outside = marked(from(uplink), OPENED)
+            .if_ends_connection()
+            .mark_connection(ENDING);
+        // An error message does not extend the time of its connection.
+        let error = in_state(opened(), connection::RELATED).accept();
+        // The end counts once it leaves the namespace. The host never sees a packet that expires
+        // here, and would continue to track the connection.
+        let to_uplink = Steps::default().if_known(
+            known::OUTGOING_INTERFACE,
+            Comparison::Equal,
+            &uplink.to_ne_bytes(),
+        );
+        let end_from_guest = marked(to_uplink, OPENED)
+            .if_ends_connection()
+            .mark_connection(ENDING)
+            .remember_connection(FLOWS, TIME_AFTER_END);
+
+        let mut messages = vec![
+            TABLE.chain(hook),
+            TABLE.set(FLOWS, connection::IDENTITY_SIZE, limit),
+            TABLE.rule(hook, &opening),
+            TABLE.rule(hook, &end_from_outside),
+            TABLE.rule(hook, &error),
+        ];
+        for (kind, time) in FLOW_TIMES {
+            let steps = match kind {
+                FlowTime::Ending => marked(Steps::default(), ENDING),
+                FlowTime::NewTcp => in_state(of(opened(), connection::TCP), connection::NEW),
+                FlowTime::NewUdp => in_state(of(opened(), connection::UDP), connection::NEW),
+                FlowTime::Udp => of(opened(), connection::UDP),
+                FlowTime::Icmp => of(opened(), connection::ICMP),
+                FlowTime::Other => opened(),
+            };
+            let steps = steps.remember_connection(FLOWS, time).accept();
+            messages.push(TABLE.rule(hook, &steps));
+        }
+        let too_many = in_state(opened(), connection::NEW).drop();
+        messages.push(TABLE.rule(hook, &too_many));
+        messages.push(TABLE.rule(Hook::Leaving, &end_from_guest));
         self.apply(&messages)
     }
 
@@ -329,6 +426,21 @@ impl Table<'_> {
             .with_text(object::RULE_CHAIN, hook.chain())
             .with_nested(object::RULE_STEPS, steps.attributes());
         message(NEW_RULE, APPEND, &attributes)
+    }
+
+    /// Returns the message that creates a set for at most `capacity` elements. Rules add the
+    /// elements, which expire.
+    fn set(self, name: &str, key_size: u32, capacity: u32) -> Message {
+        let description = numbers(&[(object::SET_CAPACITY, capacity)]);
+        let attributes = self
+            .attributes()
+            .with_text(object::SET_NAME, name)
+            .with(object::SET_FLAGS, &DYNAMIC.to_be_bytes())
+            .with(object::SET_KEY_SIZE, &key_size.to_be_bytes())
+            .with_nested(object::SET_DESCRIPTION, &description)
+            // Each transaction of Kiln creates at most one set.
+            .with(object::SET_NUMBER, &1_u32.to_be_bytes());
+        message(NEW_SET, CREATE, &attributes)
     }
 
     /// Returns the attribute with the name of the table.

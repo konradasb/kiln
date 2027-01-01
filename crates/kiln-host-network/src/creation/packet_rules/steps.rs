@@ -5,6 +5,7 @@
 //! decides what happens to the packet.
 
 use std::net::Ipv4Addr;
+use std::time::Duration;
 
 use super::super::netlink::Attributes;
 use super::{IPV4, numbers};
@@ -91,6 +92,58 @@ impl Steps {
             .if_loaded(comparison, &FIRST_ADDRESS.octets())
     }
 
+    /// Matches packets by a property of their connection. `key` is a constant of [`connection`].
+    pub(super) fn if_connection(self, key: u32, value: &[u8]) -> Self {
+        let load = numbers(&[(1, REGISTER), (2, key)]);
+        self.with("ct", &load).if_loaded(Comparison::Equal, value)
+    }
+
+    /// Matches TCP packets that end a connection, with the flag FIN or RST.
+    pub(super) fn if_ends_connection(self) -> Self {
+        /// The offset of the flags in the TCP header.
+        const FLAGS: u32 = 13;
+        /// The flags FIN and RST.
+        const LAST: [u8; 1] = [0b101];
+        let value = |bytes: &[u8]| Attributes::default().with(step::VALUE, bytes);
+        let load = numbers(&[(1, REGISTER), (2, 2), (3, FLAGS), (4, 1)]);
+        let cut = numbers(&[(1, REGISTER), (2, REGISTER), (3, 1)])
+            .with_nested(4, &value(&LAST))
+            .with_nested(5, &value(&[0]));
+        self.if_connection(connection::PROTOCOL, &[connection::TCP])
+            .with("payload", &load)
+            .with("bitwise", &cut)
+            .if_loaded(Comparison::Different, &[0])
+    }
+
+    /// Changes the mark of the connection.
+    pub(super) fn mark_connection(self, mark: u32) -> Self {
+        let value = Attributes::default().with(step::VALUE, &mark.to_ne_bytes());
+        let load = numbers(&[(1, REGISTER)]).with_nested(2, &value);
+        let store = numbers(&[(2, connection::MARK), (4, REGISTER)]);
+        self.with("immediate", &load).with("ct", &store)
+    }
+
+    /// Adds the connection to a set, or extends its time there. Continues with the next expression
+    /// if the set contains the connection afterwards, and with the next rule if the set is full.
+    pub(super) fn remember_connection(self, set: &str, time: Duration) -> Self {
+        /// Adds an element, or updates its time: `NFT_DYNSET_OP_UPDATE`.
+        const UPDATE: u32 = 1;
+        /// The first of the registers with 4 bytes: `NFT_REG32_00`.
+        const FIRST_REGISTER: u32 = 8;
+        let time_ms = u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        let keys = (FIRST_REGISTER..).zip(connection::IDENTITY);
+        let loaded = keys.fold(self, |steps, (register, key)| {
+            let load = numbers(&[(1, register), (2, key)]).with(3, &[connection::REQUESTS]);
+            steps.with("ct", &load)
+        });
+        let update = Attributes::default()
+            .with_text(1, set)
+            .with(3, &UPDATE.to_be_bytes())
+            .with(4, &FIRST_REGISTER.to_be_bytes())
+            .with(6, &time_ms.to_be_bytes());
+        loaded.with("dynset", &update)
+    }
+
     /// Compares the value in the register.
     fn if_loaded(self, comparison: Comparison, value: &[u8]) -> Self {
         let comparison = match comparison {
@@ -118,6 +171,13 @@ impl Steps {
         /// `NF_DROP`.
         const DROPPED: u32 = 0;
         self.end_with(DROPPED)
+    }
+
+    /// Accepts the packet, and skips the other rules of the chain.
+    pub(super) fn accept(self) -> Self {
+        /// `NF_ACCEPT`.
+        const ACCEPTED: u32 = 1;
+        self.end_with(ACCEPTED)
     }
 
     /// Ends the evaluation of the chain with a verdict.
@@ -152,4 +212,37 @@ pub(super) mod known {
     pub(in super::super) const OUTGOING_INTERFACE: u32 = 5;
     /// The transport protocol.
     pub(in super::super) const PROTOCOL: u32 = 16;
+}
+
+/// The properties of a connection: `NFT_CT_*`.
+pub(super) mod connection {
+    /// The state, as a number of 4 bytes in the order of the host.
+    pub(in super::super) const STATE: u32 = 0;
+    /// The mark.
+    pub(in super::super) const MARK: u32 = 3;
+    /// The transport protocol.
+    pub(in super::super) const PROTOCOL: u32 = 10;
+
+    /// The properties that distinguish connections: addresses, protocol and ports. For ICMP, the
+    /// identifier and the type take the place of the ports.
+    pub(super) const IDENTITY: [u32; 5] = [19, 20, PROTOCOL, 11, 12];
+
+    /// The size of these properties in registers, in bytes.
+    pub(in super::super) const IDENTITY_SIZE: u32 = 20;
+
+    /// The value of [`STATE`] until the other side has answered.
+    pub(in super::super) const NEW: u32 = 8;
+
+    /// The value of [`STATE`] for an ICMP message with an error of the connection.
+    pub(in super::super) const RELATED: u32 = 4;
+
+    /// The direction from the side that has opened the connection: `IP_CT_DIR_ORIGINAL`.
+    pub(super) const REQUESTS: u8 = 0;
+
+    /// The number of ICMP.
+    pub(in super::super) const ICMP: u8 = 1;
+    /// The number of TCP.
+    pub(in super::super) const TCP: u8 = 6;
+    /// The number of UDP.
+    pub(in super::super) const UDP: u8 = 17;
 }

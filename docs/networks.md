@@ -240,6 +240,23 @@ The `kiln_network_refused_frames_total` counter in the [metrics](metrics.md) cou
 were not allowed to leave. If a guest cannot reach something that it should, check this counter
 first.
 
+## Limit of connections
+
+Linux has one table for the connections of all guests on automatic networks and of the host. Each
+guest can use an eighth of it: 32,768 connections on most hosts
+([decision 0300](decisions/0300-limit-of-connections-per-guest.md)). Packets that would start
+another one are dropped.
+
+- **Connections that the host opens to the guest** do not count.
+- **Closed connections count for 2 more minutes.** A guest can therefore open about 270 short
+  connections per second without a pause.
+- **For a higher limit,** raise `net.netfilter.nf_conntrack_max` on the host before the VM starts.
+- **Hosts with many untrusted guests** need a higher value too, because eight guests at their
+  limits fill the table.
+
+Each new address in a network that the host is directly connected to also occupies an ARP entry of
+the host for a while. `reach=internet` keeps guests from private networks.
+
 ## Queues
 
 A network card has one queue pair by default: one queue for each direction. For a guest with several

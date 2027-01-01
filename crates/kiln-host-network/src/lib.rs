@@ -19,6 +19,8 @@
 mod address_pairs;
 #[cfg_attr(not(target_os = "linux"), path = "creation/absent.rs")]
 mod creation;
+#[cfg(any(target_os = "linux", test))]
+mod flow_limit;
 mod host_rules;
 mod name_servers;
 

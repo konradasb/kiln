@@ -28,7 +28,8 @@ shell commands. In Kiln, the option `--net` should do it.
   server that is not on the loopback interface.
 - **Guests are isolated.** Only the host can reach a guest: other VMs and other hosts cannot. The
   namespace drops packets whose source address is not the VM's own
-  ([0299](0299-networks-for-thousands-of-vms.md)).
+  ([0299](0299-networks-for-thousands-of-vms.md)). It also limits the [number of
+  connections](0300-limit-of-connections-per-guest.md).
 - **Kiln changes nothing that it did not create.** If the host does not forward packets, Kiln and
   `kiln doctor` report which setting to change.
 
