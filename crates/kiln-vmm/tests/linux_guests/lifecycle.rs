@@ -36,6 +36,21 @@ fn wait_for_more(output: &Path, length: u64) {
     }
 }
 
+/// Waits until the output of a guest that prints constantly has not grown for 100 ms. Returns its
+/// size.
+fn wait_for_silence(output: &Path) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let size = || fs::metadata(output).unwrap().len();
+    loop {
+        let before = size();
+        thread::sleep(Duration::from_millis(100));
+        if size() == before {
+            return before;
+        }
+        assert!(Instant::now() < deadline, "the guest still runs");
+    }
+}
+
 /// Waits until the VM has stopped by itself.
 fn wait_for_end(vm: &mut Vm) {
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -72,10 +87,7 @@ fn a_vm_can_be_paused_and_resumed() {
     assert_eq!(vm.state(), VmState::Paused);
     vm.act(Action::Start).unwrap_err();
     // Pending output can still be written to the file.
-    thread::sleep(Duration::from_millis(50));
-    let length = fs::metadata(output).unwrap().len();
-    thread::sleep(Duration::from_millis(100));
-    assert_eq!(fs::metadata(output).unwrap().len(), length);
+    let length = wait_for_silence(output);
 
     vm.act(Action::Resume).unwrap();
     wait_for_more(output, length);

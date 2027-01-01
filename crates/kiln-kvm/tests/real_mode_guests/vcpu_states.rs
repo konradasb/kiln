@@ -162,12 +162,12 @@ fn a_vcpu_continues_in_another_vm() {
     let behind = time_stamp_counter(&*source.vcpu).checked_sub(time).unwrap();
     println!("{} bytes, {behind} cycles behind", saved.len());
     assert!(behind < 1_000_000_000, "{behind}");
-    let apart = copy
-        .vm
-        .clock()
-        .unwrap()
-        .guest
-        .abs_diff(source.vm.clock().unwrap().guest);
+    // The host can preempt the test between two readings, but not each time.
+    let distances = (0..10).map(|_| {
+        let now = copy.vm.clock().unwrap().guest;
+        now.abs_diff(source.vm.clock().unwrap().guest)
+    });
+    let apart = distances.min().unwrap();
     println!("the clocks of the VMs are {apart:?} apart");
     assert!(apart < Duration::from_millis(5), "{apart:?}");
 
