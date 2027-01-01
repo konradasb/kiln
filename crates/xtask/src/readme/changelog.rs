@@ -55,8 +55,8 @@ mod tests {
     /// The file with the changes since the latest release.
     const UNRELEASED: &str = "unreleased.md";
 
-    /// GitHub refuses a release with a longer text, which would become known only after the build of
-    /// all files.
+    /// GitHub refuses a release with a longer text, which would become known only after the build
+    /// of all files.
     const MAX_CHARACTERS: usize = 125_000;
 
     #[test]

@@ -39,8 +39,8 @@ impl Explain {
     }
 }
 
-/// Replaces the links in the text of a page, which are relative, by the linked text and the complete
-/// URL, so that they can be opened from a terminal.
+/// Replaces the links in the text of a page, which are relative, by the linked text and the
+/// complete URL, so that they can be opened from a terminal.
 fn with_complete_links(text: &str, page: &str) -> String {
     let page = page.split('#').next().unwrap_or(page);
     let directory = page
