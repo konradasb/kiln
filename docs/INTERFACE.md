@@ -25,6 +25,7 @@ name = "web"                       # generated if left out
 
 [boot]
 kernel = "vmlinux"                 # ELF or bzImage; on arm64 an Image, also compressed
+# firmware = "CLOUDHV.fd"          # in place of the kernel, on x86-64: firmware.md
 initramfs = "initramfs.cpio"
 arguments = "console=ttyS0 …"      # replaces Kiln's defaults
 extra_arguments = "quiet"          # is added to them
@@ -43,6 +44,7 @@ max = "8GiB"                       # room to grow while the VM runs; none by def
 track_changes = false              # allows incremental snapshots, but slows the guest down
 huge_pages = "transparent"         # or "off", "reserved-2MiB" or "reserved-1GiB"
 prefault = false                   # allocates all memory before the guest starts
+shared = false                     # lets vhost-user devices be added later: memory.md
 
 [balloon]                          # without it, the guest returns no memory to the host
 size = "0B"                        # what the guest sets aside; can change while it runs

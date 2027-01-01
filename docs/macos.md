@@ -11,11 +11,11 @@ missing. A Mac is suitable for development and tests with your own guests. For a
   hosts](remote-access.md#commands).
 - A version of Kiln after 1.0.1, which is only a client on macOS. Until the next release, [build
   Kiln from source](#build-from-source).
-
 - For networks, [gvproxy](https://github.com/containers/gvisor-tap-vsock) 0.9.0 or later in `PATH`:
   see [Networks](#networks).
 
-`kiln doctor` checks the Mac, gvproxy and the files for [container images](#container-images). Neither root nor an extension of the system is necessary.
+`kiln doctor` checks the Mac, gvproxy and the files for [container images](#container-images).
+Neither root nor an extension of the system is necessary.
 
 ## First VM
 
@@ -164,8 +164,8 @@ the original VM runs, publish other ports: `--net net0=ports=8081:80`.
 
 [`kiln fork`](forks.md) clones a running VM whose spec has `lifecycle.forkable = true`. The commands
 and the API are the same as on Linux. The first fork of a VM paused a guest with 512 MiB for 21 ms,
-and one that used 1.5 GiB for 85 ms (Apple M4, medians of 20 VMs). Later forks
-paused the guests for 8 to 14 ms.
+and one that used 1.5 GiB for 85 ms (Apple M4, medians of 20 VMs). Later forks paused the guests for
+8 to 14 ms.
 
 Decision [0267](decisions/0267-snapshots-on-macos.md) explains the design of snapshots and forks.
 
@@ -201,11 +201,11 @@ Decision [0261](decisions/0261-hypervisor-independent-core.md) explains the reas
 ## Isolation
 
 The process of a VM has a sandbox profile, which denies access to other files, programs and
-networks. The processes that
-download and convert a container image have profiles too. gvproxy runs outside this process, with a profile of its own that permits network
-connections, but no access to other files and programs. A shared directory has a process of its own
-too, which can access only this directory. The protection is weaker than that of Linux
-with a jail: see [VMs on macOS](threat-model.md#vms-on-macos).
+networks. The processes that download and convert a container image have profiles too. gvproxy runs
+outside this process, with a profile of its own that permits network connections, but no access to
+other files and programs. A shared directory has a process of its own too, which can access only
+this directory. The protection is weaker than that of Linux with a jail: see [VMs on
+macOS](threat-model.md#vms-on-macos).
 
 ## Differences
 

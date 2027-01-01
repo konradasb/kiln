@@ -191,9 +191,9 @@ duration have the reasons of [KilnDiskFailures](#kilndiskfailures), and Kiln's l
 **Condition:** a snapshot, a fork or a migration of a VM, or the crash dump or snapshot [at a
 panic](snapshots.md#snapshots-at-a-panic), has failed in the last 15 minutes. **Severity:** warning.
 
-The VM continues after an operation of a client, and a failed snapshot leaves no directory. Only the client has received the error,
-and it may be a job that nobody watches. The threshold is zero, because each failure can be a missing
-backup. Cancelled operations do not count.
+The VM continues after an operation of a client, and a failed snapshot leaves no directory. Only the
+client has received the error, and it may be a job that nobody watches. The threshold is zero,
+because each failure can be a missing backup. Cancelled operations do not count.
 
 Kiln's log contains the error: `kiln logs --kiln VM`, or `journalctl --unit kiln@NAME` for a [jailed
 VM](operations.md#commands-for-jailed-vms). Repair the cause, such as a full file system, a
