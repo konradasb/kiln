@@ -338,6 +338,7 @@ failed sync of the snapshot is recorded, and the flush reports it. The settler u
 | `linux/rings/disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
 | `linux/rings/ring_supply.rs`, `linux/rings/ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
 | `linux/rings/ring_server/socket_connection.rs` | Connections to disk servers for a confined VM |
+| `socket_types.rs` | The types of these connections |
 | `macos/rings.rs` | The absence of rings, so that the task executes all requests itself |
 | `io_method.rs` | The choice between io_uring and synchronous system calls |
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |

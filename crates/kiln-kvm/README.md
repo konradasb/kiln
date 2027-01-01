@@ -193,6 +193,7 @@ meantime. Without a debugger, KVM does not intercept any debug exception.
 | `lib.rs` | opening KVM, and its required capabilities |
 | `vm.rs`, `memory_slots.rs` | the VM and its memory slots |
 | `vcpu.rs`, `interruption.rs` | the run loop, and the signal |
+| `borrowed_event.rs` | the events of Kiln as the type of `kvm-ioctls` |
 | `x86_64/debugging.rs`, `aarch64/debugging.rs` | breakpoints, watchpoints and steps for a debugger |
 | `statistics.rs` | the statistics that KVM collects for a vCPU |
 | `x86_64.rs` | `cpuid`, model-specific registers and the preparation of a VM |

@@ -289,6 +289,8 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/vcpus.rs`, `src/vcpus/` | The vCPU threads |
 | `src/console.rs`, `src/console/` | The console thread and its clients |
 | `src/events.rs` | The events from all threads to the control thread |
+| `src/disk_images.rs`, `disk_layers.rs`, `regular_files.rs` | Conversions of disk images and merges of layers without a VM, and the safe opening of files |
+| `src/prepared_threads.rs`, `open_files.rs` | Threads that start before the VM, and the file descriptors of the process |
 
 **Tests.** Unit tests are in the files that they test. The tests in `tests/linux_guests` boot Linux
 on the lab host: they pause, save, move, restore and fork guests under load, and compare the

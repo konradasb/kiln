@@ -224,8 +224,10 @@ memory copy.
 | `host.rs`, `host/linux.rs`, `host/macos.rs` | the operations that differ between the systems: advice on pages, memory files and page sizes |
 | `host/macos/address_space.rs` | the calls of the Mach kernel |
 | `host/macos/mappable_file.rs` | private mappings of the parts of a file |
+| `absent.rs` | the replacements on macOS for the parts that need Linux |
 | `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
+| `address_range.rs` | the location of guest memory in the VM process |
 | `device_memory.rs` | the mapping of registers of a passed-through device |
 | `written_pages.rs` | the record of Kiln's writes |
 | `shared_write_log.rs` | the log for the writes of other processes, such as vhost-user back ends |
