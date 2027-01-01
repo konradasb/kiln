@@ -230,7 +230,8 @@ the process of Kiln 1.0, and the new commands work with them.
 
 - New metrics: `kiln_vm_operations_total` counts snapshots, forks and migrations by result,
   `kiln_vm_process_responding` is 0 for a VM that does not respond, and others count the syncs of
-  pmem devices. `kiln metrics --socket NAME=PATH` adds jailed VMs.
+  pmem devices. `kiln metrics --socket NAME=PATH` adds jailed VMs. VMs that do not respond delay
+  `kiln metrics` by at most 8 s in total, instead of 30 s each.
 - Traces show the parts of a request that adds or removes a device.
 - `kiln doctor` also checks the swap space, the vulnerabilities of KVM and the kernel features for
   memory servers and working sets. It prints the permanent setting for each fix.
@@ -422,6 +423,18 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
 - Text from a guest, a VM process or a snapshot is printed without control characters.
 - `kiln jail --root .` failed with `KILN-E0802`. A jail refused to start with device nodes from
   before a reboot.
+- An empty path, such as in `--disk "$DISK"` without a value of the variable, meant the current
+  directory. It is an error that names the field.
+- `kiln disk merge --vm` stopped waiting after 30 s, and the record of a slow VM kept the original
+  layers.
+- `kiln rm` of the last child of a fork could remove the files of a new VM with the name of the
+  parent. `kiln device add` left the overlay of a disk for which the VM had no free PCI slot.
+- Ctrl-C had no effect while `kiln fork --count N` created the names. `kiln relay` could wait
+  forever for its connection.
+- After a migration with an unknown outcome, the advice of `kiln start` and `kiln stop` could lead
+  to a second copy of the guest. They now say to check the destination first.
+- The errors for existing outputs, missing disks, refused disk sizes, invalid device IDs and
+  processes without a VM name the cause and a fix.
 
 **API, remote access and observability**
 
@@ -441,6 +454,7 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   another program. `kill` did not end a VM behind a wrapper such as `sudo`.
 - All: time limits did not apply to the lookup of a host name, to waits for a removal, or to a
   process that did not respond. The last input of a closed remote connection could be lost.
+- All: errors of the guest agent contain no control characters, which could reach a terminal.
 - Go, Python and TypeScript: a wait for the end of a VM could fail instead of returning the reason.
   IDs with `/` or `?` selected another path. PCI addresses with uppercase digits were not found. On
   macOS, `SIGCONT` stopped a command.
