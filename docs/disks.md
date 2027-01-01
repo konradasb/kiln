@@ -336,6 +336,24 @@ A failed read or write of the storage is an I/O error in the guest, and a line i
 continues. [`kiln_disk_failures_total`](metrics.md#metric-reference) counts these errors with the
 cause `host`. Invalid requests of the guest have the cause `guest`, and no line in the log.
 
+**A failed flush means lost data.** The host has removed writes from its memory that it could not
+store, and does not repeat them. All flushes that were in flight fail. Later snapshots, migrations
+and stops of the VM report the error too, until the VM starts again. With an overlay, every later
+flush fails as well.
+
+Kiln does not record the error in the image or the overlay. The next start therefore succeeds, even
+if the disk lacks data. Do this first:
+
+1. Stop the VM. Do not delete the overlay or the image.
+2. Repair the storage, or free space on it. `dmesg` of the host shows its errors.
+3. Discard the clean pages of the host's page cache, which can still contain the lost data. The
+   guest would read this data until the host evicts the pages. Unmount the file system of the disk
+   and mount it again, or run `echo 1 > /proc/sys/vm/drop_caches`.
+4. Restore the disk from a [snapshot](snapshots.md) or a backup of before the error. Without one,
+   check the file system in the guest, for example with `fsck -f`, before you use its data. The
+   journal repairs the structure of the file system, but not the content of files whose `fsync` has
+   failed.
+
 ## API
 
 `PATCH /v1/vms/{vm}` changes a disk of a running VM. Disks are keyed by their IDs:
@@ -374,6 +392,7 @@ Decision records:
 - [0127](decisions/0127-several-queues-for-disks.md): Several queues for disks
 - [0128](decisions/0128-disk-io-without-io_uring.md): Disk I/O without io_uring
 - [0129](decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md): Default io_uring setup, and the page cache for disks
+- [0301](decisions/0301-joint-flushes-of-raw-disks.md): Joint flushes of raw disks
 - [0238](decisions/0238-direct-io-for-disks.md): Direct I/O for disks
 - [0130](decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md): Small disk writes in a worker of the disk
 - [0158](decisions/0158-disk-server-protocol.md): Disk server protocol with a shared cache file

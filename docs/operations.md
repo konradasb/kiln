@@ -439,6 +439,9 @@ again. Free space or repair the storage first, and then restart the guest: `kiln
 `kiln start web`. The guest repairs its file system from the journal. If the error was in a
 `temporary_overlay`, its data is lost with the restart.
 
+If a flush of the guest has failed, or if the stop reports lost writes, the host has lost data of
+the disk. Follow the steps for [lost data](disks.md#failures) before the start.
+
 ### Restart of the host
 
 Background VMs still exist after a restart of the host. `kiln ps` lists them as stopped, with the

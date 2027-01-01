@@ -171,6 +171,20 @@ pub enum MachineError {
         /// The cause.
         source: io::Error,
     },
+    /// A flush of the guest or a sync for a snapshot has failed for a disk without an overlay or a
+    /// pmem device.
+    #[error(
+        "{device} at {} may lack writes of the guest: {source}",
+        path.display()
+    )]
+    WritesLost {
+        /// The name of the device.
+        device: String,
+        /// The path of the image.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
     /// The tap device of a network card cannot be opened.
     #[error("network card `{id}`: {source}")]
     Network {

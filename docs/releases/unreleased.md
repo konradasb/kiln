@@ -252,6 +252,13 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   succeeded although the disk lacked writes of the guest. They now fail. A snapshot or a migration
   that copies an overlay also fails if the host loses data of this overlay before the end of the
   copy, in a write in the background too.
+- If the host lost writes to a raw disk while several flushes were in flight, in one queue or in
+  several, only one of them failed. The guest took the success of the others as the proof that its
+  data was durable. All of them now fail. The same applies to the writes of a guest driver without
+  support for flushes, and to pmem images.
+- After a failed flush of a raw disk or a pmem image, a stop of the VM succeeded without an error. It
+  now reports `KILN-E0104`. A snapshot or a migration could succeed too if the file of the image was
+  passed to Kiln.
 - The overlay of a VM lacked the writes since the last flush of the guest if a resume, a reboot or a
   pause failed on the host, if another device was stuck, or if a memory or disk server did not
   respond at the end of the VM. A stop and `kiln device rm` now report writes that the host could

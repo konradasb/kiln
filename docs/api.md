@@ -163,7 +163,7 @@ the header `Last-Event-ID` receives only the events after that one, or status 40
 | `rebooted` | The guest rebooted, and the VM continues | |
 | `shutdown-requested` | The guest was asked to shut down | |
 | `deadline-passed` | The [deadline](deadlines.md) of the VM passed. If the VM was running, `paused` or `stopped` follows | |
-| `stopped` | The VM stopped | `stop`, with the `reason`, a `problem` for a failure or for lost writes to an overlay, and the `exit_code` of the program of a container image |
+| `stopped` | The VM stopped | `stop`, with the `reason`, a `problem` for a failure or for lost writes to a disk, and the `exit_code` of the program of a container image |
 | `memory-restored` | All memory of a restored VM is present | |
 | `memory-resized` | The guest has reached the requested memory size | `size` |
 | `vcpus-resized` | The guest has the requested number of vCPUs | `count` |

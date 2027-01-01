@@ -99,6 +99,7 @@ impl MachineError {
             Self::OwnerUnknown => ErrorCode::MigrationOutcomeUnknown,
             Self::Memory(_)
             | Self::LastWritesLost { .. }
+            | Self::WritesLost { .. }
             | Self::Identity(IdentityError::Memory(_))
             | Self::Exhausted { .. }
             | Self::Vcpus(VcpuThreadError::Start { .. }) => ErrorCode::HostExhausted,
@@ -159,6 +160,7 @@ impl MachineError {
                  flushed writes"
                     .to_owned(),
             ),
+            Self::WritesLost { .. } => Some("check the storage and the file system".to_owned()),
             Self::Hypervisor(HypervisorError::CounterFrequency { .. }) => Some(
                 "restore the VM on a host with the same counter frequency, or on an x86-64 host with \
                  TSC scaling"

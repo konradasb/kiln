@@ -78,6 +78,9 @@ resource is back.
 - Storage: if an overlay lacks the last writes of the guest after a stop or a removal of the disk,
   free some space, and check the storage for errors. The overlay contains all writes that the guest
   has flushed.
+- Lost data: if a disk or a pmem device `may lack writes of the guest` after a stop, a flush of the
+  guest or a sync for a snapshot has failed. Follow [these steps](disks.md#failures) before the next
+  start.
 - Devices of a running VM: if the log contains `the … device of the guest waits, because the host has
   no resources for it`, the message names the cause. `No space left on device` means the limit
   `fs.epoll.max_user_watches`, and not the storage. The requests of the guest wait, and the device

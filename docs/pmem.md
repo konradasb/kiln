@@ -61,7 +61,7 @@ DAX requires:
 | [Forks](forks.md) | the children use the same image | refused |
 
 - **A write is durable after a flush**, as on a disk. `fsync` in the guest syncs the image on the
-  host.
+  host. A failed flush means [lost data](disks.md#failures).
 - **Kiln locks the image**, as it does for a [disk](disks.md#behaviour).
 
 ### Writes to a read-only image

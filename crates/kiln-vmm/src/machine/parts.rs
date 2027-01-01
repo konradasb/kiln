@@ -7,6 +7,7 @@ use std::fmt;
 use std::io;
 use std::mem;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -266,22 +267,42 @@ impl Parts {
         let writers = disks.map(|(index, disk)| (index, disk.disk_writer()));
         let (indexes, writers): (Vec<_>, Vec<_>) =
             writers.filter(|(_, writer)| writer.has_changes()).unzip();
-        if writers.is_empty() {
-            return Ok(());
-        }
-        let results = self.loader.write_disks(writers).wait()?;
-        let mut errors = indexes
+        let results = if writers.is_empty() {
+            Vec::new()
+        } else {
+            self.loader.write_disks(writers).wait()?
+        };
+        let errors = indexes
             .into_iter()
             .zip(results)
             .filter_map(|(index, result)| {
                 let spec = self.spec.disks.get(index)?;
                 Some(last_writes_lost(spec, result.err()?))
             });
+        let mut errors = errors.chain(self.lost_writes());
         let first = errors.next();
         for error in errors {
             log::warn!("{error}");
         }
         first.map_or(Ok(()), Err)
+    }
+
+    /// Returns an error for each disk without an overlay and each pmem device that has lost writes of
+    /// the guest. The guest may have continued after the error of its flush, but the files must not
+    /// count as complete.
+    fn lost_writes(&self) -> impl Iterator<Item = MachineError> {
+        let disks = self.io_devices.disks.iter().zip(&self.spec.disks);
+        let disks = disks.filter_map(|(disk, spec)| {
+            let source = disk.check_flushes().err()?;
+            Some(writes_lost("disk", spec.id.as_ref(), &spec.path, source))
+        });
+        let pmem = self.io_devices.pmem.iter().zip(&self.spec.pmem);
+        let pmem = pmem.filter_map(|(device, spec)| {
+            let source = device.image().check_syncs().err()?;
+            let id = spec.id.as_ref();
+            Some(writes_lost("pmem device", id, &spec.path, source))
+        });
+        disks.chain(pmem)
     }
 
     /// Writes the data of the guest to the overlays before the machine is dropped because of an
@@ -299,7 +320,7 @@ impl Parts {
     /// outstanding requests.
     pub(super) fn try_rescue_disks(&mut self, limit: Duration) -> Result<(), MachineError> {
         if self.spec.disks.iter().all(|disk| disk.overlay.is_none()) {
-            return Ok(());
+            return self.lost_writes().next().map_or(Ok(()), Err);
         }
         self.board.abandon_requests();
         // The end of a stuck device can take long, so the disks are written before the devices end.
@@ -400,6 +421,15 @@ pub(super) fn last_writes_lost(disk: &DiskSpec, source: io::Error) -> MachineErr
     MachineError::LastWritesLost {
         id: disk.id.clone().unwrap_or_default(),
         path: disk.overlay.clone().unwrap_or_else(|| disk.path.clone()),
+        source,
+    }
+}
+
+/// Returns the error for an image that may lack writes of the guest.
+fn writes_lost(kind: &str, id: Option<&String>, path: &Path, source: io::Error) -> MachineError {
+    MachineError::WritesLost {
+        device: format!("{kind} `{}`", id.map_or("", String::as_str)),
+        path: path.to_owned(),
         source,
     }
 }
