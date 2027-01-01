@@ -7,8 +7,8 @@ the release page on GitHub shows this text.
 This release runs VMs on Macs with Apple silicon, keeps background VMs across restarts of the host,
 and adds deadlines, direct I/O, hotplug of more devices and migration with local overlays. It also
 fixes many errors, some of which could lose data of a guest: in overlays, snapshots, forks and
-migrations. Specs, snapshots, overlays and API clients of Kiln 1.0 continue to work, except for the
-cases in [Upgrade](#upgrade).
+migrations. All users should upgrade. Specs, snapshots, overlays and API clients of Kiln 1.0 continue
+to work, except for the cases in [Upgrade](#upgrade).
 
 ## Highlights
 
@@ -44,12 +44,17 @@ cases in [Upgrade](#upgrade).
 
 Follow the [procedure for
 upgrades](https://github.com/konradasb/kiln/blob/main/docs/operations.md#upgrades). Running VMs keep
-the process of Kiln 1.0, and the new commands work with them.
+the process of Kiln 1.0, and the new commands work with them. The fixes apply to a VM after a new
+start, a restore from a snapshot, or a migration to this release.
 
 **Before the upgrade**
 
-- **Rollback.** Snapshots have the format 4, which Kiln 1.0 cannot read. Keep the earlier snapshots
-  until you no longer need to return. A VM cannot migrate from this release to Kiln 1.0.
+- **Rollback.** New snapshots have the format 4, which Kiln 1.0 cannot read. Keep the earlier
+  snapshots until you no longer need to return. A VM cannot migrate from this release to Kiln 1.0.
+  Both versions can use the same disks, overlays and container images, except for an overlay that
+  an interrupted migration or merge has left incomplete. After a restart of the host, Kiln 1.0 does
+  not list the background VMs of this release: read the rules for
+  [downgrades](https://github.com/konradasb/kiln/blob/main/docs/operations.md#downgrades) first.
 - **SDKs.** Upgrade the program `kiln` before the SDKs. The functions that launch a process, such as
   `launch`, now fail with an earlier program, because they use the new option `--launch-id`.
 - **Fleets.** Live migration with copied overlays needs this release on both hosts. If one side is
@@ -74,6 +79,9 @@ the process of Kiln 1.0, and the new commands work with them.
   guide](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#certificates), because
   they lack extensions that RFC 5280 requires. Create new ones for such clients. Kiln and its SDKs
   accept both.
+- **systemd.** The packages install the template `kiln@.service`. A file with this name in
+  `/etc/systemd/system`, as in the guide for Kiln 1.0, takes precedence over it. Compare the two
+  before you remove your own.
 - **Monitoring.** Import the dashboard and the [alert
   rules](https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#alerts) again.
 
@@ -392,7 +400,8 @@ The items describe the errors in Kiln 1.0.1, unless they say what happens now.
   its restart. `kiln reclaim` could block the API for several seconds, or fail if the guest had
   unplugged memory.
 - In GDB, a guest continued after Ctrl-C if it reached one of its own breakpoints at the same
-  moment, and lost some debug exceptions when a debugger detached.
+  moment, and lost some debug exceptions when a debugger detached. On aarch64, a single step in the
+  exception vectors of the guest changed the interrupt mask of the interrupted code.
 
 **Networks and vsock**
 
