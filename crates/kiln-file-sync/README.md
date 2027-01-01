@@ -3,7 +3,7 @@
 Durable writes to files, also through the volatile cache of a drive.
 
 **Used by** all crates that store data of a VM, such as `kiln-block`, `kiln-overlay` and
-`kiln-snapshot` · **Linux and macOS** · **No `unsafe`**
+`kiln-snapshot` · **Linux and macOS** · **`unsafe`** only for `sync_file_range`
 
 ## The problem
 
@@ -34,6 +34,10 @@ final name.
 
 `write_new_file` does all of this for a new file, and makes its name durable with a sync of the
 directory. `sync_directory_of` is this last step alone.
+
+`begin_write_back` and `check_write_back` use `sync_file_range` of Linux. The first one starts to
+write data without waiting. The second one reports whether the host has lost data of the file since
+the last report, which neither writes nor waits. Both do nothing on macOS.
 
 `clippy.toml` forbids the methods of the standard library in the whole workspace.
 

@@ -157,22 +157,3 @@ impl JointSync {
         kiln_file_sync::sync_all(file)
     }
 }
-
-/// Does nothing. The function is only a hint, and this system writes files back by itself.
-///
-/// # Errors
-///
-/// Never.
-pub fn begin_write_back(_file: &File, _positions: Range<u64>) -> io::Result<()> {
-    Ok(())
-}
-
-/// Does nothing. After a failed write-back, this system keeps the data in memory, and writes it
-/// again.
-///
-/// # Errors
-///
-/// Never.
-pub fn check_write_back(_file: &File) -> io::Result<()> {
-    Ok(())
-}

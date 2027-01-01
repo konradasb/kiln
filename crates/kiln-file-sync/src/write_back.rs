@@ -9,14 +9,17 @@
 use std::fs::File;
 use std::io;
 use std::ops::Range;
-use std::os::fd::AsRawFd;
+use std::os::fd::AsFd;
+
+use crate::system;
 
 /// Starts the write-back of a part of a file without waiting for its completion. The data is
 /// durable only after a sync.
 ///
 /// # Errors
 ///
-/// Fails if the file does not support the operation, or if a previous write-back failed.
+/// Fails if the file does not support the operation, or if a previous write-back failed. On macOS,
+/// the function does nothing, because this system writes files back early by itself.
 pub fn begin_write_back(file: &File, positions: Range<u64>) -> io::Result<()> {
     let length = positions.end.saturating_sub(positions.start);
     if length == 0 {
@@ -26,7 +29,7 @@ pub fn begin_write_back(file: &File, positions: Range<u64>) -> io::Result<()> {
     let too_large = |_| io::Error::from(io::ErrorKind::InvalidInput);
     let start = i64::try_from(positions.start).map_err(too_large)?;
     let length = i64::try_from(length).map_err(too_large)?;
-    sync_file_range(file, start, length, libc::SYNC_FILE_RANGE_WRITE)
+    system::begin_write_back(file.as_fd(), start, length)
 }
 
 /// Checks that no write-back of the file has failed since the open of this descriptor, or since the
@@ -34,27 +37,16 @@ pub fn begin_write_back(file: &File, positions: Range<u64>) -> io::Result<()> {
 ///
 /// # Errors
 ///
-/// Fails once after the host has lost data of the file. The next call can succeed.
+/// Fails once after the host has lost data of the file. The next call can succeed. On macOS, the
+/// function never fails, because this system keeps the data in memory, and writes it again.
 pub fn check_write_back(file: &File) -> io::Result<()> {
-    // The kernel waits only for the pages in the range, and then checks the whole file. No file
-    // contains this byte.
-    let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE;
-    sync_file_range(file, i64::MAX - 1, 1, flags)
-}
-
-/// Calls `sync_file_range` with these arguments.
-fn sync_file_range(file: &File, start: i64, length: i64, flags: libc::c_uint) -> io::Result<()> {
-    // SAFETY: the file is open while it is borrowed, and the call takes no pointers.
-    match unsafe { libc::sync_file_range(file.as_raw_fd(), start, length, flags) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    }
+    system::check_write_back(file.as_fd())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::pipe;
-    use std::os::fd::OwnedFd;
+    #[cfg(target_os = "linux")]
+    use std::{io::pipe, os::fd::OwnedFd};
 
     use kiln_test_files::unlinked_file;
 
@@ -65,6 +57,11 @@ mod tests {
         let file = unlinked_file(b"content");
         begin_write_back(&file, 0..7).unwrap();
         check_write_back(&file).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_file_without_write_back_is_refused() {
         let (reader, _writer) = pipe().unwrap();
         check_write_back(&File::from(OwnedFd::from(reader))).unwrap_err();
     }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kiln_direct_io::AlignedBuffer;
-use kiln_memory::check_write_back;
+use kiln_file_sync::check_write_back;
 use kiln_overlay::{LocatedSectors, Piece, Place, SECTOR_SIZE, SyncFailed};
 
 /// The size of the buffer for reads, which is a multiple of the sector size.

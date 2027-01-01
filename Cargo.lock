@@ -1013,6 +1013,7 @@ name = "kiln-file-sync"
 version = "1.0.1"
 dependencies = [
  "kiln-test-files",
+ "libc",
  "rustix",
 ]
 

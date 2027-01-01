@@ -7,8 +7,8 @@
 //!
 //! Only this crate accesses guest memory. All of its unsafe code is in private modules: `mapping`
 //! for mappings and their backing files, `host` for advice to the kernel, `device_memory` for
-//! registers of devices, `io_buffers`, `write_back` and `joint_sync` for system calls, and
-//! `fault_file`, `withheld_memory` and `present_pages` for page tables.
+//! registers of devices, `io_buffers` and `joint_sync` for system calls, and `fault_file`,
+//! `withheld_memory` and `present_pages` for page tables.
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
@@ -37,14 +37,10 @@ mod present_pages;
 mod shared_write_log;
 #[cfg(target_os = "linux")]
 mod withheld_memory;
-#[cfg(target_os = "linux")]
-mod write_back;
 mod written_pages;
 
 #[cfg(target_os = "macos")]
-pub use absent::{
-    JointSync, PageUse, UsedPages, WithheldMemory, begin_write_back, check_write_back,
-};
+pub use absent::{JointSync, PageUse, UsedPages, WithheldMemory};
 pub use backing::{Backing, ReservedPageSize};
 pub use data_search::DataSearch;
 pub use device_memory::DeviceMemory;
@@ -67,5 +63,3 @@ pub use plugged_blocks::{PluggableRange, Plugged};
 pub use shared_write_log::SharedWriteLog;
 #[cfg(target_os = "linux")]
 pub use withheld_memory::WithheldMemory;
-#[cfg(target_os = "linux")]
-pub use write_back::{begin_write_back, check_write_back};

@@ -6,7 +6,8 @@ use std::ops::{ControlFlow, Range};
 use std::os::unix::fs::FileExt;
 
 use kiln_block::write_copies;
-use kiln_memory::{JointSync, begin_write_back, fill_small_gaps};
+use kiln_file_sync::begin_write_back;
+use kiln_memory::{JointSync, fill_small_gaps};
 use kiln_trace::try_in_span;
 
 use super::{CopiedDisk, MemoryView, SerializedState, SnapshotJob, not_written};

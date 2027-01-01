@@ -11,6 +11,9 @@ publish.workspace = true
 [dependencies]
 rustix = { workspace = true, features = ["fs"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 kiln-test-files.workspace = true
 

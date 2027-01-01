@@ -341,10 +341,10 @@ not shipped.
 ### Unsafe code
 
 Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`, `kiln-kvm`,
-`kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-ioctl`,
-`kiln-tap` and `kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors), `kiln-passthrough` (VFIO),
-`kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a thread enters a new network), `kiln-fork`,
-`kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter`, `kiln-image-store` and `kiln-command-line`
-(forks), `kiln-confinement` (system calls of another process), `kiln-crash-report` (signal
-handlers), `kiln-jailer`, `kiln-program-memory`, `kiln-thread` and `kiln` (the allocator). Every
-other crate of the program forbids it.
+`kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-file-sync`
+(`sync_file_range`), `kiln-ioctl`, `kiln-tap` and `kiln-vhost` (ioctls), `kiln-vhost-user` (event
+descriptors), `kiln-passthrough` (VFIO), `kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a
+thread enters a new network), `kiln-fork`, `kiln-vmm`, `kiln-file-server`, `kiln-trace-exporter`,
+`kiln-image-store` and `kiln-command-line` (forks), `kiln-confinement` (system calls of another
+process), `kiln-crash-report` (signal handlers), `kiln-jailer`, `kiln-program-memory`, `kiln-thread`
+and `kiln` (the allocator). Every other crate of the program forbids it.

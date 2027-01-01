@@ -4,13 +4,14 @@
 //! not. The standard library uses only `F_FULLFSYNC`, which some file systems do not support. Its
 //! `sync_all` and `sync_data` always fail there, so a lint forbids them in this workspace.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod new_file;
+mod write_back;
 
 use std::os::fd::AsFd;
 use std::path::Path;
@@ -20,6 +21,7 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::{Errno, retry_on_intr};
 
 pub use new_file::{NewFileError, sync_directory_if_possible, sync_directory_of, write_new_file};
+pub use write_back::{begin_write_back, check_write_back};
 
 #[cfg(target_os = "linux")]
 use linux as system;

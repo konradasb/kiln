@@ -4,7 +4,7 @@ use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 
-use kiln_memory::check_write_back;
+use kiln_file_sync::check_write_back;
 use kiln_vmm::MachineError;
 
 use crate::network_block_device::NetworkBlockDevice;
