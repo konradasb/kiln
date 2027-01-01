@@ -1891,7 +1891,7 @@ kiln version --output json | jq -e '.features | index("network.automatic")'
 ```
 
 Programs should check for the features that they need, and not compare versions. An empty list of
-features means that this host cannot run VMs. On Linux, `kiln doctor` prints the reason.
+features means that this host cannot run VMs. `kiln doctor` prints the reason.
 
 ## kiln doctor
 
@@ -1903,7 +1903,7 @@ kiln doctor [OPTIONS]
 
 | Option | Description |
 |---|---|
-| `--output <OUTPUT>` | Output format. Default: `table`. |
+| `-o`, `--output <OUTPUT>` | Output format. Default: `table`. |
 
 ```sh
 kiln doctor

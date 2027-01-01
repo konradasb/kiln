@@ -1,7 +1,7 @@
 //! `kiln cpu`: CPU profiles, which allow guests to move between hosts with different processors.
 
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
@@ -13,6 +13,7 @@ use kiln_spec::UnknownFields;
 
 use crate::Error;
 use crate::failure::Failure;
+use crate::output_format::write_document;
 use crate::snapshot::{STANDARD_STREAM, SnapshotSource};
 use crate::spec_file;
 
@@ -93,9 +94,9 @@ impl Cpu {
                          know: {unnamed}"
                     );
                 }
-                print(output, &profile)?;
+                write_document(output, &profile)?;
             }
-            Command::Common(common) => print(output, &common.profile()?)?,
+            Command::Common(common) => write_document(output, &common.profile()?)?,
             Command::Check { subject } => check(subject, output)?,
         }
         Ok(())
@@ -181,10 +182,4 @@ fn host_processor() -> Result<kiln_cpu::HostProcessor, Failure> {
     let processor = kiln_vmm::open_hypervisor()
         .and_then(|hypervisor| kiln_cpu::HostProcessor::read(&*hypervisor));
     processor.map_err(|error| kiln_vmm::MachineError::from(error).into())
-}
-
-/// Prints a profile in the format of a spec.
-fn print(output: &mut dyn Write, profile: &CpuProfile) -> io::Result<()> {
-    serde_json::to_writer_pretty(&mut *output, profile)?;
-    writeln!(output)
 }

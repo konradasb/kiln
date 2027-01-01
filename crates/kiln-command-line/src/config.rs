@@ -1,14 +1,14 @@
 //! `kiln config`: validation and schemas of specs.
 
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 use kiln_spec::VmSpec;
-use serde_json::Value;
 
 use crate::Error;
 use crate::failure::Failure;
+use crate::output_format::write_document;
 use crate::spec_file;
 
 /// The arguments of `kiln config`.
@@ -52,15 +52,9 @@ impl Config {
                 spec.validate().map_err(Failure::from)?;
                 writeln!(output, "{} is valid", file.display())?;
             }
-            Action::Schema => print(output, &VmSpec::json_schema())?,
-            Action::Openapi => print(output, &kiln_api::openapi_document())?,
+            Action::Schema => write_document(output, &VmSpec::json_schema())?,
+            Action::Openapi => write_document(output, &kiln_api::openapi_document())?,
         }
         Ok(())
     }
-}
-
-/// Prints an indented JSON document.
-fn print(output: &mut dyn Write, document: &Value) -> io::Result<()> {
-    serde_json::to_writer_pretty(&mut *output, document)?;
-    writeln!(output)
 }

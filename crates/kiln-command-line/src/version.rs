@@ -6,6 +6,8 @@ use clap::{Args, ValueEnum};
 use kiln_api::{SnapshotFormats, Version};
 use kiln_snapshot::format;
 
+use crate::output_format::write_document;
+
 /// The arguments of `kiln version`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
@@ -14,7 +16,7 @@ Examples:
   kiln version --output json | jq -e '.features | index(\"network.automatic\")'
 
 Programs should check for the features that they need, and not compare versions. An empty list of
-features means that this host cannot run VMs. On Linux, `kiln doctor` prints the reason.")]
+features means that this host cannot run VMs. `kiln doctor` prints the reason.")]
 pub(crate) struct ShowVersion {
     /// Output format.
     #[arg(short, long, value_enum, default_value = "text")]
@@ -46,10 +48,7 @@ impl ShowVersion {
                 writeln!(output, "snapshot format {}", version.snapshot_format.writes)?;
                 writeln!(output, "features: {features}")
             }
-            Format::Json => {
-                serde_json::to_writer_pretty(&mut *output, &version)?;
-                writeln!(output)
-            }
+            Format::Json => write_document(output, &version),
         }
     }
 }

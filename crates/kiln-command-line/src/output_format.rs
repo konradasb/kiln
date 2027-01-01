@@ -1,4 +1,4 @@
-//! The output formats of commands that print documents of the API.
+//! The output formats of commands that print documents.
 
 use std::io::{self, Write};
 
@@ -12,11 +12,11 @@ use crate::terminal_text::escape;
 pub(crate) enum Format {
     /// A table.
     Table,
-    /// The JSON document of the API.
+    /// A JSON document.
     Json,
 }
 
-/// Writes a document of the API.
+/// Writes an indented JSON document.
 pub(crate) fn write_document(output: &mut dyn Write, document: &impl Serialize) -> io::Result<()> {
     // The document can be from a process that a guest has compromised.
     writeln!(

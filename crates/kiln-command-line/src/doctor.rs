@@ -13,11 +13,12 @@ mod macos;
 
 use std::io::{self, Write};
 
-use clap::{Args, ValueEnum};
+use clap::Args;
 use kiln_error_codes::ErrorCode;
 
 use crate::Error;
 use crate::failure::Failure;
+use crate::output_format::{Format, write_document};
 use finding::{Finding, Verdict};
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -33,17 +34,8 @@ use macos as system;
 The exit code is 3 if this host cannot run VMs.")]
 pub(crate) struct Doctor {
     /// Output format.
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    output: OutputFormat,
-}
-
-/// The output formats.
-#[derive(Clone, Copy, Debug, ValueEnum)]
-enum OutputFormat {
-    /// A table.
-    Table,
-    /// JSON.
-    Json,
+    #[arg(short, long, value_enum, default_value = "table")]
+    output: Format,
 }
 
 impl Doctor {
@@ -51,8 +43,8 @@ impl Doctor {
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let findings = system::findings();
         let printed = match self.output {
-            OutputFormat::Table => print_table(&findings, output),
-            OutputFormat::Json => print_json(&findings, output),
+            Format::Table => print_table(&findings, output),
+            Format::Json => write_document(output, &findings),
         };
         // The exit code tells whether the host can run VMs, also if nobody reads the output.
         match failure(&findings) {
@@ -83,12 +75,6 @@ fn print_table(findings: &[Finding], output: &mut dyn Write) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// Prints the findings as a JSON document.
-fn print_json(findings: &[Finding], output: &mut dyn Write) -> io::Result<()> {
-    serde_json::to_writer_pretty(&mut *output, findings)?;
-    writeln!(output)
 }
 
 /// Returns an error if the host cannot run VMs.
