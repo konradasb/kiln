@@ -21,7 +21,7 @@ names, signals and exit codes.
 | [`kiln reclaim`](#kiln-reclaim) | Reclaim the free memory of a guest immediately. |
 | [`kiln resize`](#kiln-resize) | Resize the vCPUs, the memory or the disks of a running VM. |
 | [`kiln update`](#kiln-update) | Update a running VM: egress rules, metadata, rate limits and other fields. |
-| [`kiln device`](#kiln-device) | Add disks and network cards to a running VM, and remove them. |
+| [`kiln device`](#kiln-device) | Add devices, such as disks and network cards, to a running VM, and remove them. |
 | [`kiln console`](#kiln-console) | Attach this terminal to the console of a VM. |
 | [`kiln attach`](#kiln-attach) | Attach this terminal to the program of a VM from a container image. |
 | [`kiln exec`](#kiln-exec) | Run a command in a guest. |
@@ -426,7 +426,7 @@ kiln update web --set 'lifecycle.deadline={}'             # no deadline
 
 ## kiln device
 
-Add disks and network cards to a running VM, and remove them.
+Add devices, such as disks and network cards, to a running VM, and remove them.
 
 ```text
 kiln device [OPTIONS] <COMMAND>
@@ -850,10 +850,10 @@ kiln snapshot create web - > web.snapshot
 The command prints the ID of the snapshot. A snapshot contains the whole memory of the guest,
 including all secrets, so protect its files.
 
-The snapshot contains all guest writes to disks with a `temporary_overlay`, and to the root disk of a
-VM from a container image. With --with-disks, it also contains the writes to other disks with an
-`overlay`. It never contains the images below the
-overlays. Pause the VM and copy all other writable disks yourself before you resume it.
+The snapshot contains all guest writes to disks with a `temporary_overlay`, and to the root disk of
+a VM from a container image. With --with-disks, it also contains the writes to other disks with an
+`overlay`. It never contains the images below the overlays. Pause the VM and copy all other writable
+disks yourself before you resume it.
 
 The guest runs while its memory and disks are copied, except for a short pause. The snapshot is of
 the moment of that pause.
@@ -1087,9 +1087,11 @@ guest writes to. Each child gets a new overlay beside the old one, such as `web.
 disks. Do not move or remove it.
 
 Each child gets its own copy of a network that Kiln created, with the same guest addresses.
-`kiln inspect` prints the address at which the host reaches the child. The ports of a
-userspace network remain with the parent. A child publishes ports only with `--net`. Children inherit all secrets in memory.
-Their open network connections are broken. A Linux guest reseeds its random number generator.
+`kiln inspect` prints the address at which the host reaches the child. The ports of a userspace
+network remain with the parent. A child publishes ports only with `--net`.
+
+Children inherit all secrets in memory. Their open network connections are broken. A Linux guest
+reseeds its random number generator.
 
 ## kiln migrate
 

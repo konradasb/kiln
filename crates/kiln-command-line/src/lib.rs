@@ -190,7 +190,7 @@ enum Command {
     Resize(Deferred<Resize>),
     /// Update a running VM: egress rules, metadata, rate limits and other fields.
     Update(Deferred<Update>),
-    /// Add disks and network cards to a running VM, and remove them.
+    /// Add devices, such as disks and network cards, to a running VM, and remove them.
     Device(Deferred<Devices>),
     /// Attach this terminal to the console of a VM.
     Console(Deferred<Console>),

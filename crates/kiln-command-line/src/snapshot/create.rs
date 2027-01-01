@@ -31,10 +31,10 @@ Examples:
 The command prints the ID of the snapshot. A snapshot contains the whole memory of the guest,
 including all secrets, so protect its files.
 
-The snapshot contains all guest writes to disks with a `temporary_overlay`, and to the root disk of a
-VM from a container image. With --with-disks, it also contains the writes to other disks with an
-`overlay`. It never contains the images below the
-overlays. Pause the VM and copy all other writable disks yourself before you resume it.
+The snapshot contains all guest writes to disks with a `temporary_overlay`, and to the root disk of
+a VM from a container image. With --with-disks, it also contains the writes to other disks with an
+`overlay`. It never contains the images below the overlays. Pause the VM and copy all other writable
+disks yourself before you resume it.
 
 The guest runs while its memory and disks are copied, except for a short pause. The snapshot is of
 the moment of that pause.

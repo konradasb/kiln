@@ -6,11 +6,12 @@ use std::num::NonZeroU32;
 use std::path::{self, PathBuf};
 
 use clap::Args;
+use kiln_error_codes::ErrorCode;
 use kiln_spec::InvalidPublishedPort;
 
 use crate::Error;
 use crate::background::{BackgroundVm, ChildNames, ChildNetworks, ForkOptions};
-use crate::failure::host_failure;
+use crate::failure::{Failure, host_failure};
 use crate::printed_names::PrintedNames;
 use crate::vm_at_socket;
 
@@ -40,9 +41,11 @@ guest writes to. Each child gets a new overlay beside the old one, such as `web.
 disks. Do not move or remove it.
 
 Each child gets its own copy of a network that Kiln created, with the same guest addresses.
-`kiln inspect` prints the address at which the host reaches the child. The ports of a
-userspace network remain with the parent. A child publishes ports only with `--net`. Children inherit all secrets in memory.
-Their open network connections are broken. A Linux guest reseeds its random number generator.")]
+`kiln inspect` prints the address at which the host reaches the child. The ports of a userspace
+network remain with the parent. A child publishes ports only with `--net`.
+
+Children inherit all secrets in memory. Their open network connections are broken. A Linux guest
+reseeds its random number generator.")]
 pub(crate) struct Fork {
     /// Number of children, at most 10000. Their names are the name of the parent and a number.
     #[arg(short = 'n', long, value_name = "NUMBER", default_value = "1", value_parser = child_count)]
@@ -118,7 +121,7 @@ impl Fork {
             start: !self.paused,
             temporary_overlays: directory
                 .map_err(|error| host_failure("to resolve a path", &error))?,
-            networks: self.networks.iter().cloned().collect::<BTreeMap<_, _>>(),
+            networks: self.networks()?,
         };
         vm_at_socket::refuse(
             &self.name,
@@ -133,16 +136,44 @@ impl Fork {
                 Err(failure) => failures.push(failure),
             }
         }
-        // The children most likely failed for the same reason.
-        match failures.into_iter().next() {
-            Some(failure) => Err(failure.into()),
-            None => Ok(names.finish()?),
-        }
+        Error::unless_empty(reported(failures))?;
+        Ok(names.finish()?)
     }
+
+    /// Returns the networks of the children by the ID of the card. Fails if two flags are for the
+    /// same card, because one of them would have no effect.
+    fn networks(&self) -> Result<BTreeMap<String, ChildNetworks>, Failure> {
+        let mut networks = BTreeMap::new();
+        for (id, network) in &self.networks {
+            if networks.insert(id.clone(), network.clone()).is_some() {
+                return Err(Failure {
+                    code: ErrorCode::InvalidValue,
+                    detail: format!("two flags `--net` are for the network card `{id}`"),
+                    fix: Some(
+                        "name the devices or ports of all children in one flag, separated by commas"
+                            .to_owned(),
+                    ),
+                });
+            }
+        }
+        Ok(networks)
+    }
+}
+
+/// Returns the failures that the user must know: the first one, because the children most likely
+/// failed for the same reason, and the last one, which can be that of the VM that remains paused.
+fn reported(mut failures: Vec<Failure>) -> Vec<Failure> {
+    if failures.len() > 2 {
+        failures.drain(1..failures.len() - 1);
+    }
+    failures.dedup_by(|last, first| last.detail == first.detail);
+    failures
 }
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser as _;
+
     use super::*;
 
     #[test]
@@ -153,6 +184,45 @@ mod tests {
             let error = child_count(wrong).unwrap_err();
             assert!(error.contains("10000"), "{error}");
         }
+    }
+
+    #[test]
+    fn the_first_and_the_last_failure_are_reported() {
+        let reported = |details: &[&str]| {
+            let failures = details.iter().map(|detail| Failure {
+                code: ErrorCode::HostExhausted,
+                detail: (*detail).to_owned(),
+                fix: None,
+            });
+            let reported = reported(failures.collect()).into_iter();
+            reported.map(|failure| failure.detail).collect::<Vec<_>>()
+        };
+        assert_eq!(reported(&[]), [""; 0]);
+        assert_eq!(reported(&["no child"]), ["no child"]);
+        assert_eq!(reported(&["no child", "no child"]), ["no child"]);
+        let failures = ["no child", "no child", "cannot resume `web`"];
+        assert_eq!(reported(&failures), ["no child", "cannot resume `web`"]);
+    }
+
+    #[test]
+    fn a_network_card_has_one_flag() {
+        #[derive(Debug, clap::Parser)]
+        struct Arguments {
+            #[command(flatten)]
+            fork: Fork,
+        }
+        let networks = |flags: [&str; 2]| {
+            let [first, second] = flags;
+            let arguments = ["fork", "--net", first, "--net", second, "web"];
+            Arguments::try_parse_from(arguments)
+                .unwrap()
+                .fork
+                .networks()
+        };
+        assert_eq!(networks(["net0=a", "net1=b"]).unwrap().len(), 2);
+        let failure = networks(["net0=a", "net0=b"]).unwrap_err();
+        assert_eq!(failure.code, ErrorCode::InvalidValue);
+        assert!(failure.detail.contains("`net0`"), "{}", failure.detail);
     }
 
     #[test]
