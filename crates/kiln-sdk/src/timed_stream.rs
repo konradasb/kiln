@@ -12,7 +12,6 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_unix_socket::{SocketOwner, connect_now, send_with_files};
@@ -99,12 +98,25 @@ impl Limits {
         }
     }
 
-    /// Waits for the time between two attempts to connect.
-    fn pause(&self) -> io::Result<()> {
-        self.check_cancellation()?;
-        self.check_deadline()?;
-        thread::sleep(INTERVAL);
-        Ok(())
+    /// Waits for the time between two attempts. Fails at the deadline or the cancellation.
+    pub(crate) fn pause(&self, duration: Duration) -> io::Result<()> {
+        let end = Instant::now() + duration;
+        loop {
+            self.check_cancellation()?;
+            self.check_deadline()?;
+            let end = self.deadline.map_or(end, |deadline| deadline.min(end));
+            let remaining = end.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return self.check_deadline();
+            }
+            let cancellation = self.cancellation.as_ref();
+            let mut files =
+                Vec::from_iter(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
+            match poll(&mut files, Timespec::try_from(remaining).ok().as_ref()) {
+                Ok(_) | Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 
     /// Waits for an event of a stream, at most until the deadline or the cancellation. An error of
@@ -175,7 +187,7 @@ impl TimedStream<UnixStream> {
         let owner = SocketOwner::of(socket)?;
         let stream = loop {
             match connect_now(socket).map(UnixStream::from) {
-                Err(error) if error.kind() == ErrorKind::WouldBlock => limits.pause()?,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => limits.pause(INTERVAL)?,
                 result => break result?,
             }
         };
@@ -270,6 +282,24 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         stream.remove_deadline();
         assert_eq!(stream.read(&mut [0; 8]).unwrap(), 4);
+    }
+
+    #[test]
+    fn a_pause_ends_at_the_deadline_or_the_cancellation() {
+        let started = Instant::now();
+        Limits::default().pause(Duration::from_millis(5)).unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(5));
+        let limits = Limits::until(Some(Instant::now() + Duration::from_millis(5)));
+        let error = limits.pause(Duration::from_hours(1)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        let (cancellation, trigger) = io::pipe().unwrap();
+        let limits = Limits {
+            deadline: None,
+            cancellation: Some(Arc::new(cancellation.into())),
+        };
+        drop(trigger);
+        let error = limits.pause(Duration::from_hours(1)).unwrap_err();
+        assert!(is_cancellation(&error), "{error}");
     }
 
     #[test]

@@ -453,7 +453,12 @@ impl Client {
 
     /// Returns the past events of a VM, followed by new events as they occur. With `after`, only
     /// events with a higher number are returned. The time limit of the client applies only until
-    /// the first response.
+    /// the response.
+    ///
+    /// After the end of a connection, the iterator connects again and continues after the last
+    /// event. [`Events`] describes when it ends. A server with too many event streams refuses
+    /// another one with [`ErrorCode::HostExhausted`](crate::ErrorCode::HostExhausted). The client
+    /// then repeats the request up to four times within two seconds.
     ///
     /// ```no_run
     /// use kiln_sdk::Change;
@@ -469,14 +474,9 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Fails if the VM does not exist.
+    /// Fails if the VM does not exist, or if the server still has too many event streams.
     pub fn events(&self, name: &str, after: Option<u64>) -> Result<Events, Error> {
-        let path = format!("{}/events", path_of(name));
-        let last_id = after.map(|id| format!("Last-Event-ID: {id}\r\n"));
-        let headers = last_id.unwrap_or_default();
-        let mut events = self.open_stream("GET", &path, &headers, &[])?;
-        events.remove_deadline();
-        Ok(Events::new(events))
+        Events::open(self.clone(), name, after)
     }
 
     /// Returns the version of Kiln and its features.

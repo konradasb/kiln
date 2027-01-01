@@ -25,6 +25,8 @@ import { createCertificates, credentials, removeCertificates, serveRemotely } fr
 import {
   type Answer,
   answering,
+  collect,
+  event,
   fakeKiln,
   LARGE_SPEC,
   NOT_FOUND,
@@ -127,25 +129,18 @@ describe("Client.remote", () => {
     }
   });
 
-  test("events end with the connection", async (t) => {
-    const event = { id: 1, time: "2026-12-23T01:02:03Z", type: "started" };
-    const vms: Answer[] = [[200, vmDocument()], [404, NOT_FOUND], ""];
-    const client = await remoteKiln(t, ({ line }) =>
-      line.endsWith("/events") ? `${HEAD}data:${JSON.stringify(event)}\n\n` : (vms.shift() ?? ""),
-    );
-    const ids: number[] = [];
-    const follow = async () => {
-      for await (const { id } of client.events("web")) {
-        ids.push(id);
-      }
-    };
-    // The VM still exists, so the connection was cut.
-    await assert.rejects(follow(), ConnectionLostError);
-    // The VM was deleted.
-    await follow();
-    // The process of the VM has ended, and the gateway closes the connection.
-    await follow();
-    assert.deepEqual(ids, [1, 1, 1]);
+  test("events end with the VM", async (t) => {
+    // Then the server closes each connection without a response, like a gateway for a VM without a
+    // process.
+    const answers: Answer[] = [HEAD + event(1, "started"), HEAD + event(2, "paused")];
+    let count = 0;
+    const client = await remoteKiln(t, () => {
+      count += 1;
+      return answers.shift() ?? "";
+    });
+    const ids = (await collect(client.events("web"))).map(({ id }) => id);
+    assert.deepEqual(ids, [1, 2]);
+    assert.equal(count, 7);
   });
 
   test("a console carries both directions", async (t) => {

@@ -15,7 +15,7 @@ from typing import Any
 from unittest import mock
 
 from encrypted import EncryptedTest
-from fakes import LARGE_SPEC, NOT_FOUND, Answer, Request, refuse_early, vm_document
+from fakes import LARGE_SPEC, NOT_FOUND, Answer, Request, event, refuse_early, vm_document
 
 import kiln
 from kiln import _dumps
@@ -99,11 +99,14 @@ class RemoteTest(EncryptedTest):
             client.create(LARGE_SPEC)
         self.assertEqual(raised.exception.code, kiln.ErrorCode.REQUEST_TOO_LARGE)
 
-    def test_events_end_with_the_connection(self) -> None:
-        event = {"id": 1, "time": "2026-12-23T01:02:03Z", "type": "started"}
+    def test_events_end_with_the_vm(self) -> None:
         head = b"HTTP/1.1 200 X\r\nConnection: close\r\n\r\n"
-        client = self.remote_kiln(lambda _: head + f"data:{json.dumps(event)}\n\n".encode())
-        self.assertEqual([event.id for event in client.events("web")], [1])
+        # Then the server closes each connection without a response, like a gateway for a VM without
+        # a process.
+        answers: list[Answer] = [head + event(1, "started"), head + event(2, "paused")]
+        client = self.remote_kiln(lambda _: answers.pop(0) if answers else b"")
+        self.assertEqual([received.id for received in client.events("web")], [1, 2])
+        self.assertEqual(len(self.requests), 7)
 
     def test_a_console_carries_both_directions(self) -> None:
         head = b"HTTP/1.1 101 X\r\nConnection: upgrade\r\nUpgrade: kiln-console\r\n\r\n"
@@ -372,8 +375,6 @@ class RemoteTest(EncryptedTest):
     def test_an_incomplete_chunk_is_a_lost_connection(self) -> None:
         head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"
         client = self.remote_kiln(lambda _: head + b"100\r\n: hello\n")
-        with self.assertRaises(kiln.ConnectionLostError):
-            list(client.events("web"))
         path = self.directory / "web.core"
         with self.assertRaises(kiln.ConnectionLostError):
             client.create_dump("web", path)

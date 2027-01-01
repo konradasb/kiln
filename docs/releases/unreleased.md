@@ -1057,8 +1057,10 @@ the release page on GitHub shows this text.
 - The console of a VM passes on the input of all clients in turn. One client with endless input no
   longer blocks the clients that attached after it.
 - A client attaches to the console at once, also while `serial.rate_limit` delays the output.
-- In the SDKs for Go and TypeScript, the events of a remote VM end with an error if the connection
-  was cut. They ended as if the VM had been deleted.
+- SDKs: If the server or a gateway closes an event stream, `events` connects again and continues after
+  the last event. Previously, the events ended as if the VM had been deleted, or with an error. The
+  SDKs also repeat the request for a short time if a VM already has 40 event streams. See [decision
+  0287](https://github.com/konradasb/kiln/blob/main/docs/decisions/0287-resumption-of-event-streams.md).
 - In the Python SDK, the `timeout` of the client also applies to `events` and `wait`, until the
   server responds.
 - In the SDKs for Go, Python and TypeScript, a disk with `direct_io` no longer leaves an empty

@@ -949,9 +949,21 @@ events(name: str, *, after: int = 0, timeout: float | None = None) -> Iterator[E
 
 Returns the past events of a VM, followed by new ones as they occur.
 
-It skips all events up to the `id` in `after`. The iterator ends when the VM is deleted
-or its process has ended. After the timeout, in seconds, it raises a `TimeoutError`.
-The timeout of the client applies only until the server responds.
+It skips all events up to the `id` in `after`. After the timeout, in seconds, it raises
+a `TimeoutError`. The timeout of the client applies only until the server responds.
+
+If the server or a gateway closes the connection, the iterator connects again, and continues
+after the last event. It ends when the VM is deleted or its process has ended. It raises an
+exception after five failed attempts to connect within a few seconds, or at once if another
+attempt cannot succeed.
+
+A gateway on another host may close each connection, or refuse it, once the VM has no
+process. If all five attempts fail and the last one fails in this way, the iterator ends
+without an exception.
+
+A server with too many event streams refuses another one with
+[`ErrorCode.HOST_EXHAUSTED`](#ErrorCode.HOST_EXHAUSTED). The first request is then repeated up to four times within
+two seconds. All its other errors are raised at once.
 
 <a name="Client.wait"></a>
 #### Client.wait()

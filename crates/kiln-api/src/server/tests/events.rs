@@ -69,6 +69,17 @@ fn an_event_stream_ends_with_the_vm() {
     assert!(last.unwrap().ends_with(stop), "{last:?}");
     let id = format!("\nid: {}\n", follower.events()[2].0);
     assert!(follower.received.contains(&id));
+
+    // A client that has received all events learns that the VM no longer exists.
+    let last_id = |index: usize| format!("Last-Event-ID: {}\r\n", follower.events()[index].0);
+    let mut late = Follower::new(&directory, &last_id(1));
+    let mut complete = Follower::new(&directory, &last_id(2));
+    server.serve(service);
+    assert!(late.read());
+    assert_eq!(late.types(), ["stopped"]);
+    complete.read();
+    let response = &complete.received;
+    assert!(response.starts_with("HTTP/1.1 404 "), "{response}");
 }
 
 #[test]

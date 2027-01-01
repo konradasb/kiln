@@ -13,7 +13,6 @@ import {
   Client,
   ConnectionLostError,
   ErrorCode,
-  type Event,
   InvalidResponseError,
   type Jail,
   LaunchError,
@@ -28,6 +27,8 @@ import {
 import { jailArguments } from "../src/jail.js";
 import {
   type Answer,
+  collect,
+  event,
   FAKE_PROGRAM,
   fakeKiln,
   LARGE_SPEC,
@@ -38,18 +39,6 @@ import {
   vmDocument,
   withEndlessRelay,
 } from "./fakes.js";
-
-function event(id: number, type: string, more: object = {}): string {
-  return `data:${JSON.stringify({ id, time: "2026-12-23T01:02:03Z", type, ...more })}\n\n`;
-}
-
-async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
-  const collected: T[] = [];
-  for await (const item of items) {
-    collected.push(item);
-  }
-  return collected;
-}
 
 describe("Client", () => {
   test("requests belong to a trace", async (t) => {
@@ -268,48 +257,6 @@ describe("Client", () => {
     const signal = AbortSignal.abort(reason);
     await assert.rejects(new Client(silent).vms({ signal }), reason);
     assert(performance.now() - started < 2000);
-  });
-
-  test("events end with the connection", async (t) => {
-    const lines = [
-      ": hello\n\nid: 5\n",
-      event(5, "new-kind"),
-      event(6, "snapshot-progress", { snapshot: "a1", written: "1GiB", size: "4GiB" }),
-      event(7, "stopped", { stop: { reason: "crashed" } }),
-    ];
-    const answer = `HTTP/1.1 200 X\r\n\r\n${lines.join("")}`;
-    const { client, requests } = await fakeKiln(t, () => answer);
-    const [first, progress, last] = await collect(client.events("web", { after: 4 }));
-    assert.equal(first?.type as string, "new-kind");
-    assert(progress?.type === "snapshot-progress" && last?.type === "stopped");
-    assert.deepEqual([progress.snapshot, progress.written], ["a1", "1GiB"]);
-    assert.deepEqual(last.stop, { reason: "crashed" });
-    assert.equal(requests[0]?.headers["Last-Event-ID"], "4");
-  });
-
-  test("events are checked like other documents", async (t) => {
-    for (const line of [event(1, "stopped"), `data:${"x".repeat((1 << 20) + 1)}`]) {
-      const { client } = await fakeKiln(t, () => `HTTP/1.1 200 X\r\n\r\n${line}`);
-      await assert.rejects(collect<Event>(client.events("web")), InvalidResponseError);
-    }
-  });
-
-  test("a signal ends the wait for events", async (t) => {
-    const socket = await serve(t, async (connection) => {
-      await once(connection, "data");
-      connection.write(`HTTP/1.1 200 X\r\n\r\n${event(1, "started")}`);
-    });
-    const signal = AbortSignal.timeout(100);
-    const types: string[] = [];
-    await assert.rejects(
-      async () => {
-        for await (const { type } of new Client(socket).events("web", { signal })) {
-          types.push(type);
-        }
-      },
-      { name: "TimeoutError" },
-    );
-    assert.deepEqual(types, ["started"]);
   });
 
   test("wait returns how the VM ended", async (t) => {

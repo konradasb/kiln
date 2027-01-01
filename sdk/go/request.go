@@ -32,6 +32,9 @@ const (
 	maxPassedFiles = 253
 )
 
+// errSocketReplaced means that the socket of a VM belongs to another process now.
+var errSocketReplaced = errors.New("another process has replaced")
+
 // passedFile is the position of an open file in a request.
 type passedFile struct {
 	Position int `json:"fd"`
@@ -218,7 +221,7 @@ func (c *Client) dial(ctx context.Context, r request) (net.Conn, error) {
 	// The connection leads to the created socket if that is still at its path.
 	if c.created != nil && !c.created.isPresent() {
 		conn.Close()
-		return nil, fmt.Errorf("%w: another process has replaced %s", ErrNotConnected, c.socket)
+		return nil, fmt.Errorf("%w: %w %s", ErrNotConnected, errSocketReplaced, c.socket)
 	}
 	return &fileConn{UnixConn: conn, files: r.files, descriptors: r.descriptors}, nil
 }

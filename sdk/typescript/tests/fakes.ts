@@ -54,6 +54,20 @@ export function refuseEarly(connection: Socket): void {
   });
 }
 
+/** Returns an event in the stream of a VM. */
+export function event(id: number, type: string, more: object = {}): string {
+  return `data:${JSON.stringify({ id, time: "2026-12-23T01:02:03Z", type, ...more })}\n\n`;
+}
+
+/** Returns all items. */
+export async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+  const collected: T[] = [];
+  for await (const item of items) {
+    collected.push(item);
+  }
+  return collected;
+}
+
 /** Returns a VM as Kiln describes it, with an unknown field of a future version. */
 export function vmDocument(disks: object[] = []) {
   const spec = { name: "web", memory: { size: "128MiB" }, disks, future: 1 };

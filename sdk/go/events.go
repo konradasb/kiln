@@ -1,20 +1,11 @@
 package kiln
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
-	"net/http"
-	"strconv"
 	"time"
 )
-
-// maxEventSize is the maximum length of a line in the event stream.
-const maxEventSize = 1 << 20
 
 // EventType is the type of an event of a VM.
 type EventType string
@@ -173,69 +164,6 @@ type Event struct {
 	// HostDevice is the ID of the PCI device of the host, for EventHostDeviceAdded
 	// and EventHostDeviceRemoved.
 	HostDevice string `json:"host_device,omitempty"`
-}
-
-// Events returns the past events of a VM, followed by new ones as they occur.
-// It skips all events up to the number after.
-//
-//	for event, err := range client.Events(ctx, "web", 0) {
-//		if err != nil {
-//			return err
-//		}
-//		fmt.Println(event.Time, event.Type)
-//	}
-//
-// The sequence ends when the VM is deleted, when its process has ended, or with
-// an error.
-func (c *Client) Events(ctx context.Context, name string, after uint64) iter.Seq2[Event, error] {
-	return func(yield func(Event, error) bool) {
-		header := http.Header{}
-		if after > 0 {
-			header.Set("Last-Event-ID", strconv.FormatUint(after, 10))
-		}
-		path := vmPath(name, "events")
-		response, err := c.send(ctx, request{method: http.MethodGet, path: path, header: header})
-		if err != nil {
-			yield(Event{}, err)
-			return
-		}
-		defer response.Body.Close()
-		lines := bufio.NewScanner(response.Body)
-		lines.Buffer(nil, maxEventSize)
-		lines.Split(completeLines)
-		for lines.Scan() {
-			// The document also contains the number. All other lines are irrelevant.
-			document, isData := bytes.CutPrefix(lines.Bytes(), []byte("data:"))
-			if !isData {
-				continue
-			}
-			var event Event
-			if err := json.Unmarshal(document, &event); err != nil {
-				yield(Event{}, fmt.Errorf("%w: %w", ErrInvalidResponse, err))
-				return
-			}
-			if !yield(event, nil) {
-				return
-			}
-		}
-		switch err := lines.Err(); {
-		case ctx.Err() != nil:
-			yield(Event{}, context.Cause(ctx))
-		case errors.Is(err, bufio.ErrTooLong):
-			yield(Event{}, fmt.Errorf("%w: %w", ErrInvalidResponse, err))
-		case err != nil:
-			yield(Event{}, fmt.Errorf("%w: %w", ErrInterrupted, err))
-		}
-	}
-}
-
-// completeLines is like [bufio.ScanLines], but omits a line without an end. The
-// process of the VM has ended while it sent this line.
-func completeLines(data []byte, isEnd bool) (int, []byte, error) {
-	if isEnd && !bytes.ContainsRune(data, '\n') {
-		return len(data), nil, nil
-	}
-	return bufio.ScanLines(data, isEnd)
 }
 
 // Wait waits until a VM has stopped, and returns the reason. It returns

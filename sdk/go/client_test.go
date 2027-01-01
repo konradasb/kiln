@@ -191,67 +191,6 @@ func TestAnUnexpectedUpgradeIsAnInvalidResponse(t *testing.T) {
 	}
 }
 
-func TestAnIncompleteEventIsTheEndOfTheEvents(t *testing.T) {
-	client, _ := fakeKiln(t, func(fakeRequest) (int, string) {
-		// The process ended within the second event.
-		return 200, `data: {"id":5,"type":"started"}` + "\n\n" + `data: {"id":6,"ty`
-	})
-	var seen []uint64
-	for event, err := range client.Events(t.Context(), "web", 0) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		seen = append(seen, event.ID)
-	}
-	if !slices.Equal(seen, []uint64{5}) {
-		t.Errorf("got %v", seen)
-	}
-}
-
-func TestAnIncompleteChunkInterruptsTheEvents(t *testing.T) {
-	socket := serveConnections(t, func(conn *net.UnixConn) {
-		if _, ok := readFakeRequest(t, conn); ok {
-			io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n: a\n\r\n")
-		}
-	})
-	var last error
-	for _, err := range NewClient(socket).Events(t.Context(), "web", 0) {
-		last = err
-	}
-	if !errors.Is(last, ErrInterrupted) {
-		t.Errorf("got %v", last)
-	}
-}
-
-func TestEventsEndWithTheConnection(t *testing.T) {
-	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
-		return 200, ": hello\n\n" +
-			`id: 5` + "\n" + `data: {"id":5,"time":"2026-12-23T01:02:03Z","type":"new-kind"}` + "\n\n" +
-			`data:{"id":6,"time":"2026-12-23T01:02:03Z","type":"snapshot-progress",` +
-			`"snapshot":"a1","written":"1GiB","size":"4GiB"}` + "\n\n" +
-			`data:{"id":7,"time":"2026-12-23T01:02:03Z","type":"stopped",` +
-			`"stop":{"reason":"crashed"}}` + "\n\n"
-	})
-	var seen []string
-	for event, err := range client.Events(t.Context(), "web", 4) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		seen = append(seen, fmt.Sprint(event.ID, event.Type))
-		if event.Type == EventSnapshotProgress &&
-			(event.Snapshot != "a1" || event.Written != GiB || event.Size != 4*GiB) {
-			t.Errorf("got %+v", event)
-		}
-	}
-	if got := strings.Join(seen, " "); got != "5new-kind 6snapshot-progress 7stopped" {
-		t.Error(got)
-	}
-	request := requests()[0]
-	if request.line != "GET /v1/vms/web/events" || request.header.Get("Last-Event-ID") != "4" {
-		t.Errorf("got %s %v", request.line, request.header)
-	}
-}
-
 func TestWaitReturnsHowTheVMEnded(t *testing.T) {
 	stopped := `data: {"id":3,"time":"2026-12-23T01:02:03Z","type":"stopped",` +
 		`"stop":{"reason":"powered-off"}}` + "\n\n"

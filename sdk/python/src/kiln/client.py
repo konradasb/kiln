@@ -25,7 +25,8 @@ from ._connection import (
 from ._created_socket import CreatedSocket
 from ._descriptors import descriptors
 from ._devices import NewDevice, direct_flag, free_id, has_device, has_share
-from ._documents import from_json, to_json
+from ._documents import to_json
+from ._event_stream import EventStream
 from ._forking import Forking
 from ._models import (
     BalloonStatus,
@@ -89,7 +90,6 @@ T = TypeVar("T")
 
 StrPath = str | os.PathLike[str]
 
-_MAX_EVENT_SIZE = 1 << 20
 
 _TRACE_CONTEXT = re.compile("[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}")
 
@@ -366,32 +366,36 @@ class Client:
     def events(self, name: str, *, after: int = 0, timeout: float | None = None) -> Iterator[Event]:
         """Returns the past events of a VM, followed by new ones as they occur.
 
-        It skips all events up to the ``id`` in ``after``. The iterator ends when the VM is deleted
-        or its process has ended. After the timeout, in seconds, it raises a :class:`TimeoutError`.
-        The timeout of the client applies only until the server responds.
+        It skips all events up to the ``id`` in ``after``. After the timeout, in seconds, it raises
+        a :class:`TimeoutError`. The timeout of the client applies only until the server responds.
+
+        If the server or a gateway closes the connection, the iterator connects again, and continues
+        after the last event. It ends when the VM is deleted or its process has ended. It raises an
+        exception after five failed attempts to connect within a few seconds, or at once if another
+        attempt cannot succeed.
+
+        A gateway on another host may close each connection, or refuse it, once the VM has no
+        process. If all five attempts fail and the last one fails in this way, the iterator ends
+        without an exception.
+
+        A server with too many event streams refuses another one with
+        :attr:`ErrorCode.HOST_EXHAUSTED`. The first request is then repeated up to four times within
+        two seconds. All its other errors are raised at once.
         """
-        headers = {"Last-Event-ID": str(after)} if after else {}
+
+        def connect(last: int, deadline: Deadline) -> tuple[Connection, http.client.HTTPResponse]:
+            headers = {"Last-Event-ID": str(last)} if last else {}
+            connection = Connection(self._target, deadline, self._headers)
+            try:
+                path = _path(name, "events")
+                return connection, connection.request("GET", path, headers, b"", ())
+            except BaseException:
+                connection.close()
+                raise
+
+        is_remote = self.socket is None
         limit = Deadline(timeout)
-        with self._connect(limit) as connection:
-            response = connection.request("GET", _path(name, "events"), headers, b"", ())
-            connection.deadline = limit
-            while True:
-                try:
-                    line = response.readline(_MAX_EVENT_SIZE)
-                except TimeoutError:
-                    raise
-                except (OSError, http.client.HTTPException) as error:
-                    raise ConnectionLostError(f"the connection ended early: {error}") from error
-                if not line:
-                    return
-                if len(line) == _MAX_EVENT_SIZE:
-                    raise InvalidResponseError("an event exceeds the maximum size")
-                if not line.endswith(b"\n"):
-                    # The process has ended while it sent this line.
-                    return
-                # The document also contains the number. All other lines are irrelevant.
-                if line.startswith(b"data:"):
-                    yield from_json(Event, line.removeprefix(b"data:"))
+        yield from EventStream(connect, after, limit, self.timeout, is_remote=is_remote)
 
     def wait(self, name: str, *, timeout: float | None = None) -> Stop:
         """Waits until a VM has stopped, and returns the reason."""

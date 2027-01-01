@@ -21,7 +21,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -545,31 +547,28 @@ func FuzzSnapshotStream(f *testing.F) {
 }
 
 func TestTheEventsOfARemoteVMEndOnlyWithTheVM(t *testing.T) {
-	for _, isCut := range []bool{false, true} {
-		client := remoteClient(t, func(w http.ResponseWriter, _ *http.Request) {
-			conn, _, err := http.NewResponseController(w).Hijack()
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			io.WriteString(conn, "HTTP/1.1 200 X\r\nConnection: close\r\n\r\ndata:{\"id\":1}\n\n")
-			if isCut {
-				// This omits the message of TLS for the end.
-				conn = conn.(*tls.Conn).NetConn()
-			}
-			conn.Close()
-		})
-		count := 0
-		var failure error
-		for _, err := range client.Events(t.Context(), "web", 0) {
-			if err != nil {
-				failure = err
-				break
-			}
-			count++
+	// The server first ends the stream, then cuts it, and finally closes each
+	// connection without a response, like a gateway for a VM without a process.
+	var count atomic.Int32
+	client := remoteClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
 		}
-		if count != 1 || errors.Is(failure, ErrInterrupted) != isCut {
-			t.Errorf("cut: %v, events: %d, error: %v", isCut, count, failure)
+		attempt := count.Add(1)
+		if attempt <= 2 {
+			io.WriteString(conn, "HTTP/1.1 200 X\r\nConnection: close\r\n\r\n"+
+				startedEvent(int(attempt)))
 		}
+		if attempt == 2 {
+			// This omits the message of TLS for the end.
+			conn = conn.(*tls.Conn).NetConn()
+		}
+		conn.Close()
+	})
+	ids, err := follow(t.Context(), client, 0)
+	if err != nil || !slices.Equal(ids, []uint64{1, 2}) || count.Load() != 7 {
+		t.Error(ids, count.Load(), err)
 	}
 }

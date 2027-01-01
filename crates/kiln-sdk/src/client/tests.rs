@@ -21,8 +21,8 @@ use std::time::Instant;
 use std::{env, fs, iter, process};
 
 use kiln_api::{
-    AddHostDevice, AddNetwork, Change, DiskUpdate, Event, Feature, LayerCounts, MemoryUpdate,
-    Problem, SavingState, Server, SimulatedService, SnapshotFormats, VmOrigin, VmState,
+    AddHostDevice, AddNetwork, Change, DiskUpdate, Feature, LayerCounts, MemoryUpdate, Problem,
+    SavingState, Server, SimulatedService, SnapshotFormats, VmOrigin, VmState,
 };
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{

@@ -84,6 +84,12 @@ class Request:
 Answer = tuple[int, Any] | bytes
 
 
+def event(number: int, kind: str, **more: object) -> bytes:
+    """Returns an event in the stream of a VM."""
+    document = {"id": number, "time": "2026-12-23T01:02:03Z", "type": kind, **more}
+    return b"data:" + json.dumps(document).encode() + b"\n\n"
+
+
 class FakeTest(unittest.TestCase):
     """A test with a directory whose path is short enough for sockets."""
 

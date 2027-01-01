@@ -1065,7 +1065,11 @@ for event, err := range client.Events(ctx, "web", 0) {
 }
 ```
 
-The sequence ends when the VM is deleted, when its process has ended, or with an error.
+If the server or a gateway closes the connection, the sequence connects again, and continues after the last event. It ends when the VM is deleted or its process has ended. An error is the last item. It follows five failed attempts to connect within a few seconds, or an error that another attempt cannot fix.
+
+A gateway on another host may close each connection, or refuse it, once the VM has no process. If all five attempts fail and the last one fails in this way, the sequence ends without an error.
+
+A server with too many event streams refuses another one with [ErrHostExhausted](#kiln.ErrHostExhausted). The first request is then repeated up to four times within two seconds. All its other errors are returned at once.
 
 <a name="kiln.Client.Fork"></a>
 #### func (\*Client) Fork

@@ -7,7 +7,6 @@ import { resolve } from "node:path";
 import type { Readable } from "node:stream";
 
 import { Agent, type AgentOptions } from "./agent.js";
-import { parseDocument } from "./checked-document.js";
 import type {
   ClientOptions,
   CreateOptions,
@@ -19,7 +18,6 @@ import type {
   SnapshotOptions,
 } from "./client-options.js";
 import {
-  connectionError,
   type HttpRequest,
   onAbort,
   readBody,
@@ -58,12 +56,8 @@ import {
   type WorkingSet,
 } from "./documents.js";
 import { storeDump, withNewFile } from "./dumps.js";
-import {
-  ConnectionLostError,
-  InvalidResponseError,
-  NotConnectedError,
-  ProblemError,
-} from "./errors.js";
+import { ConnectionLostError, NotConnectedError, ProblemError } from "./errors.js";
+import { followEvents } from "./event-stream.js";
 import { Forking } from "./forking.js";
 import type { Child, ChildNetwork, Forks } from "./forks.js";
 import { connectToPort, type GuestVsock, INTERVAL_MS, REMOTE_INTERVAL_MS } from "./guest.js";
@@ -81,8 +75,6 @@ import { storeSnapshot } from "./snapshot-stream.js";
 import { disksToSave, NewSnapshot, readSnapshotId, withNewWorkingSet } from "./snapshots.js";
 import { pause, withTimeLimit } from "./time-limit.js";
 import { withoutUnacceptedVhost } from "./vhost.js";
-
-const MAX_EVENT_SIZE = 1 << 20;
 
 /** The format of a trace context of W3C Trace Context. */
 const TRACE_CONTEXT = /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
@@ -315,65 +307,32 @@ export class Client {
   /**
    * Returns the events of a VM: first those in the past, and then new ones as they occur.
    *
-   * The iteration ends when the VM is deleted or its process ends. The `timeoutMs` of the client does
-   * not apply, except to a check of a remote VM at the end.
+   * The `timeoutMs` of the client does not apply.
+   *
+   * If the server or a gateway closes the connection, the iteration connects again, and continues
+   * after the last event. It ends when the VM is deleted or its process ends. It fails after five
+   * failed attempts to connect within a few seconds, or at once if another attempt cannot succeed.
+   *
+   * A gateway on another host may close each connection, or refuse it, once the VM has no process. If
+   * all five attempts fail and the last one fails in this way, the iteration ends without an error.
+   *
+   * A server with too many event streams refuses another one with {@link ErrorCode.HostExhausted}. The
+   * first request is then repeated up to four times within two seconds. All its other errors are
+   * thrown at once.
    */
-  async *events(name: string, options: EventsOptions = {}): AsyncGenerator<Event, void, void> {
+  events(name: string, options: EventsOptions = {}): AsyncGenerator<Event, void, void> {
     const { after, signal } = options;
-    const response = await this.#send(
-      {
-        method: "GET",
-        path: pathOf(name, "events"),
-        headers: after === undefined ? {} : { "Last-Event-ID": String(after) },
-      },
-      signal,
-    );
-    try {
-      let rest = "";
-      for await (const text of response.setEncoding("utf8") as AsyncIterable<string>) {
-        const lines = (rest + text).split("\n");
-        rest = lines.pop() ?? "";
-        if (rest.length > MAX_EVENT_SIZE) {
-          throw new InvalidResponseError("an event exceeds the maximum size");
-        }
-        for (const line of lines) {
-          // The document also contains the ID. All other lines are irrelevant.
-          if (line.startsWith("data:")) {
-            yield parseDocument<Event>("Event", line.slice("data:".length));
-          }
-        }
-      }
-      // An abort can look like the end of the response.
-      signal?.throwIfAborted();
-      await this.#checkEnd(name, signal);
-    } catch (error) {
-      signal?.throwIfAborted();
-      throw connectionError(error);
-    } finally {
-      response.destroy();
-    }
-  }
-
-  /**
-   * Checks after the end of the events of a VM that the VM no longer exists. Node.js does not report
-   * that a TLS connection was cut, so the end of the events alone does not show this.
-   */
-  async #checkEnd(name: string, signal?: AbortSignal): Promise<void> {
-    if (typeof this.#server === "string") {
-      return;
-    }
-    try {
-      await this.vm(name, { signal });
-    } catch (error) {
-      const isDeleted =
-        error instanceof ProblemError && error.problem.code === ErrorCode.VmNotFound;
-      // A gateway accepts connections without the process of the VM, and then closes them.
-      if (isDeleted || error instanceof ConnectionLostError) {
-        return;
-      }
-      throw error;
-    }
-    throw new ConnectionLostError("the connection ended early: the VM still exists");
+    const request = (last: number | undefined) =>
+      this.#send(
+        {
+          method: "GET",
+          path: pathOf(name, "events"),
+          headers: last === undefined ? {} : { "Last-Event-ID": String(last) },
+        },
+        signal,
+      );
+    const isRemote = typeof this.#server !== "string";
+    return followEvents({ request, after, isRemote, signal });
   }
 
   /** Waits until a VM has stopped, and returns the reason. The `timeoutMs` does not apply. */

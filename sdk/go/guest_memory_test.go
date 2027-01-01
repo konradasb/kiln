@@ -79,6 +79,9 @@ func TestTheStepGrowsWithTheMemory(t *testing.T) {
 func TestResizingWaitsUntilTheGuestIsDone(t *testing.T) {
 	var asked atomic.Int32
 	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if request.header.Get("Last-Event-ID") != "" {
+			return http.StatusNotFound, vmNotFound
+		}
 		if strings.HasSuffix(request.line, "/events") {
 			// The first event belongs to an earlier request.
 			resized := `data: {"id":4,"time":"2026-12-23T01:02:03Z",` +
@@ -104,7 +107,7 @@ func TestResizingWaitsUntilTheGuestIsDone(t *testing.T) {
 	if err := client.ResizeMemory(t.Context(), "web", GiB); err != nil || asked.Load() != 3 {
 		t.Error(err, asked.Load())
 	}
-	// The VM stops before the guest has the requested memory.
+	// The VM is deleted before the guest has the requested memory.
 	if err := client.ResizeMemory(t.Context(), "web", GiB); !errors.Is(err, ErrInterrupted) {
 		t.Error(err)
 	}

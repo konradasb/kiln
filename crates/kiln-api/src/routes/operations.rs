@@ -113,7 +113,12 @@ pub(super) fn perform(
         }
         Operation::Upgrade(protocol) => return upgrade(service, name, protocol, request, line),
         Operation::Follow => {
-            service.events(name)?;
+            let log = service.events(name)?;
+            // The process of a deleted VM still serves its last events. A client that has all of
+            // them would otherwise receive an empty stream, and could not detect the deletion.
+            if log.is_closed() && log.after(request.last_event_id).is_none() {
+                return Err(Problem::no_vm(name));
+            }
             return Ok(Outcome::Following(EventStream {
                 vm: name.to_owned(),
                 last_id: request.last_event_id,

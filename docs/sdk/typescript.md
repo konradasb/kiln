@@ -806,8 +806,18 @@ Kills and removes a VM. Its process then exits.
 
 Returns the events of a VM: first those in the past, and then new ones as they occur.
 
-The iteration ends when the VM is deleted or its process ends. The `timeoutMs` of the client does
-not apply, except to a check of a remote VM at the end.
+The `timeoutMs` of the client does not apply.
+
+If the server or a gateway closes the connection, the iteration connects again, and continues
+after the last event. It ends when the VM is deleted or its process ends. It fails after five
+failed attempts to connect within a few seconds, or at once if another attempt cannot succeed.
+
+A gateway on another host may close each connection, or refuse it, once the VM has no process. If
+all five attempts fail and the last one fails in this way, the iteration ends without an error.
+
+A server with too many event streams refuses another one with [ErrorCode.HostExhausted](#property-hostexhausted). The
+first request is then repeated up to four times within two seconds. All its other errors are
+thrown at once.
 
 ###### Parameters
 

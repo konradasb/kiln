@@ -148,8 +148,13 @@ data: {"id":1798050795832,"time":"2026-12-23T18:33:15.832Z","type":"started"}
 
 A client receives the newest 256 events since the VM was created, and then each new one as it
 happens. If earlier events are no longer available, the first event is `missed`. The response ends
-when the VM is deleted. `kiln start` begins a new list of events. A client that reconnects with
-the header `Last-Event-ID` receives only the events after that one.
+when the VM is deleted. `kiln start` begins a new list of events.
+
+A response can also end although the VM still exists: the server closes the streams of clients that
+read too slowly, and a gateway may close a connection without traffic. A client that reconnects with
+the header `Last-Event-ID` receives only the events after that one, or status 404 with
+[`KILN-E0302`](errors.md#kiln-e0302) if the VM was deleted and there are none. The SDKs
+[do this themselves](decisions/0287-resumption-of-event-streams.md).
 
 | `type` | Meaning | Fields |
 |---|---|---|

@@ -9,7 +9,16 @@ import time
 import unittest
 from collections.abc import Callable
 
-from fakes import LARGE_SPEC, NOT_FOUND, Answer, FakeTest, Request, refuse_early, vm_document
+from fakes import (
+    LARGE_SPEC,
+    NOT_FOUND,
+    Answer,
+    FakeTest,
+    Request,
+    event,
+    refuse_early,
+    vm_document,
+)
 
 import kiln
 
@@ -68,11 +77,6 @@ while True:
     if request.startswith(f"DELETE /v1/vms/{vm} ".encode()):
         sys.exit()
 """
-
-
-def event(number: int, kind: str, **more: object) -> bytes:
-    document = {"id": number, "time": "2026-12-23T01:02:03Z", "type": kind, **more}
-    return b"data:" + json.dumps(document).encode() + b"\n\n"
 
 
 def always(answer: Answer) -> Callable[[Request], Answer]:
@@ -231,16 +235,6 @@ class ClientTest(FakeTest):
         self.assertLess(time.monotonic() - started, 2)
         is_over.set()
 
-    def test_the_timeout_of_the_client_does_not_end_events(self) -> None:
-        def report_late(connection: socket.socket) -> None:
-            connection.recv(4096)
-            connection.sendall(b"HTTP/1.1 200 X\r\nConnection: close\r\n\r\n")
-            time.sleep(0.5)
-            connection.sendall(event(1, "started"))
-
-        client = kiln.Client(self.serve(report_late), timeout=0.2)
-        self.assertEqual([event.id for event in client.events("web")], [1])
-
     def test_errors_without_a_response_are_distinct(self) -> None:
         with self.assertRaises(kiln.NotConnectedError):
             kiln.Client(self.directory / "nothing").vms()
@@ -272,25 +266,6 @@ class ClientTest(FakeTest):
         with self.assertRaises(TimeoutError):
             kiln.Client(self.serve(drip), timeout=0.1).vms()
         self.assertLess(time.monotonic() - started, 2)
-
-    def test_events_end_with_the_connection(self) -> None:
-        lines = b": hello\n\nid: 5\n" + event(5, "new-kind")
-        lines += event(6, "snapshot-progress", snapshot="a1", written="1GiB", size="4GiB")
-        lines += event(7, "stopped", stop={"reason": "crashed"})
-        client = self.kiln(lambda _: (200, lines))
-        first, progress, second = client.events("web", after=4)
-        self.assertEqual(progress.type, kiln.EventType.SNAPSHOT_PROGRESS)
-        parts = (progress.snapshot, progress.written, progress.size)
-        self.assertEqual(parts, ("a1", "1GiB", "4GiB"))
-        self.assertEqual((first.id, first.type, first.time.year), (5, "new-kind", 2026))
-        self.assertEqual(second.type, kiln.EventType.STOPPED)
-        self.assertEqual(second.stop, kiln.Stop(reason=kiln.StopReason.CRASHED))
-        self.assertEqual(self.requests[0].headers["Last-Event-ID"], "4")
-
-    def test_an_incomplete_event_is_the_end_of_the_events(self) -> None:
-        # The process ended within the second event.
-        client = self.kiln(lambda _: (200, event(5, "started") + b'data: {"id":6,"ty'))
-        self.assertEqual([received.id for received in client.events("web")], [5])
 
     def test_a_silent_process_does_not_exceed_the_time_limit(self) -> None:
         present = vm_document([{"id": "data", "path": "/data"}])

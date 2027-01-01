@@ -20,7 +20,7 @@ use crate::timed_stream::{Limits, deadline_after};
 
 impl Client {
     /// Returns the limits of a request that starts now.
-    pub(super) fn limits(&self) -> Limits {
+    pub(crate) fn limits(&self) -> Limits {
         Limits {
             deadline: self.timeout.and_then(deadline_after),
             cancellation: self.cancellation.clone(),
@@ -69,6 +69,34 @@ impl Client {
             files: &[],
             expected: Content::Stream,
         })
+    }
+
+    /// Requests the events of a VM after the one with this number, and returns the body of the
+    /// response. The deadline in `limits` applies only until the response.
+    pub(crate) fn open_events(
+        &self,
+        name: &str,
+        after: Option<u64>,
+        limits: Limits,
+    ) -> Result<Body<Connection>, Error> {
+        let last_id = after.map(|id| format!("Last-Event-ID: {id}\r\n"));
+        let request = Request {
+            method: "GET",
+            path: &format!("{}/events", path_of(name)),
+            headers: &format!("{}{}", last_id.unwrap_or_default(), self.trace_header),
+            body: &[],
+            files: &[],
+            expected: Content::Stream,
+        };
+        let opened = open_stream(&self.endpoint, limits, &request)?;
+        let mut events = opened.map_err(|response| error_in(&response))?;
+        events.remove_deadline();
+        Ok(events)
+    }
+
+    /// Returns whether the VM is on another host.
+    pub(crate) fn is_remote(&self) -> bool {
+        self.endpoint.socket().is_none()
     }
 
     /// Switches a new connection to another protocol, and returns it. The time limit still applies
