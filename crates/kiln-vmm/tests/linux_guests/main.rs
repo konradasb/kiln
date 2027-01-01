@@ -57,6 +57,8 @@ mod handover;
 #[cfg(target_os = "linux")]
 mod host_devices;
 #[cfg(target_os = "linux")]
+mod host_networks;
+#[cfg(target_os = "linux")]
 mod hotplug;
 #[cfg(target_os = "linux")]
 mod huge_pages;

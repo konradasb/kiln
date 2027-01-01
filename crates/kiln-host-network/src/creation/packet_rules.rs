@@ -1,8 +1,10 @@
-//! Packet rules for address translation (nftables).
+//! Packet rules for address translation and isolation (nftables).
 //!
-//! An nftables rule is a list of expressions, which the kernel evaluates in order. The expressions
-//! load fields of a packet into a register and compare them. If all comparisons succeed, the last
-//! expression translates or drops the packet.
+//! As much as possible happens in the namespace of the VM. The host evaluates its rules for the
+//! packets of all VMs and of other programs, so the cost of a rule there grows with the number of
+//! VMs (decision 0299).
+
+mod steps;
 
 use std::io::{self, ErrorKind};
 use std::net::Ipv4Addr;
@@ -10,9 +12,10 @@ use std::os::fd::OwnedFd;
 
 use rustix::net::netlink::NETFILTER;
 
-use super::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket};
-use crate::address_pairs::{FIRST_ADDRESS, PREFIX};
-use crate::{GuestAddresses, HostNetwork, HostRules};
+use super::netlink::{APPEND, Attributes, CREATE, Message, NetlinkSocket, attribute};
+use crate::address_pairs::AddressPair;
+use crate::{GuestAddresses, HostRules};
+use steps::{Comparison, Header, Steps, known};
 
 /// Starts a batch: `NFNL_MSG_BATCH_BEGIN`.
 const FIRST: u16 = 16;
@@ -28,6 +31,9 @@ const NEW_TABLE: u16 = TABLES << 8;
 
 /// Creates a chain: `NFT_MSG_NEWCHAIN`.
 const NEW_CHAIN: u16 = TABLES << 8 | 3;
+
+/// Queries a chain: `NFT_MSG_GETCHAIN`.
+const GET_CHAIN: u16 = TABLES << 8 | 4;
 
 /// Creates a rule: `NFT_MSG_NEWRULE`.
 const NEW_RULE: u16 = TABLES << 8 | 6;
@@ -57,180 +63,51 @@ mod object {
     pub(super) const RULE_STEPS: u16 = 4;
 }
 
-/// The attributes of the expressions of a rule.
-mod step {
-    /// An entry of a list: `NFTA_LIST_ELEM`.
-    pub(super) const ENTRY: u16 = 1;
-    /// The name of an expression.
-    pub(super) const NAME: u16 = 1;
-    /// The arguments of an expression.
-    pub(super) const DATA: u16 = 2;
-    /// The value of a constant.
-    pub(super) const VALUE: u16 = 1;
-    /// A verdict, in place of a constant.
-    pub(super) const VERDICT: u16 = 2;
-}
-
-/// The register that all expressions use: `NFT_REG_1`.
-const REGISTER: u32 = 1;
-
 /// The flag of a table that is removed with the socket that created it: `NFT_TABLE_F_OWNER`.
 const OWNED: u32 = 2;
+
+/// The table in the namespace of a VM. On the host, the administrator can create a table with this
+/// name, whose chain [`Hook::Outgoing`] serves all VMs.
+const TABLE: Table<'_> = Table("kiln");
 
 /// The point in packet processing at which a chain is evaluated.
 #[derive(Clone, Copy, Debug)]
 enum Hook {
-    /// On reception, before connection tracking.
-    Arriving,
     /// On reception, before routing.
     Incoming,
     /// Before transmission, after routing.
     Outgoing,
+    /// Before transmission, after address translation.
+    Leaving,
 }
 
 impl Hook {
     /// Returns the name of the chain.
     fn chain(self) -> &'static str {
         match self {
-            Self::Arriving => "arriving",
             Self::Incoming => "incoming",
             Self::Outgoing => "outgoing",
+            Self::Leaving => "leaving",
         }
     }
 
     /// Returns the type of the chain.
     fn chain_kind(self) -> &'static str {
         match self {
-            Self::Arriving => "filter",
+            Self::Leaving => "filter",
             Self::Incoming | Self::Outgoing => "nat",
         }
     }
 
-    /// Returns the number of the hook (`NF_INET_*`) and the priority of the chain (`NF_IP_PRI_*`).
+    /// Returns the number of the hook (`NF_INET_*`) and the priority of the chain. Linux translates
+    /// addresses at -100 and 100.
     fn position(self) -> (u32, i32) {
         match self {
-            Self::Arriving => (0, -300),
             Self::Incoming => (0, -100),
             Self::Outgoing => (4, 100),
+            Self::Leaving => (4, 150),
         }
     }
-}
-
-/// A comparison operator: `NFT_CMP_*`.
-#[derive(Clone, Copy, Debug)]
-enum Comparison {
-    /// The values are equal.
-    Equal,
-    /// The values are different.
-    Different,
-}
-
-/// The expressions of a rule.
-#[derive(Debug, Default)]
-struct Steps(Attributes);
-
-impl Steps {
-    /// Adds an expression.
-    fn with(self, name: &str, data: &Attributes) -> Self {
-        let step = Attributes::default()
-            .with_text(step::NAME, name)
-            .with_nested(step::DATA, data);
-        Self(self.0.with_nested(step::ENTRY, &step))
-    }
-
-    /// Matches packets by their metadata. `key` is a constant of [`known`].
-    fn if_known(self, key: u32, comparison: Comparison, value: &[u8]) -> Self {
-        let load = numbers(&[(1, REGISTER), (2, key)]);
-        self.with("meta", &load).if_loaded(comparison, value)
-    }
-
-    /// Matches packets by the bytes at an offset in a header.
-    fn if_in_header(
-        self,
-        header: Header,
-        offset: u32,
-        comparison: Comparison,
-        value: &[u8],
-    ) -> Self {
-        let header = match header {
-            Header::Network => 1,
-            Header::Transport => 2,
-        };
-        // All values of this module have at most 4 bytes.
-        let size = u32::try_from(value.len()).unwrap_or(u32::MAX);
-        let load = numbers(&[(1, REGISTER), (2, header), (3, offset), (4, size)]);
-        self.with("payload", &load).if_loaded(comparison, value)
-    }
-
-    /// Matches packets by whether their address at this offset of the IPv4 header is one of Kiln.
-    fn if_of_kiln(self, offset: u32, comparison: Comparison) -> Self {
-        let mask = Ipv4Addr::from_bits(u32::MAX << (u32::BITS - u32::from(PREFIX)));
-        let value = |address| Attributes::default().with_address(step::VALUE, address);
-        let load = numbers(&[(1, REGISTER), (2, 1), (3, offset), (4, 4)]);
-        let cut = numbers(&[(1, REGISTER), (2, REGISTER), (3, 4)])
-            .with_nested(4, &value(mask))
-            .with_nested(5, &value(Ipv4Addr::UNSPECIFIED));
-        self.with("payload", &load)
-            .with("bitwise", &cut)
-            .if_loaded(comparison, &FIRST_ADDRESS.octets())
-    }
-
-    /// Compares the value in the register.
-    fn if_loaded(self, comparison: Comparison, value: &[u8]) -> Self {
-        let comparison = match comparison {
-            Comparison::Equal => 0,
-            Comparison::Different => 1,
-        };
-        let value = Attributes::default().with(step::VALUE, value);
-        let compare = numbers(&[(1, REGISTER), (2, comparison)]).with_nested(3, &value);
-        self.with("cmp", &compare)
-    }
-
-    /// Changes the destination address of the packet, and the source address of the replies.
-    fn send_to(self, address: Ipv4Addr) -> Self {
-        /// Destination NAT: `NFT_NAT_DNAT`.
-        const RECEIVER: u32 = 1;
-        let value = Attributes::default().with_address(step::VALUE, address);
-        let load = numbers(&[(1, REGISTER)]).with_nested(2, &value);
-        let family = u32::from(IPV4);
-        let translate = numbers(&[(1, RECEIVER), (2, family), (3, REGISTER)]);
-        self.with("immediate", &load).with("nat", &translate)
-    }
-
-    /// Drops the packet.
-    fn drop(self) -> Self {
-        /// The register for the verdict: `NFT_REG_VERDICT`.
-        const VERDICT_REGISTER: u32 = 0;
-        /// `NF_DROP`.
-        const DROPPED: u32 = 0;
-        let verdict = Attributes::default().with_nested(step::VERDICT, &numbers(&[(1, DROPPED)]));
-        let load = numbers(&[(1, VERDICT_REGISTER)]).with_nested(2, &verdict);
-        self.with("immediate", &load)
-    }
-
-    /// Replaces the source address with the address of the outgoing interface (masquerading).
-    fn hide_sender(self) -> Self {
-        self.with("masq", &Attributes::default())
-    }
-}
-
-/// The headers of a packet.
-#[derive(Clone, Copy, Debug)]
-enum Header {
-    /// The IPv4 header.
-    Network,
-    /// The TCP or UDP header.
-    Transport,
-}
-
-/// The metadata of a packet: `NFT_META_*`.
-mod known {
-    /// The index of the incoming interface.
-    pub(super) const INCOMING_INTERFACE: u32 = 4;
-    /// The index of the outgoing interface.
-    pub(super) const OUTGOING_INTERFACE: u32 = 5;
-    /// The transport protocol.
-    pub(super) const PROTOCOL: u32 = 16;
 }
 
 /// The offset of the source address in the IPv4 header.
@@ -263,21 +140,21 @@ impl PacketRules {
     /// - Packets from the host are forwarded to the guest.
     /// - Packets from the guest receive the source address of the namespace.
     /// - DNS queries to the gateway are forwarded to the name server.
+    /// - Packets to other VMs, and packets with a forged source address, are dropped.
     ///
     /// The rules are removed with the namespace.
     pub(crate) fn connect_guest(
-        mut self,
+        &mut self,
         uplink: u32,
-        host: Ipv4Addr,
+        pair: AddressPair,
         addresses: GuestAddresses,
         name_server: Option<Ipv4Addr>,
     ) -> io::Result<()> {
-        let table = Table("kiln");
         let uplink = uplink.to_ne_bytes();
         let mut messages = vec![
-            table.create(0),
-            table.chain(Hook::Incoming),
-            table.chain(Hook::Outgoing),
+            TABLE.create(0),
+            TABLE.chain(Hook::Incoming),
+            TABLE.chain(Hook::Outgoing),
         ];
         for (server, protocol) in name_server
             .into_iter()
@@ -298,71 +175,69 @@ impl PacketRules {
                     &NAME_SERVER_PORT.to_be_bytes(),
                 )
                 .send_to(server);
-            messages.push(table.rule(Hook::Incoming, &steps));
+            messages.push(TABLE.rule(Hook::Incoming, &steps));
         }
         let come_in = Steps::default()
-            .if_in_header(Header::Network, SENDER, Comparison::Equal, &host.octets())
+            .if_in_header(
+                Header::Network,
+                SENDER,
+                Comparison::Equal,
+                &pair.host.octets(),
+            )
             .if_known(known::INCOMING_INTERFACE, Comparison::Equal, &uplink)
             .send_to(addresses.guest);
         let go_out = Steps::default()
             .if_known(known::OUTGOING_INTERFACE, Comparison::Equal, &uplink)
             .hide_sender();
-        messages.push(table.rule(Hook::Incoming, &come_in));
-        messages.push(table.rule(Hook::Outgoing, &go_out));
+        messages.push(TABLE.rule(Hook::Incoming, &come_in));
+        messages.push(TABLE.rule(Hook::Outgoing, &go_out));
+        messages.extend(Self::isolation(uplink, pair));
         self.apply(&messages)
     }
 
-    /// Creates the rules on the host for the guest with this address, which is connected to
-    /// `interface`:
+    /// Creates the rule on the host that replaces the source address of packets from a guest to
+    /// other hosts with the address of the host. The guest has this address, and is connected to
+    /// `interface`.
     ///
-    /// - Packets from the guest to other hosts receive the source address of the host.
-    /// - Packets to other VMs are dropped on arrival. The namespaces of other VMs accept only
-    ///   packets from the host, but a rule of the administrator that replaces the source address of
-    ///   all packets would make these look like packets from the host.
-    /// - Packets with a forged source address are dropped. The rules in the namespace do not
-    ///   translate invalid packets, so a guest could otherwise send them with any source address.
+    /// The administrator can create one such rule for all VMs. Kiln then adds none.
     pub(crate) fn let_out(mut self, interface: u32, address: Ipv4Addr) -> io::Result<HostRules> {
-        let name = format!("kiln-{interface}");
-        let table = Table(&name);
-        let interface = interface.to_ne_bytes();
-        let steps = Steps::default()
-            .if_in_header(
-                Header::Network,
-                SENDER,
-                Comparison::Equal,
-                &address.octets(),
-            )
-            .if_of_kiln(RECEIVER, Comparison::Different)
-            .if_known(known::OUTGOING_INTERFACE, Comparison::Different, &interface)
-            .hide_sender();
-        let forged = Steps::default()
-            .if_known(known::INCOMING_INTERFACE, Comparison::Equal, &interface)
-            .if_in_header(
-                Header::Network,
-                SENDER,
-                Comparison::Different,
-                &address.octets(),
-            )
-            .drop();
-        let to_others = Steps::default()
-            .if_known(known::INCOMING_INTERFACE, Comparison::Equal, &interface)
-            .if_of_kiln(RECEIVER, Comparison::Equal)
-            .if_in_header(
-                Header::Network,
-                RECEIVER,
-                Comparison::Different,
-                &HostNetwork::host_for(address).octets(),
-            )
-            .drop();
-        self.apply(&[
-            table.create(OWNED),
-            table.chain(Hook::Arriving),
-            table.rule(Hook::Arriving, &forged),
-            table.rule(Hook::Arriving, &to_others),
-            table.chain(Hook::Outgoing),
-            table.rule(Hook::Outgoing, &steps),
-        ])?;
+        if !self.has_shared_rule() {
+            let name = format!("kiln-{interface}");
+            let table = Table(&name);
+            let steps = Steps::default()
+                .if_in_header(
+                    Header::Network,
+                    SENDER,
+                    Comparison::Equal,
+                    &address.octets(),
+                )
+                .if_of_kiln(RECEIVER, Comparison::Different)
+                .if_known(
+                    known::OUTGOING_INTERFACE,
+                    Comparison::Different,
+                    &interface.to_ne_bytes(),
+                )
+                .hide_sender();
+            self.apply(&[
+                table.create(OWNED),
+                table.chain(Hook::Outgoing),
+                table.rule(Hook::Outgoing, &steps),
+            ])?;
+        }
         Ok(OwnedFd::from(self.0).into())
+    }
+
+    /// Returns whether the administrator has created the chain for all VMs.
+    fn has_shared_rule(&mut self) -> bool {
+        let name = TABLE
+            .attributes()
+            .with_text(object::CHAIN_NAME, Hook::Outgoing.chain());
+        let chain = self.0.ask(&message(GET_CHAIN, 0, &name));
+        // The kernel evaluates only chains with a hook.
+        chain.is_ok_and(|chain| {
+            let attributes = chain.get(MESSAGE_HEADER.len()..).unwrap_or_default();
+            attribute(attributes, object::CHAIN_HOOK).is_some()
+        })
     }
 
     /// Explains the error of [`Self::let_out`] on a host with too many networks. The kernel accepts
@@ -371,10 +246,36 @@ impl PacketRules {
         match error.kind() {
             ErrorKind::ArgumentListTooLong => io::Error::new(
                 error.kind(),
-                "Linux permits about 1,000 networks of Kiln on a host",
+                "Linux permits about 1,000 networks of Kiln on a host without a shared rule for \
+                 them, which the guide for host operation describes",
             ),
             _ => error,
         }
+    }
+
+    /// Returns the messages that create the rules for the protection of the host and other VMs:
+    ///
+    /// - Packets to other VMs are dropped. Their namespaces accept only packets from the host, but
+    ///   a rule of the administrator that replaces the source address of all packets would make
+    ///   these look like packets from the host.
+    /// - Packets that do not have the source address of the namespace are dropped. Linux
+    ///   does not translate invalid packets, so a guest could otherwise send them with any source
+    ///   address.
+    fn isolation(uplink: [u8; 4], pair: AddressPair) -> [Message; 3] {
+        let leaving =
+            || Steps::default().if_known(known::OUTGOING_INTERFACE, Comparison::Equal, &uplink);
+        let differs = |steps: Steps, offset, address: Ipv4Addr| {
+            let address = address.octets();
+            steps.if_in_header(Header::Network, offset, Comparison::Different, &address)
+        };
+        let to_kiln = leaving().if_of_kiln(RECEIVER, Comparison::Equal);
+        let to_others = differs(to_kiln, RECEIVER, pair.host).drop();
+        let forged = differs(leaving(), SENDER, pair.own).drop();
+        [
+            TABLE.chain(Hook::Leaving),
+            TABLE.rule(Hook::Leaving, &to_others),
+            TABLE.rule(Hook::Leaving, &forged),
+        ]
     }
 
     /// Applies all messages as one transaction.
@@ -426,7 +327,7 @@ impl Table<'_> {
         let attributes = self
             .attributes()
             .with_text(object::RULE_CHAIN, hook.chain())
-            .with_nested(object::RULE_STEPS, &steps.0);
+            .with_nested(object::RULE_STEPS, steps.attributes());
         message(NEW_RULE, APPEND, &attributes)
     }
 
@@ -436,12 +337,16 @@ impl Table<'_> {
     }
 }
 
-/// Returns a message whose content starts with `struct nfgenmsg`.
+/// The header of a message, `struct nfgenmsg`: the protocol family, and a version and a number that
+/// are zero.
+const MESSAGE_HEADER: [u8; 4] = [IPV4, 0, 0, 0];
+
+/// Returns a message whose content starts with [`MESSAGE_HEADER`].
 fn message(kind: u16, flags: u16, attributes: &Attributes) -> Message {
     Message {
         kind,
         flags,
-        content: attributes.after(&[IPV4, 0, 0, 0]),
+        content: attributes.after(&MESSAGE_HEADER),
     }
 }
 

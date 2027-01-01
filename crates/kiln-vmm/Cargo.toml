@@ -83,6 +83,7 @@ kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-memory-protocol = { workspace = true, features = ["server"] }
 kiln-overlay.workspace = true
 kiln-test-files.workspace = true
+kiln-test-process.workspace = true
 proptest.workspace = true
 rustix = { workspace = true, features = ["net", "pty"] }
 

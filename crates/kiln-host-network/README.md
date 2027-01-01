@@ -68,7 +68,13 @@ flowchart LR
   the host that is not on the loopback interface.
 
 **Isolation.** Only the host can open connections to a guest. Other VMs and other hosts cannot. The
-host drops packets with a forged source address, and packets from one VM to another.
+namespace drops packets with a forged source address, and packets to other VMs.
+
+**Cost for the host.** Linux evaluates the filters of a namespace only for the packets in it. The
+host has no filter of Kiln, so its cost for a packet does not depend on the number of VMs. It has
+one rule for address translation per VM, which Linux evaluates for the first packet of each
+connection. The administrator can replace these rules with [one for all
+VMs](../../docs/operations.md#more-than-1000-networks).
 
 **Cleanup.** Kiln removes nothing itself. Each part of the network depends on an open file
 descriptor, and the kernel closes these when the process ends, even after `kill -9`:
@@ -94,7 +100,8 @@ rules created with the program `nft` would disappear when `nft` exits.
 - **All addresses are in use.** The creation fails with `cannot reserve addresses for the veth
   pair`.
 - **The host has about 1,000 networks of Kiln.** Linux accepts at most 1,024 chains of packet rules
-  for each hook, and each network needs one. The creation of another network fails.
+  for each hook, and each network needs one. The creation of another network fails, unless the
+  administrator has created the rule for all VMs.
 - **Any other error** names the step that failed, such as `cannot create a veth pair`. The kernel
   removes the parts that already exist.
 
@@ -122,6 +129,7 @@ namespace per VM and address translation. Users set it up with `ip` and `iptable
 | `creation.rs` | the creation of a network, step by step |
 | `creation/links.rs` | interfaces, addresses and routes |
 | `creation/packet_rules.rs`, `host_rules.rs` | the nftables rules |
+| `creation/packet_rules/steps.rs` | the expressions of a rule |
 | `creation/netlink.rs` | the netlink protocol |
 | `name_servers.rs` | the choice of the name server |
 | `creation/namespace.rs` | the system call that creates a namespace |
@@ -138,10 +146,14 @@ cargo xtask test                   # with real networks
 - `crates/kiln-vmm/tests/linux_guests/automatic_network.rs` starts VMs with a network. The tests
   check that a guest reaches other hosts and the name server, that only the host reaches the guest,
   and that nothing remains after the VM ends.
+- `host_networks.rs` in the same directory writes packets to the TAP device without a VM. The tests
+  cover forged packets and many networks.
 - `forked_networks.rs` in the same directory tests the networks of clones.
 
 ## Design decisions
 
 - [0038](../../docs/decisions/0038-a-network-for-each-vm.md): the design and its measurements
+- [0299](../../docs/decisions/0299-networks-for-thousands-of-vms.md): the place of the rules, and the
+  alternatives
 - [0105](../../docs/decisions/0105-udev-rule-for-kiln-interfaces.md): one queue per interface, and a
   udev rule for faster clones

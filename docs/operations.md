@@ -288,8 +288,34 @@ memory. A host for that many VMs needs higher limits than the defaults of most d
 |---|---|---|
 | Tasks | Every VM has several threads | `TasksMax=` of the service or slice, `kernel.threads-max`, `kernel.pid_max` |
 | ARP entries | The kernel keeps up to three for each VM on a network created by Kiln, and discards packets above a limit for the whole host, 1,024 by default | `net.ipv4.neigh.default.gc_thresh3`, and a value below it for `gc_thresh2` |
-| Networks created by Kiln | Linux accepts at most 1,024 chains of packet rules for each hook, and each network needs one | none. Above about 1,000 VMs, use [tap devices](networks.md) of your own or [userspace networking](networks.md#userspace-networking) |
+| Networks created by Kiln | Linux accepts at most 1,024 chains of packet rules for each hook, and each network needs one | [one rule for all networks](#more-than-1000-networks) |
 | Open files | A program that connects to the API socket of each VM has one descriptor for each | `LimitNOFILE=` of this program |
+
+### More than 1,000 networks
+
+Above about 1,000 VMs with `--net`, create one rule for the packets of all guests to other hosts.
+Add it to the nftables configuration of the host, such as `/etc/nftables.conf`, so that it also
+exists after a restart or a reload of the firewall:
+
+```
+table ip kiln {
+  chain outgoing {
+    type nat hook postrouting priority srcnat;
+    iifname "kiln*" ip saddr 198.18.0.0/15 ip daddr != 198.18.0.0/15 masquerade
+  }
+}
+```
+
+If this chain exists, Kiln adds no rules to the host for new VMs. Running VMs keep theirs. Do not
+remove the chain while VMs that were started with it are running, because they would no longer reach
+other hosts.
+
+Each network takes longer to create than the previous one, because Linux informs all network
+namespaces of each new interface. On a small host (Intel Pentium Silver J5040, Linux 6.12), Kiln
+created each of the first 50 networks in 3.7 ms, and each one in addition to 2,000 others in 29 ms.
+These are medians of 50 networks.
+
+### Many VMs at once
 
 Commands for several VMs work on up to 32 of them at the same time. The following are single
 measurements with idle guests of 128 MiB, on the AWS server above (`m7i.metal-24xl`):

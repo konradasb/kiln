@@ -195,7 +195,7 @@ pub(crate) fn wait_for_answer(address: SocketAddr) {
 }
 
 /// Returns the nftables rules of the host.
-fn host_rules() -> String {
+pub(crate) fn host_rules() -> String {
     let output = Command::new("nft").args(["list", "ruleset"]).output();
     String::from_utf8(output.unwrap().stdout).unwrap()
 }
@@ -282,10 +282,6 @@ fn only_the_host_reaches_a_guest() {
     let vm = start_answering();
     let address = guest_address();
     wait_for_answer(address);
-    // This guest cannot forge a sender address that passes the packet filter.
-    let forged = format!("iif \"kiln0\" ip saddr != {} drop", address.ip());
-    let rules = host_rules();
-    assert!(rules.contains(&forged), "{rules}");
     assert_eq!(outside.read(address), None);
     // Another guest can still reach other destinations.
     let script = format!(
@@ -354,14 +350,13 @@ fn a_host_that_masquerades_all_packets_keeps_guests_apart() {
 #[ignore = "needs a lab host"]
 fn the_error_on_a_host_with_too_many_networks_names_the_limit() {
     let _outside = Outside::of_new_host();
-    let chain = "{ type filter hook prerouting priority 0; }";
+    let chain = "{ type nat hook postrouting priority 0; }";
     let chains = (0..1020).map(|number| format!("add chain ip others c{number} {chain}\n"));
     let rules = format!("add table ip others\n{}", chains.collect::<String>());
     let file = ScratchFile::new("chains");
     fs::write(file.path(), rules).unwrap();
     let status = Command::new("nft").arg("-f").arg(file.path()).status();
     assert!(status.unwrap().success());
-    // The other chains of this hook belong to Kiln, and to the connection tracking of the kernel.
     let vms: Vec<_> = (0..8).map(|_| Vm::new(spec(), None)).collect();
     let error = vms.into_iter().find_map(Result::err).unwrap();
     assert!(error.to_string().contains("1,000 networks"), "{error}");

@@ -52,13 +52,7 @@ pub(crate) fn make(
     namespace::enter_new().map_err(failed_to("create a network namespace"))?;
 
     let mut links = Links::open().map_err(failed_to("open a socket for interfaces"))?;
-    let connect = links.connect(UPLINK, host.as_fd(), HOST_END);
-    connect.map_err(failed_to("create a veth pair"))?;
-    let uplink = links
-        .find(UPLINK)
-        .map_err(failed_to("find the veth interface"))?;
-    let pair = assign_addresses(&mut host_links, &mut links, uplink)?;
-
+    let (uplink, pair) = connect_to_host(&mut links, &host, &mut host_links)?;
     let tap = Tap::create(TAP, queue_count)?;
     links
         .find(TAP)
@@ -68,16 +62,7 @@ pub(crate) fn make(
         })
         .map_err(failed_to("configure the tap device"))?;
     fs::write(FORWARDING, "1").map_err(failed_to("enable packet forwarding"))?;
-    let name_server = host_name_server();
-    if name_server.is_none() {
-        log::warn!(
-            "the guest has no name server: the host has no IPv4 name server outside its loopback \
-             interface"
-        );
-    }
-    PacketRules::open()
-        .and_then(|rules| rules.connect_guest(uplink.index, pair.host, guest, name_server))
-        .map_err(failed_to("create the packet rules of the namespace"))?;
+    create_rules(guest, pair, uplink)?;
     let rules = host_rules
         .let_out(uplink.peer, pair.own)
         .map_err(PacketRules::explain);
@@ -86,6 +71,41 @@ pub(crate) fn make(
         rules: rules.map_err(failed_to("create the packet rules of the host"))?,
         address: pair.own,
     })
+}
+
+/// Connects the namespace to the host with a veth pair. Returns the end in the namespace, and the
+/// addresses of both ends.
+fn connect_to_host(
+    links: &mut Links,
+    host: &File,
+    host_links: &mut Links,
+) -> Result<(Link, AddressPair), HostNetworkError> {
+    links
+        .connect(UPLINK, host.as_fd(), HOST_END)
+        .map_err(failed_to("create a veth pair"))?;
+    let uplink = links
+        .find(UPLINK)
+        .map_err(failed_to("find the veth interface"))?;
+    let pair = assign_addresses(host_links, links, uplink)?;
+    Ok((uplink, pair))
+}
+
+/// Creates the packet rules in the namespace.
+fn create_rules(
+    guest: GuestAddresses,
+    pair: AddressPair,
+    uplink: Link,
+) -> Result<(), HostNetworkError> {
+    let name_server = host_name_server();
+    if name_server.is_none() {
+        log::warn!(
+            "the guest has no name server: the host has no IPv4 name server outside its loopback \
+             interface"
+        );
+    }
+    PacketRules::open()
+        .and_then(|mut rules| rules.connect_guest(uplink.index, pair, guest, name_server))
+        .map_err(failed_to("create the packet rules of the namespace"))
 }
 
 /// Assigns unused addresses to a veth pair. Returns those of the host end and of the other end.
