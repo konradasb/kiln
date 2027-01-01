@@ -32,6 +32,14 @@ pub(crate) struct MigrationLock {
     earlier: Vec<u8>,
 }
 
+impl Drop for MigrationLock {
+    fn drop(&mut self) {
+        // A child process that starts now would keep a lock that only ends with the open file. The
+        // kernel does not refuse to release a lock.
+        let _ = self.file.unlock();
+    }
+}
+
 /// A migration without a recorded outcome.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct UnfinishedMigration {
@@ -126,8 +134,10 @@ impl VmDirectory {
                 continue;
             }
             let mut content = Vec::new();
-            let mut start = file.take(MAX_DESTINATION);
+            let mut start = (&file).take(MAX_DESTINATION);
             start.read_to_end(&mut content).map_err(failed)?;
+            // A child process that starts now would otherwise keep the lock.
+            file.unlock().map_err(failed)?;
             let destination = String::from_utf8_lossy(&content).into_owned();
             return Ok(Some(UnfinishedMigration {
                 path,
@@ -184,4 +194,31 @@ impl VmDirectory {
 fn replace_content(file: &File, content: &[u8]) -> io::Result<()> {
     file.set_len(0)?;
     file.write_all_at(content, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kiln_test_files::TestDirectory;
+
+    use crate::runtime_directory::RuntimeDirectory;
+
+    #[test]
+    fn a_child_process_does_not_keep_the_lock() {
+        let files = TestDirectory::new("migration");
+        let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+        fs::create_dir_all(&directory.path).unwrap();
+        let lock = directory.begin_migration("other").unwrap();
+        // A new process has a copy of each open file until its program runs.
+        let copy = lock.file.try_clone().unwrap();
+        let is_in_progress = || {
+            let migration = directory.migration_without_outcome().unwrap();
+            migration.unwrap().is_in_progress
+        };
+        assert!(is_in_progress());
+        drop(lock);
+        assert!(!is_in_progress());
+        drop(copy);
+    }
 }
