@@ -176,7 +176,8 @@ impl VmSpec {
         Err(SpecError::invalid(problem).within_field("vhost"))
     }
 
-    /// Checks that the device IDs are valid and unique, because the API identifies devices by their IDs.
+    /// Checks that the device IDs are valid and unique, because the API identifies devices
+    /// by their IDs.
     ///
     /// # Errors
     ///

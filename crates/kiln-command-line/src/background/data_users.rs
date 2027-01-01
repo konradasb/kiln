@@ -16,8 +16,8 @@ use crate::failure::Failure;
 use crate::image_vm::VmFiles;
 use crate::runtime_directory::{LostVm, RuntimeDirectory, VmDirectory};
 
-/// The time for the kernel to release the files of a process that has ended, and for another command
-/// to complete a removal.
+/// The time for the kernel to release the files of a process that has ended, and for another
+/// command to complete a removal.
 const RELEASE_TIME: Duration = Duration::from_secs(1);
 
 /// The interval between checks of a lock.
