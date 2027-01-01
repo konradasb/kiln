@@ -11,6 +11,7 @@ use kiln_snapshot::SnapshotId;
 use kiln_spec::DiskSpec;
 
 use super::files::check_empty;
+use super::job::not_written;
 use super::{SnapshotError, SnapshotFile, SnapshotFiles};
 use crate::{MigrationTarget, system};
 
@@ -167,10 +168,7 @@ impl SnapshotTarget {
         match self {
             Self::Files(files) => files.clear(),
             Self::Dump(DumpTarget::File(file)) => {
-                file.set_len(0).map_err(|source| SnapshotError::NotWritten {
-                    file: SnapshotFile::Dump,
-                    source,
-                })
+                file.set_len(0).map_err(not_written(SnapshotFile::Dump))
             }
             Self::Stream(_) | Self::Migration(_) | Self::Dump(DumpTarget::Stream { .. }) => Ok(()),
         }

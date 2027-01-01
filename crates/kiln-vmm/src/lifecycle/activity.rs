@@ -30,8 +30,8 @@ pub struct VmActivity {
 }
 
 impl Vm {
-    /// Returns the activity of the VM, or `None` after its machine has been dropped. This does not
-    /// interrupt the guest.
+    /// Returns the activity of the VM, which is empty after its machine has been dropped. This does
+    /// not interrupt the guest.
     #[must_use]
     pub fn activity(&self) -> VmActivity {
         let (Some(parts), Some(vcpus)) = (self.parts(), self.vcpu_activity()) else {

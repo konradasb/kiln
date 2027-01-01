@@ -89,7 +89,7 @@ impl Pager {
     pub(super) fn start(memory: MissingMemory, events: EventSender) -> Result<Self, MachineError> {
         let failed = MachineError::exhausted("to create an event file descriptor");
         let signals = Arc::new(Signals::new().map_err(failed)?);
-        raise(&signals.guest_halted);
+        signals.guest_halted.signal();
         let (sender, is_confined) = channel();
         let of_thread = Arc::clone(&signals);
         let timeout = memory.timeout();
@@ -118,7 +118,7 @@ impl Pager {
     /// Reports that no vCPU is running, and that none will run before [`Self::guest_will_run`].
     /// After a loss of memory, all remaining users of the memory may read zeros.
     pub(super) fn guest_has_halted(&self) {
-        raise(&self.signals.guest_halted);
+        self.signals.guest_halted.signal();
     }
 
     /// Returns the time limit of the memory server, if there is one and some of `memory` is
@@ -143,7 +143,7 @@ impl Pager {
         let source = Box::new(NotAwaited);
         // A thread that waits for the memory must find the loss when it continues.
         memory.declare_lost(Arc::new(MemoryError::NotSupplied { source }));
-        raise(&self.signals.memory_unused);
+        self.signals.memory_unused.signal();
         true
     }
 
@@ -157,18 +157,13 @@ impl Pager {
 
 impl Drop for Pager {
     fn drop(&mut self) {
-        raise(&self.signals.guest_halted);
-        raise(&self.signals.memory_unused);
+        self.signals.guest_halted.signal();
+        self.signals.memory_unused.signal();
         if let Some(thread) = self.thread.take() {
             // This fails if the thread has panicked, which has already been reported.
             let _ = thread.join();
         }
     }
-}
-
-/// Makes a signal readable.
-fn raise(signal: &Event) {
-    signal.signal();
 }
 
 /// Loads memory until none is missing, or until nothing uses the memory any more.
@@ -249,7 +244,7 @@ mod tests {
             assert!(!waiting.is_finished());
             waiting.kill(SIGUSR1).unwrap();
         }
-        raise(&signals.guest_halted);
+        signals.guest_halted.signal();
         waiting.join().unwrap();
     }
 

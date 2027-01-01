@@ -147,12 +147,8 @@ impl IoDevices {
         let result = result.map_err(MachineError::exhausted(
             "to change the guest memory of vhost-net",
         ));
-        result.and(self.update_memory_of_back_ends())
-    }
-
-    /// Passes the guest memory to the back ends of vhost-user devices, all at the same time.
-    fn update_memory_of_back_ends(&self) -> Result<(), MachineError> {
-        self.update_back_ends(VhostUser::update_memory)
+        // All back ends receive the change at the same time.
+        result.and(self.update_back_ends(VhostUser::update_memory))
     }
 
     /// Returns whether all back ends of vhost-user devices can log their writes to the guest

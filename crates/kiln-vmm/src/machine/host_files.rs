@@ -120,7 +120,8 @@ impl Servers {
         } else {
             (RingSupply::until_confinement(), None)
         };
-        let end_of_vms = match shares::forks_of_servers(spec) {
+        let forks = shares::forks_of_servers(spec);
+        let end_of_vms = match forks {
             // The ring server ends after the processes of this VM and of all its forks.
             ServerForks::Allowed => end_of_ring_server,
             ServerForks::Refused if spec.lifecycle.hotplug || !spec.shares.is_empty() => {
@@ -129,7 +130,6 @@ impl Servers {
             ServerForks::Refused => None,
         };
         let files = shares::start_servers(spec, passed, end_of_vms.as_ref().map(AsFd::as_fd))?;
-        let forks = shares::forks_of_servers(spec);
         let starter = spec.lifecycle.hotplug;
         let starter = starter.then(|| ServerStarter::start(forks, end_of_vms));
         let starter = starter.transpose();
@@ -197,6 +197,19 @@ const GUEST_LEASE: Lease = Lease {
 };
 
 impl OpenNetwork {
+    /// Returns a network that Kiln does not manage.
+    fn of_link(link: Link) -> Self {
+        Self {
+            link,
+            vhost: Vec::new(),
+            vhost_files: Vec::new(),
+            rules: None,
+            address: None,
+            lease: None,
+            surroundings: None,
+        }
+    }
+
     /// Connects this process to vhost-net with the passed files. The kernel then accesses the
     /// memory of this process, so the child of a fork must call this method itself.
     ///
@@ -213,32 +226,20 @@ impl OpenNetwork {
 
 impl From<Tap> for OpenNetwork {
     fn from(tap: Tap) -> Self {
-        Self {
-            link: tap.into(),
-            vhost: Vec::new(),
-            vhost_files: Vec::new(),
-            rules: None,
-            address: None,
-            lease: None,
-            surroundings: None,
-        }
+        Self::of_link(tap.into())
     }
 }
 
 impl From<FrameStream> for OpenNetwork {
     fn from(stream: FrameStream) -> Self {
         Self {
-            link: stream.into(),
-            vhost: Vec::new(),
-            vhost_files: Vec::new(),
-            rules: None,
-            address: None,
             lease: Some(GUEST_LEASE),
             // The source address of connections to published ports is the gateway.
             surroundings: Some(Surroundings {
                 host: NetworkSpec::GATEWAY,
                 name_server: NetworkSpec::GATEWAY,
             }),
+            ..Self::of_link(stream.into())
         }
     }
 }
@@ -246,9 +247,6 @@ impl From<FrameStream> for OpenNetwork {
 impl From<HostNetwork> for OpenNetwork {
     fn from(network: HostNetwork) -> Self {
         Self {
-            link: network.tap.into(),
-            vhost: Vec::new(),
-            vhost_files: Vec::new(),
             rules: Some(network.rules),
             address: Some(network.address),
             lease: Some(GUEST_LEASE),
@@ -256,6 +254,7 @@ impl From<HostNetwork> for OpenNetwork {
                 host: HostNetwork::host_for(network.address),
                 name_server: NetworkSpec::GATEWAY,
             }),
+            ..Self::of_link(network.tap.into())
         }
     }
 }
