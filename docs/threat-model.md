@@ -118,10 +118,16 @@ can also reach:
 - **The directories of the VM's own sockets.** The process can remove files from them and from their
   subdirectories, but cannot open them. Use a separate directory for the sockets of each VM. On a
   host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
-  reports whether the host has Landlock.
+  reports whether the host has Landlock, and the log of each VM contains a warning if not.
 
 A process of root keeps at most the capabilities `CAP_IPC_LOCK` and `CAP_DAC_OVERRIDE`. With the
 second one, the permissions of files and sockets do not apply to it.
+
+If Kiln itself crashes, the host can write a core dump of the VM process, as its limit for core dumps
+allows. The dump explains the crash ([0087](decisions/0087-crashes-of-kiln.md)). It does not contain
+the guest memory, but it does contain the vCPU registers and data that a device was transferring. To
+prevent core dumps, start Kiln with the limit zero: `ulimit -c 0`, or `LimitCORE=0` in a systemd
+unit. A jail always has this limit.
 
 A [jail](jail.md) with a separate user for each VM limits both. The process can then reach only the
 sockets and files in its root directory, and its own network namespace. Kiln's commands and the

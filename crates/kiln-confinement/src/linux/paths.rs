@@ -11,8 +11,9 @@ use landlock::{
     PathFd, Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, RulesetError, RulesetStatus,
     Scope,
 };
+use log::Level;
 
-use crate::{ConfinementError, FileAccess, PathRulesSupport, Removal};
+use crate::{ConfinementError, FileAccess, PathRulesSupport, Removal, ThreadKind};
 
 /// The newest Landlock version whose features are used, available since Linux 6.12. An older kernel
 /// enforces the part that it supports.
@@ -103,10 +104,36 @@ impl PathRules {
             RulesetStatus::PartiallyEnforced => PathRulesSupport::Partial,
             RulesetStatus::NotEnforced => PathRulesSupport::Missing,
         };
-        if support != PathRulesSupport::Full {
-            log::debug!("support of this host for Landlock: {support:?}");
-        }
         Ok(support)
+    }
+}
+
+/// Logs that this host does not enforce all rules.
+pub(crate) fn report(support: PathRulesSupport, kind: ThreadKind) {
+    let Some(level) = level_of(support, kind) else {
+        return;
+    };
+    let consequence = match support {
+        PathRulesSupport::Missing => "has no Landlock, so only the system call filters confine",
+        _ => "supports only a part of the Landlock rules for",
+    };
+    log::log!(
+        level,
+        "this host {consequence} a compromised VM process (see `kiln doctor`)"
+    );
+}
+
+/// Returns the level of the report. The operator of untrusted guests has to know if the host
+/// enforces no rule. Each process with a VM has one control thread, and therefore one warning.
+fn level_of(support: PathRulesSupport, kind: ThreadKind) -> Option<Level> {
+    let is_control = matches!(
+        kind,
+        ThreadKind::Control | ThreadKind::HotplugControl | ThreadKind::ForkingControl
+    );
+    match support {
+        PathRulesSupport::Full => None,
+        PathRulesSupport::Missing if is_control => Some(Level::Warn),
+        PathRulesSupport::Partial | PathRulesSupport::Missing => Some(Level::Debug),
     }
 }
 

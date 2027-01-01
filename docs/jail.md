@@ -39,7 +39,7 @@ inside the jail.
 | CPU, memory, processes, I/O | The limits of `--cgroup` |
 | Open files | 2048, or `--open-files`. 512 of them are not available for vsock connections and shared files of the guest, or half of a limit below 1024 |
 | Size of written files | `--file-size`, or no limit. A write beyond it fails, and the VM continues |
-| Core dumps | None, because they would contain guest memory |
+| Core dumps | None, because they can contain data of the guest |
 
 The seccomp filters and Landlock rules of every VM apply in addition
 ([threat model](threat-model.md#defences)).

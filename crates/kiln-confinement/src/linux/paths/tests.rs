@@ -147,6 +147,16 @@ fn a_rule_can_name_one_file() {
 }
 
 #[test]
+fn a_vm_warns_once_about_a_host_without_landlock() {
+    let missing = PathRulesSupport::Missing;
+    assert_eq!(level_of(missing, ThreadKind::Control), Some(Level::Warn));
+    assert_eq!(level_of(missing, ThreadKind::Vcpu), Some(Level::Debug));
+    let partial = level_of(PathRulesSupport::Partial, ThreadKind::Control);
+    assert_eq!(partial, Some(Level::Debug));
+    assert_eq!(level_of(PathRulesSupport::Full, ThreadKind::Control), None);
+}
+
+#[test]
 #[ignore = "needs a lab host"]
 fn a_socket_without_a_path_is_out_of_reach() {
     assert_eq!(path_rules_support(), PathRulesSupport::Full);

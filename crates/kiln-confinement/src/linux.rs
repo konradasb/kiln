@@ -240,7 +240,7 @@ impl Confinement {
     /// denies the necessary system calls.
     fn apply_all_but_filter(&self) -> Result<(), ConfinementError> {
         if let Some(rules) = &self.path_rules {
-            rules.apply()?;
+            paths::report(rules.apply()?, self.kind);
         }
         capabilities::drop_unneeded(self.kind, self.host_sockets)
             .map_err(ConfinementError::Capabilities)

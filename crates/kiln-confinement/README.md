@@ -243,7 +243,8 @@ files are open. If a future version of macOS rejects the profile, no VM starts.
   kills the VM process. `journalctl -k | grep type=1326` shows the number of the system call and the
   name of the thread.
 - **The host lacks Landlock,** or supports only an older version. The VM runs with the seccomp
-  filter and the supported part of the rules. `kiln doctor` reports this.
+  filter and the supported part of the rules. `kiln doctor` reports this. Without Landlock, the log
+  of each VM also contains a warning.
 - **The host rejects the filter or the profile.** The VM is not created. macOS also rejects the
   profile if another program has started Kiln in a sandbox.
 
