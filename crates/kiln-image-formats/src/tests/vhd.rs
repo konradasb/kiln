@@ -153,6 +153,13 @@ fn invalid_vhd_images_are_refused() {
     let file = new();
     modify_footer(&file, 48, &(1_u64 << 60).to_be_bytes());
     assert!(matches!(error(&file), FormatError::TooLarge));
+    // The maximum of 4 million blocks is only beyond the table of this image.
+    modify_footer(&file, 48, &(4_u64 << 20 << 12).to_be_bytes());
+    let refused = error(&file);
+    assert!(
+        matches!(refused, FormatError::InvalidField { .. }),
+        "{refused}"
+    );
     for size in [0_u32, 256, 5000, 512 << 20, 1 << 31] {
         let file = new();
         modify(&file, HEADER + 32, &size.to_be_bytes());

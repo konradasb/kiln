@@ -330,6 +330,15 @@ mod tests {
 
     use super::*;
 
+    /// The writer of the tests uses the same function, so an image cannot show an error in it.
+    #[test]
+    fn a_checksum_is_the_complement_of_the_sum() {
+        assert_eq!(checksum(&[1, 2, 0xff], 0), !0x102);
+        let checksum_bytes = 0x0102_0304_u32.to_be_bytes();
+        let bytes = [&[1, 2, 0xff], &checksum_bytes[..]].concat();
+        assert_eq!(checksum(&bytes, 0x0102_0304), !0x102);
+    }
+
     #[test]
     fn equal_bytes_are_one_run() {
         for (byte, is_set) in [(0, false), (u8::MAX, true)] {

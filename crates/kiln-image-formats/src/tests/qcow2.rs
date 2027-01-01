@@ -71,6 +71,22 @@ fn every_kind_of_cluster_is_read() {
     }
 }
 
+/// A zstd frame consists of blocks of at most 128 KiB.
+#[test]
+fn a_compressed_cluster_can_have_many_blocks() {
+    let content = pattern(1, 1 << 20);
+    for uses_zstd in [false, true] {
+        let settings = Qcow2Settings {
+            uses_zstd,
+            cluster_bits: 20,
+            size: 1 << 20,
+            ..Qcow2Settings::default()
+        };
+        let file = image(settings, &[(0, Cluster::Compressed(&content))]);
+        assert!(content_of(ImageFormat::Qcow2, &file, &[]) == content);
+    }
+}
+
 #[test]
 fn a_preallocated_cluster_with_zeros_has_no_data() {
     let file = image(disk(1), &[(0, Cluster::Data(&pattern(1, CLUSTER)))]);
@@ -284,6 +300,12 @@ fn a_file_can_end_within_its_last_cluster() {
     let mut expected = data[..1000].to_vec();
     expected.resize(CLUSTER, 0);
     assert!(content_of(ImageFormat::Qcow2, &file, &[]) == expected);
+    let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+    assert!(map.has_blocks());
+    // Only the rest of a sector needs a block.
+    file.set_len(position + 1024).unwrap();
+    let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+    assert!(!map.has_blocks());
     // A whole cluster beyond the end indicates a truncated file.
     file.set_len(position).unwrap();
     assert!(message(&file).contains("truncated"));
@@ -426,6 +448,10 @@ fn a_level_1_table_cannot_repeat_tables_without_a_limit() {
     // A level 1 table with more than 4 million entries.
     let error = error_with(disk(1), 24, &(1_u64 << 60).to_be_bytes());
     assert!(matches!(error, FormatError::TooLarge), "{error}");
+    // 4 million entries are only beyond the table of this image.
+    let entries_size = 4_u64 << 20 << (16 + 16 - 3);
+    let error = error_with(disk(1), 24, &entries_size.to_be_bytes());
+    assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
 }
 
 /// Writes an image with `table_count` references to one level 2 table, in which clusters with zeros
@@ -447,6 +473,7 @@ fn fragmented(table_count: u64, backing: Option<(String, String)>) -> File {
 
 #[test]
 fn the_number_of_extents_is_limited() {
+    read_map(ImageFormat::Qcow2, &fragmented(512, None), &[]).unwrap();
     let error = read_map(ImageFormat::Qcow2, &fragmented(513, None), &[]).unwrap_err();
     assert!(matches!(error, FormatError::TooLarge), "{error}");
     // Each image of a chain is within the limit, but not the sum.
@@ -535,6 +562,35 @@ fn a_compressed_cluster_must_have_the_size_of_a_cluster() {
         let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
         converted(&map, &file, &[]).unwrap_err();
     }
+}
+
+/// APFS allocates small gaps in a file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_converted_image_has_holes_for_zeros() {
+    use std::os::unix::fs::MetadataExt;
+
+    let size: u32 = 4 << 20;
+    let mut data = vec![0; usize::try_from(size).unwrap()];
+    data[5000] = 1;
+    let settings = Qcow2Settings {
+        cluster_bits: 21,
+        ..disk(64)
+    };
+    let (first, second) = data.split_at(2 << 20);
+    let clusters = [(0, Cluster::Data(first)), (1, Cluster::Compressed(second))];
+    let file = image(settings, &clusters);
+    let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+    let raw = unlinked_file(b"");
+    convert_to_raw(&map, &[&file], &raw, || true).unwrap();
+    let metadata = raw.metadata().unwrap();
+    assert_eq!(metadata.len(), size.into());
+    // The file system can allocate more than the piece of 4 KiB with data.
+    assert!(
+        metadata.blocks() * 512 <= 128 << 10,
+        "{}",
+        metadata.blocks()
+    );
 }
 
 #[test]
