@@ -1154,6 +1154,7 @@ name = "kiln-image"
 version = "1.0.1"
 dependencies = [
  "kiln-direct-io",
+ "kiln-event",
  "kiln-file-sync",
  "kiln-model-checking",
  "kiln-test-files",

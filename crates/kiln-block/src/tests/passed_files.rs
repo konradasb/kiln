@@ -58,17 +58,12 @@ fn a_failed_sync_of_the_vmm_is_reported_until_the_disk_is_opened_again() {
     // The host reports lost data once for each open file. The guest shares only a passed one.
     for (is_passed, flushed) in [(false, DONE), (true, FAILED)] {
         for method in [IoMethod::IoUring, IoMethod::Synchronous] {
-            let image = Image::new();
-            let access = ImageAccess::ReadWrite;
-            let disk = if is_passed {
-                let file = File::options().read(true).write(true).open(&image.0);
-                Disk::from_file(file.unwrap(), access, "disk0", WhenInUse::Refuse).unwrap()
+            let image = Image::with_method(method);
+            let mut guest = if is_passed {
+                image.start_passed(FEATURE_FLUSH)
             } else {
-                image.open(access).unwrap()
+                image.start(ImageAccess::ReadWrite, FEATURE_FLUSH)
             };
-            let worker = Arc::new(Worker::start("test").unwrap());
-            let block = Block::new(vec![worker], disk, method, rings(), RateLimits::default());
-            let mut guest = Guest::start(block.unwrap(), FEATURE_FLUSH);
             assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0).0, DONE);
             guest.device.disk_writer().write(|| true).unwrap();
 

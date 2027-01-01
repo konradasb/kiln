@@ -18,7 +18,6 @@ mod disk;
 #[path = "../../src/durable_requests.rs"]
 mod durable_requests;
 #[path = "../../src/joint_flushes.rs"]
-#[expect(dead_code, reason = "the models have only one event for each task")]
 mod joint_flushes;
 mod request;
 mod system_calls;
@@ -173,6 +172,18 @@ fn stop_during_requests(model: &Model) -> Vec<Vec<Status>> {
         .collect()
 }
 
+/// Queues with a request each, whose disk is in a passed file that the VMM syncs at the same time.
+/// Returns whether a success was wrong.
+fn has_wrong_success_during_sync_by_vmm(count: usize) -> bool {
+    let model = Model::new(count, &[ErrorKind::Other]);
+    (0..count).for_each(|queue| model.submit(queue));
+    let serve = |task: &mut ServedQueue| task.serve_requests(1);
+    let tasks: Vec<_> = (0..count).map(|queue| model.start(queue, serve)).collect();
+    model.disk.sync_by_vmm();
+    let mut tasks = tasks.into_iter();
+    tasks.any(|task| task.join().unwrap().has_wrong_success)
+}
+
 /// All executions of a model of two queues with at most three preemptions.
 fn two_queues() -> Exploration {
     Exploration::with_preemptions(3)
@@ -206,6 +217,15 @@ fn the_end_of_a_sync_wakes_the_waiting_queues() {
     let run = || _ = has_wrong_success(2, Durability::Flushes, FailedAnswers::First);
     assert!(!two_queues().can_deadlock(run));
     assert!(two_queues().with(Mistake::NoWakeups).can_deadlock(run));
+}
+
+#[test]
+fn a_flush_waits_for_a_sync_by_the_vmm() {
+    for count in [1, 2] {
+        assert!(!two_queues().can_happen(move || has_wrong_success_during_sync_by_vmm(count)));
+    }
+    let without_wakeups = two_queues().with(Mistake::NoWakeups);
+    assert!(without_wakeups.can_deadlock(|| _ = has_wrong_success_during_sync_by_vmm(1)));
 }
 
 #[test]

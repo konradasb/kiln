@@ -377,7 +377,7 @@ The models in `tests/joint_flushes_model` run the code of the joint flushes for 
 with [loom](https://github.com/tokio-rs/loom), also on a Mac. Loom tries every order of the accesses
 to shared state with at most three preemptions, or two with three queues. No flush from before a
 failure succeeds, and no queue waits forever, also if the queue with the sync violates the protocol,
-after a stop, and with a new driver. The models also show that they find a missing wakeup, a weaker
+after a stop, with a new driver, and while the VMM syncs the same open file. The models also show that they find a missing wakeup, a weaker
 memory ordering, and answers that the driver receives too late.
 
 `tests/copy_guard_model.rs` does the same for the copy of a disk for a snapshot while up to three

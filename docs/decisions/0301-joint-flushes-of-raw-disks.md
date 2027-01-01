@@ -26,7 +26,8 @@ lost. A disk with an overlay has one commit at a time, and every flush after a f
   reports the error, because the image may lack writes of the guest. The same applies to pmem
   devices, whose only queue already has one sync for all waiting flushes.
 - **If the guest and the VMM share the open file of a passed image**, each of their syncs can
-  consume the error of the other. A flush that ends during a sync of the VMM is repeated.
+  consume the error of the other. A flush whose own sync has succeeded therefore waits for the end
+  of a sync by the VMM, and fails if that one has failed. Another sync is not necessary.
 
 One flush at a time needs the same system calls as before. Flushes take an uncontended lock, and
 reads and writes take none. Several flushes at once need fewer syncs.

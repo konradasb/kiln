@@ -68,7 +68,8 @@ but not those of its pmem devices.
 **Tests.** `cargo test -p kiln-image`. The tests of block devices are in
 `crates/kiln-vmm/tests`, because they require privileges. `tests/synced_file_model.rs` checks with
 [loom](https://github.com/tokio-rs/loom) that a write error reaches both the guest and the VMM,
-whichever of them executes the sync that reports it:
+whichever of them executes the sync that reports it, and that a flush does not wait forever for the
+end of a sync by the VMM:
 
 ```bash
 RUSTFLAGS="--cfg loom" cargo test -p kiln-image --test synced_file_model

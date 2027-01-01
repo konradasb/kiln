@@ -18,7 +18,7 @@ thread_local! {
 pub enum Mistake {
     /// All accesses to atomics are relaxed.
     RelaxedOrderings,
-    /// Events wake no thread.
+    /// Events and condition variables wake no thread.
     NoWakeups,
 }
 
@@ -96,7 +96,8 @@ impl Exploration {
             return false;
         };
         MISTAKE.set(None);
-        let message = panic.downcast_ref::<String>();
+        let message = panic.downcast_ref::<String>().map(String::as_str);
+        let message = message.or_else(|| panic.downcast_ref::<&str>().copied());
         if !message.is_some_and(|message| message.contains("deadlock")) {
             resume_unwind(panic);
         }

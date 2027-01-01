@@ -3,9 +3,10 @@
 //! They wait for a commit of the overlay, or for a sync of a disk without one: see
 //! [`joint_flushes`](crate::joint_flushes).
 
-use std::io;
 use std::time::Instant;
+use std::{io, mem};
 
+use kiln_image::FlushState;
 use kiln_virtio::QueueError;
 
 use super::served_queue::{ServedQueue, Work};
@@ -50,6 +51,9 @@ impl ServedQueue {
     /// Completes the flushes whose sync has ended, and submits the next sync if requests wait for
     /// it.
     pub(super) fn proceed_with_flushes(&mut self, disk: &Disk) -> Result<(), QueueError> {
+        if mem::take(&mut self.has_unconfirmed_flush) {
+            self.end_flush(Ok(0), disk)?;
+        }
         while let Some((requests, status)) = self.flushes.take_ended() {
             self.answer_all(requests, status)?;
         }
@@ -74,11 +78,18 @@ impl ServedQueue {
         result: io::Result<u32>,
         disk: &Disk,
     ) -> Result<(), QueueError> {
-        match result.and_then(|_| disk.check_flush()) {
-            Ok(()) => {
+        let wakeup = self.flushes.wakeup();
+        match result.and_then(|_| disk.check_flush(wakeup.as_ref())) {
+            Ok(FlushState::Durable) => {
                 self.flushes.end_sync();
                 Ok(())
             }
+            Ok(FlushState::Unconfirmed) if wakeup.is_some() => {
+                self.has_unconfirmed_flush = true;
+                Ok(())
+            }
+            // Nothing would tell the queue when to check again.
+            Ok(FlushState::Unconfirmed) => self.submit_flush(disk),
             Err(error) if is_temporary(&error) => self.submit_flush(disk),
             Err(error) => {
                 log::warn!("a flush of disk {} failed: {error}", disk.id());
@@ -103,9 +114,10 @@ impl ServedQueue {
 
     /// Records the result of a sync for flushes whose queue no longer answers requests.
     pub(super) fn end_unanswered_flush(&mut self, result: io::Result<u32>, disk: &Disk) {
-        match result.and_then(|_| disk.check_flush()) {
-            Ok(()) => self.flushes.end_sync(),
+        match result.and_then(|_| disk.check_flush(None)) {
+            Ok(FlushState::Durable) => self.flushes.end_sync(),
             // Another queue repeats the sync when this one gives up.
+            Ok(FlushState::Unconfirmed) => {}
             Err(error) if is_temporary(&error) => {}
             Err(_) => {
                 disk.note_unanswered_failure();

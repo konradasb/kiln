@@ -89,7 +89,8 @@ impl FlushTask {
                 continue;
             }
             answered.inspect_err(|_| self.image.note_unanswered_failure())?;
-            // The driver may have submitted these before it learned of the failure.
+            // The driver may have submitted these before it learned of the failure. It knows of the
+            // failure from now on, so later flushes may succeed even if these get no answer.
             let (requests, has_more) = take_requests(active)?;
             progress = progress.and(Progress::with(has_more));
             answer(active, requests, Answer::Failed)?;

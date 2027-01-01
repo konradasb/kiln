@@ -1,6 +1,8 @@
 //! Tests of images.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 use std::{env, process};
@@ -152,12 +154,12 @@ fn a_failed_sync_is_remembered() {
         let image = open();
         let synced = image.synced_file().unwrap();
         synced.sync_with(kiln_file_sync::sync_all).unwrap();
-        image.check_flush().unwrap();
+        assert_eq!(image.check_flush(None).unwrap(), FlushState::Durable);
         let lost = synced.sync_with(|_| Err(io::Error::from_raw_os_error(libc::EIO)));
         assert_eq!(lost.unwrap_err().raw_os_error(), Some(libc::EIO));
         // The host reports the lost data only once, so another sync would succeed.
         synced.sync_with(kiln_file_sync::sync_all).unwrap_err();
-        assert_eq!(image.check_flush().is_err(), is_flush_affected);
+        assert_eq!(image.check_flush(None).is_err(), is_flush_affected);
         // Another process or device can share the image.
         let shared = image.share().unwrap();
         shared
@@ -192,8 +194,7 @@ fn a_flush_and_a_sync_at_the_same_time_both_report_lost_data() {
     let image = scratch.pass();
     let synced = image.synced_file().unwrap();
     let lost = synced.sync_with(|_| {
-        let flushed = image.check_flush().unwrap_err();
-        assert_eq!(flushed.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(image.check_flush(None).unwrap(), FlushState::Unconfirmed);
         error()
     });
     lost.unwrap_err();
@@ -207,6 +208,48 @@ fn a_flush_and_a_sync_at_the_same_time_both_report_lost_data() {
         Ok(())
     });
     synced.unwrap_err();
+}
+
+/// A repeated sync would only add to the load of the storage.
+#[test]
+fn a_flush_waits_for_the_end_of_a_sync_without_another_one() {
+    let scratch = Scratch::new();
+    for is_lost in [false, true] {
+        let image = scratch.pass();
+        let synced = image.synced_file().unwrap();
+        let wakeup = Arc::new(Event::new().unwrap());
+        let flush_count = AtomicUsize::new(0);
+        let (has_flushed, flushed) = channel();
+        let has_flushed = &has_flushed;
+        thread::scope(|scope| {
+            let (mut flush, mut states, mut is_early) = (None, Vec::new(), true);
+            let result = synced.sync_with(|_| {
+                flush = Some(scope.spawn(|| {
+                    image.flush_with(|_| {
+                        flush_count.fetch_add(1, Ordering::Relaxed);
+                        has_flushed.send(()).unwrap();
+                        Ok(())
+                    })
+                }));
+                flushed.recv().unwrap();
+                for _ in 0..2 {
+                    states.push(image.check_flush(Some(&wakeup)).unwrap());
+                }
+                is_early = wakeup.take();
+                if is_lost {
+                    return Err(io::Error::from_raw_os_error(libc::EIO));
+                }
+                Ok(())
+            });
+            assert_eq!(result.is_err(), is_lost);
+            assert_eq!(states, [FlushState::Unconfirmed; 2]);
+            assert!(!is_early);
+            assert!(wakeup.take());
+            assert_eq!(image.check_flush(Some(&wakeup)).is_err(), is_lost);
+            assert_eq!(flush.unwrap().join().unwrap().is_err(), is_lost);
+        });
+        assert_eq!(flush_count.into_inner(), 1);
+    }
 }
 
 #[test]

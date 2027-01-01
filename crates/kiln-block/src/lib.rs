@@ -132,9 +132,9 @@ pub struct Block {
     /// The I/O statistics of each queue.
     counters: Vec<Arc<DiskCounters>>,
     /// Wakes the task of each queue when another task has committed its writes, or when a snapshot
-    /// has copied the sectors of held writes. A single queue has no event. The events exist before
-    /// a driver activates the device, because the confined vCPU thread that starts the tasks cannot
-    /// create files.
+    /// has copied the sectors of held writes. A single queue has an event only if its flushes can
+    /// wait for a sync by the VMM. The events exist before a driver activates the device, because
+    /// the confined vCPU thread that starts the tasks cannot create files.
     commit_wakeups: Vec<Arc<Event>>,
     /// Wakes the task of each queue when a read from a disk server can continue. Without a server,
     /// there is no event. The events exist early for the same reason.
@@ -165,7 +165,8 @@ impl Block {
         limits: RateLimits,
     ) -> Result<Self, DiskError> {
         let queue_count = workers.len();
-        let wakeup_count = if queue_count > 1 { queue_count } else { 0 };
+        let needs_wakeups = queue_count > 1 || disk.shares_open_file();
+        let wakeup_count = if needs_wakeups { queue_count } else { 0 };
         let has_server = disk.servers().next().is_some();
         let fetch_event_count = if has_server { queue_count } else { 0 };
         Ok(Self {

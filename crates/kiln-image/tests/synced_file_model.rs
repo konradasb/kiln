@@ -1,7 +1,8 @@
 //! A model of the syncs of an open file that the guest and the VMM share, checked with loom.
 //!
 //! The host has lost data before the first sync, and reports this to one sync. The guest must learn
-//! of it, and the VMM must learn of it as soon as no flush of the guest is in flight.
+//! of it, and the VMM must learn of it as soon as no flush of the guest is in flight. The guest
+//! must not wait forever, and a flush executes a single sync.
 //!
 //! ```bash
 //! RUSTFLAGS="--cfg loom" cargo test -p kiln-image --test synced_file_model
@@ -21,15 +22,16 @@ use std::fs::File;
 use std::io;
 use std::sync::Arc;
 
-use kiln_model_checking::{Exploration, Mistake};
+use kiln_model_checking::{Event, Exploration, Mistake};
 use loom::sync::Mutex;
 use loom::thread;
 
-use crate::synced_file::SyncedFile;
+use crate::synced_file::{FlushState, SyncedFile};
 
 /// The primitives of loom, in place of `src/synchronization.rs`.
 mod synchronization {
-    pub(crate) use kiln_model_checking::{AtomicBool, AtomicUsize};
+    pub(crate) use kiln_model_checking::{AtomicBool, Condvar, Event};
+    pub(crate) use loom::sync::{Mutex, MutexGuard};
 }
 
 /// The host, which reports lost data to one sync.
@@ -49,25 +51,36 @@ impl Host {
     }
 }
 
-/// Executes a flush of the guest, like `Image::flush_with`.
-fn flush(host: &Host, file: &SyncedFile) -> io::Result<()> {
-    loop {
-        match host.sync().and_then(|()| file.check_flush()) {
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::yield_now(),
-            flushed => return flushed.inspect_err(|_| file.note_failed_flush()),
-        }
+/// Executes a flush after a successful or failed sync of the guest.
+type Flush = fn(&SyncedFile, io::Result<()>) -> io::Result<()>;
+
+/// Blocks the thread until the flush is confirmed, like `Image::flush_with` for a pmem device.
+fn block_until_confirmed(file: &SyncedFile, synced: io::Result<()>) -> io::Result<()> {
+    synced.and_then(|()| file.confirm_flush())
+}
+
+/// Checks the flush after each wakeup, like the task of a disk.
+fn check_after_wakeups(file: &SyncedFile, synced: io::Result<()>) -> io::Result<()> {
+    synced?;
+    let wakeup = Arc::new(Event::new().unwrap());
+    while file.check_flush(Some(&wakeup))? == FlushState::Unconfirmed {
+        wakeup.wait();
     }
+    Ok(())
 }
 
 /// Runs a flush of the guest during a sync by the VMM. Returns whether the flush succeeded.
-fn hides_loss_from_guest() -> bool {
+fn hides_loss_from_guest(flush: Flush) -> bool {
     let host = Arc::new(Host {
         has_lost_data: Mutex::new(true),
     });
     let file = Arc::new(SyncedFile::new(File::open("/dev/null").unwrap(), true));
     let guest = {
         let (host, file) = (Arc::clone(&host), Arc::clone(&file));
-        thread::spawn(move || flush(&host, &file).is_ok())
+        thread::spawn(move || {
+            let flushed = flush(&file, host.sync());
+            flushed.inspect_err(|_| file.note_failed_flush()).is_ok()
+        })
     };
     // The VMM relies only on a sync with the device at rest. An earlier one can succeed after a
     // flush that has received the error, and has not recorded it yet.
@@ -80,8 +93,10 @@ fn hides_loss_from_guest() -> bool {
 
 #[test]
 fn a_sync_by_the_vmm_does_not_hide_lost_data_from_the_guest() {
-    let all = Exploration::default();
-    assert!(!all.can_happen(hides_loss_from_guest));
-    let relaxed = all.with(Mistake::RelaxedOrderings);
-    assert!(relaxed.can_happen(hides_loss_from_guest));
+    for flush in [block_until_confirmed, check_after_wakeups] as [Flush; 2] {
+        let all = Exploration::default();
+        assert!(!all.can_happen(move || hides_loss_from_guest(flush)));
+        let silent = all.with(Mistake::NoWakeups);
+        assert!(silent.can_deadlock(move || _ = hides_loss_from_guest(flush)));
+    }
 }

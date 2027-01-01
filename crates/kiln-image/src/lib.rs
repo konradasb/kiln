@@ -24,4 +24,4 @@ pub use claims::{WhenInUse, check_same, lock, once_free};
 pub use error::ImageError;
 pub use image::{Image, ImageAccess, ImagePlace, open_file};
 pub use kiln_direct_io::{Alignment, AlignmentError, PageCache};
-pub use synced_file::SyncedFile;
+pub use synced_file::{FlushState, SyncedFile};

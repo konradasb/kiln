@@ -13,6 +13,7 @@ use kiln_overlay::{Overlay, Step, StepOutcome};
 use kiln_virtio::{Device, SessionOrigin};
 
 use super::*;
+use crate::disk_writer::WrittenTo;
 use crate::overlaid::Next;
 use crate::request::{Demand, Request};
 use crate::ring::Submission;
@@ -435,6 +436,43 @@ fn a_request_is_repeated_after_a_temporary_error() {
         }
     }
     drop(steered.end());
+}
+
+/// Another sync could not show whether the sync by the VMM has consumed an error, and would only add
+/// to the load of the storage.
+#[test]
+fn a_flush_waits_for_the_end_of_a_sync_by_the_vmm_without_another_one() {
+    for (is_lost, expected) in [(false, DONE), (true, FAILED)] {
+        let image = Image::with_method(IoMethod::Synchronous);
+        let guest = image.start_passed(FEATURE_FLUSH);
+        let wakeups = guest.device.commit_wakeups.clone();
+        let queues = guest.stop();
+        let task = create_task(&guest, (0, &wakeups), queues, FEATURE_FLUSH);
+        let mut steered = Steered { guest, task };
+        let flush = steered.flush();
+        assert!(steered.task.queue.flushes.wait(flush).is_none());
+        let writer = steered.guest.device.disk_writer();
+        let WrittenTo::Disk(file) = &writer.0 else {
+            panic!("the disk has an overlay");
+        };
+        let mut progress = Vec::new();
+        let synced = file.sync_with(|_| {
+            progress.extend((0..3).map(|_| steered.task.run(Wakeup::Continue)));
+            if is_lost {
+                return Err(ErrorKind::Other.into());
+            }
+            Ok(())
+        });
+        assert_eq!(synced.is_err(), is_lost);
+        assert_eq!(progress.last(), Some(&Progress::Waiting), "{progress:?}");
+        assert!(steered.task.queue.ring.is_idle() && !steered.task.is_idle());
+        assert!(wakeups[0].take());
+        while steered.task.run(Wakeup::Continue) != Progress::Waiting {}
+        assert!(steered.task.is_idle());
+        assert_eq!(steered.guest.answers(0, 1).len(), 1);
+        assert_eq!(steered.guest.read(DATA + 0xfff, 1), [expected]);
+        drop(steered.end());
+    }
 }
 
 /// A stop of the device waits for everything else, which uses guest memory or a page of the map.

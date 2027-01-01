@@ -114,6 +114,16 @@ impl Image {
         Ok(Disk::open(&self.0, access, "disk0")?)
     }
 
+    /// Starts a writable disk in a passed file, which the guest and the VMM share.
+    pub(crate) fn start_passed(&self, features: u64) -> Guest {
+        let worker = Arc::new(Worker::start("test").unwrap());
+        let file = File::options().read(true).write(true).open(&self.0);
+        let access = ImageAccess::ReadWrite;
+        let disk = Disk::from_file(file.unwrap(), access, "disk0", WhenInUse::Refuse).unwrap();
+        let block = Block::new(vec![worker], disk, self.1, rings(), RateLimits::default());
+        Guest::start(block.unwrap(), features)
+    }
+
     pub(crate) fn start(&self, access: ImageAccess, features: u64) -> Guest {
         self.start_limited(access, features, RateLimits::default())
     }

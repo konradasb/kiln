@@ -41,6 +41,9 @@ pub(super) struct ServedQueue {
     pub(super) overlaid: Option<Overlaid>,
     /// The flushes, if the disk has no overlay.
     pub(super) flushes: JointFlushes,
+    /// Whether the sync of this queue for flushes has succeeded, but a sync by the VMM may have
+    /// consumed its error. The queue waits for the end of that sync.
+    pub(super) has_unconfirmed_flush: bool,
     /// The processing of reads from the base, if it is not raw.
     pub(super) formatted: Option<FormattedReads>,
     /// The reads that wait for a disk server, if there is one.

@@ -158,6 +158,8 @@ pub(crate) struct ServedQueue {
     pub(super) overlaid: Option<Overlaid>,
     /// The flushes.
     pub(super) flushes: JointFlushes,
+    /// Whether a sync by the VMM may have consumed the error of a successful sync.
+    pub(super) has_unconfirmed_flush: bool,
     /// The completed requests that the driver does not see yet.
     unpublished: Vec<Answer>,
     /// All results that the driver has received.
@@ -191,6 +193,7 @@ impl ServedQueue {
             },
             overlaid: None,
             flushes: JointFlushes::new(Arc::clone(shared), index, &wakeups),
+            has_unconfirmed_flush: false,
             unpublished: Vec::new(),
             results: Vec::new(),
             has_wrong_success: false,

@@ -10,12 +10,13 @@ use std::sync::Arc;
 use std::{iter, mem};
 
 use kiln_direct_io::{Alignment, AlignmentError, PageCache};
+use kiln_event::Event;
 use kiln_units::ByteSize;
 use rustix::fs::{OFlags, fcntl_getfl};
 
 use crate::claims::{check_same, lock, once_free};
 use crate::system::{check_block_devices, claim, is_location};
-use crate::{ImageError, SyncedFile, WhenInUse};
+use crate::{FlushState, ImageError, SyncedFile, WhenInUse};
 
 /// The access of a guest to an image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -249,18 +250,18 @@ impl Image {
     }
 
     /// Makes the writes of the guest durable with `sync`, for a flush of the guest. The guest must
-    /// learn of an error.
+    /// learn of an error. If the guest and the VMM share the open file, this method also waits for
+    /// the end of a sync by the VMM.
     ///
     /// # Errors
     ///
     /// Fails if `sync` fails, or like [`Self::check_flush`].
-    pub fn flush_with(&self, sync: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
-        let flushed = loop {
-            match sync(&self.file).and_then(|()| self.check_flush()) {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                flushed => break flushed,
-            }
+    pub fn flush_with(&self, sync: impl FnOnce(&File) -> io::Result<()>) -> io::Result<()> {
+        let confirmed = || {
+            let synced = self.synced.as_ref();
+            synced.map_or(Ok(()), |synced| synced.confirm_flush())
         };
+        let flushed = sync(&self.file).and_then(|()| confirmed());
         flushed.inspect_err(|_| self.note_failed_flush())
     }
 
@@ -294,16 +295,24 @@ impl Image {
 
     /// Checks after a successful flush of the guest that neither a sync through
     /// [`Self::synced_file`] nor a flush without a response has consumed an error that the flush
-    /// must report.
+    /// must report. This is unconfirmed while such a sync is in flight. `wakeup` is then signalled
+    /// at its end, and the caller must check again.
     ///
     /// # Errors
     ///
-    /// Fails if such a sync or flush has failed. The error is `WouldBlock` if such a sync is in
-    /// flight: the flush must be repeated, because the sync may have consumed its error.
-    pub fn check_flush(&self) -> io::Result<()> {
+    /// Fails if such a sync or flush has failed.
+    pub fn check_flush(&self, wakeup: Option<&Arc<Event>>) -> io::Result<FlushState> {
         self.synced
             .as_ref()
-            .map_or(Ok(()), |synced| synced.check_flush())
+            .map_or(Ok(FlushState::Durable), |synced| synced.check_flush(wakeup))
+    }
+
+    /// Returns whether the flushes of the guest and the syncs by the VMM use the same open file, so
+    /// that [`Self::check_flush`] may have to wait.
+    #[must_use]
+    pub fn shares_open_file(&self) -> bool {
+        let synced = self.synced.as_ref();
+        synced.is_some_and(|synced| synced.serves_guest())
     }
 
     /// Returns all open files of the image, except the claim, which is not inherited by the

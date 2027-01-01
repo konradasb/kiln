@@ -110,6 +110,7 @@ impl BlockTask {
             counters,
             overlaid,
             flushes,
+            has_unconfirmed_flush: false,
             formatted,
             fetching,
             polling: AdaptivePolling::new(Instant::now()),

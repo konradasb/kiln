@@ -13,7 +13,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use kiln_image::{Alignment, Image, ImageAccess, ImagePlace};
+use kiln_event::Event;
+use kiln_image::{Alignment, FlushState, Image, ImageAccess, ImagePlace};
 use kiln_image_formats::ImageFormat;
 use kiln_overlay::{ChangesSince, OverlayOutline, SnapshotBasis};
 use kiln_served_image::{ServedImage, ServerError};
@@ -141,9 +142,15 @@ impl Disk {
     }
 
     /// Checks after a successful flush of a disk without an overlay that neither a failed sync of
-    /// the VMM nor a flush without a response has consumed its error.
-    pub(crate) fn check_flush(&self) -> io::Result<()> {
-        self.image.check_flush()
+    /// the VMM nor a flush without a response has consumed its error. While this is unconfirmed,
+    /// `wakeup` is signalled when the task must check again.
+    pub(crate) fn check_flush(&self, wakeup: Option<&Arc<Event>>) -> io::Result<FlushState> {
+        self.image.check_flush(wakeup)
+    }
+
+    /// Returns whether a flush can be unconfirmed: see [`Self::check_flush`].
+    pub(crate) fn shares_open_file(&self) -> bool {
+        self.image.shares_open_file()
     }
 
     /// Checks that neither a sync of the VMM nor a flush of a disk without an overlay has failed.

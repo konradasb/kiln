@@ -10,12 +10,16 @@
 #[cfg(loom)]
 mod atomics;
 #[cfg(loom)]
+mod condvar;
+#[cfg(loom)]
 mod event;
 #[cfg(loom)]
 mod exploration;
 
 #[cfg(loom)]
 pub use atomics::{AtomicBool, AtomicU64, AtomicUsize};
+#[cfg(loom)]
+pub use condvar::Condvar;
 #[cfg(loom)]
 pub use event::Event;
 #[cfg(loom)]

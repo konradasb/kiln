@@ -54,6 +54,17 @@ fn start_with(image: Image, limit: RateLimit) -> DeviceUnderTest<Pmem> {
     DeviceUnderTest::start(Pmem::new(worker, image, RANGE, limit), 0)
 }
 
+/// Starts a device for a passed file. The VMM and the guest share the open file, for which the host
+/// reports lost data only once.
+fn start_passed() -> DeviceUnderTest<Pmem> {
+    let directory = TestDirectory::new("pmem");
+    let path = directory.join("image");
+    fs::write(&path, [1; 512]).unwrap();
+    let file = File::options().read(true).write(true).open(&path).unwrap();
+    let image = Image::from_file(file, ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap();
+    start_with(image, RateLimit::default())
+}
+
 /// Sends requests of these types, and returns the status of each response.
 fn ask(guest: &mut DeviceUnderTest<Pmem>, kinds: &[u32]) -> Vec<u32> {
     send(guest, kinds);
@@ -102,19 +113,37 @@ fn flushes_succeed_and_unknown_requests_fail() {
 
 #[test]
 fn a_flush_reports_an_error_that_a_sync_of_the_vmm_has_consumed() {
-    let directory = TestDirectory::new("pmem");
-    let path = directory.join("image");
-    fs::write(&path, [1; 512]).unwrap();
-    let file = File::options().read(true).write(true).open(&path).unwrap();
-    // The VMM and the guest share the open file, for which the host reports lost data only once.
-    let image = Image::from_file(file, ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap();
-    let mut guest = start_with(image, RateLimit::default());
+    let mut guest = start_passed();
     assert_eq!(ask(&mut guest, &[0]), [0]);
     let synced = guest.device.image().synced_file().unwrap();
     synced
         .sync_with(|_| Err(io::ErrorKind::Other.into()))
         .unwrap_err();
     assert_eq!(ask(&mut guest, &[0]), [1]);
+}
+
+/// The driver learns of a failed flush before the device takes later requests, so the device need not
+/// remember the failure if it can no longer answer them.
+#[test]
+fn a_failed_flush_is_answered_before_a_later_violation() {
+    let mut guest = start_passed();
+    let synced = Arc::clone(guest.device.image().synced_file().unwrap());
+    // The flush waits for the end of the sync, so the driver can submit more requests meanwhile.
+    let lost = synced.sync_with(|_| {
+        send(&mut guest, &[0]);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while guest.drivers[0].device_wants().unwrap().1 != 1 {
+            assert!(
+                Instant::now() < deadline,
+                "the device has not taken the flush"
+            );
+        }
+        guest.ask(0, &[(DATA, 4)], &[]);
+        Err(io::ErrorKind::Other.into())
+    });
+    lost.unwrap_err();
+    guest.wait_until_broken();
+    assert_eq!(responses(&mut guest, 1), [1]);
 }
 
 #[test]
