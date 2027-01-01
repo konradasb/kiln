@@ -1280,3 +1280,6 @@ the release page on GitHub shows this text.
   `kiln cp` and `kiln forward` say how to proceed if the guest has no agent, and an address without
   `https://` in place of a name leads to the URL of a remote VM.
 - The advice for the size of an image uses `truncate -s`, which also works on a Mac.
+- Errors of a file that contains neither a snapshot nor a container image name the file, and those
+  of a missing snapshot say what to specify. If `kiln run web.toml` finds no such image, it refers
+  to `--file`. `kiln run` checks the name of the VM before it downloads the image.

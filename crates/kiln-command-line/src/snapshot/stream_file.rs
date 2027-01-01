@@ -1,7 +1,7 @@
 //! Files with snapshot streams: standard input and output, pipes and regular files.
 
 use std::fs::File;
-use std::io::{self, IsTerminal};
+use std::io::{self, ErrorKind, IsTerminal};
 use std::os::fd::AsFd;
 use std::path::Path;
 
@@ -11,6 +11,10 @@ use crate::failure::Failure;
 
 /// The argument for standard input or output.
 pub(crate) const STANDARD_STREAM: &str = "-";
+
+/// The fix for a snapshot that does not exist.
+const SPECIFY_SNAPSHOT: &str =
+    "specify the directory or the file that `kiln snapshot create` wrote";
 
 /// The capacity of a pipe with a snapshot stream. It is the default limit for users without
 /// privileges.
@@ -51,6 +55,45 @@ pub(super) fn not_opened(path: &Path, error: &io::Error) -> Failure {
     Failure {
         code: ErrorCode::SnapshotNotRead,
         detail: format!("cannot open {}: {error}", path.display()),
-        fix: None,
+        fix: (error.kind() == ErrorKind::NotFound).then(|| SPECIFY_SNAPSHOT.to_owned()),
+    }
+}
+
+/// Returns the failure for a file that contains no valid stream. Standard input needs no name.
+pub(super) fn about_stream(error: impl Into<Failure>, path: &Path) -> Failure {
+    let failure = error.into();
+    if path == Path::new(STANDARD_STREAM) {
+        return failure;
+    }
+    failure.about(&path.to_string_lossy())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kiln_snapshot::StreamError;
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+    use crate::snapshot::SnapshotSource;
+
+    #[test]
+    fn errors_name_the_file_and_what_kiln_expects() {
+        let files = TestDirectory::new("no-snapshot");
+        let missing = files.join("missing");
+        let failure = SnapshotSource::open(&missing).unwrap_err();
+        assert!(failure.detail.contains(&*missing.to_string_lossy()));
+        assert_eq!(failure.fix.as_deref(), Some(SPECIFY_SNAPSHOT));
+
+        let text = files.join("text");
+        fs::write(&text, "text\n").unwrap();
+        let failure = SnapshotSource::open(&text).unwrap().contents().unwrap_err();
+        let start = format!("{}: the input is not a snapshot stream", text.display());
+        assert!(failure.detail.starts_with(&start), "{}", failure.detail);
+
+        let error = StreamError::NotAStream("text".to_owned());
+        let failure = about_stream(error, Path::new(STANDARD_STREAM));
+        assert!(failure.detail.starts_with("the input"));
     }
 }

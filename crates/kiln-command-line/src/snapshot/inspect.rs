@@ -12,7 +12,7 @@ use kiln_spec::{VmSpec, saved_spec};
 use serde::{Deserialize, Serialize};
 
 use super::cpu_requirements::{CpuRequirements, SavedVcpu, first_vcpu};
-use super::stream_file::{not_opened, open_stream};
+use super::stream_file::{about_stream, not_opened, open_stream};
 use crate::Error;
 use crate::failure::Failure;
 use crate::output_format::{Format, write_document};
@@ -139,7 +139,8 @@ fn write_lines(output: &mut dyn Write, inspected: &InspectedSnapshot) -> io::Res
 /// Reads the state from a snapshot directory or stream.
 pub(super) fn read(snapshot: &Path) -> Result<(Description, InspectedState), Failure> {
     if !snapshot.is_dir() {
-        let stream = SnapshotStream::open(open_stream(snapshot)?)?;
+        let stream = SnapshotStream::open(open_stream(snapshot)?);
+        let stream = stream.map_err(|error| about_stream(error, snapshot))?;
         return read_state(stream.state()).map_err(|error| not_read(snapshot, &error));
     }
     let path = snapshot.join(STATE_FILE);

@@ -175,6 +175,8 @@ impl ImageArguments {
                 fix: Some("remove `--initramfs` or `boot.initramfs`".to_owned()),
             });
         }
+        // The download of the image can take minutes.
+        spec.check_name()?;
         let files = BootFiles::find(spec.boot.kernel.take())?;
         let image = self.stored_image()?;
         let name = spec.name.clone().unwrap_or_default();
@@ -215,7 +217,8 @@ impl ImageArguments {
         let store = image::store_of_user()?;
         // No name of an image begins with these characters.
         if !image.starts_with(['/', '.']) {
-            return image::find_or_pull(self.pull, &store, image);
+            let found = image::find_or_pull(self.pull, &store, image);
+            return found.map_err(|failure| for_local_file(failure, image));
         }
         let selection = Selection {
             name: None,
@@ -242,6 +245,25 @@ impl ImageArguments {
             });
         }
         Ok(name.clone())
+    }
+}
+
+/// Replaces the fix for an unavailable image if its name is that of a file in the current
+/// directory.
+fn for_local_file(failure: Failure, image: &str) -> Failure {
+    let path = Path::new(image);
+    if !path.exists() {
+        return failure;
+    }
+    let extension = path.extension().unwrap_or_default();
+    let is_spec = path.is_file() && (extension == "toml" || extension == "json");
+    Failure {
+        fix: Some(if is_spec {
+            format!("use `--file {image}` for a VM from this spec file")
+        } else {
+            format!("use `./{image}` for an image from this file or directory")
+        }),
+        ..failure
     }
 }
 
@@ -344,12 +366,21 @@ mod tests {
 
     use std::fs;
 
+    use clap::Parser;
     use kiln_image_store::ImageStore;
     use kiln_spec::EmbeddedBoot;
     use kiln_test_files::unused_path;
     use kiln_unified_kernel::files::efi_program;
 
     use super::*;
+
+    /// A program with only these arguments.
+    #[derive(Debug, Parser)]
+    struct Program {
+        /// The arguments.
+        #[command(flatten)]
+        image: ImageArguments,
+    }
 
     /// The kernel command line in the unified kernel image.
     const OTHER: &str = "root=UUID=1 rdinit=/other";
@@ -388,6 +419,37 @@ mod tests {
         assert!(own.starts_with("console=ttyS0 reboot=k panic=1"), "{own}");
         assert!(own.ends_with(" loglevel=1"), "{own}");
         assert!(!own.contains("root=") && !own.contains("rdinit="), "{own}");
+    }
+
+    #[test]
+    fn the_name_of_a_vm_is_checked_before_the_download() {
+        let arguments = ["run", "--pull", "never", "alpine"];
+        let image = Program::try_parse_from(arguments).unwrap().image;
+        let spec = VmSpec {
+            name: Some("a:b".to_owned()),
+            ..VmSpec::default()
+        };
+        let failure = image.plan(spec, Purpose::Export).unwrap_err();
+        assert_eq!(failure.code, ErrorCode::InvalidValue);
+        assert!(failure.detail.starts_with("`name`:"), "{}", failure.detail);
+    }
+
+    #[test]
+    fn a_local_file_has_another_fix_than_a_missing_image() {
+        let unknown = Failure::of(ErrorCode::ContainerImageNotFound, &"unknown", None);
+        // Files in the directory of this crate.
+        for (image, expected) in [
+            ("Cargo.toml", Some("use `--file Cargo.toml`")),
+            ("src", Some("use `./src`")),
+            ("alpine", None),
+        ] {
+            let fix = for_local_file(unknown.clone(), image).fix;
+            let is_expected = match expected {
+                Some(expected) => fix.as_ref().is_some_and(|fix| fix.starts_with(expected)),
+                None => fix.is_none(),
+            };
+            assert!(is_expected, "{image}: {fix:?}");
+        }
     }
 
     /// The arguments for memory hotplug, for example, depend on a later change of the spec.

@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 
 use kiln_spec::{VmSpec, descriptor_in};
 use kiln_thread::thread;
-use kiln_vmm::{PassedFiles, SavedVm};
+use kiln_vmm::{MachineState, PassedFiles, SavedVm};
 
 use super::restore::absolute;
-use super::stream_file::{enlarge_pipe, open_stream};
+use super::stream_file::{about_stream, enlarge_pipe, open_stream};
 use crate::failure::{Failure, host_failure};
 use crate::inherited_files::duplicates;
 
@@ -55,6 +55,8 @@ pub(crate) struct Contents {
 pub(crate) struct StreamRelay {
     /// The stream.
     input: File,
+    /// The path of the stream, or `-` for standard input.
+    path: PathBuf,
     /// The bytes that have been read.
     beginning: Vec<u8>,
 }
@@ -86,6 +88,7 @@ impl SnapshotSource {
         }
         Ok(Self::Stream(StreamRelay {
             input: open_stream(path)?,
+            path: path.to_owned(),
             beginning: Vec::new(),
         }))
     }
@@ -104,7 +107,7 @@ impl SnapshotSource {
     pub(crate) fn check_processor(self) -> Result<(), Failure> {
         let checked = match self {
             Self::Directory(directory) => directory.open()?.state().check_processor(),
-            Self::Stream(relay) => SavedVm::state_in_stream(relay)?.check_processor(),
+            Self::Stream(mut relay) => relay.state()?.check_processor(),
         };
         Ok(checked?)
     }
@@ -121,7 +124,7 @@ impl SnapshotSource {
                 }
             }
             Self::Stream(relay) => Contents {
-                spec: SavedVm::state_in_stream(relay)?.spec,
+                spec: relay.state()?.spec,
                 disks: Vec::new(),
             },
         })
@@ -173,6 +176,12 @@ impl Read for StreamRelay {
 }
 
 impl StreamRelay {
+    /// Reads the state at the start of the stream.
+    fn state(&mut self) -> Result<MachineState, Failure> {
+        let state = SavedVm::state_in_stream(&mut *self);
+        state.map_err(|error| about_stream(error, &self.path))
+    }
+
     /// Makes the stream available from its start. A file can be read again, so only other streams
     /// are forwarded.
     fn start(mut self) -> io::Result<SourcePath> {

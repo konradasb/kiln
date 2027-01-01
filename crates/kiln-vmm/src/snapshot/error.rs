@@ -354,6 +354,9 @@ impl RestoreError {
         match self {
             Self::Machine(error) => error.fix(),
             Self::Memory(error) => error.fix(),
+            Self::Open { source, .. } if source.kind() == io::ErrorKind::NotFound => {
+                Some("specify a complete directory that `kiln snapshot create` wrote".to_owned())
+            }
             Self::NoParent { .. } => {
                 Some("specify the directories of all ancestors, up to the full snapshot".to_owned())
             }

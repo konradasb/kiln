@@ -269,7 +269,13 @@ pub(crate) fn import(
     let signals = DeferredSignals::block()?;
     let is_wanted = || signals.are_absent();
     let imported = store.import(source, selection, name, &is_wanted);
-    imported.map_err(|error| failure(&error))
+    imported.map_err(|error| match (source, &error) {
+        // These errors are about the content, and do not contain the path.
+        (ImageSource::Path(path), StoreError::Image(_) | StoreError::Refused(_)) => {
+            failure(&error).about(&path.to_string_lossy())
+        }
+        _ => failure(&error),
+    })
 }
 
 impl From<StoredImage> for ListedImage {

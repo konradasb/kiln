@@ -58,6 +58,18 @@ impl VmSpec {
         }
     }
 
+    /// Checks only the name of the VM, for work that precedes the validation of the whole spec.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM has a name, and it is invalid.
+    pub fn check_name(&self) -> Result<(), SpecError> {
+        match &self.name {
+            Some(name) => check_name(name).map_err(|error| error.within_field("name")),
+            None => Ok(()),
+        }
+    }
+
     /// Checks the conditions that the types cannot express. All devices must already have IDs, see
     /// [`VmSpec::name_devices`].
     ///
@@ -65,9 +77,7 @@ impl VmSpec {
     ///
     /// Fails with the first invalid field.
     pub fn validate(&self) -> Result<(), SpecError> {
-        if let Some(name) = &self.name {
-            check_name(name).map_err(|error| error.within_field("name"))?;
-        }
+        self.check_name()?;
         self.check_boot()
             .map_err(|error| error.within_field("boot"))?;
         self.cpu
