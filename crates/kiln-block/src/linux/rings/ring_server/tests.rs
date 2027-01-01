@@ -6,6 +6,7 @@ use kiln_unix_socket::send_with_files;
 
 use super::*;
 
+mod arbitrary_messages;
 mod unresponsive_storage;
 
 /// Returns a server with one client, and the socket of the client.
