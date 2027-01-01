@@ -74,7 +74,7 @@ kiln-vhost-user.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
 kiln-vmm.workspace = true
 kiln-vsock.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "net"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "process"] }
 libfuzzer-sys = { workspace = true, optional = true }
 rustls.workspace = true
 ruzstd = { workspace = true, features = ["hash", "std"] }

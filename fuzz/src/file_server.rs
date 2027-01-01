@@ -3,6 +3,8 @@
 //! The lab host contains files of its own. The server is therefore confined to a scratch directory,
 //! as it is for a guest.
 
+mod request;
+
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -23,79 +25,34 @@ use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{OFlags, fcntl_getfl};
 use rustix::io::Errno;
 
-/// `FUSE_FALLOCATE`, which can exhaust the memory of the host.
-const ALLOCATE: u32 = 43;
+use request::{Request, request_of};
 
-/// The maximum allocation of a request, minus one.
-const MAX_ALLOCATION: u64 = 0xf_ffff;
-
-/// The number of node and handle numbers that requests use.
-const NUMBER_COUNT: u8 = 8;
+/// The size of the largest file at the start, which exceeds the buffer of a socket.
+const FILE_SIZE: u64 = 600 << 10;
 
 /// The maximum size of the nodes in a state. The few files of a run take less.
 const MAX_NODES_SIZE: ByteSize = ByteSize::from_mib(1);
 
-/// The names of files and extended attributes that requests use. Some of the files exist.
-const NAMES: [&[u8]; 10] = [
-    b"file",
-    b"new",
-    b"tree",
-    b"link",
-    b"a",
-    b"..",
-    b"tree/leaf",
-    b"",
-    b"user.a",
-    b"security.a",
-];
-
 /// An action of the device.
-#[derive(Arbitrary, Debug)]
+#[derive(Debug)]
 enum Step {
     /// Sends a request.
-    Request {
-        /// The opcode.
-        operation: u8,
-        /// The node number.
-        node: u8,
-        /// The arguments before the names.
-        arguments: Vec<Argument>,
-        /// The names, as indices into the list.
-        names: [Option<u8>; 2],
-        /// The remaining bytes.
-        rest: Vec<u8>,
-        /// The size of the reply buffer.
-        room: u16,
-        /// Whether the server may attach the open file of the request to the reply.
-        wants_file: bool,
-    },
+    Request(Request),
     /// Moves the nodes and handles of the guest to a new server.
     SaveAndRestore,
     /// Sends an arbitrary state to a new server.
     Restore(Vec<u8>),
 }
 
-/// An argument of a request.
-#[derive(Arbitrary, Clone, Copy, Debug)]
-enum Argument {
-    /// A small 64-bit number, such as a node or a handle.
-    Number(u8),
-    /// An arbitrary 32-bit number.
-    Word(u32),
-    /// Flags or a mode with few bits set.
-    Bit(u8),
-}
-
-impl Argument {
-    /// Appends the argument to a request.
-    fn append_to(self, request: &mut Vec<u8>) {
-        match self {
-            Self::Number(number) => {
-                request.extend(u64::from(number % NUMBER_COUNT).to_ne_bytes());
-            }
-            Self::Word(word) => request.extend(word.to_ne_bytes()),
-            Self::Bit(bit) => request.extend((1_u32 << (bit % 32)).to_ne_bytes()),
-        }
+impl Arbitrary<'_> for Step {
+    /// Chooses an action with one byte. The derived implementation takes four, and libFuzzer then
+    /// needs much longer for a sequence of useful requests.
+    fn arbitrary(input: &mut Unstructured<'_>) -> arbitrary::Result<Self> {
+        Ok(match input.int_in_range(0..=15)? {
+            0..=13 => Self::Request(input.arbitrary()?),
+            14 => Self::SaveAndRestore,
+            _ => Self::Restore(input.arbitrary()?),
+        })
     }
 }
 
@@ -117,8 +74,8 @@ impl Server {
         Self(Connection::new(near).unwrap())
     }
 
-    /// Sends a FUSE request, and checks the reply. Returns the attached files.
-    fn request(&self, request: &[u8], room: u32, wants_file: bool) -> Vec<OwnedFd> {
+    /// Sends a FUSE request, and checks the reply. Returns the reply and the attached files.
+    fn request(&self, request: &[u8], room: u32, wants_file: bool) -> (Vec<u8>, Vec<OwnedFd>) {
         let size = u32::try_from(request.len()).unwrap();
         let mut socket = self.0.socket();
         let header = if wants_file {
@@ -148,7 +105,7 @@ impl Server {
                 "the reply is for another request"
             );
         }
-        files
+        (reply, files)
     }
 
     /// Waits until the socket has data, or the server has exited.
@@ -184,37 +141,26 @@ fn check_attached(file: OwnedFd, shared: &Path, access: Access) {
     assert!(File::from(file).metadata().unwrap().is_file());
 }
 
-/// Returns a FUSE request.
-fn request_of(step_number: u64, operation: u32, node: u8, body: &[u8]) -> Vec<u8> {
-    let mut body = body.to_vec();
-    if operation == ALLOCATE
-        && let Some(length) = body.get_mut(16..24)
-    {
-        let allocated = u64::from_ne_bytes((&*length).try_into().unwrap());
-        length.copy_from_slice(&(allocated & MAX_ALLOCATION).to_ne_bytes());
-    }
-    let mut request = Vec::new();
-    request.extend(u32::try_from(40 + body.len()).unwrap().to_ne_bytes());
-    request.extend(operation.to_ne_bytes());
-    request.extend(step_number.to_ne_bytes());
-    request.extend(u64::from(node % NUMBER_COUNT).to_ne_bytes());
-    // The user, the group, the process and padding.
-    request.extend([0; 16]);
-    request.extend(body);
-    request
+/// Creates a shared directory, and a file next to it.
+fn directory() -> TestDirectory {
+    let directory = TestDirectory::new("fuzz");
+    let shared = directory.join("shared");
+    fs::create_dir_all(shared.join("tree")).unwrap();
+    let mut file = File::create(shared.join("file")).unwrap();
+    file.write_all(b"content").unwrap();
+    file.set_len(FILE_SIZE).unwrap();
+    fs::write(shared.join("tree/leaf"), "").unwrap();
+    fs::write(directory.join("outside"), "outside").unwrap();
+    symlink("../outside", shared.join("link")).unwrap();
+    directory
 }
 
 /// Sends arbitrary requests of a guest, and replaces the server between some of them. Nothing
 /// outside the shared directory changes.
 pub fn file_server(data: &[u8]) {
     let mut input = Unstructured::new(data);
-    let directory = TestDirectory::new("fuzz");
+    let directory = directory();
     let shared = directory.join("shared");
-    fs::create_dir_all(shared.join("tree")).unwrap();
-    fs::write(shared.join("file"), "content").unwrap();
-    fs::write(shared.join("tree/leaf"), "").unwrap();
-    fs::write(directory.join("outside"), "outside").unwrap();
-    symlink("../outside", shared.join("link")).unwrap();
     let access = match bool::arbitrary(&mut input) {
         Ok(true) => Access::ReadOnly,
         _ => Access::ReadWrite,
@@ -230,27 +176,11 @@ pub fn file_server(data: &[u8]) {
             break;
         };
         match step {
-            Step::Request {
-                operation,
-                node,
-                arguments,
-                names,
-                rest,
-                room,
-                wants_file,
-            } => {
-                let mut body = Vec::new();
-                for argument in arguments {
-                    argument.append_to(&mut body);
-                }
-                for name in names.into_iter().flatten() {
-                    body.extend(NAMES[usize::from(name) % NAMES.len()]);
-                    body.push(0);
-                }
-                body.extend(rest);
-                let operation = u32::from(operation % 64);
-                let request = request_of(number, operation, node, &body);
-                for file in server.request(&request, room.into(), wants_file) {
+            Step::Request(step) => {
+                let (operation, room) = (step.operation(), step.room());
+                let request = request_of(number, operation, step.node, step.caller, &step.body());
+                let (_, files) = server.request(&request, room, step.wants_file);
+                for file in files {
                     check_attached(file, &shared, access);
                 }
             }
@@ -273,7 +203,9 @@ pub fn file_server(data: &[u8]) {
     let outside = fs::read_to_string(directory.join("outside")).unwrap();
     assert_eq!(outside, "outside");
     if access == Access::ReadOnly {
-        assert_eq!(fs::read_to_string(shared.join("file")).unwrap(), "content");
+        let content = fs::read(shared.join("file")).unwrap();
+        let (start, rest) = content.split_at(7);
+        assert!(start == b"content" && rest.iter().all(|byte| *byte == 0));
         assert_eq!(entries(&shared), initial);
     }
 }
@@ -301,4 +233,82 @@ fn entries(path: &Path) -> Vec<(PathBuf, [i64; 9])> {
     }
     all.sort_unstable();
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::request::{Argument, Caller, MAX_ROOM};
+    use super::*;
+
+    /// The size of the header of a reply.
+    const HEADER_SIZE: usize = 16;
+
+    /// Returns the first number of a successful reply, such as that of a node or a handle.
+    fn number(reply: &[u8]) -> u64 {
+        assert_eq!(reply[4..8], [0; 4], "the request has failed");
+        u64::from_ne_bytes(reply[HEADER_SIZE..HEADER_SIZE + 8].try_into().unwrap())
+    }
+
+    /// Detects a target whose requests all fail.
+    #[test]
+    fn a_process_of_the_guest_creates_a_directory_and_reads_a_large_file() {
+        const LOOKUP: u32 = 1;
+        const MAKE_DIRECTORY: u32 = 9;
+        const OPEN: u32 = 14;
+        const READ: u32 = 15;
+        let directory = directory();
+        let server = Server::start(&directory, Access::ReadWrite);
+        server.0.restore(None).unwrap();
+        let ask = |operation, node, body: &[u8]| {
+            let request = request_of(1, operation, node, Caller::Own, body);
+            server.request(&request, MAX_ROOM, false).0
+        };
+        ask(MAKE_DIRECTORY, 1, b"\xc0\x01\0\0\0\0\0\0new\0");
+        assert!(directory.join("shared/new").is_dir());
+
+        let node = number(&ask(LOOKUP, 1, b"file\0"));
+        let handle = number(&ask(OPEN, u8::try_from(node).unwrap(), &[0; 8]));
+        let body = [handle, 0, FILE_SIZE, 0, 0].map(u64::to_ne_bytes).concat();
+        let reply = ask(READ, 1, &body);
+        let (header, content) = reply.split_at(HEADER_SIZE);
+        assert_eq!(header[4..8], [0; 4], "the read has failed");
+        assert_eq!(content.len(), usize::try_from(FILE_SIZE).unwrap());
+        assert!(content.starts_with(b"content\0"));
+    }
+
+    /// Detects arguments of another size than the server requires.
+    #[test]
+    fn requests_with_few_arguments_are_valid() {
+        const CHANGE_ATTRIBUTES: u8 = 4;
+        const OPEN_DIRECTORY: u8 = 27;
+        const READ_DIRECTORY: u8 = 28;
+        let directory = directory();
+        let server = Server::start(&directory, Access::ReadWrite);
+        server.0.restore(None).unwrap();
+        let ask = |operation, arguments| {
+            let request = Request {
+                // An opcode, and not an index.
+                operation: 192 + operation,
+                node: 1,
+                caller: Caller::Own,
+                arguments,
+                has_any_form: false,
+                names: [0; 2],
+                rest: None,
+                room: None,
+                wants_file: false,
+            };
+            let request = request_of(1, request.operation(), 1, Caller::Own, &request.body());
+            let reply = server.request(&request, 4096, false).0;
+            assert_eq!(reply[4..8], [0; 4], "operation {operation} has failed");
+            reply
+        };
+        ask(CHANGE_ATTRIBUTES, Vec::new());
+        let handle = number(&ask(OPEN_DIRECTORY, Vec::new()));
+        let arguments = [handle, 0, 4000].map(|number| Argument::Word(number.try_into().unwrap()));
+        let zero = Argument::Word(0);
+        let [handle, position, size] = arguments;
+        let arguments = vec![handle, zero, position, zero, size];
+        assert!(ask(READ_DIRECTORY, arguments).len() > HEADER_SIZE);
+    }
 }
