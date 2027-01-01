@@ -565,6 +565,26 @@ fn the_cache_drops_the_oldest_blocks() {
     assert!(cache.content(&map, 1, read).unwrap() == contents[1]);
 }
 
+/// An entry contains the position and the number of additional sectors, which are partly used.
+#[test]
+fn a_compressed_cluster_ends_at_the_end_of_a_sector() {
+    let file = image(disk(1), &[(0, Cluster::Data(&pattern(1, CLUSTER)))]);
+    // With clusters of 64 KiB, the position has 54 bits.
+    for (position, additional, expected) in
+        [(0x1_0000, 0, 512), (0x1_0005, 0, 507), (0x1_01ff, 3, 1537)]
+    {
+        let entry = 1 << 62 | additional << 54 | position;
+        file.write_all_at(&u64::to_be_bytes(entry), 2 << 16)
+            .unwrap();
+        let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+        let block = map.block(0).unwrap();
+        assert_eq!(
+            (block.position(), block.stored_size()),
+            (position, expected)
+        );
+    }
+}
+
 #[test]
 fn a_damaged_compressed_cluster_is_an_error() {
     let data = pattern(1, CLUSTER);

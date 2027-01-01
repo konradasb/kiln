@@ -245,6 +245,12 @@ fn invalid_vmdk_extents_are_refused() {
     let file = new();
     file.write_all_at(&(1_u64 << 54).to_le_bytes(), 12).unwrap();
     assert!(matches!(error(&file), FormatError::TooLarge));
+    // 512 MiB of tables, which each describe 4096 sectors, are only beyond the end of the file.
+    file.write_all_at(&(1_u64 << 30).to_le_bytes(), 12).unwrap();
+    assert!(matches!(error(&file), FormatError::BeyondEnd { .. }));
+    file.write_all_at(&((1_u64 << 30) + 1).to_le_bytes(), 12)
+        .unwrap();
+    assert!(matches!(error(&file), FormatError::TooLarge));
     // A flat file in place of a sparse one.
     let image = descriptor("twoGbMaxExtentSparse", &["RW 2 SPARSE \"flat\""]);
     let flat = unlinked_file(&[1; 1024]);
@@ -259,6 +265,29 @@ fn invalid_vmdk_extents_are_refused() {
     file.set_len(size - 512).unwrap();
     let refused = error(&file);
     assert!(matches!(refused, FormatError::InvalidField { .. }));
+}
+
+/// Deflate stores such data uncompressed, with a header for each block.
+#[test]
+fn a_vmdk_grain_can_be_larger_than_its_content() {
+    let size = 2 << 20;
+    let mut state = 1_u64;
+    let content: Vec<u8> = (0..size / 8)
+        .flat_map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()
+        })
+        .collect();
+    let settings = VmdkSettings {
+        sector_count: 2 * 4096,
+        grain_size: 4096,
+        ..whole("streamOptimized")
+    };
+    let file = extent(&settings, &[(0, Some(&content)), (1, Some(&content))]);
+    let expected = [&*content, &content].concat();
+    assert!(content_of(ImageFormat::Vmdk, &file, &[]) == expected);
 }
 
 #[test]

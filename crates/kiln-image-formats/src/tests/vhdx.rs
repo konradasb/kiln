@@ -258,6 +258,17 @@ fn invalid_vhdx_metadata_is_refused() {
         file.write_all_at(bytes, metadata + offset).unwrap();
         check_invalid(&file);
     }
+    // An item can be at the end of the region, but not beyond it.
+    let file = image(disk(1), &[]);
+    let end = 1_u32 << 20;
+    file.write_all_at(&disk(1).size.to_le_bytes(), metadata + u64::from(end) - 8)
+        .unwrap();
+    for (position, is_valid) in [(end - 8, true), (end - 7, false)] {
+        let entry = metadata + 32 + 32 + 16;
+        file.write_all_at(&position.to_le_bytes(), entry).unwrap();
+        let map = read_map(ImageFormat::Vhdx, &file, &[]);
+        assert_eq!(map.is_ok(), is_valid, "{position}");
+    }
     // The largest table, whose other entries describe unknown items.
     let file = image(disk(1), &[]);
     let count = 2047_u16.to_le_bytes();
