@@ -141,7 +141,7 @@ lengths. The parser for the request line and the headers is the crate `httparse`
 | File | Contents |
 |---|---|
 | `server.rs` | the listening socket and the set of connections |
-| `connection.rs` | the state of a connection |
+| `connection.rs`, `connection/snapshots.rs` | the state of a connection, and its wait for a snapshot |
 | `http.rs` | the request parser and the response encoder |
 | `routes.rs`, `routes/table.rs`, `routes/operations.rs` | the operations, their descriptions and their execution |
 | `request_span.rs` | the [trace](../../docs/tracing.md) span of a request |
