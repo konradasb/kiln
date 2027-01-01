@@ -15,8 +15,9 @@ VM.
   pause. A device that has not quiesced keeps its current session: its worker is told to resume
   starting new requests. The tasks of the session record under a lock whether one of them has ended,
   so the revocation does not wait for the worker, which a synchronous request to slow storage can
-  block. If the session has just ended, the queues are still available, and a new session starts. No request is therefore lost or
-  executed twice, whenever the revocation happens.
+  block. If the session has just ended, the queues are still available, and a new session starts as
+  soon as all of them have arrived. No request is therefore lost or executed twice, whenever the
+  revocation happens.
 - **The tasks of a device with several queues end together.** A task without outstanding requests
   keeps its queues until the other tasks have none either. A stop can therefore be revoked for all
   queues of the device or for none.

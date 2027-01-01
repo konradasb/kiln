@@ -8,16 +8,6 @@ const SHORTAGE: Option<io::ErrorKind> = Some(io::ErrorKind::OutOfMemory);
 /// Offset of the doorbell of the first queue.
 const DOORBELL: u64 = 0x3000;
 
-/// Starts the waiting devices again, as the owner of the transports does. Returns whether any was
-/// waiting.
-fn start_waiting(guest: &Guest) -> bool {
-    let is_any = guest.host.waiting.take();
-    if is_any {
-        guest.transport.start_waiting();
-    }
-    is_any
-}
-
 #[test]
 fn a_device_resumes_as_soon_as_the_host_has_the_resources() {
     let guest = Guest::new();
@@ -36,12 +26,12 @@ fn a_device_resumes_as_soon_as_the_host_has_the_resources() {
     assert_eq!(guest.doorbells.addresses().len(), 1);
     add_chain(&mut driver);
     guest.write_u16(DOORBELL, 0);
-    assert!(start_waiting(&guest));
+    assert!(guest.start_waiting());
     assert!(guest.host.waiting.is_any());
     assert!(!guest.device.is_running());
 
     guest.device.fail_starts(None);
-    assert!(start_waiting(&guest));
+    assert!(guest.start_waiting());
     assert!(!guest.host.waiting.is_any());
     assert_eq!(guest.status(), READY);
     assert!(guest.device.was_notified(0));
@@ -90,7 +80,7 @@ fn a_driver_can_reset_a_waiting_device() {
     assert_eq!(guest.set_status(0), 0);
     guest.device.fail_starts(None);
     // Nothing starts the device for a driver that has gone.
-    assert!(start_waiting(&guest));
+    assert!(guest.start_waiting());
     assert!(!guest.device.is_running());
     guest.start();
     assert!(guest.device.is_running());

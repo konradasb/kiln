@@ -3,7 +3,8 @@
 //! The driver does not reset a device that could not start, so the owner of the transports must not
 //! forget one: loom reports an owner that sleeps while a device waits as a deadlock. The vCPU
 //! threads start the devices. The owner sleeps until a device waits, and then starts all waiting
-//! devices again, in the order of the steps in `kiln-vmm`.
+//! devices again, in the order of the steps in `kiln-vmm`. An attempt also fails while a device
+//! waits for its queues after a cancelled pause.
 //!
 //! ```bash
 //! RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test waiting_devices_model

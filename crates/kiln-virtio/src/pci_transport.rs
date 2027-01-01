@@ -188,8 +188,9 @@ impl PciTransport {
         self.inner().place_doorbells();
     }
 
-    /// Starts the device if the host lacked a resource for that before. The caller repeats the call
-    /// at intervals while [`WaitingDevices::is_any`] returns true.
+    /// Starts the device if the host lacked a resource for that before, or if the device returned
+    /// its queues too late for a cancelled pause. The caller repeats the call at intervals while
+    /// [`WaitingDevices::is_any`] returns true.
     pub fn start_waiting(&self) {
         self.inner().front_end.start_waiting();
     }

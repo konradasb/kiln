@@ -158,6 +158,7 @@ in guest memory are copied before validation, and only the copy is used.
 | Unsupported features selected | The device rejects the selection by clearing `FEATURES_OK`. |
 | Queue configuration changed while the device runs | The write is ignored. |
 | The host lacks a resource for a session, such as a file descriptor | The device waits with its queues at rest. Another attempt follows every second ([0272](../../docs/decisions/0272-devices-without-host-resources.md)). |
+| A pause is cancelled, and a blocked worker returns its queues late | The device waits in the same way. The cancellation takes at most 50 ms longer ([0235](../../docs/decisions/0235-pauses-that-wait-for-memory.md)). |
 | Two devices at the same address | The doorbells of the second device are not registered. Its notifications exit to the VMM and are slower. |
 | Request in flight does not complete | A pause returns after its time limit. The caller can wait again or cancel the pause. |
 | Saved state of a different device, for example of a disk with another size | The restore fails before the guest runs. |

@@ -1,5 +1,8 @@
 //! Tests of pauses, and of the saved state of a device.
 
+use std::sync::mpsc::channel;
+use std::thread;
+
 use super::*;
 
 #[test]
@@ -64,26 +67,80 @@ fn a_pause_can_be_cancelled() {
     add_chain(&mut driver);
     assert_eq!(guest.device.serve(0), 1);
 
-    // The device has no requests in flight, but its thread has not returned the queues yet. It can
-    // wait longer, for example for a page of a restored guest.
-    let pausing = guest.transport.pause();
-    let sender = guest.device.stopping.lock().unwrap().take().unwrap();
-    let session = guest.device.session.lock().unwrap().take().unwrap();
-    let returning = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(1100));
-        sender.send(session.queues).unwrap();
-    });
-    let _ = pausing.cancel();
-    returning.join().unwrap();
-    add_chain(&mut driver);
-    assert_eq!(guest.device.serve(0), 1);
-
     // A reset still waits for the device.
     assert_eq!(guest.set_status(0), READY);
     let _ = guest.transport.pause().cancel();
     assert_eq!(guest.status(), READY);
     guest.device.return_queues();
     assert_eq!(guest.status(), 0);
+}
+
+/// Takes the queues from the device, like a device without requests in flight whose worker waits
+/// for missing memory on behalf of another device. The returned function lets the worker go on. It
+/// does so by itself after a few seconds, so that a transport that waits for it does not hang.
+fn hold_queues(guest: &Guest) -> impl FnOnce() + use<> {
+    let session = guest.device.session.lock().unwrap().take().unwrap();
+    let sender = guest.device.stopping.lock().unwrap().take().unwrap();
+    let (go_on, wait) = channel();
+    let worker = thread::spawn(move || {
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+        sender.send(session.queues).unwrap();
+    });
+    move || {
+        go_on.send(()).unwrap();
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn a_cancelled_pause_does_not_wait_for_the_workers() {
+    let guest = Guest::new();
+    let mut driver = guest.start();
+    let pausing = guest.transport.pause();
+    let return_queues = hold_queues(&guest);
+    let _ = pausing.cancel();
+    assert!(!guest.device.is_running());
+    // The guest continues, and its notifications are kept.
+    assert_eq!(guest.doorbells.addresses().len(), 1);
+    add_chain(&mut driver);
+    assert!(guest.start_waiting());
+    assert!(!guest.device.is_running());
+
+    // A second pause waits for the same queues, and can be cancelled too.
+    let pausing = guest.transport.pause().wait(Duration::ZERO).unwrap_err();
+    let _ = pausing.cancel();
+    return_queues();
+    assert!(guest.start_waiting());
+    assert_eq!(guest.device.serve(0), 1);
+    assert!(!guest.start_waiting());
+}
+
+#[test]
+fn queues_that_arrive_late_can_be_saved_or_reset() {
+    let mut guest = Guest::new();
+    let mut driver = guest.start();
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+    let pausing = guest.transport.pause();
+    let return_queues = hold_queues(&guest);
+    let _ = pausing.cancel();
+    return_queues();
+    // The state has the position of the returned queue.
+    let state = guest.pause().state();
+    guest.restore(&state);
+    assert_eq!(guest.device.serve(0), 0);
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+
+    let pausing = guest.transport.pause();
+    let return_queues = hold_queues(&guest);
+    let _ = pausing.cancel();
+    assert_eq!(guest.set_status(0), READY);
+    assert!(guest.start_waiting());
+    assert_eq!(guest.status(), READY);
+    return_queues();
+    assert_eq!(guest.status(), 0);
+    assert!(!guest.device.is_running());
 }
 
 #[test]

@@ -30,6 +30,9 @@ shortage may have lasted less than a second.
 - **The log contains one error at the start of the wait,** which names the device and the cause, and
   one message at its end.
 
+A device whose workers return their queues late after a cancelled pause waits in the same way
+([0235](0235-pauses-that-wait-for-memory.md)).
+
 For the guest, the device is slow. Linux waits without a limit for a virtio disk, and reports tasks
 that are blocked for 120 s in its log.
 

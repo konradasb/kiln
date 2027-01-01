@@ -6,7 +6,8 @@
 //! queues. The specification requires drivers to wait for the status to become zero.
 //!
 //! If the host lacks a resource for a session, the front end keeps the queues, and the session
-//! [starts later](FrontEnd::start_waiting).
+//! [starts later](FrontEnd::start_waiting). The same applies after a cancelled pause if the device
+//! has not returned all queues yet.
 
 use std::io;
 use std::sync::Arc;
@@ -38,6 +39,11 @@ const STATUS: usize = 20;
 /// flight, a device returns its queues as soon as its thread runs. Linux sleeps for one or two
 /// timer ticks, up to 20 ms, if the first read shows an incomplete reset.
 const RESET_WAIT: Duration = Duration::from_millis(1);
+
+/// Maximum time that a cancelled pause waits for queues without requests in flight. They arrive as
+/// soon as the workers run, usually within microseconds. The caller serves the API, and can have
+/// many devices. After this time, the device waits for the next attempt to start it.
+const CANCELLATION_WAIT: Duration = Duration::from_millis(50);
 
 /// State of a paused front end.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -106,6 +112,9 @@ enum Phase {
     Resetting(ReturningQueues),
     /// The device, until it returns them. The device is then paused.
     Pausing(ReturningQueues),
+    /// The device, until it returns them. The pause was cancelled, so the next attempt after that
+    /// starts a new session. For the driver, the device is slow.
+    Returning(ReturningQueues),
     /// No owner, but the driver is ready.
     Paused,
 }
@@ -127,7 +136,7 @@ pub(crate) struct FrontEnd {
     registers: DriverRegisters,
     /// The owner of the queues.
     phase: Phase,
-    /// Receives a report if the device waits for a resource of the host.
+    /// Receives a report if the device waits for a resource of the host, or for its queues.
     waiting: Arc<WaitingDevices>,
 }
 
@@ -173,10 +182,13 @@ impl FrontEnd {
         &self.signal
     }
 
-    /// Returns the notification events of the queues that the device currently serves, or will as
-    /// soon as the host has the resources for the session. The events keep the notifications.
+    /// Returns the notification events of the queues that the device currently serves, or will
+    /// without an action of the driver. The events keep the notifications.
     pub(crate) fn served_queues(&self) -> impl Iterator<Item = (usize, &Event)> {
-        let is_running = matches!(self.phase, Phase::Running | Phase::Waiting(_));
+        let is_running = matches!(
+            self.phase,
+            Phase::Running | Phase::Waiting(_) | Phase::Returning(_)
+        );
         let queues = self.registers.queues.iter().zip(&self.notifications);
         queues
             .enumerate()
@@ -293,10 +305,12 @@ impl FrontEnd {
         self.signal.report_broken();
     }
 
-    /// Starts the session again that could not start before, if there is one.
+    /// Starts the session again that could not start or continue before, if there is one.
     pub(crate) fn start_waiting(&mut self) {
-        if let Phase::Waiting(origin) = self.phase {
-            self.start(origin);
+        match self.phase {
+            Phase::Waiting(origin) => self.start(origin),
+            Phase::Returning(_) => self.resume_within(Duration::ZERO),
+            _ => {}
         }
     }
 
@@ -341,7 +355,9 @@ impl FrontEnd {
                 return;
             }
             Phase::Running => Phase::Resetting(self.device.stop()),
-            Phase::Pausing(queues) | Phase::Resetting(queues) => Phase::Resetting(queues),
+            Phase::Pausing(queues) | Phase::Returning(queues) | Phase::Resetting(queues) => {
+                Phase::Resetting(queues)
+            }
         };
         self.finish_reset_within(Duration::ZERO);
     }
@@ -365,12 +381,13 @@ impl FrontEnd {
 
     /// Requests the queues from the device, if the device has them.
     pub(crate) fn begin_pause(&mut self) {
-        match self.phase {
-            Phase::Running => self.phase = Phase::Pausing(self.device.stop()),
+        self.phase = match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Running => Phase::Pausing(self.device.stop()),
+            Phase::Returning(queues) => Phase::Pausing(queues),
             // The registers contain the positions of the queues.
-            Phase::Waiting(_) => self.phase = Phase::Paused,
-            _ => {}
-        }
+            Phase::Waiting(_) => Phase::Paused,
+            phase => phase,
+        };
     }
 
     /// Waits up to `timeout` for the device to return the queues, and returns whether it did. A
@@ -385,7 +402,7 @@ impl FrontEnd {
                 }
                 self.finish_reset();
             }
-            Phase::Pausing(queues) => {
+            Phase::Pausing(queues) | Phase::Returning(queues) => {
                 let Some(queues) = queues.wait(timeout) else {
                     return false;
                 };
@@ -407,22 +424,27 @@ impl FrontEnd {
         self.phase = match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Pausing(queues) => match self.device.cancel_stop(queues) {
                 Ok(()) => Phase::Running,
-                Err(queues) => Phase::Pausing(queues),
+                Err(queues) => Phase::Returning(queues),
             },
             phase => phase,
         };
         // The device may have completed its requests in the meantime. It then returns its queues as
-        // soon as its workers run. After a time limit, nothing would serve the queues. A pending
-        // reset continues.
+        // soon as its workers run. Slow storage does not delay this: a worker that it can block
+        // serves only one disk, whose requests are complete here. A worker of several devices can
+        // wait for guest memory that is missing after a restore, up to the time limit of the memory
+        // server. A pending reset continues.
         //
-        // Slow storage does not delay this: a worker that it can block serves only one disk, whose
-        // requests are complete here. A worker of several devices can wait for guest memory that is
-        // missing after a restore, up to the time limit of the memory server.
-        if matches!(self.phase, Phase::Pausing(_)) {
-            self.finish_pause(Duration::MAX);
-        }
-        // This includes a device that had no session before the pause, because the host had no
+        // The call includes a device that had no session before the pause, because the host had no
         // resources for it.
+        self.resume_within(CANCELLATION_WAIT);
+    }
+
+    /// Resumes the session if the device returns the queues within `timeout`. Otherwise, the next
+    /// attempt to start waiting devices does so.
+    fn resume_within(&mut self, timeout: Duration) {
+        if matches!(self.phase, Phase::Returning(_)) && !self.finish_pause(timeout) {
+            self.waiting.add();
+        }
         self.resume();
     }
 

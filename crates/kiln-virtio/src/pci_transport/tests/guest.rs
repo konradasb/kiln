@@ -326,6 +326,16 @@ impl Guest {
         interrupts.iter().map(|message| message.data).collect()
     }
 
+    /// Starts the waiting devices again, as the owner of the transports does. Returns whether any
+    /// was waiting.
+    pub(super) fn start_waiting(&self) -> bool {
+        let is_any = self.host.waiting.take();
+        if is_any {
+            self.transport.start_waiting();
+        }
+        is_any
+    }
+
     pub(super) fn pause(&self) -> PausedTransport {
         let pausing = self.transport.pause();
         if self.device.is_running() {

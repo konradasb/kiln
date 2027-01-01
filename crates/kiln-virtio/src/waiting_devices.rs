@@ -3,7 +3,8 @@
 //! A session needs resources of the host, such as entries of an epoll instance and file
 //! descriptors. Linux does not reset a device by itself, so a device that gave up would stay
 //! unusable until a reboot. It waits instead: the guest finds it slow, and the owner of the
-//! transports starts it again as soon as the resource is back.
+//! transports starts it again as soon as the resource is back. A device waits in the same way for
+//! its own queues, if a worker returns them late after a cancelled pause.
 
 use std::error::Error;
 use std::io::{self, ErrorKind};
@@ -15,7 +16,8 @@ use rustix::io::Errno;
 
 use crate::synchronization::{AtomicBool, Event};
 
-/// Tells the owner of several transports that a device waits for a resource of the host.
+/// Tells the owner of several transports that a device waits for a resource of the host, or for its
+/// queues.
 #[derive(Debug)]
 pub struct WaitingDevices {
     /// Whether a device may be waiting.
