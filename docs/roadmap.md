@@ -29,7 +29,7 @@ Some features are not planned, because no user has needed them yet. Examples are
 - a virtual TPM: [issue 14](https://github.com/konradasb/kiln/issues/14)
 - NUMA topologies for guests: [issue 15](https://github.com/konradasb/kiln/issues/15)
 - virtio-gpu and a graphical console: [issue 16](https://github.com/konradasb/kiln/issues/16)
-- live migration with local disks: [issue 17](https://github.com/konradasb/kiln/issues/17)
+- live migration with local disks that have no overlay: [issue 17](https://github.com/konradasb/kiln/issues/17)
 
 All of them are marked as "deferred" in the [feature comparison](FEATURES.md), or as "on request" in
 the [README](../README.md#compared-with-firecracker-and-cloud-hypervisor).

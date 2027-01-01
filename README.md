@@ -59,7 +59,11 @@ samples. `cargo xtask bench` reproduces them.
 - **Lazy restore** with userfaultfd. Kiln records the guest's working set and prefetches it on the
   next restore.
 - **Memory served from anywhere**, such as object storage, through a versioned
-  [protocol](docs/memory-server-protocol.md) and a Go library that fetches one chunk at a time.
+  [protocol](docs/memory-server-protocol.md). Libraries for Go and Rust need only a function that
+  fetches one chunk.
+- **[Live migration](docs/migration.md)** to another host, encrypted with mutual TLS. Kiln can also
+  copy the [overlays of the disks](docs/migration.md#copied-overlays), so the hosts need no shared
+  storage.
 
 **Isolation**
 - **Built-in jailer**: the VM process runs without privileges and sees a single host directory.
@@ -84,18 +88,25 @@ samples. `cargo xtask bench` reproduces them.
 - **`kiln exec`, `kiln cp` and `kiln forward`** run commands, copy files and connect to TCP servers
   through a guest agent over vsock, with no guest network required.
 - **No daemon.** Each VM is its own process; `kiln ps`, `kiln logs` and `kiln rm` work from a
-  per-user runtime directory.
+  per-user runtime directory. After a restart of the host, `kiln start` boots a background VM again.
 - **SDKs for [Go](sdk/go), [Python](sdk/python), [TypeScript](sdk/typescript) and
   [Rust](crates/kiln-sdk)**, with no third-party dependencies in Go, Python or TypeScript.
 - **One spec, three forms**: the same VM definition as a TOML file, CLI flags or an API request.
 - **Stable error codes**: every error has a code, and `kiln explain <code>` says why it happens and
   how to fix it.
-- **API** on a Unix socket, or over TCP with mutual TLS. Prometheus [metrics](docs/metrics.md),
-  shell completions and man pages are included.
+- **API** on a Unix socket, or over TCP with [mutual TLS](docs/remote-access.md). Prometheus
+  [metrics](docs/metrics.md), a [Grafana dashboard](docs/monitoring.md), shell completions and man
+  pages are included.
+- **Tools for guest failures:** [crash dumps](docs/crash-dumps.md) and
+  [snapshots](docs/snapshots.md#snapshots-at-a-panic) at a panic of the guest kernel, and a
+  [GDB stub](docs/debugging.md).
 
 **Resources at run time**
 - Memory hotplug with virtio-mem, a balloon with free-page reporting, and disks that grow while the
   guest runs.
+- [Hotplug](docs/hotplug.md) of vCPUs, disks, network cards, shared directories, and pmem,
+  vhost-user and PCI devices.
+- [Deadlines](docs/deadlines.md) at which a VM pauses or stops, unless a client extends them.
 
 ## Use it from code
 
@@ -130,8 +141,9 @@ The [Go SDK](sdk/go) depends only on the standard library. The [Python SDK](sdk/
 
 ## Quick start
 
-This takes a minute or two. You need a Linux machine with an x86-64 or aarch64
-processor and `/dev/kvm`. Nothing here needs root, and all files stay in the current directory.
+This takes a minute or two. You need a Linux machine with an x86-64 or aarch64 processor and
+`/dev/kvm`. Nothing here needs root, and all files stay in the current directory. On a Mac, start
+with [VMs on a Mac](docs/macos.md#first-vm) instead.
 
 Download Kiln and a minimal guest (kernel and root file system):
 
@@ -235,7 +247,6 @@ The packages `kiln-agent-*.deb` and `.rpm` are for
 
 [Verifying a release](docs/verifying-releases.md) explains how to check that the release files are
 authentic.
-
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -385,6 +396,7 @@ lists the tests behind each of Kiln's features.
 | [VMs from container images](docs/oci-images.md), without Docker or root | ✓ | — | — |
 | Container images from registries, with the credentials of `docker login` or `podman login` | ✓ | — | — |
 | Commands for managing many VMs, without a daemon | ✓ | — | — |
+| Background VMs that can be started again [after a restart of the host](docs/operations.md#restart-of-the-host) | ✓ | — | — |
 | Attach to and detach from a VM's console | ✓ | — | socket |
 | Console to a FIFO, whose reader may connect and disconnect | ✓ | existing FIFO only | — |
 | Size limit for the console log file | ✓ | rate only | — |
@@ -437,6 +449,7 @@ lists the tests behind each of Kiln's features.
 | Boot vmlinux by PVH, or by the 64-bit protocol without it | ✓ | ✓ | PVH only |
 | Boot bzImage | ✓ | ✓ | ✓ |
 | [Compressed kernels of distributions](docs/guest-distributions.md) on aarch64 | ✓ | — | — |
+| [Unified kernel images](docs/guest-distributions.md#unified-kernel-images), with their initramfs and command line | ✓ | — | — |
 | CPUID and MSRs for Intel | ✓ | ✓ | ✓ |
 | CPUID and MSRs for AMD | ✓ | ✓ | ✓ |
 | Multiple vCPUs | ✓ | ✓ | ✓ |
@@ -485,7 +498,7 @@ lists the tests behind each of Kiln's features.
 | Live migration, precopy | ✓ | announced | ✓ |
 | Live upgrade of the VMM under a running VM | on&nbsp;request | — | local migration, with shared memory |
 | VMs preserved across a host kernel update | on&nbsp;request | — | — |
-| Live migration with local disks | on&nbsp;request | — | — |
+| Live migration with local disks that have no overlay | on&nbsp;request | — | — |
 | Live migration over RDMA | — | — | — |
 | Live migration, postcopy | on&nbsp;request | announced | experimental |
 | Migration of VFIO device state | on&nbsp;request | — | ✓ |
@@ -503,9 +516,10 @@ lists the tests behind each of Kiln's features.
 ## Status
 
 Unit, property and fuzz tests run on every commit, and Linux guests boot on KVM on Intel and AMD
-every night and before each release. Kiln runs on x86-64 (Intel and AMD) and aarch64 hosts. It has had
-no external security review. [Versions and support](docs/versions-and-support.md) lists the stable
-interfaces, and the [roadmap](docs/roadmap.md) shows what comes next.
+every night and before each release. Kiln runs on x86-64 (Intel and AMD) and aarch64 hosts with
+Linux, and on Macs with Apple silicon. It has had no external security review. [Versions and
+support](docs/versions-and-support.md) lists the stable interfaces, and the
+[roadmap](docs/roadmap.md) shows what comes next.
 
 ## Documentation
 

@@ -157,6 +157,7 @@ The Kiln column has one of these values:
 | [VMs from container images](oci-images.md), without Docker or root | no | no | works | An unprivileged user runs the program of an image; user, environment, signals, terminal and exit codes; a background VM is stopped, started again, saved and forked; clients attach to a running program and detach; `e2fsck` checks the disks; arbitrary layers are fuzzed | Intel |
 | Container images from registries, with the credentials of `docker login` or `podman login` | no | no | works | A registry in the test process, which refuses tokens, redirects requests, interrupts downloads and changes content; a second command continues a download, also from a changed file ([0241](decisions/0241-continued-image-downloads.md)); a credential helper; arbitrary responses are fuzzed; images of Docker Hub and GHCR | Intel |
 | Commands for managing many VMs, without a daemon | no | no; `ch-remote` for one socket | works | The binary itself, with a Linux guest, including kills | Intel |
+| Background VMs that can be started again [after a restart of the host](operations.md#restart-of-the-host) | no | no | works | A VM and its clone are stopped after the restart, and boot again with their spec; damaged records are reported ([0221](decisions/0221-records-of-background-vms.md)) | Intel |
 | Attach to and detach from a VM's console | no | socket | works | Programs and a pseudo-terminal, with a Linux guest | Intel |
 | Console to a FIFO, whose reader may connect and disconnect | existing FIFO only | no | works | A reader before, after and never; a guest that prints 1 MiB at once | Intel |
 | Size limit for the console log file | rate only | no | works | Linux prints more than the log keeps; the file's size on the host | Intel |
@@ -209,6 +210,7 @@ The Kiln column has one of these values:
 | Boot vmlinux by PVH, or by the 64-bit protocol without it | yes | PVH only | works | Boots Linux to its init | Intel |
 | Boot bzImage | yes | yes | works | Same as above | Intel |
 | [Compressed kernels of distributions](guest-distributions.md) on aarch64 | no | no | works | Linux boots from gzip and from Zstandard in two EFI programs; the kernels of the distributions; damaged and arbitrary files, also against another decoder | arm64 (nested) |
+| [Unified kernel images](guest-distributions.md#unified-kernel-images), with their initramfs and command line | no | no | works | Linux boots from one file, and runs the init in its initramfs with the arguments of the file and of the spec; arbitrary files are fuzzed ([0247](decisions/0247-unified-kernel-images.md)) | Intel |
 | CPUID and MSRs for Intel | yes | yes | works | Linux reports no problems | Intel |
 | CPUID and MSRs for AMD | yes | yes | works | All tests with guests, on GitHub's virtual machines ([0073](decisions/0073-tests-on-other-processors.md)) | AMD (nested) |
 | Multiple vCPUs | yes | yes | works | Linux brings up three, each with its own timer | Intel |
@@ -255,7 +257,7 @@ The Kiln column has one of these values:
 |---|---|---|---|---|---|
 | Live upgrade of the VMM under a running VM | no | local migration, with shared memory | deferred | | |
 | VMs preserved across a host kernel update | no | no (#8852) | deferred | | |
-| Live migration with local disks | no | no (#8006) | deferred | | |
+| Live migration with local disks that have no overlay | no | no (#8006) | deferred | | |
 | Live migration with [copied overlays](migration.md#copied-overlays) of disks | no | no (#8006) | works | A guest that writes to its disk during the copy, and compares every block after its arrival; layers of a snapshot, an existing file, invalid messages, and a crash of the destination at every step ([0254](decisions/0254-migration-of-persistent-overlays.md)) | Intel |
 | Live migration over RDMA | no | no (#7395) | not planned | | |
 | Live migration, precopy | announced | yes | works | a running guest with a disk, a paused guest, a disk with a temporary overlay, a pmem device, a guest that writes too fast, a refusing and a lost destination; a bridge that learns the new port of a silent guest; an arrival as a background VM; all SDKs, also over TLS; two hosts by hand ([0175](decisions/0175-live-migration-by-precopy.md)) | Intel |
