@@ -29,6 +29,7 @@ mod device_flags;
 mod diagnostics;
 mod disk;
 mod disk_flag;
+mod docker_names;
 mod doctor;
 mod dump;
 mod events;
@@ -313,7 +314,8 @@ pub unsafe fn run() -> ExitCode {
     completion::answer_shell();
     let crash_report = kiln_crash_report::report_crashes();
     let output = &mut io::stdout().lock();
-    let arguments = Arguments::parse();
+    let arguments =
+        Arguments::try_parse().unwrap_or_else(|error| docker_names::with_hint(error).exit());
     diagnostics::start(arguments.shared.log_level, arguments.shared.log_format);
     if let Err(error) = crash_report {
         log::warn!("cannot install the crash report: {error}");

@@ -29,6 +29,15 @@ Options that `docker run` also has mean the same:
 | `-i`, `--interactive`, `-t`, `--terminal` | keep an input or a terminal for [`kiln attach`](#background-programs) |
 | `--pull missing`, `--pull always`, `--pull never` | decide when Kiln asks the registry |
 
+Some options have another name or another effect:
+
+| Docker | Kiln |
+|---|---|
+| `-p 8080:80` | `--net ports=8080:80` |
+| `-v /src:/mnt` | `--share path=/src`, which [the guest mounts](#data-of-a-vm) |
+| `-m 512m` | `--memory 512MiB` |
+| `--rm` | the default, except with `--detach` |
+
 All options for the VM work too, such as `--memory 2GiB`, `--cpus 4`, `--net` and
 [`--share`](shared-directories.md). They precede the image, and everything after the image belongs
 to the program. [`kiln run`](commands.md#kiln-run) has the complete list.

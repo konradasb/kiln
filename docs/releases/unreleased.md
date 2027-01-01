@@ -211,9 +211,14 @@ the release page on GitHub shows this text.
   provide the memory of a VM from a memory server. Previously, only the failed command showed it.
   See [host
   kernels](https://github.com/konradasb/kiln/blob/main/docs/versions-and-support.md#host-kernels).
+- `kiln` names the equivalent of a command or an option of Docker that it does not have, such as
+  `kiln image pull` for `kiln pull` and `--net ports=8080:80` for `-p 8080:80`. See [options of the
+  program](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#options-of-the-program).
 
 ## Fixes
 
+- On a Mac, a program without the entitlement for VMs fails with `KILN-E0101`. Before, the code was
+  `KILN-E0104`, which describes a lack of memory and other resources.
 - `kiln migrate` keeps the data of a VM from a container image if the destination uses it.
   Previously, it deleted the overlay of the running VM if both hosts shared the image store.
 - `kiln logs --follow` ends when nobody reads its output any more. Previously, it continued until
