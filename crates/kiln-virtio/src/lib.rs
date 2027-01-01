@@ -30,6 +30,7 @@ mod polling;
 mod queue;
 mod returning_queues;
 mod session_runner;
+mod synchronization;
 mod waiting_devices;
 
 pub use active_queue::ActiveQueue;

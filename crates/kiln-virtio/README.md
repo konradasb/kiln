@@ -200,6 +200,7 @@ already bounds the work.
 | `pci_transport.rs` | the PCI function with its BAR, and the saved state |
 | `pci_transport/register_map.rs`, `doorbells.rs` | the layout of the BAR, and the doorbells |
 | `memory.rs` | the guest memory and the memory barrier of a queue, which the models replace |
+| `synchronization.rs` | the primitives for shared state, which the concurrency models replace |
 | `driver.rs` | the driver side of a queue, for tests (feature `driver`) |
 | `device_under_test.rs` | a device connected to a driver, for tests (feature `driver`) |
 
@@ -212,7 +213,7 @@ already bounds the work.
 cargo test -p kiln-virtio      # Linux only
 cargo xtask fuzz virtqueue
 cargo xtask prove
-RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test notification_model
+RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test '*_model'
 ```
 
 - The tests use the driver side of this crate, and access the transport only through PCI.
@@ -233,6 +234,8 @@ RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test notification_model
     side.
   - `no_notification_is_lost_between_driver_and_device` covers two rounds in which both sides sleep,
     with at most three preemptions.
+- The models in `tests/common_end_model.rs` stop a session with up to three tasks, and cancel the
+  stop at any time. The cancellation finds either all tasks or none, and no task waits forever.
 
 ## Decisions
 

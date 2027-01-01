@@ -5,9 +5,11 @@
 //! queues would have ended already. A task without requests in flight therefore waits for the
 //! others, and the last one wakes them. A cancelled stop then finds either all tasks or none.
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock, PoisonError};
 
-use kiln_event_loop::{Progress, Task, TaskWaker, Wakeup};
+use kiln_event_loop::{Progress, Task, Wakeup};
+
+use crate::synchronization::{Mutex, MutexGuard, TaskWaker};
 
 /// The state that all tasks of a session share.
 #[derive(Debug, Default)]
