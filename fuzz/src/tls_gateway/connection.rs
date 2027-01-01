@@ -1,7 +1,9 @@
 //! A client of the gateway, and the VM's end of its connection.
 
+use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -49,8 +51,9 @@ struct Identities {
     valid: TestIdentity,
     /// The certificate of a client that the gateway refuses.
     foreign: TestIdentity,
-    /// The directory with the credentials of the gateway.
-    _directory: TestDirectory,
+    /// The files with the credentials of the gateway, which have no other path than that of their
+    /// descriptor. Static values are never dropped, so a directory would remain after the process.
+    _files: Vec<File>,
 }
 
 /// Returns the certificates for all inputs.
@@ -59,12 +62,23 @@ fn identities() -> &'static Identities {
     IDENTITIES.get_or_init(|| {
         let directory = TestDirectory::new("fuzz");
         let authority = TestAuthority::default();
+        let mut host = authority.write_host_credentials(&directory);
+        let paths = [
+            &mut host.certificate,
+            &mut host.key,
+            &mut host.client_authority,
+        ];
+        let files = paths.map(|path| {
+            let file = File::open(&path).unwrap();
+            *path = format!("/dev/fd/{}", file.as_raw_fd()).into();
+            file
+        });
         Identities {
-            host: authority.write_host_credentials(&directory),
+            host,
             valid: authority.sign(),
             foreign: TestAuthority::default().sign(),
             authority,
-            _directory: directory,
+            _files: files.into(),
         }
     })
 }
