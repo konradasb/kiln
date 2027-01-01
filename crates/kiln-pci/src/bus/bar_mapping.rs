@@ -83,7 +83,7 @@ impl PciBus {
     }
 
     /// Returns whether a range is entirely within one of the windows.
-    fn is_in_window(&self, range: BusRange) -> bool {
+    pub(super) fn is_in_window(&self, range: BusRange) -> bool {
         let windows = [Some(&Self::BAR_ADDRESSES), self.high_addresses.get()];
         windows.into_iter().flatten().any(|window| {
             let offset = range.start.checked_sub(window.start);
