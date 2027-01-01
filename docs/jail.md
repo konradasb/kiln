@@ -61,7 +61,8 @@ after a restart.
   directory of the API socket, `/run` by default. Existing files stay as they are.
 - **`kiln jail` mounts a read-only `/proc`** that shows only the VM process. Kiln reads its own page
   table there, to skip unused memory in a snapshot and to record a
-  [working set](snapshots.md#working-sets). If the root directory is read-only, create the directory
+  [working set](snapshots.md#working-sets). An [added disk](hotplug.md#adding-a-disk) with a disk server needs
+  it for a new connection to the server. If the root directory is read-only, create the directory
   `proc` in it beforehand.
 - **`kiln jail` removes nothing**, neither the directory nor the control group. Remove both when the
   VM process has exited.

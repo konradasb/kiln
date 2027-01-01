@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::thread;
 use std::thread::JoinHandle;
@@ -263,6 +263,33 @@ fn only_a_server_for_back_ends_connects_to_streams() {
     listener.accept().unwrap();
     let error = listener.accept().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::WouldBlock);
+}
+
+/// A guest can create a link in the directory if it is also shared with the guest.
+#[test]
+fn the_server_does_not_follow_a_link_to_another_socket() {
+    let directory = ServerDirectory(TestDirectory::new("link"));
+    let (other, disks) = ServerDirectory::new("link-target");
+    let streams = UnixListener::bind(other.0.join("streams")).unwrap();
+    for name in ["socket", "streams"] {
+        symlink(other.0.join(name), directory.0.join(name)).unwrap();
+    }
+    let opened = directory.open();
+    let supply = supply_with_types(SocketTypes::MessagesAndStreams);
+    in_confined_thread(supply, ThreadKind::HotplugControl, move |supply, _| {
+        let results = [
+            supply.connect(opened.as_fd(), "socket".as_ref()),
+            supply.connect_to_stream(opened.as_fd(), "streams".as_ref()),
+        ];
+        for result in results {
+            let error = result.unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(libc::ELOOP), "{error}");
+        }
+    });
+    streams.set_nonblocking(true).unwrap();
+    let error = streams.accept().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    drop(disks);
 }
 
 #[test]

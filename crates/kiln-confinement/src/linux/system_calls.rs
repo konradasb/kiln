@@ -28,6 +28,15 @@ use allowed::{
 /// process.
 const NEW_THREAD: u32 = 0x7d_0f00;
 
+/// `O_LARGEFILE` of the kernel, which has no effect on a 64-bit system. Some libraries add it to
+/// the flags of each open, and `libc` defines it as zero for some of them.
+#[cfg(target_arch = "x86_64")]
+const LARGE_FILE: u32 = 0o10_0000;
+
+/// `O_LARGEFILE` of the kernel, as above.
+#[cfg(target_arch = "aarch64")]
+const LARGE_FILE: u32 = 0o40_0000;
+
 /// An argument of a system call.
 #[derive(Clone, Copy, Debug)]
 enum Argument {
@@ -161,6 +170,13 @@ fn of(kind: ThreadKind) -> Rules {
     }
     if matches!(kind, ThreadKind::Gateway | ThreadKind::RingServer) {
         allow_also(&mut rules, for_host_sockets());
+    }
+    if kind == ThreadKind::RingServer {
+        // For finding a socket in a directory. Such a file gives no access to its content, and the
+        // name cannot be that of a link.
+        let flags = (libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC).cast_unsigned();
+        let flags = one_of(Argument::Third, &[flags, flags | LARGE_FILE]);
+        rules.insert(libc::SYS_openat, flags);
     }
     if kind == ThreadKind::TraceExporter {
         // Landlock restricts the ports of TCP, but not those of UDP and of Multipath TCP.

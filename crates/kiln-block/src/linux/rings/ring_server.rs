@@ -22,7 +22,7 @@
 //! The guest of a VM may have taken over its process, and must not affect the other VMs:
 //!
 //! - The only effect of a request is a ring that can access the files in the request, or a
-//!   connection to a socket in the directory in the request.
+//!   connection to a socket in the directory in the request. A link does not lead to other sockets.
 //! - A system call belongs to the request with the same random token. No VM can therefore answer
 //!   the call of another one.
 //! - Each connection has at most one pending request, and an invalid message ends only its own
@@ -43,10 +43,9 @@ use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage, end_of};
 use kiln_unix_socket::{ReceivedMessage, is_unix_socket, receive_message};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{SendFlags, SocketType, send};
-use rustix::process::{fchdir, setsid};
+use rustix::process::{chdir, setsid};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::set_name;
 use zerocopy::IntoBytes;
@@ -200,8 +199,6 @@ struct Server {
     open_files: SharedOpenFiles,
     /// The listener for the system calls, once it has been received.
     listener: Option<TrapListener>,
-    /// The working directory of this process.
-    root: OwnedFd,
     /// The sockets to which the VMs can request connections.
     types: SocketTypes,
     /// The files of earlier requests, until they are closed.
@@ -243,9 +240,9 @@ fn run(socket: OwnedFd, types: SocketTypes) -> io::Result<()> {
     dup2_stdin(&socket)?;
     dup2_stdout(&socket)?;
     let open_files = SharedOpenFiles::raise_limit()?;
-    let root = root_directory()?;
-    fchdir(&root)?;
-    let mut server = Server::new(socket, open_files, root, types);
+    // Otherwise, the file system of the current directory would stay in use.
+    chdir("/")?;
+    let mut server = Server::new(socket, open_files, types);
     Confinement::new(ThreadKind::RingServer)?.apply()?;
     while !server.clients.is_empty() {
         server.serve_once()?;
@@ -253,25 +250,13 @@ fn run(socket: OwnedFd, types: SocketTypes) -> io::Result<()> {
     Ok(())
 }
 
-/// Opens the root directory, only for changes of the working directory.
-fn root_directory() -> io::Result<OwnedFd> {
-    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    Ok(open("/", flags, Mode::empty())?)
-}
-
 impl Server {
     /// Creates a server for the first VM with the connection `socket`.
-    fn new(
-        socket: OwnedFd,
-        open_files: SharedOpenFiles,
-        root: OwnedFd,
-        types: SocketTypes,
-    ) -> Self {
+    fn new(socket: OwnedFd, open_files: SharedOpenFiles, types: SocketTypes) -> Self {
         Self {
             clients: vec![Client::new(socket, None)],
             open_files,
             listener: None,
-            root,
             types,
             closing: ClosingFiles::new(),
         }
@@ -419,7 +404,7 @@ impl Server {
             (Message::Socket(name), Some(answer)) => {
                 let connect = kiln_message_socket::connect_now;
                 let answer = UnixStream::from(answer);
-                socket_connection::answer(&answer, files.as_slice(), &name, &self.root, connect);
+                socket_connection::answer(&answer, files.as_slice(), &name, connect);
                 Some(answer.into())
             }
             (Message::StreamSocket(name), Some(answer))
@@ -427,7 +412,7 @@ impl Server {
             {
                 let connect = kiln_unix_socket::connect_now;
                 let answer = UnixStream::from(answer);
-                socket_connection::answer(&answer, files.as_slice(), &name, &self.root, connect);
+                socket_connection::answer(&answer, files.as_slice(), &name, connect);
                 Some(answer.into())
             }
             (_, file) => {

@@ -68,7 +68,8 @@ kiln device add web --disk path=/dev/vg0/data,queues=2
 - **A disk can come from a [disk server](disks.md#disk-servers)**, for example with
   `--disk path=/run/disks.sock,read_only=true,server.image=debian-13`. The command connects to the
   server, and waits for its answer for up to `timeout_ms`. The process of the VM needs access to the
-  socket too, for a new connection after a restart of the server.
+  socket too, for a new connection after a restart of the server. The path must not end in a
+  symbolic link, which the VM does not follow for the new connection.
 - **With [`direct_io`](disks.md#direct-io)**, the size of an image that the guest writes to must be
   a multiple of 4096 bytes. A client of the API must open all files of the disk with `O_DIRECT`.
 - **`layers` are not supported,** so a disk of a forked child cannot be added to another VM.
@@ -133,7 +134,8 @@ vhost0
 
 - **The back end must already listen at the socket.** The command connects to it.
 - **The VM connects again** after a restart of the back end, like with a device in the spec. The
-  user of the VM process needs access to the socket for this.
+  user of the VM process needs access to the socket for this, and the path must not end in a symbolic
+  link.
 - **Create the socket of each back end in a directory of its own.** The VM process receives access to
   all sockets in the directory ([threat model](threat-model.md#vms-without-a-jail)).
 - **A slow back end can delay the removal.** A device whose back end does not stop within 100 ms

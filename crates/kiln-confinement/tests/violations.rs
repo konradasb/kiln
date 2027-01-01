@@ -85,15 +85,10 @@ fn the_action_of_another_process() {
             let _ = std::panic::catch_unwind(|| panic!("as the test wants"));
         },
         "open a file" => || drop(File::open("/dev/null")),
+        "find a file" => || open_with(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC),
+        "follow a link" => || open_with(libc::O_PATH | libc::O_CLOEXEC),
         "start a program" => || drop(Command::new("/bin/true").status()),
-        "create a process" => || {
-            // SAFETY: the child calls only a function that is safe after a fork.
-            match unsafe { libc::fork() } {
-                // SAFETY: the call has no requirements.
-                0 => unsafe { libc::_exit(0) },
-                child => assert!(child > 0),
-            }
-        },
+        "create a process" => create_process,
         "start a thread" => || drop(thread::Builder::new().spawn(|| {})),
         "make a ring" => || drop(IoUring::new(8)),
         "use the network" => || drop(TcpListener::bind("127.0.0.1:0")),
@@ -181,6 +176,23 @@ fn the_action_of_another_process() {
     thread.join().unwrap();
 }
 
+/// Creates a process that exits immediately.
+fn create_process() {
+    // SAFETY: the child calls only a function that is safe after a fork.
+    match unsafe { libc::fork() } {
+        // SAFETY: the call has no requirements.
+        0 => unsafe { libc::_exit(0) },
+        child => assert!(child > 0),
+    }
+}
+
+/// Opens a file with these flags.
+fn open_with(flags: libc::c_int) {
+    // SAFETY: the path ends with a zero.
+    let file = unsafe { libc::openat(libc::AT_FDCWD, c"/dev/null".as_ptr(), flags) };
+    assert!(file >= 0);
+}
+
 /// Returns the path of the file that belongs to a child process.
 fn own_file(process: u32) -> PathBuf {
     env::temp_dir().join(format!("kiln-violations-{process}"))
@@ -217,6 +229,20 @@ fn a_connection_to_the_host_needs_a_permission() {
     // This process connects on behalf of a VM with hotplug.
     let status = try_in_thread("ring-server", "use a socket of this host");
     assert!(status.success(), "{status}");
+}
+
+/// The process that connects on behalf of a VM finds sockets by their names in a directory. Without
+/// the flag, it could follow a link of the guest.
+#[test]
+fn the_ring_server_opens_files_only_for_their_paths() {
+    let status = try_in_thread("ring-server", "find a file");
+    assert!(status.success(), "{status}");
+    let status = try_in_thread("ring-server", "follow a link");
+    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
+    for kind in ["vcpu", "worker", "control", "hotplug", "forking"] {
+        let status = try_in_thread(kind, "find a file");
+        assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+    }
 }
 
 /// The filter of the control thread allows the removal of files, and cannot see their paths.

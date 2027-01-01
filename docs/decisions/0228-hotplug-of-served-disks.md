@@ -21,16 +21,17 @@ running VM, for two reasons:
 3. The VM process reads the answer, with the same checks as for a disk that is present from the
    start. If the answer has not arrived, or the socket is blocking, the request fails immediately.
 4. After a break, the thread of the disk sends the directory and the name of the socket to the ring
-   server. The ring server changes its working directory, connects to the name, and returns the
-   connection.
+   server. The ring server opens the socket with `O_PATH | O_NOFOLLOW`, connects to
+   `/proc/self/fd/N` of this descriptor, and returns the connection.
 
 - **The VM process needs no additional system call.** The filter of the ring server also allows
-  `fchdir`, `connect`, `socket` for Unix sockets, and `sendmsg` for the connection. The ring server
-  has no guest memory, and accepts only messages of a fixed size.
+  `openat` with exactly these flags, `fstat`, `connect`, `socket` for Unix sockets, and `sendmsg`
+  for the connection. The ring server has no guest memory, and accepts only messages of a fixed
+  size.
 - **A compromised VM process reaches only the directories that a client has passed.** It cannot open
   others. The ring server refuses a name with a slash, and connects only to sockets of the type
-  `SOCK_SEQPACKET`. It follows a symbolic link with this name, so a guest must not be able to write
-  to the directory through a shared directory.
+  `SOCK_SEQPACKET`. It fails with `ELOOP` if the name is that of a symbolic link. The descriptor
+  stays that of the same socket if the name changes before the connection.
 - **The directory outlives the socket.** A restarted server creates a new socket with the same name.
   The path does not have to exist in the [jail](../jail.md) of the VM process, but its user needs
   access to the socket. A ring server of root keeps `CAP_DAC_OVERRIDE` for this, like the other
@@ -48,6 +49,10 @@ that cannot pass files. A client that sends only the path gets an error that nam
 
 - *The path of the socket in the spec must be valid for a restart and a restore.* Kiln does not
   compare it with the passed directory, as for the files of any other new disk.
+- *The name must be that of the socket itself.* The client can follow a symbolic link for the first
+  connection, but the ring server cannot distinguish it from a link of an attacker.
+- *New connections require `/proc`,* which `kiln jail` mounts. Without it, a break of the connection
+  lasts until the disk is removed.
 - *The first connection comes from the process of the client.* A server that identifies VMs by the
   process ID of the peer sees the client, and later the ring server.
 
@@ -61,4 +66,7 @@ that cannot pass files. A client that sends only the path gets an error that nam
 - *A check of each `connect` by the ring server,* with `SECCOMP_RET_USER_NOTIF` as for
   `io_uring_setup`. The path is in the memory of the VM process, which can change it after the
   check.
+- *A change of the working directory to that of the socket,* and a connection to the name. Linux
+  follows links in the path of a socket, and a check of the name before the connection leaves time
+  for a replacement.
 - *Only the first connection.* A restart of the server would then break every added disk.

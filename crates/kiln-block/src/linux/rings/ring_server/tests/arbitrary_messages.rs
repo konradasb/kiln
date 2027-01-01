@@ -1,7 +1,4 @@
 //! A fork that sends arbitrary messages.
-//!
-//! No message contains a directory, for which the server would change the working directory of all
-//! tests in this process.
 
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -36,6 +33,8 @@ enum Step {
 enum PassedFile {
     /// `/dev/null`, which is always readable.
     Device,
+    /// A directory with many names.
+    Directory,
     /// A socket without a peer.
     Socket,
     /// The near end of a connection. The server then has both ends.
@@ -73,6 +72,7 @@ fn message() -> impl Strategy<Value = Vec<u8>> {
 fn step() -> impl Strategy<Value = Step> {
     let file = prop_oneof![
         Just(PassedFile::Device),
+        Just(PassedFile::Directory),
         Just(PassedFile::Socket),
         any::<Index>().prop_map(PassedFile::Connection),
     ];
@@ -90,6 +90,7 @@ fn step() -> impl Strategy<Value = Step> {
 fn open_file(file: &PassedFile, connections: &[UnixStream]) -> OwnedFd {
     match file {
         PassedFile::Device => File::open("/dev/null").unwrap().into(),
+        PassedFile::Directory => File::open("/").unwrap().into(),
         PassedFile::Socket => UnixStream::pair().unwrap().0.into(),
         PassedFile::Connection(index) => index.get(connections).try_clone().unwrap().into(),
     }
