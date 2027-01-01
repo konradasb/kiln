@@ -9,6 +9,8 @@ forged and foreign packets, and the address translation.
 - The host evaluates a filter chain for *every* packet that it receives, also for those of other
   programs. The cost of a packet therefore grew with the number of VMs. Linux evaluates a chain for
   address translation only for the first packet of a connection.
+- Each active VM used three ARP entries, and Linux limits dynamic ones to 1,024 for all namespaces
+  (`gc_thresh3`).
 
 What must stay: nothing that affects other traffic is left behind after the last VM, even after
 SIGKILL. A confined VM process cannot change the rules of others.
@@ -25,6 +27,11 @@ SIGKILL. A confined VM process cannot change the rules of others.
   chain `outgoing` of the table `ip kiln`
   ([guide](../operations.md#more-than-1000-networks)). If this chain exists, Kiln creates no rule on
   the host. It is a setting of the host like `net.ipv4.ip_forward`, which these networks need too.
+- **The ARP entries between the host and the namespaces are permanent.** Kiln knows both MAC
+  addresses, because it specifies them when it creates the veth pair. Permanent entries do not count
+  towards the limit. An active VM needs one dynamic entry, for the guest itself, whose driver can
+  change its MAC address. `kiln doctor` does not check `gc_thresh3`: the default suffices for about
+  1,000 active VMs, and the warning would appear on every host.
 
 Running VMs of an older version keep their rules, and both versions work side by side. `reach` and
 `kiln update --net` apply in the VM process, and are not affected. The tables of firewalld, Docker

@@ -137,6 +137,32 @@ fn forged_packets_and_packets_to_other_guests_do_not_reach_the_host() {
     assert!(!rules.contains("hook prerouting priority raw"), "{rules}");
 }
 
+/// The limit of Linux for ARP entries does not apply to permanent ones.
+#[test]
+#[ignore = "needs root"]
+fn the_host_knows_the_mac_addresses_of_its_networks() {
+    let _outside = Outside::of_new_host();
+    let networks = [network(), network()];
+    let show = |arguments: &[&str]| {
+        let output = Command::new("ip").args(arguments).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let entries = show(&["neighbor", "show", "nud", "permanent"]);
+    for network in &networks {
+        let start = format!("{} dev kiln", network.address);
+        let entry = entries.lines().find(|line| line.starts_with(&start));
+        let entry = entry.unwrap_or_else(|| panic!("{entries}"));
+        assert!(entry.contains("lladdr 02:6b:69:6c:6e:02"), "{entries}");
+    }
+    let links = show(&["-o", "link"]);
+    let addresses = links.lines().filter(|line| line.contains(": kiln"));
+    let addresses: Vec<_> = addresses
+        .map(|line| line.split("link/ether ").nth(1).unwrap().split(' ').next())
+        .collect();
+    assert_eq!(addresses.len(), 2, "{links}");
+    assert_ne!(addresses[0], addresses[1]);
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn an_administrator_can_create_one_rule_for_all_networks() {

@@ -15,6 +15,7 @@ rustix = { workspace = true, features = ["net", "thread"] }
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+kiln-random.workspace = true
 kiln-units.workspace = true
 
 [lints]

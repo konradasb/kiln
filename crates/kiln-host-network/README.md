@@ -67,6 +67,9 @@ flowchart LR
 - **The gateway is the name server.** The namespace forwards DNS queries to the first name server of
   the host that is not on the loopback interface.
 
+- **The ARP entries of the veth pair are permanent.** Kiln specifies both MAC addresses. Linux limits
+  the number of dynamic entries of a host, but not that of permanent ones.
+
 **Isolation.** Only the host can open connections to a guest. Other VMs and other hosts cannot. The
 namespace drops packets with a forged source address, and packets to other VMs.
 

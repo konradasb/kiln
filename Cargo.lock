@@ -1109,6 +1109,7 @@ dependencies = [
 name = "kiln-host-network"
 version = "1.0.1"
 dependencies = [
+ "kiln-random",
  "kiln-tap",
  "kiln-units",
  "log",

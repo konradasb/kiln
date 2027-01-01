@@ -20,6 +20,9 @@ const NEW_ADDRESS: u16 = 20;
 /// Adds a route: `RTM_NEWROUTE`.
 const NEW_ROUTE: u16 = 24;
 
+/// Adds an entry to the ARP table: `RTM_NEWNEIGH`.
+const NEW_NEIGHBOR: u16 = 28;
+
 /// The family of IPv4 addresses: `AF_INET`.
 const IPV4: u8 = 2;
 
@@ -89,6 +92,33 @@ mod route {
     pub(super) const UNICAST: u8 = 1;
 }
 
+/// The attributes of an entry of the ARP table: `NDA_*`.
+mod neighbor {
+    /// The IP address.
+    pub(super) const ADDRESS: u16 = 1;
+    /// The MAC address.
+    pub(super) const MAC_ADDRESS: u16 = 2;
+}
+
+/// A new network interface.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NewLink<'name> {
+    /// The name.
+    pub(crate) name: &'name str,
+    /// The MAC address. `systemd-udevd` can change the address of an interface later, but not one
+    /// that was specified at the creation.
+    pub(crate) mac_address: MacAddress,
+}
+
+impl NewLink<'_> {
+    /// Returns the attributes of the interface.
+    fn attributes(self) -> Attributes {
+        with_one_queue(Attributes::default())
+            .with_text(link::NAME, self.name)
+            .with(link::MAC_ADDRESS, &self.mac_address.octets())
+    }
+}
+
 /// A network interface.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Link {
@@ -116,20 +146,18 @@ impl Links {
     /// handle these events while clones of a VM start (decision 0105).
     pub(crate) fn connect(
         &mut self,
-        name: &str,
+        new: NewLink<'_>,
         other_namespace: BorrowedFd<'_>,
-        other_name: &str,
+        other: NewLink<'_>,
     ) -> io::Result<()> {
-        let other = with_one_queue(Attributes::default())
-            .with_text(link::NAME, other_name)
+        let other = other
+            .attributes()
             .with(link::NAMESPACE, &other_namespace.as_raw_fd().to_ne_bytes());
         let pair = Attributes::default().with(link::PAIR_PEER, &other.after(&link_header(0, 0)));
         let kind = Attributes::default()
             .with_text(link::INFO_KIND, "veth")
             .with_nested(link::INFO_DATA, &pair);
-        let attributes = with_one_queue(Attributes::default())
-            .with_text(link::NAME, name)
-            .with_nested(link::INFO, &kind);
+        let attributes = new.attributes().with_nested(link::INFO, &kind);
         self.0.request(&Message {
             kind: NEW_LINK,
             flags: CREATE,
@@ -228,6 +256,31 @@ impl Links {
         let header = [IPV4, prefix, 0, 0, first, second, third, fourth];
         self.0.request(&Message {
             kind: NEW_ADDRESS,
+            flags: CREATE,
+            content: attributes.after(&header),
+        })
+    }
+
+    /// Adds a permanent entry to the ARP table, for an enabled interface. Linux has one table for
+    /// all network namespaces, whose limit does not apply to permanent entries.
+    pub(crate) fn add_neighbor(
+        &mut self,
+        index: u32,
+        address: Ipv4Addr,
+        mac_address: MacAddress,
+    ) -> io::Result<()> {
+        /// The state of a permanent entry: `NUD_PERMANENT`.
+        const PERMANENT: u16 = 0x80;
+        let attributes = Attributes::default()
+            .with_address(neighbor::ADDRESS, address)
+            .with(neighbor::MAC_ADDRESS, &mac_address.octets());
+        // struct ndmsg: the family with padding, the interface, the state, and no flags or type.
+        let mut header = [0; 12];
+        header[0] = IPV4;
+        header[4..8].copy_from_slice(&index.to_ne_bytes());
+        header[8..10].copy_from_slice(&PERMANENT.to_ne_bytes());
+        self.0.request(&Message {
+            kind: NEW_NEIGHBOR,
             flags: CREATE,
             content: attributes.after(&header),
         })

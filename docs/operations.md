@@ -287,7 +287,7 @@ memory. A host for that many VMs needs higher limits than the defaults of most d
 | Limit | Reason | Setting |
 |---|---|---|
 | Tasks | Every VM has several threads | `TasksMax=` of the service or slice, `kernel.threads-max`, `kernel.pid_max` |
-| ARP entries | The kernel keeps up to three for each VM on a network created by Kiln, and discards packets above a limit for the whole host, 1,024 by default | `net.ipv4.neigh.default.gc_thresh3`, and a value below it for `gc_thresh2` |
+| ARP entries | The kernel keeps one for each active guest on a network created by Kiln, and discards packets above a limit for the whole host, 1,024 by default | `net.ipv4.neigh.default.gc_thresh3`, and a value below it for `gc_thresh2` |
 | Networks created by Kiln | Linux accepts at most 1,024 chains of packet rules for each hook, and each network needs one | [one rule for all networks](#more-than-1000-networks) |
 | Open files | A program that connects to the API socket of each VM has one descriptor for each | `LimitNOFILE=` of this program |
 

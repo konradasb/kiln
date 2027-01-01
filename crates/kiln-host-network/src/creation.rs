@@ -9,13 +9,14 @@ mod packet_rules;
 use std::fs::{self, File};
 use std::os::fd::AsFd;
 
+use kiln_random::random_bytes;
 use kiln_tap::Tap;
 use kiln_units::MacAddress;
 
 use crate::address_pairs::{self, AddressPair};
 use crate::name_servers::host_name_server;
 use crate::{FORWARDING, GuestAddresses, HostNetwork, HostNetworkError, failed_to};
-use links::{Link, Links};
+use links::{Link, Links, NewLink};
 use packet_rules::PacketRules;
 
 /// The prefix length of a network with two addresses.
@@ -34,6 +35,10 @@ const TAP: &str = "tap0";
 /// restored or forked into another network. With a different MAC address there, the frames of the
 /// guest would be lost until its ARP entry expires, after about a minute.
 const GATEWAY_MAC_ADDRESS: MacAddress = MacAddress::locally_administered(*b"\x02kiln\x01");
+
+/// The MAC address of the other end of a veth pair. Only the host end can see it, so it can be the
+/// same for all VMs.
+const UPLINK_MAC_ADDRESS: MacAddress = MacAddress::locally_administered(*b"\x02kiln\x02");
 
 /// The network namespace of the current thread.
 const OWN_NAMESPACE: &str = "/proc/thread-self/ns/net";
@@ -80,13 +85,29 @@ fn connect_to_host(
     host: &File,
     host_links: &mut Links,
 ) -> Result<(Link, AddressPair), HostNetworkError> {
+    // Programs on the host can identify interfaces by their MAC address.
+    let host_mac_address = random_bytes()
+        .map(MacAddress::locally_administered)
+        .map_err(failed_to("generate a MAC address"))?;
+    let own_end = NewLink {
+        name: UPLINK,
+        mac_address: UPLINK_MAC_ADDRESS,
+    };
+    let host_end = NewLink {
+        name: HOST_END,
+        mac_address: host_mac_address,
+    };
     links
-        .connect(UPLINK, host.as_fd(), HOST_END)
+        .connect(own_end, host.as_fd(), host_end)
         .map_err(failed_to("create a veth pair"))?;
     let uplink = links
         .find(UPLINK)
         .map_err(failed_to("find the veth interface"))?;
     let pair = assign_addresses(host_links, links, uplink)?;
+    host_links
+        .add_neighbor(uplink.peer, pair.own, UPLINK_MAC_ADDRESS)
+        .and_then(|()| links.add_neighbor(uplink.index, pair.host, host_mac_address))
+        .map_err(failed_to("add the ends of the veth pair to the ARP table"))?;
     Ok((uplink, pair))
 }
 
