@@ -27,6 +27,7 @@ mod debugging;
 mod devices;
 mod disk_server;
 mod ending_guests;
+mod exhausted_host;
 mod forks;
 mod forward;
 mod guest_clock;

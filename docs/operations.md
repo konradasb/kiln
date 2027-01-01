@@ -383,6 +383,9 @@ own messages have these limits:
 - **Steps of the host clock do not affect Kiln.** Time limits, [deadlines](deadlines.md) and rate
   limits use clocks that only advance. The times of events and log messages are those of the host
   clock, and the numbers of events still increase within a process.
+- **A suspension of the host counts only for deadlines.** Other time limits, such as those of
+  requests and shutdowns, rate limits and the tokens of the [metadata service](metadata.md) stop with
+  the host.
 
 ## Loss of the control plane
 
