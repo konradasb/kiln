@@ -170,6 +170,11 @@ agent executes their requests as root in the guest. It serves nobody else. Progr
 cannot reach it. No part of it is exposed on a network, unless [`kiln expose`](remote-access.md)
 serves the API of the VM. Each client with a certificate can then use the agent.
 
+The agent creates copied files as root, and other users of the guest can own a directory in the path
+of the destination. It follows a symbolic link of such a user only if the path ends in a directory of
+the same user. Links of root, such as `/var/run`, are always followed. If the agent refuses a link,
+use the path of its target. The agent of Kiln 1.0 follows all links.
+
 ## Protocol
 
 This section is for clients that talk to the agent directly from another language. The SDKs

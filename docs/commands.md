@@ -630,7 +630,9 @@ kiln cp site /srv/web/run/api.sock:/srv      # to a VM of `kiln jail`
 ```
 
 Directories are copied recursively, and symbolic links as links. Existing files are replaced. The
-copies belong to the current user on the host, and to root in the guest.
+copies belong to the current user on the host, and to root in the guest. A path in a guest can lead
+through a symbolic link of a user other than root only to a [directory of this
+user](guest-agent.md#security).
 
 The guest must run `kiln-agent`, and the VM needs a vsock device (`--vsock cid=3`). A malicious
 guest cannot write outside the destination, but without `--max-size` it can fill the filesystem.

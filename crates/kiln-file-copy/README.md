@@ -50,6 +50,10 @@ flowchart LR
 - **The sender opens files in the same way.** The guest agent sends as root, and another user of the
   guest could otherwise replace a directory by a link during the copy. The copy would then contain
   files that this user cannot read.
+- **The path of the destination can contain links.** A caller without special rights needs no check.
+  The guest agent receives as root, so it opens this path one directory after another too. It follows
+  a link of root, such as `/var/run`. It follows a link of another user only to a directory of this
+  user.
 - **Existing files are removed and created again,** never opened for writing. The receiver therefore
   does not write through an existing link, or to a device.
 - **Setuid, setgid and sticky bits are not copied.** The other permission bits are.
@@ -69,6 +73,8 @@ already copied remain.
 
 - **An invalid name,** or a path through a link: an error, and nothing is written outside the
   destination.
+- **A link of another user** in the path of a destination in the guest, to a directory that does not
+  belong to this user: an error, before anything is written. The path of the target works.
 - **A socket, device or pipe** in the source: an error, because these have no content.
 - **A name that is not valid UTF-8:** an error, because the protocol transfers names as JSON.
 - **More data than the maximum size:** an error. The content up to the limit remains.
@@ -85,6 +91,7 @@ run an SSH server in the guest.
 |---|---|
 | `source.rs` | `send`, which reads files |
 | `destination.rs` | `Destination`, which creates files |
+| `named_directory.rs` | the directory of the destination, with a check of the links in its path |
 | `closing.rs` | the end of the writes to a file, with its error |
 | `lib.rs` | the errors |
 
@@ -98,11 +105,14 @@ cargo test -p kiln-file-copy
 ```
 
 The tests copy a tree and compare the result, send a file through a link that was sent before it,
-replace existing files, and replace a directory by a link during its copy. A property test sends arbitrary names, and checks that nothing is
+replace existing files, replace a directory by a link during its copy, and use links of another user
+in the path of the destination. A property test sends arbitrary names, and checks that nothing is
 created outside the destination.
 
 ## Design decisions
 
 - [0074](../../docs/decisions/0074-the-guest-agent.md): the guest agent and its protocol, and why
   the copy does not use `tar`
+- [0305](../../docs/decisions/0305-links-in-copy-destinations.md): links in the path of the
+  destination
 - [0199](../../docs/decisions/0199-size-limits-for-guest-data.md): the maximum size of a copy

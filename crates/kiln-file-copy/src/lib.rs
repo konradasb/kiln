@@ -8,6 +8,7 @@
 
 mod closing;
 mod destination;
+mod named_directory;
 mod source;
 
 use std::io;
@@ -46,6 +47,20 @@ pub enum CopyError {
     /// The sender sent a symbolic link as the copy itself.
     #[error("the sender sent a symbolic link in place of {}", printable(.0))]
     LinkAsCopy(PathBuf),
+    /// The path of the destination leads through a symbolic link of another user, to a directory
+    /// that does not belong to this user.
+    #[error(
+        "the path {} leads through the symbolic link {} of another user, who does not own its \
+         target: use the path of the target instead",
+        path.display(),
+        link.display()
+    )]
+    ForeignLink {
+        /// The path of the destination.
+        path: PathBuf,
+        /// The link.
+        link: PathBuf,
+    },
     /// The sender sent nothing.
     #[error("the sender sent no file for {}", printable(.0))]
     NothingSent(PathBuf),

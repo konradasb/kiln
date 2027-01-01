@@ -1,5 +1,7 @@
 use std::fs::{self, File};
-use std::os::unix::fs::{PermissionsExt, symlink};
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{PermissionsExt, chown, lchown, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
@@ -7,9 +9,13 @@ use kiln_agent_protocol::{Entry, EntryKind};
 use kiln_test_files::TestDirectory;
 use proptest::prelude::*;
 use rustix::fs::{AtFlags, CWD};
+use rustix::process::geteuid;
 
 use super::source::Source;
 use super::*;
+
+/// The ID of a user without privileges, for tests that run as root.
+const USER: u32 = 1000;
 
 /// A directory that is removed on drop.
 struct Scratch(TestDirectory);
@@ -225,6 +231,112 @@ fn a_socket_has_nothing_to_copy() {
     assert!(matches!(error, CopyError::NothingToCopy(_)), "{error}");
 }
 
+/// The users whose links are followed in these tests. It does not contain the user of the tests.
+const TRUSTED: [u32; 1] = [0];
+
+/// Creates a link that belongs to a user who is not trusted. Only root can create a link of another
+/// user.
+fn link_of_another_user(target: &Path, link: &Path) {
+    symlink(target, link).unwrap();
+    if geteuid().is_root() {
+        lchown(link, Some(USER), None).unwrap();
+    }
+}
+
+/// A user of the guest can replace a directory in the path by a link while the operator copies.
+#[test]
+fn a_link_of_another_user_leads_only_to_a_directory_of_this_user() {
+    let scratch = Scratch::new("foreign");
+    let own = scratch.at("own");
+    fs::create_dir_all(own.join("sub")).unwrap();
+    if geteuid().is_root() {
+        chown(&own, Some(USER), None).unwrap();
+        chown(own.join("sub"), Some(USER), None).unwrap();
+    }
+    link_of_another_user(&own, &scratch.at("current"));
+    for (path, name, copy) in [
+        ("current", "file", "own/file"),
+        ("current/other", "file", "own/other"),
+        ("current/sub", "file", "own/sub/file"),
+        ("current/../current/third", "", "own/third"),
+    ] {
+        let path = scratch.at(path);
+        let mut destination = Destination::through_links_of(&TRUSTED, &path, name).unwrap();
+        destination.add(&entry(&[], EntryKind::File)).unwrap();
+        assert!(scratch.at(copy).is_file(), "{copy}");
+    }
+
+    // The root directory belongs to root.
+    link_of_another_user(Path::new("/"), &scratch.at("root"));
+    // A second link must not hide the first one.
+    symlink("root", scratch.at("indirect")).unwrap();
+    for path in ["root", "root/file", "root/tmp", "indirect", "indirect/file"] {
+        let path = scratch.at(path);
+        let error = Destination::through_links_of(&TRUSTED, &path, "file").unwrap_err();
+        assert!(matches!(error, CopyError::ForeignLink { .. }), "{error}");
+    }
+}
+
+#[test]
+fn links_of_trusted_users_are_followed() {
+    let scratch = Scratch::new("trusted");
+    fs::create_dir(scratch.at("directory")).unwrap();
+    symlink("directory", scratch.at("relative")).unwrap();
+    symlink(scratch.at("relative"), scratch.at("absolute")).unwrap();
+    for name in ["directory", "relative", "absolute"] {
+        for path in [scratch.at(name), scratch.at(name).join(name)] {
+            let mut destination = Destination::through_trusted_links(&path, name).unwrap();
+            destination.add(&entry(&[], EntryKind::File)).unwrap();
+            let copy = scratch.at("directory").join(name);
+            fs::remove_file(copy).unwrap();
+        }
+    }
+    // A link of root.
+    let (link, name) = (Path::new("/dev/stdin"), "missing/file");
+    let error = Destination::through_trusted_links(&link.join(name), "x").unwrap_err();
+    assert!(matches!(error, CopyError::Refused { .. }), "{error}");
+
+    symlink("loop", scratch.at("loop")).unwrap();
+    let error = Destination::through_trusted_links(&scratch.at("loop/x"), "x").unwrap_err();
+    assert!(error.to_string().contains("loop"), "{error}");
+}
+
+/// A link to a file, or to nothing, is replaced like any other file.
+#[test]
+fn a_link_at_the_path_of_the_copy_itself_is_replaced() {
+    let scratch = Scratch::new("last");
+    fs::write(scratch.at("file"), "old").unwrap();
+    for target in ["file", "nothing"] {
+        let link = scratch.at("link");
+        link_of_another_user(Path::new(target), &link);
+        let mut destination = Destination::through_links_of(&TRUSTED, &link, "x").unwrap();
+        destination.add(&entry(&[], EntryKind::File)).unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_file());
+        fs::remove_file(link).unwrap();
+    }
+    assert_eq!(fs::read(scratch.at("file")).unwrap(), b"old");
+    assert!(!scratch.at("nothing").exists());
+}
+
+/// The root directory of a process can be that of a container, which the text of the link `root`
+/// does not tell. For this test, the text is the path of a directory that only the kernel can still
+/// reach. Root can reach all.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_kernel_follows_the_links_of_a_process() {
+    let scratch = Scratch::new("process");
+    let (closed, inside) = (scratch.at("closed"), scratch.at("closed/inside"));
+    fs::create_dir_all(&inside).unwrap();
+    let directory = File::open(&inside).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o0)).unwrap();
+    let link = format!("/proc/self/fd/{}", directory.as_raw_fd());
+    let destination = Destination::through_trusted_links(Path::new(&link), "file");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut destination = destination.unwrap();
+    destination.add(&entry(&[], EntryKind::File)).unwrap();
+    assert!(inside.join("file").is_file());
+}
+
 #[test]
 fn a_file_name_cannot_control_a_terminal() {
     let scratch = Scratch::new("terminal");
@@ -250,6 +362,7 @@ fn a_file_name_cannot_control_a_terminal() {
 fn a_copy_needs_a_place() {
     let scratch = Scratch::new("place");
     Destination::new(&scratch.at("missing/to"), "x").unwrap_err();
+    Destination::through_trusted_links(&scratch.at("missing/to"), "x").unwrap_err();
     for name in [".", "..", "a/b", "/", "a\0"] {
         let error = Destination::new(&scratch.0, name).unwrap_err();
         assert!(matches!(error, CopyError::InvalidName(_)), "{error}");
@@ -260,6 +373,11 @@ fn a_copy_needs_a_place() {
     let mut destination = Destination::new(&scratch.at("file"), "").unwrap();
     destination.add(&entry(&[], EntryKind::File)).unwrap();
     assert!(scratch.at("file").is_file());
+
+    let error = Destination::through_trusted_links(&scratch.0, "..").unwrap_err();
+    assert!(matches!(error, CopyError::InvalidName(_)), "{error}");
+    let error = Destination::through_trusted_links(&scratch.0, "").unwrap_err();
+    assert!(matches!(error, CopyError::IsDirectory(_)), "{error}");
 }
 
 proptest! {

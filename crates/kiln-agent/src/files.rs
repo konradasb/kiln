@@ -15,6 +15,7 @@ impl From<CopyError> for ServiceError {
     fn from(error: CopyError) -> Self {
         let reason = match &error {
             CopyError::Refused { source, .. } => reason_of(source),
+            CopyError::ForeignLink { .. } => Reason::NotPermitted,
             CopyError::InvalidName(_)
             | CopyError::LinkAsCopy(_)
             | CopyError::NothingSent(_)
@@ -31,7 +32,7 @@ pub(crate) fn receive(
     name: &str,
     mut connection: &File,
 ) -> Result<Ending, ServiceError> {
-    let mut destination = Destination::new(Path::new(path), name)?;
+    let mut destination = Destination::through_trusted_links(Path::new(path), name)?;
     loop {
         match FromHost::read(&mut connection)? {
             Some(FromHost::Entry(entry)) => destination.add(&entry)?,

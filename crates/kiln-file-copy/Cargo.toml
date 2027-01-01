@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 kiln-agent-protocol.workspace = true
 kiln-units.workspace = true
-rustix = { workspace = true, features = ["fs", "try_close"] }
+rustix = { workspace = true, features = ["fs", "process", "try_close"] }
 thiserror.workspace = true
 
 [dev-dependencies]

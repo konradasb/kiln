@@ -13,9 +13,11 @@ use kiln_agent_protocol::{Entry, EntryKind};
 use kiln_units::ByteSize;
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, openat, symlinkat, unlinkat};
 use rustix::io::Errno;
+use rustix::process::geteuid;
 
 use crate::CopyError;
 use crate::closing::close;
+use crate::named_directory::{self, Obstacle};
 
 /// The flags for opening a directory in a path.
 const DIRECTORY: OFlags = OFlags::RDONLY
@@ -70,20 +72,60 @@ impl Destination {
             check_name(name)?;
             (path, OsStr::new(name))
         } else {
-            let name = path.file_name();
-            let name = name.ok_or_else(|| CopyError::InvalidName(path.display().to_string()))?;
-            let parent = path.parent().filter(|path| *path != Path::new(""));
-            (parent.unwrap_or(Path::new(".")), name)
+            split(path)?
         };
         let directory = openat(CWD, parent, DIRECTORY, Mode::empty());
-        Ok(Self {
-            parent: directory.map_err(refused("open", parent))?,
-            parent_path: parent.to_owned(),
+        let directory = directory.map_err(refused("open", parent))?;
+        Ok(Self::within(directory, parent, name))
+    }
+
+    /// Does the same for a receiver whose rights other users of the system must not gain. `path`
+    /// can lead through a symbolic link of another user only to a directory of this user. Links of
+    /// root and of the user of this process are followed.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`new`](Self::new), and if the path leads through any other link.
+    pub fn through_trusted_links(path: &Path, name: &str) -> Result<Self, CopyError> {
+        Self::through_links_of(&[0, geteuid().as_raw()], path, name)
+    }
+
+    /// Does the same with these trusted users.
+    pub(crate) fn through_links_of(
+        trusted_users: &[u32],
+        path: &Path,
+        name: &str,
+    ) -> Result<Self, CopyError> {
+        match named_directory::open(path, trusted_users) {
+            Ok(directory) => {
+                if name.is_empty() {
+                    return Err(CopyError::IsDirectory(path.to_owned()));
+                }
+                check_name(name)?;
+                return Ok(Self::within(directory, path, OsStr::new(name)));
+            }
+            Err(Obstacle::ForeignLink(link)) => return Err(foreign_link(path, link)),
+            // The path is that of the copy itself.
+            Err(Obstacle::System(_)) => {}
+        }
+        let (parent, name) = split(path)?;
+        match named_directory::open(parent, trusted_users) {
+            Ok(directory) => Ok(Self::within(directory, parent, name)),
+            Err(Obstacle::ForeignLink(link)) => Err(foreign_link(path, link)),
+            Err(Obstacle::System(error)) => Err(refused("open", parent)(error)),
+        }
+    }
+
+    /// Returns a destination with this name in an open directory.
+    fn within(parent: OwnedFd, parent_path: &Path, name: &OsStr) -> Self {
+        Self {
+            parent,
+            parent_path: parent_path.to_owned(),
             name: name.to_owned(),
             file: None,
             has_started: false,
             limit: None,
-        })
+        }
     }
 
     /// Limits the size of the copy. The size includes the content of all files, and 4 KiB for each
@@ -228,6 +270,22 @@ impl Destination {
             name = OsStr::new(next);
         }
         Ok((directory, name))
+    }
+}
+
+/// Splits the path of a copy into the directory and the name.
+fn split(path: &Path) -> Result<(&Path, &OsStr), CopyError> {
+    let name = path.file_name();
+    let name = name.ok_or_else(|| CopyError::InvalidName(path.display().to_string()))?;
+    let parent = path.parent().filter(|path| *path != Path::new(""));
+    Ok((parent.unwrap_or(Path::new(".")), name))
+}
+
+/// Returns the error for a path that leads through a link of another user.
+fn foreign_link(path: &Path, link: PathBuf) -> CopyError {
+    CopyError::ForeignLink {
+        path: path.to_owned(),
+        link,
     }
 }
 
