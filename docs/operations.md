@@ -102,6 +102,8 @@ template, which runs one jailed VM per instance. Without a package, copy it to
 [Unit]
 Description=Kiln VM %i
 Documentation=https://github.com/konradasb/kiln/blob/main/docs/operations.md#systemd
+After=network.target
+RequiresMountsFor=/srv/kiln/%i
 StartLimitIntervalSec=10min
 StartLimitBurst=5
 
@@ -113,6 +115,7 @@ ExecStartPost=/usr/bin/curl --silent --show-error --fail-with-body --retry 5 --r
   --unix-socket /srv/kiln/%i/run/api.sock --data-binary @/srv/kiln/%i/vm.json http://kiln/v1/vms
 Restart=on-failure
 RestartSec=1
+UMask=0077
 MemoryMax=1088M
 MemorySwapMax=0
 TasksMax=64
@@ -159,10 +162,35 @@ request that creates the VM:
 - **`systemctl stop`** shuts the guest down: on `SIGTERM`, Kiln presses the power button. It kills
   the VM after `lifecycle.shutdown_timeout_ms`, 10 s by default. If you raise this limit, keep
   `TimeoutStopSec=` of the unit above it, which is 90 s by default.
-- **The console goes to the journal**: `journalctl --unit kiln@web`.
+- **The console goes to the journal**: `journalctl --unit kiln@web`. For untrusted guests, [separate
+  this journal](#logs) from that of the host.
+- **The order at boot and shutdown.** The VM starts after the network and the file system of its
+  directory, and the host stops both only after the guest has shut down.
+- **`systemd-analyze security`** reports the unit as `UNSAFE`, because `kiln jail` starts as root with
+  all capabilities. This tool does not see what [the jail](jail.md) does before the guest exists: it
+  drops all capabilities, changes the user and the root directory, and filters the system calls.
+  Options such as `PrivateDevices=` or `CapabilityBoundingSet=` would prevent the creation of the
+  jail.
 
 VMs created by `kiln run --detach` do not start with the host. They are stopped after its restart,
 and [`kiln start`](#restart-of-the-host) starts them again.
+
+### SELinux and AppArmor
+
+The packages contain no SELinux policy and no AppArmor profile, and Kiln needs none. The isolation of
+a guest comes from the [jail](jail.md), the system call filters and Landlock. Kiln sets no labels, so
+SELinux does not separate VMs from each other, unlike sVirt with libvirt. Kiln's tests do not cover
+hosts with a policy for Kiln.
+
+If a policy of the host denies an operation, the command fails with "Permission denied" although the
+owner and the mode of the file are correct. The denial is in the log of the host:
+
+```sh
+ausearch --message AVC --start recent               # SELinux
+journalctl --dmesg --grep 'apparmor="DENIED"'       # AppArmor
+```
+
+Distributions have policies for passt, which also apply to the processes that Kiln starts.
 
 ### Services without root
 
@@ -326,6 +354,36 @@ space](monitoring.md#conditions-of-the-host) before that.
   log (`journalctl --dmesg`). It means either a bug in Kiln or a guest that has taken over a thread.
   Treat the guest as compromised, and report the record.
 
+### Logs
+
+A VM can run for months, and its guest can write to the console at any time. This output and Kiln's
+own messages have these limits:
+
+| Log | Limit |
+|---|---|
+| `console.log` of a background VM | The newest 4 MiB, or [`serial.keep`](console.md), and up to a quarter more |
+| A file in `serial.path` | None, unless `serial.keep` is set |
+| `kiln.log` of a background VM | [One message per hour](tracing.md#logs) from each place in the code, after the first 1,000 |
+| The journal of a service | Those of journald: `SystemMaxUse=` for all services together, and `LogRateLimitBurst=` for each |
+
+- **A guest can displace the journal of the host.** journald deletes the oldest entries of all
+  services at its limit. A drop-in file for `kiln@.service` with `LogNamespace=kiln` in `[Service]`
+  gives the VMs a journal of their own, with its own limit in `/etc/systemd/journald@kiln.conf`.
+  `journalctl --namespace kiln --unit kiln@web` then prints the console.
+- **`logrotate` needs `copytruncate`** for a file in `serial.path`. Kiln appends to the open file,
+  continues at the start after a truncation, and cannot open another file. Do not rotate a file with
+  `serial.keep`, which needs no rotation.
+
+### Clocks
+
+- **A running guest keeps its own time.** Its wall clock starts with the time of the host, and then
+  drifts. Steps of the host clock do not reach the guest. Over months, run a time service in the
+  guest, such as chrony with an NTP server, or with the clock of the host: `refclock PHC
+  /dev/ptp_kvm poll 2` and the driver `ptp_kvm`.
+- **Steps of the host clock do not affect Kiln.** Time limits, [deadlines](deadlines.md) and rate
+  limits use clocks that only advance. The times of events and log messages are those of the host
+  clock, and the numbers of events still increase within a process.
+
 ## Loss of the control plane
 
 VMs continue to run if the program that controls them crashes, or if the host loses its network. A
@@ -397,6 +455,9 @@ logs are lost, and so are the changes in temporary overlays.
   your specs, units and drop-in files. Run `systemctl daemon-reload` after an upgrade, so that the
   next start of a service uses the new unit. A service that restarts after a failure already uses
   the new program.
+- **The removal of the packages** stops no VM either. Stop the VMs first, and disable their units:
+  `systemctl disable --now kiln@web`. Otherwise they continue until they stop, and cannot start
+  again. Your files in `/srv/kiln`, `/var/lib/kiln` and `/etc/systemd/system` remain.
 - **A VM uses the new version after its process has been replaced.** There are three ways:
 
   | Way | Guest |

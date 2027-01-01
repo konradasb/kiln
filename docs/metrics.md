@@ -83,6 +83,10 @@ Documentation=https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-time
 Type=oneshot
 Environment=TEXTFILE_DIRECTORY=/var/lib/node_exporter/textfile
 ExecStart=/usr/lib/kiln/kiln-metrics
+TimeoutStartSec=1min
+NoNewPrivileges=yes
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX
 ```
 
 ```ini
@@ -108,6 +112,9 @@ WantedBy=timers.target
   by another 4 s. Several such processes cause no further delay, because the command asks up to 32
   at the same time. The sum is below 10 s, the default of `scrape_timeout` in Prometheus, for an
   exporter that runs the command at each scrape.
+- **The service has few rights that it does not need.** It can only connect to Unix sockets, and a run
+  that hangs ends after one minute. For a script that connects to remote VMs, add
+  `RestrictAddressFamilies=AF_INET AF_INET6`.
 - **A failed run keeps the last file,** and [an alert](monitoring.md#kilnmetricsstale) reports its
   age.
 - **For VMs of another user,** set `User=` in the service, and `XDG_RUNTIME_DIR=/run/user/UID` in

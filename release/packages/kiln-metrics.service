@@ -6,3 +6,7 @@ Documentation=https://github.com/konradasb/kiln/blob/main/docs/metrics.md#a-time
 Type=oneshot
 Environment=TEXTFILE_DIRECTORY=/var/lib/node_exporter/textfile
 ExecStart=/usr/lib/kiln/kiln-metrics
+TimeoutStartSec=1min
+NoNewPrivileges=yes
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX
