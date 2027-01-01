@@ -9,10 +9,9 @@ use crate::failure::Failure;
 use crate::runtime_directory::MigrationLock;
 
 /// The codes of a failed migration after which the guest may run at the destination.
-const UNKNOWN_OUTCOMES: [ErrorCode; 3] = [
+const UNKNOWN_OUTCOMES: [ErrorCode; 2] = [
     ErrorCode::MigrationOutcomeUnknown,
     ErrorCode::ProcessNotAnswering,
-    ErrorCode::ProcessGone,
 ];
 
 impl BackgroundVm {
@@ -35,12 +34,12 @@ impl BackgroundVm {
         reach(KillPoint::MigrationBegun);
         let migrated = migrate();
         reach(KillPoint::Migrated);
-        let recorded = match &migrated {
-            Ok(_) => self.record_migration(),
-            Err(failure) if UNKNOWN_OUTCOMES.contains(&failure.code) => Ok(()),
+        let recorded = match (&migrated, &begun) {
+            (Ok(_), _) => self.record_migration(),
+            (Err(failure), _) if UNKNOWN_OUTCOMES.contains(&failure.code) => Ok(()),
+            (Err(_), Ok(begun)) => self.directory.revert_migration(begun),
             // Without the lock, the file is that of another command.
-            Err(_) if begun.is_ok() => self.directory.end_migration(),
-            Err(_) => Ok(()),
+            (Err(_), Err(_)) => Ok(()),
         };
         if let Err(failure) = recorded {
             log::warn!("cannot record the migration: {}", failure.detail);
@@ -104,14 +103,5 @@ impl BackgroundVm {
             log::warn!("cannot record the end of the migration: {}", failure.detail);
         }
         Ok(())
-    }
-
-    /// Checks that no migration without a known outcome may have moved the guest of a VM that is
-    /// stopped or paused. Its command can still wait for the outcome after the end of the process.
-    pub(crate) fn check_migration_finished(&self, state: VmState) -> Result<(), Failure> {
-        let unfinished = self.directory.migration_without_outcome()?;
-        unfinished.map_or(Ok(()), |migration| {
-            Err(migration.failure(self.directory.name(), state))
-        })
     }
 }

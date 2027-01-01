@@ -12,7 +12,7 @@ use std::time::Duration;
 use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, LayerCounts, WorkingSet,
 };
-use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
+use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::MigrationOptions;
 use kiln_sdk::{Client, Error as ClientError, Events, GuestAgent, SnapshotOptions};
@@ -21,6 +21,7 @@ use kiln_units::ByteSize;
 use kiln_vmm::DeviceKind;
 
 use crate::failure::Failure;
+use crate::runtime_directory::VmDirectory;
 use crate::{remote_vm, vm_at_socket};
 
 /// The time limit for a request without disk I/O.
@@ -39,6 +40,8 @@ pub(crate) struct VmClient {
     name: String,
     /// The name, the URL or the socket of the VM for messages.
     label: String,
+    /// The directory with the record of a background VM.
+    directory: Option<VmDirectory>,
 }
 
 impl VmClient {
@@ -48,6 +51,15 @@ impl VmClient {
             client,
             name,
             label,
+            directory: None,
+        }
+    }
+
+    /// Adds the directory with the record of the VM, which knows of its migrations.
+    pub(crate) fn recorded_in(self, directory: VmDirectory) -> Self {
+        Self {
+            directory: Some(directory),
+            ..self
         }
     }
 
@@ -65,8 +77,7 @@ impl VmClient {
     pub(crate) fn cancelled_by(&self, cancellation: OwnedFd) -> Self {
         Self {
             client: self.client.clone().with_cancellation(cancellation),
-            name: self.name.clone(),
-            label: self.label.clone(),
+            ..self.clone()
         }
     }
 
@@ -240,6 +251,12 @@ impl VmClient {
         if !is_gone(&error) {
             return self.with_start(error.into());
         }
+        if let Some(failure) = self.guest_elsewhere() {
+            return Failure {
+                code: ErrorCode::ProcessGone,
+                ..failure
+            };
+        }
         let label = &self.label;
         let (detail, fix) = if vm_at_socket::is_path(label) {
             (
@@ -261,6 +278,18 @@ impl VmClient {
         }
     }
 
+    /// Returns the failure for a stopped VM whose guest runs at the destination of a migration, or
+    /// may run there. `kiln start` refuses such a VM.
+    fn guest_elsewhere(&self) -> Option<Failure> {
+        let directory = self.directory.as_ref()?;
+        if let Err(failure) = directory.check_not_migrated(&directory.read_vm().ok()?) {
+            return Some(failure);
+        }
+        // `kiln migrate` itself knows the outcome of its own migration.
+        let unfinished = directory.unfinished_migration().ok()??;
+        Some(unfinished.failure(&self.name, VmState::Stopped))
+    }
+
     /// Adds the name of the VM and the fix to the failure of a request that requires a guest, if
     /// the VM has stopped. The process of a VM does not know that a command can start it again.
     fn with_start(&self, failure: Failure) -> Failure {
@@ -276,11 +305,11 @@ impl VmClient {
                     && failure.code == ErrorCode::StateNotAllowed
                     && failure.fix.is_none() =>
             {
-                Failure {
+                self.guest_elsewhere().unwrap_or_else(|| Failure {
                     detail: format!("`{label}` {problem}"),
                     fix: Some(format!("start the VM again with `kiln start {label}`")),
                     ..failure
-                }
+                })
             }
             _ => failure,
         }

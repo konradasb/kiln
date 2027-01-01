@@ -110,7 +110,7 @@ fn ask_to_stop(vm: &NamedVm, timeout: Option<Duration>) -> Result<Duration, Fail
         // The guest has not started, so no data can be lost.
         VmState::Created => vm.client().stop(),
         VmState::Paused => {
-            vm.check_migration_finished(description.state)?;
+            vm.check_migration_finished(&description)?;
             let name = vm.label();
             Err(Failure {
                 code: ErrorCode::StateNotAllowed,

@@ -57,7 +57,9 @@ fn a_guest_that_may_run_elsewhere_does_not_start() {
         }
         fs::remove_file(interrupted.marker()).unwrap();
         let web = interrupted.vm("web");
-        web.check_migration_finished(VmState::Stopped).unwrap();
+        web.directory()
+            .check_migration_finished(&web.vm().unwrap())
+            .unwrap();
     }
 }
 
@@ -160,4 +162,47 @@ fn a_failed_migration_is_recorded_if_its_outcome_is_known() {
     // The guest runs here.
     drop(vm.begin_change().unwrap());
     assert!(!interrupted.marker().exists());
+}
+
+/// The process has ended before the request, so the guest has certainly not moved.
+#[test]
+fn a_stopped_vm_starts_again_after_a_refused_migration() {
+    let interrupted = Interrupted::start(|_| json!({}));
+    interrupted.processes.end();
+    let vm = interrupted.vm("web");
+    let migrated = vm.migrate_with("other", || vm.client().pause().and_then(|()| vm.vm()));
+    assert_eq!(migrated.unwrap_err().code, ErrorCode::ProcessGone);
+    assert!(!interrupted.marker().exists());
+}
+
+#[test]
+fn a_refused_migration_does_not_hide_an_interrupted_one() {
+    let interrupted = Interrupted::migrated(KillPoint::MigrationBegun);
+    interrupted.processes.end();
+    let vm = interrupted.vm("web");
+    for _ in 0..2 {
+        let migrated = vm.migrate_with("third", || vm.client().pause().and_then(|()| vm.vm()));
+        assert_eq!(migrated.unwrap_err().code, ErrorCode::ProcessGone);
+        let failure = interrupted.refused_start();
+        assert!(failure.detail.contains("to `other`"), "{failure:?}");
+    }
+}
+
+#[test]
+fn a_migrated_vm_is_not_to_be_started_again() {
+    let interrupted = Interrupted::start(|_| json!({}));
+    interrupted.processes.end();
+    let vm = interrupted.vm("web");
+    vm.record_migration().unwrap();
+    for failure in [
+        vm.client().pause().unwrap_err(),
+        NamedVm::Background(interrupted.vm("web"))
+            .agent(Duration::ZERO)
+            .unwrap_err(),
+        vm.migrate_with("other", || vm.client().pause().and_then(|()| vm.vm()))
+            .unwrap_err(),
+    ] {
+        assert!(failure.detail.contains("has migrated"), "{failure:?}");
+        assert!(failure.fix.unwrap().contains("`kiln rm web`"));
+    }
 }

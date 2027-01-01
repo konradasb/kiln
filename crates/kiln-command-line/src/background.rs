@@ -73,7 +73,7 @@ impl BackgroundVm {
         let client = command_trace::continued_by(Client::new(directory.api_socket()));
         let name = directory.name().to_owned();
         Self {
-            client: VmClient::new(client, name.clone(), name),
+            client: VmClient::new(client, name.clone(), name).recorded_in(directory.clone()),
             directory,
             lifetime: Lifetime::OfVm,
         }
@@ -246,15 +246,14 @@ impl BackgroundVm {
         let current = vm.vm()?;
         match current.state {
             VmState::Stopped => {
-                check_not_migrated(name, current.stop.as_ref())?;
-                vm.check_migration_finished(current.state)?;
+                self.directory.check_migration_finished(&current)?;
                 // The end of a process in the foreground removes the VM.
                 if !vm.is_in_foreground()? {
                     vm.make_again(&change)?;
                 }
             }
             VmState::Paused => {
-                vm.check_migration_finished(current.state)?;
+                self.directory.check_migration_finished(&current)?;
                 return Err(Failure {
                     code: ErrorCode::StateNotAllowed,
                     detail: format!("`{name}` is paused"),
@@ -322,19 +321,6 @@ impl BackgroundVm {
             }
         }
     }
-}
-
-/// Checks that a stopped VM may start again. After a migration, a second copy of the guest would
-/// change the same disks, or continue with outdated ones.
-fn check_not_migrated(name: &str, stop: Option<&Stop>) -> Result<(), Failure> {
-    if stop.is_none_or(|stop| stop.reason != StopReason::Migrated) {
-        return Ok(());
-    }
-    Err(Failure {
-        code: ErrorCode::StateNotAllowed,
-        detail: format!("`{name}` has migrated, and its guest runs at the destination"),
-        fix: Some(format!("remove the remainder with `kiln rm {name}`")),
-    })
 }
 
 #[cfg(test)]

@@ -6,10 +6,11 @@
 //! lifetime, and removes the file after the record (decision 0279).
 
 use std::fs::{File, TryLockError};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
-use kiln_api::VmState;
+use kiln_api::{StopReason, Vm, VmState};
 use kiln_error_codes::ErrorCode;
 
 use super::{VmDirectory, is_at, not_usable};
@@ -26,7 +27,9 @@ const MAX_DESTINATION: u64 = 1000;
 #[derive(Debug)]
 pub(crate) struct MigrationLock {
     /// The locked file.
-    _file: File,
+    file: File,
+    /// The destination of an earlier migration without a known outcome, or nothing.
+    earlier: Vec<u8>,
 }
 
 /// A migration without a recorded outcome.
@@ -85,13 +88,14 @@ impl VmDirectory {
             let options = options.read(true).write(true).create(true).truncate(false);
             let mut file = options.open(&path)?;
             file.try_lock()?;
-            file.set_len(0)?;
-            file.write_all(destination.as_bytes())?;
+            let mut earlier = Vec::new();
+            file.read_to_end(&mut earlier)?;
+            replace_content(&file, destination.as_bytes())?;
             // Without this, the guest could run twice after a crash of the host.
             kiln_file_sync::sync_all(&file)?;
             let directory = path.parent().unwrap_or(Path::new("/"));
             kiln_file_sync::sync_all(&File::open(directory)?)?;
-            Ok::<_, io::Error>(MigrationLock { _file: file })
+            Ok::<_, io::Error>(MigrationLock { file, earlier })
         };
         begin().map_err(|error| not_usable(&path, &error))
     }
@@ -134,8 +138,50 @@ impl VmDirectory {
         Ok(None)
     }
 
+    /// Checks that a stopped VM has not migrated, as far as its record shows.
+    pub(crate) fn check_not_migrated(&self, vm: &Vm) -> Result<(), Failure> {
+        let name = self.name();
+        let reason = vm.stop.as_ref().map(|stop| &stop.reason);
+        if reason != Some(&StopReason::Migrated) {
+            return Ok(());
+        }
+        Err(Failure {
+            code: ErrorCode::StateNotAllowed,
+            detail: format!("`{name}` has migrated, and its guest runs at the destination"),
+            fix: Some(format!("remove the remainder with `kiln rm {name}`")),
+        })
+    }
+
+    /// Checks that the guest of a stopped or paused VM does not run at the destination of a
+    /// migration, as far as this host knows. A second copy of the guest would change the same disks,
+    /// or continue with outdated ones. The command of an unfinished migration can still wait for the
+    /// outcome after the end of the process.
+    pub(crate) fn check_migration_finished(&self, vm: &Vm) -> Result<(), Failure> {
+        self.check_not_migrated(vm)?;
+        let unfinished = self.migration_without_outcome()?;
+        unfinished.map_or(Ok(()), |migration| {
+            Err(migration.failure(self.name(), vm.state))
+        })
+    }
+
+    /// Records that a migration has failed, and that the guest has not moved. If the guest may have
+    /// moved in an earlier migration, this stays recorded.
+    pub(crate) fn revert_migration(&self, migration: &MigrationLock) -> Result<(), Failure> {
+        let MigrationLock { file, earlier } = migration;
+        if earlier.is_empty() {
+            return self.end_migration();
+        }
+        replace_content(file, earlier).map_err(|error| not_usable(&self.path, &error))
+    }
+
     /// Records the end of the migration. This follows the record of a successful one.
     pub(crate) fn end_migration(&self) -> Result<(), Failure> {
         self.remove_beside_record(UNFINISHED_MIGRATION)
     }
+}
+
+/// Replaces the content of a file, from its start.
+fn replace_content(file: &File, content: &[u8]) -> io::Result<()> {
+    file.set_len(0)?;
+    file.write_all_at(content, 0)
 }
