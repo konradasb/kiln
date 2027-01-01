@@ -244,6 +244,9 @@ maintainer prepares the release in one commit:
    writes `CHANGELOG.md`.
 4. If the previous release was a minor release, add it to `RELEASES` in `src/earlier_releases.rs`,
    with the checksums of its archives. Keep only the two latest minor releases.
+5. Record the [stable interfaces](../../docs/versions-and-support.md#stable-interfaces) of the
+   release with `KILN_RECORD_INTERFACES=1 cargo test -p xtask --test stable_interfaces`. The same
+   test, without the variable, then refuses changes that would break its clients.
 
 The tag `vVERSION` starts the [release workflow](../../.github/workflows/release.yaml), which tests
 and publishes the files ([decision 0078](../../docs/decisions/0078-signed-releases.md)). After the

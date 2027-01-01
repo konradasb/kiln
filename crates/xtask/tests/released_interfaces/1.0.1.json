@@ -1,0 +1,4951 @@
+{
+  "commands": {
+    "kiln balloon": [
+      "--output",
+      "--size",
+      "-o"
+    ],
+    "kiln completion": [],
+    "kiln config": [],
+    "kiln config openapi": [],
+    "kiln config schema": [],
+    "kiln config validate": [],
+    "kiln console": [],
+    "kiln cp": [
+      "--max-size",
+      "--wait"
+    ],
+    "kiln cpu": [],
+    "kiln cpu check": [],
+    "kiln cpu common": [],
+    "kiln cpu profile": [],
+    "kiln create": [
+      "--arguments",
+      "--cpu-profile",
+      "--cpus",
+      "--disk",
+      "--entrypoint",
+      "--env",
+      "--extra-arguments",
+      "--file",
+      "--firmware",
+      "--host-device",
+      "--hostname",
+      "--initramfs",
+      "--kernel",
+      "--memory",
+      "--name",
+      "--net",
+      "--pmem",
+      "--pull",
+      "--serial",
+      "--set",
+      "--share",
+      "--stop-signal",
+      "--user",
+      "--vhost-user",
+      "--vsock",
+      "--workdir",
+      "-e",
+      "-f",
+      "-u",
+      "-w"
+    ],
+    "kiln debug": [],
+    "kiln device": [],
+    "kiln device add": [
+      "--disk",
+      "--host-device",
+      "--net"
+    ],
+    "kiln device rm": [
+      "--timeout"
+    ],
+    "kiln disk": [],
+    "kiln disk convert": [
+      "--from",
+      "--referenced-file"
+    ],
+    "kiln disk inspect": [
+      "--format"
+    ],
+    "kiln disk merge": [
+      "--disk",
+      "--output",
+      "--vm",
+      "-o"
+    ],
+    "kiln doctor": [
+      "--output"
+    ],
+    "kiln dump": [],
+    "kiln events": [
+      "--output",
+      "-o"
+    ],
+    "kiln exec": [
+      "--directory",
+      "--env",
+      "--no-input",
+      "--terminal",
+      "--user",
+      "--wait",
+      "-d",
+      "-e",
+      "-n",
+      "-t",
+      "-u"
+    ],
+    "kiln explain": [],
+    "kiln expose": [
+      "--certificate",
+      "--client-authority",
+      "--key",
+      "--listen",
+      "--socket"
+    ],
+    "kiln fork": [
+      "--count",
+      "--name",
+      "--net",
+      "--paused",
+      "--temporary-overlays",
+      "-n"
+    ],
+    "kiln forward": [
+      "--wait"
+    ],
+    "kiln image": [],
+    "kiln image import": [
+      "--name",
+      "--select"
+    ],
+    "kiln image list": [
+      "--output",
+      "-o"
+    ],
+    "kiln image pull": [
+      "--plain-http"
+    ],
+    "kiln image remove": [],
+    "kiln image spec": [
+      "--arguments",
+      "--cpu-profile",
+      "--cpus",
+      "--disk",
+      "--entrypoint",
+      "--env",
+      "--extra-arguments",
+      "--file",
+      "--firmware",
+      "--host-device",
+      "--hostname",
+      "--initramfs",
+      "--kernel",
+      "--memory",
+      "--name",
+      "--net",
+      "--pmem",
+      "--pull",
+      "--serial",
+      "--set",
+      "--share",
+      "--stop-signal",
+      "--user",
+      "--vhost-user",
+      "--vsock",
+      "--workdir",
+      "--write-initramfs",
+      "-e",
+      "-f",
+      "-u",
+      "-w"
+    ],
+    "kiln inspect": [],
+    "kiln jail": [
+      "--cgroup",
+      "--cgroup-limit",
+      "--file-size",
+      "--host-device",
+      "--network-namespace",
+      "--open-files",
+      "--root",
+      "--socket",
+      "--user"
+    ],
+    "kiln logs": [
+      "--follow",
+      "--kiln",
+      "-f"
+    ],
+    "kiln metrics": [],
+    "kiln migrate": [
+      "--disk",
+      "--max-pause",
+      "--name",
+      "--net",
+      "--pmem",
+      "--serial",
+      "--set",
+      "--share",
+      "--vhost-user",
+      "--vsock"
+    ],
+    "kiln network": [],
+    "kiln network create": [
+      "--count"
+    ],
+    "kiln pause": [],
+    "kiln ps": [
+      "--output",
+      "-o"
+    ],
+    "kiln reclaim": [],
+    "kiln relay": [
+      "--pass",
+      "--socket"
+    ],
+    "kiln resize": [
+      "--cpus",
+      "--disk",
+      "--memory"
+    ],
+    "kiln resume": [],
+    "kiln rm": [
+      "--force",
+      "--stopped",
+      "-f"
+    ],
+    "kiln run": [
+      "--arguments",
+      "--cpu-profile",
+      "--cpus",
+      "--detach",
+      "--disk",
+      "--entrypoint",
+      "--env",
+      "--extra-arguments",
+      "--file",
+      "--firmware",
+      "--host-device",
+      "--hostname",
+      "--initramfs",
+      "--interactive",
+      "--kernel",
+      "--memory",
+      "--name",
+      "--net",
+      "--no-input",
+      "--pmem",
+      "--pull",
+      "--serial",
+      "--set",
+      "--share",
+      "--stop-signal",
+      "--terminal",
+      "--user",
+      "--vhost-user",
+      "--vsock",
+      "--workdir",
+      "-d",
+      "-e",
+      "-f",
+      "-i",
+      "-t",
+      "-u",
+      "-w"
+    ],
+    "kiln serve": [
+      "--detach",
+      "--name",
+      "--socket",
+      "-d"
+    ],
+    "kiln snapshot": [],
+    "kiln snapshot create": [
+      "--parent",
+      "--with-disks"
+    ],
+    "kiln snapshot inspect": [],
+    "kiln snapshot merge": [
+      "--output",
+      "--parent",
+      "--since",
+      "-o"
+    ],
+    "kiln snapshot receive": [],
+    "kiln snapshot record": [],
+    "kiln snapshot restore": [
+      "--clock",
+      "--disk",
+      "--load",
+      "--memory-server",
+      "--memory-timeout",
+      "--name",
+      "--net",
+      "--parent",
+      "--paused",
+      "--pmem",
+      "--serial",
+      "--set",
+      "--share",
+      "--vhost-user",
+      "--vsock"
+    ],
+    "kiln start": [],
+    "kiln stop": [
+      "--force",
+      "--timeout",
+      "-f",
+      "-t"
+    ],
+    "kiln update": [
+      "--net",
+      "--set"
+    ],
+    "kiln version": [
+      "--output",
+      "-o"
+    ]
+  },
+  "error_codes": [
+    "KILN-E0101",
+    "KILN-E0102",
+    "KILN-E0103",
+    "KILN-E0104",
+    "KILN-E0105",
+    "KILN-E0106",
+    "KILN-E0107",
+    "KILN-E0108",
+    "KILN-E0109",
+    "KILN-E0201",
+    "KILN-E0202",
+    "KILN-E0203",
+    "KILN-E0204",
+    "KILN-E0205",
+    "KILN-E0206",
+    "KILN-E0207",
+    "KILN-E0301",
+    "KILN-E0302",
+    "KILN-E0303",
+    "KILN-E0304",
+    "KILN-E0305",
+    "KILN-E0306",
+    "KILN-E0307",
+    "KILN-E0308",
+    "KILN-E0309",
+    "KILN-E0310",
+    "KILN-E0311",
+    "KILN-E0312",
+    "KILN-E0313",
+    "KILN-E0314",
+    "KILN-E0315",
+    "KILN-E0401",
+    "KILN-E0402",
+    "KILN-E0403",
+    "KILN-E0404",
+    "KILN-E0405",
+    "KILN-E0406",
+    "KILN-E0407",
+    "KILN-E0408",
+    "KILN-E0409",
+    "KILN-E0410",
+    "KILN-E0411",
+    "KILN-E0412",
+    "KILN-E0413",
+    "KILN-E0414",
+    "KILN-E0415",
+    "KILN-E0416",
+    "KILN-E0417",
+    "KILN-E0418",
+    "KILN-E0419",
+    "KILN-E0420",
+    "KILN-E0421",
+    "KILN-E0422",
+    "KILN-E0423",
+    "KILN-E0424",
+    "KILN-E0425",
+    "KILN-E0426",
+    "KILN-E0427",
+    "KILN-E0428",
+    "KILN-E0429",
+    "KILN-E0430",
+    "KILN-E0501",
+    "KILN-E0502",
+    "KILN-E0503",
+    "KILN-E0504",
+    "KILN-E0505",
+    "KILN-E0506",
+    "KILN-E0507",
+    "KILN-E0508",
+    "KILN-E0509",
+    "KILN-E0510",
+    "KILN-E0511",
+    "KILN-E0512",
+    "KILN-E0513",
+    "KILN-E0514",
+    "KILN-E0515",
+    "KILN-E0516",
+    "KILN-E0517",
+    "KILN-E0518",
+    "KILN-E0519",
+    "KILN-E0520",
+    "KILN-E0521",
+    "KILN-E0522",
+    "KILN-E0701",
+    "KILN-E0702",
+    "KILN-E0703",
+    "KILN-E0704",
+    "KILN-E0705",
+    "KILN-E0801",
+    "KILN-E0802",
+    "KILN-E0803",
+    "KILN-E0804",
+    "KILN-E0805",
+    "KILN-E0901",
+    "KILN-E0902",
+    "KILN-E0903",
+    "KILN-E0904",
+    "KILN-E0905",
+    "KILN-E0906",
+    "KILN-E0907",
+    "KILN-E0908",
+    "KILN-E0909",
+    "KILN-E0910",
+    "KILN-E0911",
+    "KILN-E1001",
+    "KILN-E1002",
+    "KILN-E1003",
+    "KILN-E1004",
+    "KILN-E1101",
+    "KILN-E1102",
+    "KILN-E1103",
+    "KILN-E1104",
+    "KILN-E1105",
+    "KILN-E1106",
+    "KILN-E1107",
+    "KILN-E1108",
+    "KILN-E1109",
+    "KILN-E1110",
+    "KILN-E1111",
+    "KILN-E9901"
+  ],
+  "metrics": [
+    "kiln_balloon_bytes",
+    "kiln_balloon_requested_bytes",
+    "kiln_disk_bytes_total",
+    "kiln_disk_failures_total",
+    "kiln_disk_operations_total",
+    "kiln_disk_size_bytes",
+    "kiln_disk_throttled_seconds_total",
+    "kiln_guest_",
+    "kiln_guest_memory_available_bytes",
+    "kiln_guest_memory_file_caches_bytes",
+    "kiln_guest_memory_free_bytes",
+    "kiln_guest_memory_total_bytes",
+    "kiln_guest_out_of_memory_kills_total",
+    "kiln_guest_page_faults_total",
+    "kiln_guest_swapped_bytes_total",
+    "kiln_network",
+    "kiln_network_bytes_total",
+    "kiln_network_frames_total",
+    "kiln_network_lost_frames_total",
+    "kiln_network_refused_frames_total",
+    "kiln_network_throttled_seconds_total",
+    "kiln_share_bytes_total",
+    "kiln_share_failures_total",
+    "kiln_share_requests_total",
+    "kiln_share_server_running",
+    "kiln_vcpu_cpu_seconds_total",
+    "kiln_vcpu_halt_seconds",
+    "kiln_vcpu_halt_seconds_bucket",
+    "kiln_vcpu_kvm_events_total",
+    "kiln_vm_cpu_seconds_total",
+    "kiln_vm_info",
+    "kiln_vm_memory_bytes",
+    "kiln_vm_panics_total",
+    "kiln_vm_reboots_total",
+    "kiln_vm_state",
+    "kiln_vm_stop_reason",
+    "kiln_vm_vcpus",
+    "kiln_vsock_bytes_total",
+    "kiln_vsock_connections_total",
+    "kiln_vsock_open_connections"
+  ],
+  "api": {
+    "components": {
+      "schemas": {
+        "AddDisk": {
+          "additionalProperties": false,
+          "properties": {
+            "disk": {
+              "$ref": "#/components/schemas/DiskSpec"
+            },
+            "image": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "overlay": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OverlayFiles"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "disk",
+            "image"
+          ],
+          "type": "object"
+        },
+        "AddHostDevice": {
+          "additionalProperties": false,
+          "properties": {
+            "device": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "group": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "host_device": {
+              "$ref": "#/components/schemas/HostDeviceSpec"
+            },
+            "memory": {
+              "$ref": "#/components/schemas/PassedFile"
+            }
+          },
+          "required": [
+            "host_device",
+            "device",
+            "memory"
+          ],
+          "type": "object"
+        },
+        "AddNetwork": {
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "format": "ipv4",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "device": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "mtu": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "network": {
+              "$ref": "#/components/schemas/NetworkSpec"
+            },
+            "other_queues": {
+              "items": {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              "type": "array"
+            },
+            "rules": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "network",
+            "device",
+            "mtu"
+          ],
+          "type": "object"
+        },
+        "BalloonOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "BalloonSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "deflate_on_oom": {
+              "default": true,
+              "type": "boolean"
+            },
+            "free_page_reporting": {
+              "default": true,
+              "type": "boolean"
+            },
+            "size": {
+              "default": "0B",
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "BalloonStatus": {
+          "properties": {
+            "actual_size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "guest": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/GuestMemoryUse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "size",
+            "actual_size"
+          ],
+          "type": "object"
+        },
+        "BootOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "firmware": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "initramfs": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kernel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "CpuArchitecture": {
+          "oneOf": [
+            {
+              "const": "x86-64",
+              "type": "string"
+            },
+            {
+              "const": "aarch64",
+              "type": "string"
+            }
+          ]
+        },
+        "CpuLevel": {
+          "oneOf": [
+            {
+              "const": "x86-64-v2",
+              "type": "string"
+            },
+            {
+              "const": "x86-64-v3",
+              "type": "string"
+            },
+            {
+              "const": "x86-64-v4",
+              "type": "string"
+            }
+          ]
+        },
+        "CpuProfile": {
+          "additionalProperties": false,
+          "properties": {
+            "address_bits": {
+              "format": "uint32",
+              "maximum": 52,
+              "minimum": 36,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "architecture": {
+              "$ref": "#/components/schemas/CpuArchitecture"
+            },
+            "features": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "level": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CpuLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "midr": {
+              "pattern": "^0x[0-9a-fA-F]{1,16}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "signature": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CpuSignature"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vendor": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CpuVendor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "without": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "CpuSignature": {
+          "additionalProperties": false,
+          "properties": {
+            "family": {
+              "format": "uint32",
+              "maximum": 270,
+              "minimum": 6,
+              "type": "integer"
+            },
+            "model": {
+              "format": "uint32",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stepping": {
+              "format": "uint32",
+              "maximum": 15,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "family",
+            "model",
+            "stepping"
+          ],
+          "type": "object"
+        },
+        "CpuSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "default": 1,
+              "format": "uint32",
+              "maximum": 255,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "hyper_v": {
+              "default": false,
+              "type": "boolean"
+            },
+            "max": {
+              "format": "uint32",
+              "maximum": 255,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "nested_virtualization": {
+              "default": false,
+              "type": "boolean"
+            },
+            "performance_counters": {
+              "default": false,
+              "type": "boolean"
+            },
+            "profile": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CpuProfile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "CpuUpdate": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "format": "uint32",
+              "maximum": 255,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "CpuVendor": {
+          "oneOf": [
+            {
+              "const": "intel",
+              "type": "string"
+            },
+            {
+              "const": "amd",
+              "type": "string"
+            }
+          ]
+        },
+        "CreateDump": {
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "file"
+              ]
+            },
+            {
+              "required": [
+                "stream"
+              ]
+            }
+          ],
+          "properties": {
+            "file": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stream": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StreamedDump"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "CreateForks": {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/components/schemas/NewChild"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "disks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NewOverlay"
+              },
+              "type": "object"
+            },
+            "start": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "children"
+          ],
+          "type": "object"
+        },
+        "CreateSnapshot": {
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "state",
+                "memory"
+              ]
+            },
+            {
+              "required": [
+                "stream"
+              ]
+            }
+          ],
+          "properties": {
+            "disks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              "type": "object"
+            },
+            "incremental": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Incremental"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "memory": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stream": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StreamedSnapshot"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "CreateVm": {
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "spec"
+              ]
+            },
+            {
+              "required": [
+                "snapshot"
+              ]
+            }
+          ],
+          "properties": {
+            "networks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NewNetwork"
+              },
+              "type": "object"
+            },
+            "snapshot": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SavedVm"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "spec": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/VmSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "start": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "DiskFormat": {
+          "oneOf": [
+            {
+              "const": "raw",
+              "type": "string"
+            },
+            {
+              "const": "qcow2",
+              "type": "string"
+            },
+            {
+              "const": "vhd",
+              "type": "string"
+            },
+            {
+              "const": "vhdx",
+              "type": "string"
+            },
+            {
+              "const": "vmdk",
+              "type": "string"
+            }
+          ]
+        },
+        "DiskOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "overlay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rate_limit_group": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenced_files": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "temporary_overlay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "DiskServerSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "on_timeout": {
+              "$ref": "#/components/schemas/OnDiskTimeout",
+              "default": "fail"
+            },
+            "timeout_ms": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "image"
+          ],
+          "type": "object"
+        },
+        "DiskSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "$ref": "#/components/schemas/DiskFormat",
+              "default": "raw"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "overlay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "queues": {
+              "format": "uint32",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rate_limit_group": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "read_only": {
+              "default": false,
+              "type": "boolean"
+            },
+            "referenced_files": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "server": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DiskServerSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "temporary_overlay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "DiskUpdate": {
+          "additionalProperties": false,
+          "properties": {
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "Dump": {
+          "properties": {
+            "kernel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "Event": {
+          "oneOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "created",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "started",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "paused",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "resumed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "memory-restored",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "size": {
+                  "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+                  "type": "string"
+                },
+                "type": {
+                  "const": "memory-resized",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "size"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "count": {
+                  "format": "uint32",
+                  "maximum": 255,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "type": {
+                  "const": "vcpus-resized",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "count"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "size": {
+                  "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+                  "type": "string"
+                },
+                "snapshot": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "snapshot-progress",
+                  "type": "string"
+                },
+                "written": {
+                  "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "snapshot",
+                "written",
+                "size"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "disk": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "disk-added",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "disk"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "disk": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "disk-removed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "disk"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "network": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "network-added",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "network"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "network": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "network-removed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "network"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "host_device": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "host-device-added",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "host_device"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "host_device": {
+                  "type": "string"
+                },
+                "type": {
+                  "const": "host-device-removed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "host_device"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "shutdown-requested",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "panicked",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "rebooted",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "stop": {
+                  "$ref": "#/components/schemas/Stop"
+                },
+                "type": {
+                  "const": "stopped",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "stop"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "missed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            }
+          ],
+          "properties": {
+            "id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "time": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "time"
+          ],
+          "type": "object"
+        },
+        "ForkedChild": {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "problem": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "process": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HostProcess"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "Forks": {
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/components/schemas/ForkedChild"
+              },
+              "type": "array"
+            },
+            "vm": {
+              "$ref": "#/components/schemas/Vm"
+            }
+          },
+          "required": [
+            "vm",
+            "children"
+          ],
+          "type": "object"
+        },
+        "GuestMemoryUse": {
+          "properties": {
+            "available": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "file_caches": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "free": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "major_faults": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "minor_faults": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "out_of_memory_kills": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "swapped_in": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "swapped_out": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "total": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "HostDeviceSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "pattern": "^([0-9A-Fa-f]{4,8}:)?[0-9A-Fa-f]{2}:[01][0-9A-Fa-f]\\.[0-7]$",
+              "type": "string"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "address"
+          ],
+          "type": "object"
+        },
+        "HostProcess": {
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "HugePages": {
+          "oneOf": [
+            {
+              "const": "transparent",
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "type": "string"
+            },
+            {
+              "const": "reserved-2MiB",
+              "type": "string"
+            },
+            {
+              "const": "reserved-1GiB",
+              "type": "string"
+            }
+          ]
+        },
+        "Incremental": {
+          "additionalProperties": false,
+          "properties": {
+            "changed_pages": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "parent": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "parent",
+            "changed_pages"
+          ],
+          "type": "object"
+        },
+        "IoOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "workers": {
+              "format": "uint32",
+              "maximum": 64,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "IoSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "workers": {
+              "default": 1,
+              "format": "uint32",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "LifecycleOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "forkable": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "on_panic": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OnPanic"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "on_reboot": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OnReboot"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "on_stop": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OnStop"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "panic_dump": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shutdown_timeout_ms": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "LifecycleSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "forkable": {
+              "default": false,
+              "type": "boolean"
+            },
+            "hotplug": {
+              "default": false,
+              "type": "boolean"
+            },
+            "on_panic": {
+              "$ref": "#/components/schemas/OnPanic",
+              "default": "continue"
+            },
+            "on_reboot": {
+              "$ref": "#/components/schemas/OnReboot",
+              "default": "stop"
+            },
+            "on_stop": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OnStop"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "panic_dump": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shutdown_timeout_ms": {
+              "default": 10000,
+              "format": "uint32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "MemoryLoad": {
+          "oneOf": [
+            {
+              "const": "lazy",
+              "type": "string"
+            },
+            {
+              "const": "eager",
+              "type": "string"
+            }
+          ]
+        },
+        "MemoryOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "huge_pages": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HugePages"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prefault": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "track_changes": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "MemorySource": {
+          "oneOf": [
+            {
+              "const": "file",
+              "type": "string"
+            },
+            {
+              "const": "server",
+              "type": "string"
+            }
+          ]
+        },
+        "MemorySpec": {
+          "additionalProperties": false,
+          "properties": {
+            "huge_pages": {
+              "$ref": "#/components/schemas/HugePages"
+            },
+            "max": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "prefault": {
+              "type": "boolean"
+            },
+            "size": {
+              "default": "512MiB",
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "track_changes": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "MemoryState": {
+          "oneOf": [
+            {
+              "const": "resident",
+              "type": "string"
+            },
+            {
+              "const": "mapped",
+              "type": "string"
+            },
+            {
+              "const": "restoring",
+              "type": "string"
+            }
+          ]
+        },
+        "MemoryUpdate": {
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "MigrateVm": {
+          "additionalProperties": false,
+          "properties": {
+            "connection": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "max_pause_ms": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "connection"
+          ],
+          "type": "object"
+        },
+        "NetworkBackend": {
+          "oneOf": [
+            {
+              "const": "tap",
+              "type": "string"
+            },
+            {
+              "const": "automatic",
+              "type": "string"
+            },
+            {
+              "const": "user",
+              "type": "string"
+            }
+          ]
+        },
+        "NetworkOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "backend": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/NetworkBackend"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ports": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "rate_limit_group": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reach": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "receive_rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "send_rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "socket": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tap": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "vhost": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "NetworkSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "backend": {
+              "$ref": "#/components/schemas/NetworkBackend",
+              "default": "tap"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mac": {
+              "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+              "type": "string"
+            },
+            "ports": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "queues": {
+              "format": "uint32",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "rate_limit_group": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reach": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "receive_rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "send_rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "socket": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tap": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "vhost": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "NetworkUpdate": {
+          "additionalProperties": false,
+          "properties": {
+            "reach": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "receive_rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "send_rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "NewChild": {
+          "additionalProperties": false,
+          "properties": {
+            "disks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NewOverlay"
+              },
+              "type": "object"
+            },
+            "keep": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "listener": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "metadata": {
+              "additionalProperties": true,
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "networks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NewNetwork"
+              },
+              "type": "object"
+            },
+            "stderr": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stdin": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stdout": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vsock": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/NewVsock"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "listener"
+          ],
+          "type": "object"
+        },
+        "NewNetwork": {
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "format": "ipv4",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "device": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "mtu": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "other_queues": {
+              "items": {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              "type": "array"
+            },
+            "ports": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "rules": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PassedFile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tap": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "device",
+            "mtu"
+          ],
+          "type": "object"
+        },
+        "NewOverlay": {
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "overlay"
+              ]
+            },
+            {
+              "required": [
+                "temporary_overlay"
+              ]
+            }
+          ],
+          "properties": {
+            "overlay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "readable": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "temporary_overlay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "writable": {
+              "$ref": "#/components/schemas/PassedFile"
+            }
+          },
+          "required": [
+            "writable",
+            "readable"
+          ],
+          "type": "object"
+        },
+        "NewVsock": {
+          "additionalProperties": false,
+          "properties": {
+            "cid": {
+              "format": "uint32",
+              "maximum": 4294967294,
+              "minimum": 3,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "listener": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "socket": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "listener",
+            "socket"
+          ],
+          "type": "object"
+        },
+        "OnDiskTimeout": {
+          "oneOf": [
+            {
+              "const": "fail",
+              "type": "string"
+            },
+            {
+              "const": "stop",
+              "type": "string"
+            }
+          ]
+        },
+        "OnPanic": {
+          "oneOf": [
+            {
+              "const": "continue",
+              "type": "string"
+            },
+            {
+              "const": "stop",
+              "type": "string"
+            }
+          ]
+        },
+        "OnReboot": {
+          "oneOf": [
+            {
+              "const": "stop",
+              "type": "string"
+            },
+            {
+              "const": "restart",
+              "type": "string"
+            }
+          ]
+        },
+        "OnStop": {
+          "oneOf": [
+            {
+              "const": "exit",
+              "type": "string"
+            },
+            {
+              "const": "stay",
+              "type": "string"
+            }
+          ]
+        },
+        "OverlayFiles": {
+          "additionalProperties": false,
+          "properties": {
+            "readable": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "writable": {
+              "$ref": "#/components/schemas/PassedFile"
+            }
+          },
+          "required": [
+            "writable",
+            "readable"
+          ],
+          "type": "object"
+        },
+        "PassedFile": {
+          "additionalProperties": false,
+          "properties": {
+            "fd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "fd"
+          ],
+          "type": "object"
+        },
+        "PmemOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "PmemSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "read_only": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "Problem": {
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "fix": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pointer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "status",
+            "code",
+            "detail"
+          ],
+          "type": "object"
+        },
+        "RateLimitSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "bandwidth": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "bandwidth_burst": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "operations": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "operations_burst": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "ReceiveVm": {
+          "additionalProperties": false,
+          "properties": {
+            "overrides": {
+              "$ref": "#/components/schemas/SpecOverrides",
+              "default": {}
+            }
+          },
+          "type": "object"
+        },
+        "ReclaimedMemory": {
+          "properties": {
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "size"
+          ],
+          "type": "object"
+        },
+        "RecordWorkingSet": {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "snapshot": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "snapshot",
+            "file"
+          ],
+          "type": "object"
+        },
+        "SavedClock": {
+          "oneOf": [
+            {
+              "const": "catch-up",
+              "type": "string"
+            },
+            {
+              "const": "continue",
+              "type": "string"
+            }
+          ]
+        },
+        "SavedMemory": {
+          "additionalProperties": false,
+          "properties": {
+            "load": {
+              "$ref": "#/components/schemas/MemoryLoad",
+              "default": "lazy"
+            },
+            "socket": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "$ref": "#/components/schemas/MemorySource",
+              "default": "file"
+            },
+            "timeout_ms": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "SavedVm": {
+          "additionalProperties": false,
+          "properties": {
+            "clock": {
+              "$ref": "#/components/schemas/SavedClock"
+            },
+            "memory": {
+              "$ref": "#/components/schemas/SavedMemory"
+            },
+            "overrides": {
+              "$ref": "#/components/schemas/SpecOverrides"
+            },
+            "parents": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "SerialOutput": {
+          "oneOf": [
+            {
+              "const": "terminal",
+              "type": "string"
+            },
+            {
+              "const": "file",
+              "type": "string"
+            },
+            {
+              "const": "fifo",
+              "type": "string"
+            },
+            {
+              "const": "none",
+              "type": "string"
+            }
+          ]
+        },
+        "SerialOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "keep": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SerialOutput"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "SerialSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "keep": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "output": {
+              "$ref": "#/components/schemas/SerialOutput",
+              "default": "terminal"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "SerialUpdate": {
+          "additionalProperties": false,
+          "properties": {
+            "rate_limit": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RateLimitSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "ShareOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "ShareSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "extended_attributes": {
+              "default": false,
+              "type": "boolean"
+            },
+            "path": {
+              "type": "string"
+            },
+            "read_only": {
+              "default": false,
+              "type": "boolean"
+            },
+            "tag": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "Snapshot": {
+          "properties": {
+            "architecture": {
+              "type": "string"
+            },
+            "created": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "disks": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kiln": {
+              "type": "string"
+            },
+            "memory_size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "parent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "kiln",
+            "architecture",
+            "created",
+            "memory_size"
+          ],
+          "type": "object"
+        },
+        "SnapshotFormats": {
+          "properties": {
+            "reads": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "writes": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "writes",
+            "reads"
+          ],
+          "type": "object"
+        },
+        "SpecOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "balloon": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BalloonOverrides"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "boot": {
+              "$ref": "#/components/schemas/BootOverrides"
+            },
+            "disks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/DiskOverrides"
+              },
+              "type": "object"
+            },
+            "io": {
+              "$ref": "#/components/schemas/IoOverrides"
+            },
+            "lifecycle": {
+              "$ref": "#/components/schemas/LifecycleOverrides"
+            },
+            "memory": {
+              "$ref": "#/components/schemas/MemoryOverrides"
+            },
+            "metadata": {
+              "additionalProperties": true,
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "networks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NetworkOverrides"
+              },
+              "type": "object"
+            },
+            "pmem": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/PmemOverrides"
+              },
+              "type": "object"
+            },
+            "rate_limits": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              "type": "object"
+            },
+            "serial": {
+              "$ref": "#/components/schemas/SerialOverrides"
+            },
+            "shares": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ShareOverrides"
+              },
+              "type": "object"
+            },
+            "vhost_user": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/VhostUserOverrides"
+              },
+              "type": "object"
+            },
+            "vsock": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/VsockOverrides"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "Stop": {
+          "properties": {
+            "exit_code": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "problem": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reason": {
+              "$ref": "#/components/schemas/StopReason"
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "type": "object"
+        },
+        "StopReason": {
+          "oneOf": [
+            {
+              "const": "powered-off",
+              "type": "string"
+            },
+            {
+              "const": "rebooted",
+              "type": "string"
+            },
+            {
+              "const": "crashed",
+              "type": "string"
+            },
+            {
+              "const": "killed",
+              "type": "string"
+            },
+            {
+              "const": "failed",
+              "type": "string"
+            },
+            {
+              "const": "migrated",
+              "type": "string"
+            }
+          ]
+        },
+        "StreamedDump": {
+          "additionalProperties": false,
+          "properties": {
+            "fd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "StreamedSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "disks": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "fd": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "parent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "UpdateVm": {
+          "additionalProperties": false,
+          "properties": {
+            "balloon": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BalloonOverrides"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cpu": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CpuUpdate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "disks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/DiskUpdate"
+              },
+              "type": "object"
+            },
+            "memory": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MemoryUpdate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metadata": {
+              "additionalProperties": true,
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "networks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NetworkUpdate"
+              },
+              "type": "object"
+            },
+            "rate_limits": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              "type": "object"
+            },
+            "serial": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SerialUpdate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "UseMergedLayer": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "layer": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "path",
+            "layer"
+          ],
+          "type": "object"
+        },
+        "Version": {
+          "properties": {
+            "api": {
+              "type": "string"
+            },
+            "features": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "memory_protocol": {
+              "default": [],
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "snapshot_format": {
+              "$ref": "#/components/schemas/SnapshotFormats"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "api",
+            "features",
+            "snapshot_format"
+          ],
+          "type": "object"
+        },
+        "VhostUserOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "socket": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "VhostUserSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mac": {
+              "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+              "type": "string"
+            },
+            "queue_size": {
+              "format": "uint32",
+              "maximum": 1024,
+              "minimum": 16,
+              "type": "integer"
+            },
+            "queues": {
+              "format": "uint32",
+              "maximum": 64,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "socket": {
+              "type": "string"
+            },
+            "type": {
+              "$ref": "#/components/schemas/VhostUserType"
+            }
+          },
+          "required": [
+            "type",
+            "socket"
+          ],
+          "type": "object"
+        },
+        "VhostUserType": {
+          "oneOf": [
+            {
+              "const": "block",
+              "type": "string"
+            },
+            {
+              "const": "network",
+              "type": "string"
+            },
+            {
+              "const": "file-system",
+              "type": "string"
+            },
+            {
+              "const": "scsi",
+              "type": "string"
+            },
+            {
+              "const": "entropy",
+              "type": "string"
+            },
+            {
+              "const": "console",
+              "type": "string"
+            },
+            {
+              "const": "sound",
+              "type": "string"
+            },
+            {
+              "const": "i2c",
+              "type": "string"
+            },
+            {
+              "const": "gpio",
+              "type": "string"
+            }
+          ]
+        },
+        "Vm": {
+          "properties": {
+            "addresses": {
+              "additionalProperties": {
+                "format": "ipv4",
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "cpu": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/VmCpu"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "disks": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/VmDisk"
+              },
+              "type": "object"
+            },
+            "memory": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/VmMemory"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "panicked": {
+              "default": false,
+              "type": "boolean"
+            },
+            "process": {
+              "$ref": "#/components/schemas/HostProcess"
+            },
+            "spec": {
+              "$ref": "#/components/schemas/VmSpec"
+            },
+            "state": {
+              "$ref": "#/components/schemas/VmState"
+            },
+            "stop": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Stop"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "state",
+            "process",
+            "spec"
+          ],
+          "type": "object"
+        },
+        "VmCpu": {
+          "properties": {
+            "count": {
+              "format": "uint32",
+              "maximum": 255,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "count"
+          ],
+          "type": "object"
+        },
+        "VmDisk": {
+          "properties": {
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "size"
+          ],
+          "type": "object"
+        },
+        "VmList": {
+          "properties": {
+            "vms": {
+              "items": {
+                "$ref": "#/components/schemas/Vm"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "vms"
+          ],
+          "type": "object"
+        },
+        "VmMemory": {
+          "properties": {
+            "missing": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/components/schemas/MemoryState"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        "VmSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "balloon": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BalloonSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "boot": {
+              "additionalProperties": false,
+              "default": {},
+              "properties": {
+                "arguments": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "extra_arguments": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "firmware": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "initramfs": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kernel": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "cpu": {
+              "$ref": "#/components/schemas/CpuSpec",
+              "default": {
+                "count": 1,
+                "hyper_v": false,
+                "nested_virtualization": false,
+                "performance_counters": false
+              }
+            },
+            "disks": {
+              "default": [],
+              "items": {
+                "$ref": "#/components/schemas/DiskSpec"
+              },
+              "type": "array"
+            },
+            "host_devices": {
+              "items": {
+                "$ref": "#/components/schemas/HostDeviceSpec"
+              },
+              "type": "array"
+            },
+            "io": {
+              "$ref": "#/components/schemas/IoSpec",
+              "default": {
+                "workers": 1
+              }
+            },
+            "lifecycle": {
+              "$ref": "#/components/schemas/LifecycleSpec",
+              "default": {
+                "forkable": false,
+                "hotplug": false,
+                "on_panic": "continue",
+                "on_reboot": "stop",
+                "shutdown_timeout_ms": 10000
+              }
+            },
+            "memory": {
+              "$ref": "#/components/schemas/MemorySpec",
+              "default": {
+                "size": "512MiB",
+                "track_changes": false
+              }
+            },
+            "metadata": {
+              "additionalProperties": true,
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "networks": {
+              "default": [],
+              "items": {
+                "$ref": "#/components/schemas/NetworkSpec"
+              },
+              "type": "array"
+            },
+            "pmem": {
+              "items": {
+                "$ref": "#/components/schemas/PmemSpec"
+              },
+              "type": "array"
+            },
+            "rate_limits": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              "type": "object"
+            },
+            "serial": {
+              "$ref": "#/components/schemas/SerialSpec",
+              "default": {
+                "output": "terminal"
+              }
+            },
+            "shares": {
+              "items": {
+                "$ref": "#/components/schemas/ShareSpec"
+              },
+              "type": "array"
+            },
+            "vhost_user": {
+              "items": {
+                "$ref": "#/components/schemas/VhostUserSpec"
+              },
+              "type": "array"
+            },
+            "vsock": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/VsockSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "VmState": {
+          "oneOf": [
+            {
+              "const": "created",
+              "type": "string"
+            },
+            {
+              "const": "running",
+              "type": "string"
+            },
+            {
+              "const": "paused",
+              "type": "string"
+            },
+            {
+              "const": "stopped",
+              "type": "string"
+            }
+          ]
+        },
+        "VsockOverrides": {
+          "additionalProperties": false,
+          "properties": {
+            "cid": {
+              "format": "uint32",
+              "maximum": 4294967294,
+              "minimum": 3,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "host_ports": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^\\d+$": {
+                  "type": "string"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "socket": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "VsockSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "cid": {
+              "default": 3,
+              "format": "uint32",
+              "maximum": 4294967294,
+              "minimum": 3,
+              "type": "integer"
+            },
+            "host_ports": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^\\d+$": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "socket": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "WorkingSet": {
+          "properties": {
+            "read_size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            },
+            "snapshot": {
+              "type": "string"
+            },
+            "written_size": {
+              "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "snapshot",
+            "read_size",
+            "written_size"
+          ],
+          "type": "object"
+        }
+      }
+    },
+    "info": {
+      "license": {
+        "identifier": "Apache-2.0",
+        "name": "Apache-2.0"
+      },
+      "title": "Kiln",
+      "version": "1.3"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+      "/v1/metrics": {
+        "get": {
+          "operationId": "getMetrics",
+          "responses": {
+            "200": {
+              "content": {
+                "text/plain": {
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/migrations": {
+        "post": {
+          "operationId": "receiveVm",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveVm"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "101": {},
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/openapi.json": {
+        "get": {
+          "operationId": "getOpenApi",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/version": {
+        "get": {
+          "operationId": "getVersion",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Version"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms": {
+        "get": {
+          "operationId": "listVms",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/VmList"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "operationId": "createVm",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateVm"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}": {
+        "delete": {
+          "operationId": "deleteVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "204": {},
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "get": {
+          "operationId": "getVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "patch": {
+          "operationId": "updateVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateVm"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/balloon": {
+        "get": {
+          "operationId": "getBalloon",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/BalloonStatus"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/balloon/reclaim": {
+        "post": {
+          "operationId": "reclaimMemory",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReclaimedMemory"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/console": {
+        "get": {
+          "operationId": "attachConsole",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "101": {},
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/debugger": {
+        "get": {
+          "operationId": "attachDebugger",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "101": {},
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/disks/{id}": {
+        "delete": {
+          "operationId": "removeDisk",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "operationId": "addDisk",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddDisk"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/disks/{id}/merged-layer": {
+        "put": {
+          "operationId": "useMergedLayer",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UseMergedLayer"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/dumps": {
+        "post": {
+          "operationId": "createDump",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateDump"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/x-coredump": {}
+              }
+            },
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Dump"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/events": {
+        "get": {
+          "operationId": "followVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "Last-Event-ID",
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "text/event-stream": {
+                  "schema": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/Event"
+                    },
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/forks": {
+        "post": {
+          "operationId": "forkVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateForks"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Forks"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/host-devices/{id}": {
+        "delete": {
+          "operationId": "removeHostDevice",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "operationId": "addHostDevice",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddHostDevice"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/migrations": {
+        "post": {
+          "operationId": "migrateVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrateVm"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/networks/{id}": {
+        "delete": {
+          "operationId": "removeNetwork",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "operationId": "addNetwork",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddNetwork"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/pause": {
+        "post": {
+          "operationId": "pauseVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/resume": {
+        "post": {
+          "operationId": "resumeVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/shutdown": {
+        "post": {
+          "operationId": "shutDownVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/snapshots": {
+        "post": {
+          "operationId": "createSnapshot",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSnapshot"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/vnd.kiln.snapshot-stream": {}
+              }
+            },
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Snapshot"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/start": {
+        "post": {
+          "operationId": "startVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/stop": {
+        "post": {
+          "operationId": "stopVm",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Vm"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/vsock": {
+        "get": {
+          "operationId": "connectToGuest",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "101": {},
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/v1/vms/{vm}/working-set": {
+        "post": {
+          "operationId": "recordWorkingSet",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "vm",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordWorkingSet"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkingSet"
+                  }
+                }
+              }
+            },
+            "default": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
