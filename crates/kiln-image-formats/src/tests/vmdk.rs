@@ -279,3 +279,87 @@ fn a_damaged_vmdk_grain_is_an_error() {
         ));
     }
 }
+
+/// The position of the flags in the header of an extent.
+const FLAGS: u64 = 8;
+
+/// Replaces the flags in a header at this position, without those in `removed`.
+fn remove_flags(file: &File, header: u64, removed: u32) {
+    let mut flags = [0; 4];
+    file.read_exact_at(&mut flags, header + FLAGS).unwrap();
+    let flags = u32::from_le_bytes(flags);
+    assert_eq!(flags & removed, removed);
+    let flags = (flags & !removed).to_le_bytes();
+    file.write_all_at(&flags, header + FLAGS).unwrap();
+}
+
+#[test]
+fn a_vmdk_entry_means_zeros_only_with_the_flag_for_it() {
+    let file = extent(&whole("monolithicSparse"), &[(0, None)]);
+    let zeros = vec![0; 4 * GRAIN];
+    assert!(content_of(ImageFormat::Vmdk, &file, &[]) == zeros);
+    // Without the flag, the entry 1 is the position of a grain: the sector behind the header.
+    remove_flags(&file, 0, 1 << 2);
+    let mut expected = zeros;
+    file.read_exact_at(&mut expected[..GRAIN], 512).unwrap();
+    assert!(expected.iter().any(|byte| *byte != 0));
+    assert!(content_of(ImageFormat::Vmdk, &file, &[]) == expected);
+}
+
+#[test]
+fn vmdk_line_ends_matter_only_with_their_flag() {
+    let file = extent(&whole("monolithicSparse"), &[]);
+    file.write_all_at(b"\r", 73).unwrap();
+    assert!(matches!(error(&file), FormatError::InvalidField { .. }));
+    remove_flags(&file, 0, 1);
+    read_map(ImageFormat::Vmdk, &file, &[]).unwrap();
+}
+
+/// The size of such a grain is not known.
+#[test]
+fn a_compressed_vmdk_image_needs_markers() {
+    let content = pattern(1, GRAIN);
+    let file = extent(&whole("streamOptimized"), &[(0, Some(&content))]);
+    read_map(ImageFormat::Vmdk, &file, &[]).unwrap();
+    // The footer replaces the header.
+    let footer = file.metadata().unwrap().len() - 1024;
+    remove_flags(&file, footer, 1 << 17);
+    assert!(matches!(error(&file), FormatError::InvalidField { .. }));
+}
+
+#[test]
+fn a_file_without_a_whole_header_is_no_vmdk_image() {
+    let mut content = b"KDMV".to_vec();
+    let short = unlinked_file(&content);
+    assert_eq!(ImageFormat::suggested_by(&short), None);
+    assert_eq!(error(&short).to_string(), "the file is not a vmdk image");
+    content.resize(512, 0);
+    let whole = unlinked_file(&content);
+    assert_eq!(ImageFormat::suggested_by(&whole), Some(ImageFormat::Vmdk));
+}
+
+/// Returns the position of the first grain table. `header` is the position of the header or footer.
+fn first_table(file: &File, header: u64) -> u64 {
+    let (mut directory, mut table) = ([0; 8], [0; 4]);
+    file.read_exact_at(&mut directory, header + 56).unwrap();
+    let directory = u64::from_le_bytes(directory) * 512;
+    file.read_exact_at(&mut table, directory).unwrap();
+    u64::from(u32::from_le_bytes(table)) * 512
+}
+
+#[test]
+fn vmdk_entries_behind_the_end_of_the_disk_are_ignored() {
+    let content = pattern(1, GRAIN);
+    let mut expected = content.clone();
+    expected.resize(4 * GRAIN, 0);
+    for create_type in ["monolithicSparse", "streamOptimized"] {
+        let settings = whole(create_type);
+        let file = extent(&settings, &[(0, Some(&content))]);
+        let footer = file.metadata().unwrap().len() - 1024;
+        let header = if settings.is_compressed { footer } else { 0 };
+        // The disk has four grains, and this entry is the fifth.
+        let unused = first_table(&file, header) + 4 * 4;
+        file.write_all_at(&[0xff; 4], unused).unwrap();
+        assert!(content_of(ImageFormat::Vmdk, &file, &[]) == expected);
+    }
+}
