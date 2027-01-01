@@ -1061,7 +1061,7 @@ kiln fork [OPTIONS] <VM>
 
 | Option | Description |
 |---|---|
-| `-n`, `--count <NUMBER>` | Number of children. Their names are the name of the parent and a number. Default: `1`. |
+| `-n`, `--count <NUMBER>` | Number of children, at most 10000. Their names are the name of the parent and a number. Default: `1`. |
 | `--name <NAME>` | Name of a child. Repeat this option for each child. |
 | `--paused` | Leave the children paused. |
 | `--temporary-overlays <DIRECTORY>` | Create temporary overlays in this directory, which are deleted with the children. |

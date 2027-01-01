@@ -14,6 +14,11 @@ use crate::failure::host_failure;
 use crate::printed_names::PrintedNames;
 use crate::vm_at_socket;
 
+/// The maximum number of children for one command. Each child needs a process with several threads,
+/// and the command creates the directories of all children first. A mistyped number would otherwise
+/// fill the runtime directory, and end the processes of other VMs that need memory.
+const MAX_CHILDREN: u32 = 10_000;
+
 /// The arguments of `kiln fork`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
@@ -39,8 +44,8 @@ Each child gets its own copy of a network that Kiln created, with the same guest
 userspace network remain with the parent. A child publishes ports only with `--net`. Children inherit all secrets in memory.
 Their open network connections are broken. A Linux guest reseeds its random number generator.")]
 pub(crate) struct Fork {
-    /// Number of children. Their names are the name of the parent and a number.
-    #[arg(short = 'n', long, value_name = "NUMBER", default_value = "1")]
+    /// Number of children, at most 10000. Their names are the name of the parent and a number.
+    #[arg(short = 'n', long, value_name = "NUMBER", default_value = "1", value_parser = child_count)]
     count: NonZeroU32,
     /// Name of a child. Repeat this option for each child.
     #[arg(long = "name", value_name = "NAME", conflicts_with = "count")]
@@ -59,6 +64,20 @@ pub(crate) struct Fork {
     /// Name of the VM, or a unique prefix of it.
     #[arg(value_name = "VM")]
     name: String,
+}
+
+/// Parses the number of children.
+fn child_count(text: &str) -> Result<NonZeroU32, String> {
+    let count: NonZeroU32 = text
+        .parse()
+        .map_err(|error| format!("expected a number from 1 to {MAX_CHILDREN}: {error}"))?;
+    if count.get() > MAX_CHILDREN {
+        return Err(format!(
+            "one command creates at most {MAX_CHILDREN} children, because each of them needs a \
+             process and memory of the host"
+        ));
+    }
+    Ok(count)
 }
 
 /// Parses the networks of the children for a network card: `net0=tap1,tap2` or
@@ -125,6 +144,16 @@ impl Fork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_number_of_children_is_limited() {
+        assert_eq!(child_count("1").unwrap().get(), 1);
+        assert_eq!(child_count("10000").unwrap().get(), MAX_CHILDREN);
+        for wrong in ["", "0", "-1", "10001", "4294967295", "4294967296"] {
+            let error = child_count(wrong).unwrap_err();
+            assert!(error.contains("10000"), "{error}");
+        }
+    }
 
     #[test]
     fn the_networks_of_the_children_are_separated_by_commas() {
