@@ -136,6 +136,22 @@ fn the_oldest_downloads_are_removed_above_the_maximum_size() {
     assert_eq!(store.files(), [""; 0]);
 }
 
+/// The user does not see these files, so the advice to free some storage would not lead to them.
+#[test]
+fn a_full_disk_ends_the_wait_for_a_later_download() {
+    let store = store();
+    let layer = interrupt(&store, "one", ByteSize::from_bytes(1), Duration::ZERO);
+    let (_, image) = image("two");
+    let fail = |error: fn() -> StoreError| {
+        let result = store.0.add(&image, &[], &|| true, |_| Err(error()));
+        result.unwrap_err();
+    };
+    fail(|| StoreError::Refused("the image is damaged".to_owned()));
+    assert_eq!(store.files(), [layer]);
+    fail(|| StoreError::NotWritten("the disk is full".to_owned()));
+    assert_eq!(store.files(), [""; 0]);
+}
+
 #[test]
 fn a_link_in_place_of_a_file_is_not_followed() {
     let store = store();

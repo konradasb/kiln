@@ -95,7 +95,8 @@ impl ImageStore {
         let kept = [file.as_raw_fd(), temporary.as_raw_fd()];
         let max_size = DiskSettings::default().max_size;
         let work = || Ok(decompress(file, &mut &temporary, max_size)?);
-        run_confined(Task::Conversion, &kept, work, is_wanted)?;
+        run_confined(Task::Conversion, &kept, work, is_wanted)
+            .inspect_err(|error| self.make_room_after(error))?;
         Ok(ImageArchive::read(temporary)?)
     }
 

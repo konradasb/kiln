@@ -185,7 +185,7 @@ impl ImageStore {
         } else {
             drop(lock);
             let partial = self.partial_file()?;
-            write(&partial.file)?;
+            write(&partial.file).inspect_err(|error| self.make_room_after(error))?;
             self.finish(partial, &name, Record::new(image))?
         };
         // The user can remove files at any time.

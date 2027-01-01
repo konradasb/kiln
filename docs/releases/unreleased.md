@@ -1305,3 +1305,5 @@ the release page on GitHub shows this text.
   say how to continue.
 - `kiln image pull` and `kiln run` accept images with more than 120 layers under the default limit
   of 256 open files on a Mac, and with up to 500 layers under that of 1,024 on Linux.
+- If the disk is full, a failed `kiln image import` also removes the layers of interrupted
+  downloads, which no command lists. They can occupy up to 8 GiB.

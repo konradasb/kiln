@@ -160,7 +160,7 @@ sequenceDiagram
 | The registry fails, or denies access | The errors of [`kiln-registry`](../kiln-registry/README.md#how-it-fails). The next command continues the download |
 | The registry sends wrong content | `WrongDigest`. No file remains |
 | The file of a layer was changed or damaged | The layer is downloaded again. After a change during the conversion, the pull fails, and no file remains |
-| The storage is full | The import fails and removes its file. The error names the variable `KILN_IMAGES` |
+| The storage is full | The import fails, and removes its file and the layers of interrupted downloads. The error names the variable `KILN_IMAGES` |
 | `SIGKILL`, or a crash of the host | A partial disk remains, and the next conversion removes it. The next command continues the download of the layers |
 | The image exploits a bug, or the process has one | The kernel kills the process. The import fails and names the signal |
 | The image needs too much time or memory | The import fails |

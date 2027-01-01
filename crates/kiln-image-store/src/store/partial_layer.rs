@@ -14,6 +14,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use kiln_error_codes::ErrorCode;
 use kiln_oci_image::Digest;
 use kiln_units::ByteSize;
 use nix::libc;
@@ -108,6 +109,16 @@ impl ImageStore {
             }
         }
         self.remove_unused_layers(MAX_KEPT_SIZE)
+    }
+
+    /// Removes the layers of interrupted downloads after an error that a full disk can cause. The
+    /// user does not see these files, which can occupy several gigabytes.
+    pub(crate) fn make_room_after(&self, error: &StoreError) {
+        if error.code() == ErrorCode::ImageStoreNotUsable
+            && let Err(error) = self.remove_interrupted_downloads()
+        {
+            log::debug!("cannot remove interrupted downloads: {error}");
+        }
     }
 
     /// Removes the layers of all interrupted downloads that no command uses.
