@@ -44,6 +44,77 @@ guest_code! {
     }
 }
 
+guest_code! {
+    /// Reports all feature registers of aarch64, in the order of their encodings.
+    fn report_features() {
+        "mov x9, #0x20000000"
+        "mrs x1, s3_0_c0_c4_0"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_1"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_2"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_3"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_4"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_5"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_6"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c4_7"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_0"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_1"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_2"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_3"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_4"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_5"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_6"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c5_7"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_0"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_1"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_2"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_3"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_4"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_5"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_6"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c6_7"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_0"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_1"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_2"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_3"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_4"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_5"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_6"
+        "str x1, [x9]"
+        "mrs x1, s3_0_c0_c7_7"
+        "str x1, [x9]"
+    }
+}
+
 /// The second feature register of the processor, which declares SME.
 const FEATURES: FeatureRegister = FeatureRegister::new(4, 1);
 
@@ -84,6 +155,22 @@ fn registers_are_the_same_before_and_after_the_start() {
     assert_eq!(vcpu.register(x5).unwrap(), 0);
     assert_eq!(vcpu.floating_point_register(vector).unwrap(), 0);
     assert_eq!(vcpu.register(RegisterId::PROCESSOR_STATE).unwrap(), 0x3c5);
+}
+
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn the_guest_reads_the_same_features_as_the_vmm() {
+    let mut guest = Guest::new(&[report_features(), power_off()]);
+    let registers = (4..8).flat_map(|crm| (0..8).map(move |op2| FeatureRegister::new(crm, op2)));
+    let registers: Vec<RegisterId> = registers.map(RegisterId::from).collect();
+    let vcpu = guest.vcpu();
+    let known = registers.iter().map(|id| vcpu.register(*id).unwrap());
+    let mut known: Vec<_> = known.collect();
+    // The guest also sees the system registers of the interrupt controller in `ID_AA64PFR0_EL1`.
+    // The framework omits them from the features of the host, because a VM can lack them.
+    known[0] |= 1 << 24;
+    let known = known.into_iter().map(|value| write(DEVICE, value));
+    assert_eq!(guest.run(), known.collect::<Vec<_>>());
 }
 
 #[test]

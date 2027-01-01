@@ -244,12 +244,12 @@ impl GuestMappings {
         Ok(())
     }
 
-    /// Ends the record, and allows the guest all writes.
+    /// Ends the record, and allows the guest all writes. After an error, the record continues, so
+    /// that the guest can still write to the pages that it cannot write yet.
     pub(crate) fn stop_tracking_written_pages(
         &mut self,
         vm: &VirtualMachine,
     ) -> Result<(), HypervisorError> {
-        self.is_recording = false;
         // The guest can write to all pages again, so a vCPU must repeat a write that has failed.
         self.generation = self.generation.wrapping_add(1);
         for mapping in &mut self.mappings {
@@ -259,6 +259,7 @@ impl GuestMappings {
                 mapping.log = None;
             }
         }
+        self.is_recording = false;
         Ok(())
     }
 
@@ -395,6 +396,32 @@ mod tests {
         unsafe { vm.map(host.as_ptr(), last.start, last.size, access) }.unwrap();
         mappings.track_written_pages(&vm).unwrap();
         assert_eq!(mappings.take_written_pages(&vm).unwrap().len(), 2);
+        vm.destroy().unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs Hypervisor.framework"]
+    fn a_record_continues_if_its_end_has_failed() {
+        let _only = only_vm();
+        let vm = VirtualMachine::create(36).unwrap();
+        let range = RamRange {
+            start: GuestAddress::new(0x4000_0000),
+            size: ByteSize::from_kib(64),
+        };
+        let memory = GuestMemory::new(&[range], Backing::Private).unwrap();
+        let mut mappings = GuestMappings::default();
+        let access = GuestAccess::ReadWrite;
+        mappings.add(&vm, &memory, range, access).unwrap();
+        mappings.track_written_pages(&vm).unwrap();
+        // The framework cannot change the access to a range that is not mapped.
+        vm.unmap(range.start, range.size).unwrap();
+        mappings.stop_tracking_written_pages(&vm).unwrap_err();
+        // The guest cannot write to the page yet, so its next write must not end the VM.
+        assert!(mappings.needs_record(range.start));
+        mappings.map_again(&vm).unwrap();
+        assert!(mappings.record_write(&vm, range.start).unwrap());
+        mappings.stop_tracking_written_pages(&vm).unwrap();
+        assert!(!mappings.needs_record(range.start));
         vm.destroy().unwrap();
     }
 }
