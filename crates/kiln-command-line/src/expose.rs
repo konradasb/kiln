@@ -38,7 +38,7 @@ pub(crate) struct Expose {
     #[arg(long, value_name = "PATH", conflicts_with = "name")]
     socket: Option<PathBuf>,
     /// Address to listen on. With port 0, the host selects a free port.
-    #[arg(long, value_name = "ADDRESS:PORT")]
+    #[arg(long, value_name = "ADDRESS:PORT", value_parser = parse_address)]
     listen: SocketAddr,
     /// Certificate chain of this host, as PEM, starting with the host's own certificate.
     #[arg(long, value_name = "FILE")]
@@ -49,6 +49,12 @@ pub(crate) struct Expose {
     /// Certificate of the authority that signs client certificates, as PEM.
     #[arg(long, value_name = "FILE")]
     client_authority: PathBuf,
+}
+
+/// Parses the address to listen on.
+fn parse_address(text: &str) -> Result<SocketAddr, &'static str> {
+    text.parse()
+        .map_err(|_| "expected an IP address and a port, such as `10.0.0.2:7443` or `[::]:7443`")
 }
 
 impl Expose {
@@ -87,5 +93,20 @@ impl Expose {
             wait(&mut files, gateway.timeout())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_has_an_ip_address_and_a_port() {
+        for text in ["10.0.0.2:7443", "[::]:0"] {
+            assert_eq!(parse_address(text).unwrap().to_string(), text);
+        }
+        for wrong in ["127.0.0.1", "localhost:80", ":7443"] {
+            assert!(parse_address(wrong).unwrap_err().contains("such as"));
+        }
     }
 }

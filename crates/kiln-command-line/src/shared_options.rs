@@ -17,7 +17,8 @@ pub(crate) struct SharedOptions {
         long = "log",
         env = "KILN_LOG",
         default_value = "warn",
-        value_name = "LEVEL"
+        value_name = "LEVEL",
+        value_parser = parse_level
     )]
     pub(crate) log_level: LevelFilter,
     /// Format of the log on standard error: lines for people, or one JSON object per line.
@@ -30,6 +31,12 @@ pub(crate) struct SharedOptions {
         value_enum
     )]
     pub(crate) log_format: LogFormat,
+}
+
+/// Parses a log level. The error of the crate `log` does not list the levels.
+fn parse_level(text: &str) -> Result<LevelFilter, &'static str> {
+    text.parse()
+        .map_err(|_| "the levels are off, error, warn, info, debug and trace")
 }
 
 impl SharedOptions {
@@ -74,6 +81,16 @@ mod tests {
             parse("--log info version --log debug").0,
             LevelFilter::Debug
         );
+    }
+
+    #[test]
+    fn the_error_for_an_unknown_level_lists_the_levels() {
+        let error = Arguments::try_parse_from(["kiln", "--log", "verbose", "version"]);
+        let error = error.unwrap_err().to_string();
+        for level in LevelFilter::iter() {
+            let level = level.as_str().to_ascii_lowercase();
+            assert!(error.contains(&level), "{level}: {error}");
+        }
     }
 
     #[test]

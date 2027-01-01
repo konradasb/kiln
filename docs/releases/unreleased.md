@@ -1272,3 +1272,7 @@ the release page on GitHub shows this text.
   `name` follows a table header, the error says that it belongs before the first one.
 - Errors of a kernel, firmware or initramfs name the file, also if the file is a directory or has an
   unsupported format. Previously, an initramfs that was a directory stopped the VM after its start.
+- Errors of arguments say what the command expects. An unknown error code refers to the list, an
+  unknown log level lists the levels, and `kiln expose --listen localhost:7443` asks for an IP
+  address. `kiln update` and `kiln device add` without a change list all options, and not only
+  `--net` or `--disk`.

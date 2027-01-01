@@ -398,7 +398,7 @@ kiln resize ci --cpus 8
 Update a running VM: egress rules, metadata, rate limits and other fields.
 
 ```text
-kiln update [OPTIONS] <VM>
+kiln update [OPTIONS] <--net <FIELDS>|--set <FIELD=VALUE>> <VM>
 ```
 
 | Argument | Description |
@@ -455,7 +455,7 @@ The spec of the VM must have `lifecycle.hotplug = true`.
 Add disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the host to a running VM.
 
 ```text
-kiln device add [OPTIONS] <VM>
+kiln device add [OPTIONS] <--disk <PATH|FIELDS>|--net [<TAP|FIELDS>]|--share <PATH|FIELDS>|--vhost-user <FIELDS>|--pmem <PATH|FIELDS>|--host-device <ADDRESS|FIELDS>> <VM>
 ```
 
 | Argument | Description |

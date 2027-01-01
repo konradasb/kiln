@@ -1,6 +1,6 @@
 //! `kiln update`: changes a running VM.
 
-use clap::Args;
+use clap::{ArgGroup, Args};
 use kiln_api::UpdateVm;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::UnknownFields;
@@ -17,6 +17,7 @@ const FIRST_NETWORK: &str = "net0";
 
 /// The arguments of `kiln update`.
 #[derive(Debug, Args)]
+#[command(group = ArgGroup::new("changes").required(true).multiple(true))]
 #[command(after_help = "\
 Examples:
   kiln update web --net reach=internet
@@ -36,15 +37,11 @@ pub(crate) struct Update {
     name: String,
     /// New egress rules of a network that Kiln created, such as `reach=internet`. The field `id`
     /// selects the network card, `net0` by default. Can be repeated.
-    #[arg(
-        long = "net",
-        value_name = "FIELDS",
-        required_unless_present = "settings"
-    )]
+    #[arg(long = "net", value_name = "FIELDS", group = "changes")]
     networks: Vec<Fields>,
     /// Set any field that can change in a running VM, such as `balloon.size=1GiB` or
     /// `disks.disk0.size=20GiB`. A valid JSON value is parsed as JSON, any other is a string.
-    #[arg(long = "set", value_name = "FIELD=VALUE")]
+    #[arg(long = "set", value_name = "FIELD=VALUE", group = "changes")]
     settings: Vec<Field>,
 }
 
@@ -166,6 +163,11 @@ mod tests {
             let failure = document(&[flag]).unwrap_err();
             assert_eq!(failure.code, ErrorCode::InvalidValue, "{flag}");
         }
-        assert!(Program::try_parse_from(["update", "web"]).is_err());
+        let error = Program::try_parse_from(["update", "web"]).unwrap_err();
+        let error = error.to_string();
+        assert!(
+            error.contains("--net") && error.contains("--set"),
+            "{error}"
+        );
     }
 }

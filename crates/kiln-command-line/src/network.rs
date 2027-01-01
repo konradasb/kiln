@@ -101,7 +101,8 @@ impl CreateNetworks {
 
 /// Parses a network card.
 pub(crate) fn parse_card(text: &str) -> Result<Box<NetworkSpec>, String> {
-    let card: NetworkSpec = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let card: NetworkSpec = serde_json::from_str(text)
+        .map_err(|error| format!("expected JSON such as `{{\"backend\": \"user\"}}`: {error}"))?;
     match card.backend {
         NetworkBackend::Automatic | NetworkBackend::User => Ok(Box::new(card)),
         NetworkBackend::Tap => {
@@ -163,5 +164,7 @@ mod tests {
         for wrong in [r#"{"tap": "tap0"}"#, r#"{"backend": "other"}"#, "{", ""] {
             parse_card(wrong).unwrap_err();
         }
+        let error = parse_card("tap0").unwrap_err();
+        assert!(error.starts_with("expected JSON such as"), "{error}");
     }
 }

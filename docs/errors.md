@@ -202,7 +202,8 @@ next table. Top-level fields of the VM, such as `name`, must come before the fir
 
 The error names the field and the allowed values. In a
 [change to a running VM](api.md#changes-to-a-running-vm), the ID of a device is part of the field
-name, so an unknown ID has this code too.
+name, so an unknown ID has this code too. So does an argument of a command that does not fit the
+others, such as a `kiln cp` between two paths of the host.
 
 Sizes need a binary unit, as in `"512MiB"`. The JSON Schema printed by `kiln config schema` has the
 rules for every field, and many editors can use it to check a spec as you write it.

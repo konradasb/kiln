@@ -13,7 +13,14 @@ use kiln_error_codes::ErrorCode;
   kiln explain              # lists all codes")]
 pub(crate) struct Explain {
     /// Error code. Without it, the command lists all codes.
+    #[arg(value_parser = parse_code)]
     code: Option<ErrorCode>,
+}
+
+/// Parses an error code. The message of clap already contains the invalid text.
+fn parse_code(text: &str) -> Result<ErrorCode, &'static str> {
+    text.parse()
+        .map_err(|_| "`kiln explain` without a code lists all codes")
 }
 
 impl Explain {
@@ -33,7 +40,10 @@ impl Explain {
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
     use super::*;
+    use crate::Arguments;
 
     fn output(code: Option<ErrorCode>) -> String {
         let mut output = Vec::new();
@@ -47,6 +57,14 @@ mod tests {
         assert!(output.starts_with("KILN-E0101: Permission to use KVM denied\n\n"));
         assert!(output.contains("sudo usermod -aG kvm $USER"));
         assert!(output.ends_with("errors.md#kiln-e0101\n"));
+    }
+
+    #[test]
+    fn the_error_for_an_unknown_code_refers_to_the_list() {
+        let error = Arguments::try_parse_from(["kiln", "explain", "KILN-E9999"]).unwrap_err();
+        let error = error.to_string();
+        assert_eq!(error.matches("KILN-E9999").count(), 1, "{error}");
+        assert!(error.contains("lists all codes"), "{error}");
     }
 
     #[test]

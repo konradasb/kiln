@@ -3,7 +3,7 @@
 use std::env;
 use std::io::Write;
 
-use clap::Args;
+use clap::{ArgGroup, Args};
 use kiln_spec::VmSpec;
 
 use crate::Error;
@@ -16,6 +16,7 @@ use crate::vm_at_socket;
 
 /// The arguments of `kiln device add`.
 #[derive(Debug, Args)]
+#[command(group = ArgGroup::new("devices").required(true).multiple(true))]
 #[command(after_help = "\
 Examples:
   kiln device add web --disk data.img
@@ -35,11 +36,7 @@ pub(super) struct Add {
     #[arg(value_name = "VM")]
     name: String,
     /// Add a disk: a path, or fields as in `kiln run --disk`. Can be repeated.
-    #[arg(
-        long = "disk",
-        value_name = "PATH|FIELDS",
-        required_unless_present_any = ["networks", "shares", "vhost_user", "pmem", "host_devices"]
-    )]
+    #[arg(long = "disk", value_name = "PATH|FIELDS", group = "devices")]
     disks: Vec<Fields>,
     /// Add a network card: a tap device, or fields as in `kiln run --net`. Without a value, Kiln
     /// creates a network, which requires root. Can be repeated.
@@ -47,25 +44,26 @@ pub(super) struct Add {
         long = "net",
         value_name = "TAP|FIELDS",
         num_args = 0..=1,
-        default_missing_value = "backend=automatic"
+        default_missing_value = "backend=automatic",
+        group = "devices"
     )]
     networks: Vec<Fields>,
     /// Add a shared directory: a path, or fields as in `kiln run --share`. The guest mounts the
     /// directory with `mount -t virtiofs TAG /mnt`. Can be repeated.
-    #[arg(long = "share", value_name = "PATH|FIELDS")]
+    #[arg(long = "share", value_name = "PATH|FIELDS", group = "devices")]
     shares: Vec<Fields>,
     /// Add a device that another process implements: fields as in `kiln run --vhost-user`, such as
     /// `type=block,socket=disk.sock`. The spec of the VM must also have `memory.shared = true`. Can
     /// be repeated.
-    #[arg(long = "vhost-user", value_name = "FIELDS")]
+    #[arg(long = "vhost-user", value_name = "FIELDS", group = "devices")]
     vhost_user: Vec<Fields>,
     /// Add an image that the guest accesses as persistent memory: a path, or fields as in `kiln run
     /// --pmem`. Can be repeated.
-    #[arg(long = "pmem", value_name = "PATH|FIELDS")]
+    #[arg(long = "pmem", value_name = "PATH|FIELDS", group = "devices")]
     pmem: Vec<Fields>,
     /// Add a PCI device of the host, which must be bound to `vfio-pci`: its address, or fields as
     /// in `kiln run --host-device`. Can be repeated.
-    #[arg(long = "host-device", value_name = "ADDRESS|FIELDS")]
+    #[arg(long = "host-device", value_name = "ADDRESS|FIELDS", group = "devices")]
     host_devices: Vec<Fields>,
 }
 
@@ -115,6 +113,22 @@ mod tests {
     }
 
     #[test]
+    fn the_error_without_a_device_lists_all_options() {
+        let error = Program::try_parse_from(["add", "web"]).unwrap_err();
+        let error = error.to_string();
+        for option in [
+            "--disk",
+            "--net",
+            "--share",
+            "--vhost-user",
+            "--pmem",
+            "--host-device",
+        ] {
+            assert!(error.contains(option), "{option}: {error}");
+        }
+    }
+
+    #[test]
     fn the_devices_have_absolute_paths() {
         let words = ["add", "web", "--disk=a", "--share=path=data,read_only=true"];
         let spec = Program::try_parse_from(words).unwrap().add.devices();
@@ -123,10 +137,5 @@ mod tests {
         assert_eq!(spec.disks[0].path, directory.join("a"));
         assert_eq!(spec.shares[0].path, directory.join("data"));
         assert!(spec.shares[0].read_only);
-    }
-
-    #[test]
-    fn a_command_without_a_device_is_refused() {
-        Program::try_parse_from(["add", "web"]).unwrap_err();
     }
 }
