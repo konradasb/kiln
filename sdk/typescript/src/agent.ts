@@ -10,6 +10,7 @@ import { OutputTooLargeError, PortClosedError } from "./errors.js";
 import { connectToPort, type GuestVsock, vsockAt } from "./guest.js";
 import { connectToServer, type GuestConnection } from "./guest-connection.js";
 import { AgentConnection, MessageKind } from "./messages.js";
+import { collectBytes } from "./received-bytes.js";
 import { withTimeLimit } from "./time-limit.js";
 
 const PORT = 1023;
@@ -148,7 +149,7 @@ export class Agent {
     running.stdin.end(options.input ?? "");
     const decode = (output: Buffer) =>
       options.encoding === "buffer" ? output : output.toString("utf8");
-    const outputs = Promise.all([collect(running.stdout), collect(running.stderr)]);
+    const outputs = Promise.all([collectBytes(running.stdout), collectBytes(running.stderr)]);
     // After an abort, only the failure of `wait` matters.
     outputs.catch(() => {});
     try {
@@ -322,12 +323,4 @@ export class Agent {
       throw error;
     }
   }
-}
-
-async function collect(output: AsyncIterable<Buffer>): Promise<Buffer> {
-  const pieces: Buffer[] = [];
-  for await (const piece of output) {
-    pieces.push(piece);
-  }
-  return Buffer.concat(pieces);
 }

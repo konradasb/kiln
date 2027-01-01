@@ -10,6 +10,7 @@ import { parseDocument } from "./checked-document.js";
 import { connectionError } from "./connection.js";
 import type { Snapshot } from "./documents.js";
 import { ConnectionLostError, InvalidResponseError } from "./errors.js";
+import { ReceivedBytes } from "./received-bytes.js";
 import { formatSize } from "./sizes.js";
 import { isUsableId, NewSnapshot } from "./snapshots.js";
 
@@ -65,7 +66,7 @@ async function readState(reader: RecordReader): Promise<State> {
     throw damaged("it does not start with the state");
   }
   // Memory is allocated only for data that arrives, not for a size that the stream claims.
-  const pieces: Buffer[] = [];
+  const received = new ReceivedBytes();
   let end = 0;
   while (end < size) {
     const { data } = await reader.readRecord();
@@ -74,11 +75,11 @@ async function readState(reader: RecordReader): Promise<State> {
       throw damaged("its state has a gap");
     }
     for await (const piece of reader.readData(length)) {
-      pieces.push(piece);
+      received.append(piece);
     }
     end += length;
   }
-  const content = Buffer.concat(pieces);
+  const content = received.content();
   return { content, ...parseState(content) };
 }
 

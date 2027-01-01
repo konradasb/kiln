@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import time
+import tracemalloc
 import unittest
 from collections.abc import Callable
 
@@ -252,6 +253,20 @@ class ClientTest(FakeTest):
         ):
             with self.subTest(str(answer)[:60]), self.assertRaises(error):
                 self.kiln(always(answer)).vm("web")
+
+    def test_small_chunks_of_a_response_need_little_memory(self) -> None:
+        count = 200_000
+        head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"
+        answer = head + b"2\r\nab\r\n" * count + b"0\r\n\r\n"
+        client = self.kiln(always(answer))
+        tracemalloc.start()
+        try:
+            self.assertEqual(client.metrics(), "ab" * count)
+            _, highest = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        # The chunks as separate objects would need 8 MB.
+        self.assertLess(highest, 4_000_000)
 
     def test_slow_bytes_do_not_extend_the_timeout(self) -> None:
         def drip(connection: socket.socket) -> None:

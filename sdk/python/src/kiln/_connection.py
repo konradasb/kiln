@@ -34,6 +34,9 @@ MAX_RESPONSE_SIZE = 16 << 20
 MAX_PASSED_FILES = 253
 """The maximum number of open files in a request."""
 
+_PIECE_SIZE = 64 << 10
+"""The maximum number of bytes that are read from a response at once."""
+
 _BUSY_INTERVAL = 0.001
 
 _OUTCOME_TIMEOUT = 15.0
@@ -297,8 +300,12 @@ def read_document(response: http.client.HTTPResponse, kind: type[T]) -> T:
 
 def read_body(response: http.client.HTTPResponse) -> bytes:
     """Reads the body of a response."""
+    body = bytearray()
     try:
-        body = response.read(MAX_RESPONSE_SIZE + 1)
+        # read() would keep a list of all chunks. Many small ones need far more memory than their
+        # content.
+        while len(body) <= MAX_RESPONSE_SIZE and (piece := response.read1(_PIECE_SIZE)):
+            body += piece
     except TimeoutError:
         raise
     except (OSError, http.client.HTTPException) as error:
@@ -307,7 +314,7 @@ def read_body(response: http.client.HTTPResponse) -> bytes:
         raise InvalidResponseError(f"the size of the response exceeds {MAX_RESPONSE_SIZE} bytes")
     if response.length:
         raise ConnectionLostError("the connection ended early")
-    return body
+    return bytes(body)
 
 
 class _Reader(io.RawIOBase):

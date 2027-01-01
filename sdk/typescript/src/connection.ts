@@ -16,6 +16,7 @@ import {
   NotPossibleRemotelyError,
   ProblemError,
 } from "./errors.js";
+import { ReceivedBytes } from "./received-bytes.js";
 import { openRelay, type PassedFile, type Relay } from "./relay.js";
 import { connectToHost, type RemoteHost } from "./remote.js";
 import { pause } from "./time-limit.js";
@@ -330,13 +331,11 @@ export async function readDocument<T>(
 
 /** Reads all of a response as text. */
 export async function readBody(response: IncomingMessage, signal?: AbortSignal): Promise<string> {
-  const pieces: Buffer[] = [];
-  let size = 0;
+  const received = new ReceivedBytes();
   try {
     for await (const piece of response as AsyncIterable<Buffer>) {
-      pieces.push(piece);
-      size += piece.length;
-      if (size > MAX_RESPONSE_SIZE) {
+      received.append(piece);
+      if (received.size > MAX_RESPONSE_SIZE) {
         throw new InvalidResponseError(`the response has more than ${MAX_RESPONSE_SIZE} bytes`);
       }
     }
@@ -344,7 +343,7 @@ export async function readBody(response: IncomingMessage, signal?: AbortSignal):
     signal?.throwIfAborted();
     throw connectionError(error);
   }
-  return Buffer.concat(pieces, size).toString();
+  return received.content().toString();
 }
 
 /**
