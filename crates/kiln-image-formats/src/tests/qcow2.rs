@@ -276,6 +276,41 @@ fn a_cluster_with_zero_subclusters_only_has_no_data() {
 }
 
 #[test]
+fn invalid_subclusters_are_refused() {
+    let content = pattern(1, CLUSTER);
+    let settings = Qcow2Settings {
+        has_subclusters: true,
+        ..disk(1)
+    };
+    let cluster = Cluster::Divided {
+        content: &content,
+        allocated: 0b0110,
+        zeros: 0b0100,
+    };
+    // A subcluster has data and contains zeros.
+    let overlapping = image(settings, &[(0, cluster)]);
+    assert!(message(&overlapping).contains("subcluster bitmap"));
+}
+
+#[test]
+fn a_header_can_end_before_the_compression_method() {
+    let file = image(disk(1), &[]);
+    // The first extension follows directly. It is unknown and empty.
+    let header_size = 104_u32.to_be_bytes();
+    let extension = [[1; 4], [0; 4]].concat();
+    file.write_all_at(&[&header_size[..], &extension].concat(), 100)
+        .unwrap();
+    assert!(content_of(ImageFormat::Qcow2, &file, &[]) == vec![0; CLUSTER]);
+}
+
+#[test]
+fn a_backing_file_without_a_name_is_none() {
+    let file = image(disk(1), &[]);
+    file.write_all_at(&512_u64.to_be_bytes(), 8).unwrap();
+    assert!(content_of(ImageFormat::Qcow2, &file, &[]) == vec![0; CLUSTER]);
+}
+
+#[test]
 fn a_disk_can_be_empty() {
     let map = read_map(ImageFormat::Qcow2, &image(disk(0), &[]), &[]).unwrap();
     assert_eq!(map.sector_count(), 0);

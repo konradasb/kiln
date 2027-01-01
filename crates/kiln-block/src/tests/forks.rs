@@ -371,6 +371,32 @@ fn a_disk_continues_after_a_failed_freeze() {
 }
 
 #[test]
+fn only_layers_outside_the_spec_are_unlisted() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    let _queues = guest.stop();
+    let new = image.create_overlay("second");
+    let settler = settler_of(guest.device.freeze_overlay(new).unwrap());
+    settler.run(WhenFull::Fail).unwrap();
+    drop(guest);
+    let counts = |disk: Disk| {
+        let (listed_count, unlisted) = disk.unlisted_layer_files();
+        (listed_count, unlisted.len())
+    };
+    assert_eq!(counts(image.open_layered("second").unwrap()), (1, 0));
+    let layer = [LayerFile::from(image.overlay())];
+    for (name, listed, saved, expected) in [
+        ("third", &layer[..], &[][..], (1, 0)),
+        ("fourth", &[], &layer, (0, 1)),
+    ] {
+        let base = image.open(ImageAccess::ReadOnly).unwrap();
+        let disk = base.with_new_overlay(image.create_overlay(name), listed, saved);
+        assert_eq!(counts(disk.unwrap()), expected);
+    }
+}
+
+#[test]
 fn a_writable_disk_without_an_overlay_cannot_be_shared() {
     let image = Image::new();
     let block = |access| {

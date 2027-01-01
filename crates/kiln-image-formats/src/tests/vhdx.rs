@@ -221,6 +221,26 @@ fn invalid_vhdx_properties_are_refused() {
     assert!(matches!(error(&file), FormatError::TooLarge));
 }
 
+/// After the entries of each 4096 blocks, the table has an entry for their bitmaps.
+#[test]
+fn the_table_of_a_vhdx_image_must_have_an_entry_for_each_block() {
+    let error_with = |block_count: u64| {
+        let file = image(disk(1), &[]);
+        let size = (block_count << 20).to_le_bytes();
+        file.write_all_at(&size, (2 << 20) + (64 << 10) + 8)
+            .unwrap();
+        read_map(ImageFormat::Vhdx, &file, &[]).err()
+    };
+    // The table of this image has 131072 entries.
+    assert!(error_with(131_072 - 31).is_none());
+    for block_count in [131_072 - 30, 4 << 20] {
+        let error = error_with(block_count).unwrap();
+        assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+    }
+    let error = error_with((4 << 20) + 1).unwrap();
+    assert!(matches!(error, FormatError::TooLarge), "{error}");
+}
+
 #[test]
 fn invalid_vhdx_metadata_is_refused() {
     let metadata = 2 << 20;
