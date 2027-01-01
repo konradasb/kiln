@@ -24,7 +24,7 @@
     "typescript": "node --experimental-strip-types --disable-warning=ExperimentalWarning"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@fontsource-variable/commit-mono": "6.0.0",
     "@fontsource-variable/instrument-sans": "6.0.0",
     "@types/node": "22.20.8",
