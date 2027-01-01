@@ -23,18 +23,18 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `PassthroughVcpu` | the same, in a VM with PCI devices of the host or with hotplug | 33 |
 | `Pager` | loads the memory of a restored guest | 30 |
 | `Worker` | processes the queues of devices | 42 |
-| `Loader` | loads boot images, writes snapshots | 48 |
+| `Loader` | loads boot images, writes snapshots | 46 |
 | `Control` | handles events, serves the API | 51 |
 | `HotplugControl` | the same, for a VM with hotplug | 68 |
-| `ForkingControl` | the same, for a VM that can fork | 89 |
+| `ForkingControl` | the same, for a VM that can fork | 86 |
 | `Gateway` | forwards remote API connections; no guest in the process | 35 |
 | `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 36 |
 | `FileServer` | serves a shared directory in a separate process | 59 |
 | `ForkingFileServer` | the same, for a VM that can fork | 63 |
-| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 74 |
-| `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
+| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 73 |
+| `TraceExporter` | sends trace spans to a collector; no guest in the process | 32 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 33 |
-| `ImageDownloader` | downloads a container image; no guest in the process | 49 |
+| `ImageDownloader` | downloads a container image; no guest in the process | 47 |
 
 The numbers are for x86-64. On aarch64, Linux lacks some old system calls, such as `fork` and
 `unlink`, and KVM has other requests for the vCPU state. For `ioctl`, `mmap`, `socket` and some
@@ -256,7 +256,7 @@ This table describes the default filters of Firecracker 1.19.0 and Cloud Hypervi
 | Filter for each kind of thread | yes | yes | yes |
 | System calls of a vCPU thread | 31 | 29 | 45 |
 | vCPU thread may open files | no | `open` | `open`, `openat` |
-| System calls of the main or API thread | 51; 68 with hotplug; 89 if the VM can fork | 60 | 106 |
+| System calls of the main or API thread | 51; 68 with hotplug; 86 if the VM can fork | 60 | 106 |
 | That thread may open files | no | yes | yes |
 | Device threads may create an `io_uring` | no | yes | no |
 | Landlock | always | no | optional; paths are configured by the user |

@@ -1,6 +1,10 @@
 //! The system calls that each kind of thread may use with any arguments.
 //!
 //! `system_calls.rs` adds the calls that are limited to certain arguments.
+//!
+//! On every host, Kiln uses musl and the standard library of the pinned toolchain. The lists
+//! contain only the variants of a call that these issue: sleeping is `clock_nanosleep`, and `dup2`
+//! is a system call only on x86-64.
 
 use libc::c_long;
 
@@ -88,7 +92,6 @@ pub(super) const LOADER: &[c_long] = &[
     libc::SYS_fstat,
     libc::SYS_fsync,
     libc::SYS_ftruncate,
-    libc::SYS_getdents64,
     libc::SYS_getpid,
     libc::SYS_getrandom,
     libc::SYS_io_destroy,
@@ -97,7 +100,6 @@ pub(super) const LOADER: &[c_long] = &[
     libc::SYS_io_submit,
     libc::SYS_lseek,
     libc::SYS_mincore,
-    libc::SYS_nanosleep,
     libc::SYS_pread64,
     libc::SYS_pwrite64,
     libc::SYS_sync_file_range,
@@ -233,6 +235,7 @@ pub(super) const FILE_SERVER_STARTER: &[c_long] = &[
     libc::SYS_chroot,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_dup2,
+    #[cfg(target_arch = "aarch64")]
     libc::SYS_dup3,
     libc::SYS_fchdir,
     libc::SYS_landlock_add_rule,
@@ -248,7 +251,6 @@ pub(super) const TRACE_EXPORTER: &[c_long] = &[
     libc::SYS_clock_nanosleep,
     libc::SYS_connect,
     libc::SYS_getsockopt,
-    libc::SYS_nanosleep,
     libc::SYS_recvfrom,
     libc::SYS_sendto,
 ];
@@ -282,7 +284,6 @@ pub(super) const IMAGE_DOWNLOADER: &[c_long] = &[
     libc::SYS_getsockname,
     libc::SYS_getsockopt,
     libc::SYS_lseek,
-    libc::SYS_nanosleep,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_poll,
     libc::SYS_pwrite64,
@@ -292,7 +293,6 @@ pub(super) const IMAGE_DOWNLOADER: &[c_long] = &[
     libc::SYS_sendmsg,
     libc::SYS_sendto,
     libc::SYS_setsockopt,
-    libc::SYS_shutdown,
 ];
 
 /// Additional system calls for creating a device in a confined process. The creator starts the
@@ -318,6 +318,7 @@ pub(super) const FORKED_MACHINE: &[c_long] = &[
     libc::SYS_close_range,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_dup2,
+    #[cfg(target_arch = "aarch64")]
     libc::SYS_dup3,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_fork,
@@ -326,5 +327,4 @@ pub(super) const FORKED_MACHINE: &[c_long] = &[
     libc::SYS_set_tid_address,
     libc::SYS_setsid,
     libc::SYS_signalfd4,
-    libc::SYS_timer_create,
 ];

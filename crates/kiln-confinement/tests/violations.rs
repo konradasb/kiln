@@ -154,6 +154,11 @@ fn the_action_of_another_process() {
             near.set_read_timeout(limit).unwrap();
             near.set_write_timeout(limit).unwrap();
         },
+        "sleep" => || thread::sleep(Duration::from_millis(1)),
+        "list a directory" => || {
+            // SAFETY: the kernel refuses the invalid descriptor.
+            unsafe { libc::syscall(libc::SYS_getdents64, -1, 0, 0) };
+        },
         "leave a CPU" => || {
             // SAFETY: the kernel refuses the null pointer.
             unsafe { libc::syscall(libc::SYS_sched_setaffinity, 0, 0, 0) };
@@ -316,6 +321,31 @@ fn only_a_loader_changes_its_own_cpus() {
         let status = try_in_thread(kind, "leave a CPU");
         if ["loader", "forking"].contains(&kind) {
             assert!(status.success(), "{status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+        }
+    }
+}
+
+/// Most threads wait for events, and a `sleep` would delay them.
+#[test]
+fn only_threads_without_events_sleep() {
+    for (kind, _) in KINDS {
+        let status = try_in_thread(kind, "sleep");
+        if ["loader", "forking", "exporter", "downloader"].contains(&kind) {
+            assert!(status.success(), "{kind}: {status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+        }
+    }
+}
+
+#[test]
+fn only_a_file_server_lists_directories() {
+    for (kind, _) in KINDS.into_iter().chain(FILE_SERVERS) {
+        let status = try_in_thread(kind, "list a directory");
+        if FILE_SERVERS.iter().any(|(server, _)| *server == kind) {
+            assert!(status.success(), "{kind}: {status}");
         } else {
             assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
         }
