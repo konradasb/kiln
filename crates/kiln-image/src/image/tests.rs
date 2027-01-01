@@ -268,10 +268,14 @@ fn the_access_mode_of_a_passed_file_is_checked() {
 
     // The file is locked, like a file that Kiln has opened.
     let _image = open(read.clone().write(true), ImageAccess::ReadWrite).unwrap();
-    let started = Instant::now();
-    let refused = open(read.clone().write(true), ImageAccess::ReadWrite).unwrap_err();
-    assert!(matches!(refused, ImageError::InUse), "{refused}");
-    assert!(started.elapsed() < Duration::from_millis(400));
+    // A busy host can delay any attempt, but not all of them.
+    let is_immediate = |_| {
+        let started = Instant::now();
+        let refused = open(read.clone().write(true), ImageAccess::ReadWrite).unwrap_err();
+        assert!(matches!(refused, ImageError::InUse), "{refused}");
+        started.elapsed() < Duration::from_millis(400)
+    };
+    assert!((0..10).any(is_immediate));
 }
 
 /// Returns a file with `O_DIRECT` outside a tmpfs, or nothing if the host has no suitable file

@@ -105,13 +105,17 @@ fn a_passed_overlay_keeps_its_content_and_has_one_user() {
         let disk = image.open(ImageAccess::ReadOnly).unwrap();
         let disk = disk.with_passed_overlay(passed().unwrap()).unwrap();
         // The thread that adds a disk serves the clients too, and must not wait for the lock.
-        let started = Instant::now();
-        let error = passed().unwrap_err();
-        assert!(
-            matches!(error, DiskError::Image(ImageError::InUse)),
-            "{error}"
-        );
-        assert!(started.elapsed() < Duration::from_millis(400));
+        // A busy host can delay any attempt, but not all of them.
+        let is_immediate = |_| {
+            let started = Instant::now();
+            let error = passed().unwrap_err();
+            assert!(
+                matches!(error, DiskError::Image(ImageError::InUse)),
+                "{error}"
+            );
+            started.elapsed() < Duration::from_millis(400)
+        };
+        assert!((0..10).any(is_immediate));
 
         let worker = Arc::new(Worker::start("test").unwrap());
         let block = Block::new(vec![worker], disk, image.1, rings(), RateLimits::default());

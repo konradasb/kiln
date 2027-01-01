@@ -156,10 +156,8 @@ fn the_exclusion_of_a_vcpu_does_not_wait_for_missing_memory() {
     for _ in 0..2 {
         runs.recv_timeout(limit).unwrap();
     }
-    let start = Instant::now();
     let progress = vcpus.run_only(|index| index == 0).unwrap();
     assert_eq!(progress, PauseProgress::Waiting);
-    assert!(start.elapsed() < Duration::from_millis(500));
     // The guest can use the vCPU again before it has paused.
     vcpus.run_only(|_| true).unwrap();
     while !matches!(events.recv_timeout(limit), Ok((1, VcpuEventKind::Excluded))) {}

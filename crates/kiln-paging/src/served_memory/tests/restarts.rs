@@ -381,7 +381,7 @@ fn a_stop_request_does_not_wait_for_another_server() {
         let started = Instant::now();
         rustix::io::write(&stop, &1_u64.to_ne_bytes()).unwrap();
         assert_eq!(pager.join().unwrap().unwrap(), Progress::Stopped);
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < TIMEOUT / 2);
     });
     memory.check_content().unwrap();
     assert!(!waiting.is_finished());

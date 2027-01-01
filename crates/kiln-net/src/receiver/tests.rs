@@ -3,8 +3,7 @@
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixDatagram;
 use std::sync::Arc;
-use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kiln_rate_limit::{Rate, RateLimit};
 use proptest::prelude::*;
@@ -176,7 +175,7 @@ fn a_frame_beyond_the_limit_stays_with_the_host() {
         setup.far.send(&frame(1012)).unwrap();
     }
     // The virtio header does not count towards the limit.
-    let limits = limits(10_000);
+    let limits = limits(10);
     let started = Instant::now();
     let progress = setup
         .receiver
@@ -191,9 +190,11 @@ fn a_frame_beyond_the_limit_stays_with_the_host() {
         panic!("{progress:?}");
     };
     assert_eq!(setup.guest.used(), [(0, 1012)]);
-    let pause = end - started;
-    assert!((95..150).contains(&pause.as_millis()), "{pause:?}");
-    thread::sleep(end.saturating_duration_since(Instant::now()));
+    // The 1000 bytes take 100 s, minus the minimum burst. The frame was received between these
+    // times.
+    assert!(end - started > Duration::from_secs(99));
+    assert!(end.saturating_duration_since(Instant::now()) < Duration::from_secs(101));
+    limits.own().change(RateLimit::default());
     setup
         .receiver
         .serve(

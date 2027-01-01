@@ -63,13 +63,13 @@ fn those_who_share_a_limiter_get_its_rate_together() {
 
 #[test]
 fn the_time_of_a_pause_is_known_to_all_copies() {
-    let limits = RateLimits::new(limit(None, Some(1)), None);
+    let limits = RateLimits::new(limit(Some(1), None), None);
     let copy = limits.clone();
-    limits.spend(ByteSize::ZERO);
+    limits.spend(ByteSize::from_bytes(100));
     assert_eq!(copy.throttled(), Duration::ZERO);
     assert!(limits.paused_until().is_some());
     let throttled = copy.throttled();
-    assert!(throttled > Duration::from_millis(900), "{throttled:?}");
+    assert!(throttled > Duration::from_secs(50), "{throttled:?}");
 }
 
 #[test]
@@ -78,11 +78,13 @@ fn a_limit_can_come_and_go() {
         let limits = RateLimits::default();
         let copy = limits.clone();
         limits.own().change(new);
-        copy.spend(ByteSize::from_bytes(1));
+        for _ in 0..100 {
+            copy.spend(ByteSize::from_bytes(1));
+        }
         assert!(copy.paused_until().is_some());
         limits.own().change(RateLimit::default());
         limits.end_pause();
         assert_eq!(copy.paused_until(), None);
-        assert!(copy.throttled() < Duration::from_millis(900));
+        assert!(copy.throttled() < Duration::from_secs(50));
     }
 }

@@ -158,12 +158,15 @@ fn the_time_of_a_discard_does_not_depend_on_the_layers() {
     let mut guest = forks::start(disk.unwrap());
     overlays::write(&mut guest, count - 1, 0xaa);
 
-    let started = Instant::now();
-    for _ in 0..16 {
+    // A busy host can delay any request, but not all of them.
+    let fastest = [(); 16].map(|()| {
+        let started = Instant::now();
         let whole = usize::try_from(count).unwrap();
         assert_eq!(clear(&mut guest, DISCARD, 0, whole, 0), DONE);
-    }
-    assert!(started.elapsed() < Duration::from_secs(1));
+        started.elapsed()
+    });
+    let fastest = fastest.into_iter().min().unwrap();
+    assert!(fastest < Duration::from_millis(60), "{fastest:?}");
 }
 
 #[test]

@@ -14,9 +14,6 @@ use crate::overlay_file::OverlayFile;
 use crate::request::{Demand, Request, Status};
 use crate::settling::settling;
 
-/// The time for a stop that does not wait for the storage.
-const SHORT: Duration = Duration::from_secs(1);
-
 /// Starts a disk whose guest waits for a flush, which waits for the returned settler. The device is
 /// at rest, and its overlay contains sector 2.
 fn stop_with_open_flush(image: &Image) -> (Guest, Settler, Vec<ActiveQueue>) {
@@ -30,9 +27,8 @@ fn stop_with_open_flush(image: &Image) -> (Guest, Settler, Vec<ActiveQueue>) {
     // The write is complete before the flush, although its chain is later in the queue.
     write(&mut guest, 2, 0xbb);
 
-    let started = Instant::now();
+    // The settler has not started, so a stop that waited for the flush would never end.
     let queues = guest.stop();
-    assert!(started.elapsed() < SHORT, "{:?}", started.elapsed());
     // The position of the queue is before the flush, which the driver still waits for.
     assert_eq!(queues[0].queue.state().unwrap().position, 2);
     assert_eq!(flushed(&guest), 0xff);

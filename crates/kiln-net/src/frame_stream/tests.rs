@@ -188,7 +188,7 @@ fn a_peer_is_ready_when_it_answers_for_its_own_address() {
     for frame in [frame(60), answer(peer), frame(70)] {
         far.write_all(&encoded(&frame)).unwrap();
     }
-    stream.wait_for_peer(peer, timeout).unwrap();
+    stream.wait_for_peer(peer, Duration::from_secs(5)).unwrap();
     // The socket no longer blocks, and later frames remain.
     assert_eq!(
         stream.access().next_frame().unwrap()[HEADER_SIZE..],

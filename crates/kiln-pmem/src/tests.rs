@@ -56,18 +56,28 @@ fn start_with(image: Image, limit: RateLimit) -> DeviceUnderTest<Pmem> {
 
 /// Sends requests of these types, and returns the status of each response.
 fn ask(guest: &mut DeviceUnderTest<Pmem>, kinds: &[u32]) -> Vec<u32> {
+    send(guest, kinds);
+    responses(guest, kinds.len())
+}
+
+/// Sends requests of these types.
+fn send(guest: &mut DeviceUnderTest<Pmem>, kinds: &[u32]) {
     for (number, kind) in (0..).zip(kinds) {
         guest.write(answer_at(number), &[0xff; 4]);
         guest.write(DATA + number * 8, &kind.to_le_bytes());
         guest.ask(0, &[(DATA + number * 8, 4)], &[(answer_at(number), 4)]);
     }
-    let answers = guest.answers(0, kinds.len());
+}
+
+/// Waits for the responses to this number of requests, and returns the status of each.
+fn responses(guest: &mut DeviceUnderTest<Pmem>, count: usize) -> Vec<u32> {
+    let answers = guest.answers(0, count);
     assert!(answers.iter().all(|(_, written)| *written == 4));
-    let status = |(number, _)| {
+    let status = |number| {
         let bytes = guest.read(answer_at(number), 4);
         u32::from_le_bytes(bytes.try_into().unwrap())
     };
-    (0..).zip(kinds).map(status).collect()
+    (0..).take(count).map(status).collect()
 }
 
 #[test]
@@ -128,32 +138,49 @@ fn a_full_queue_is_served_completely() {
 }
 
 #[test]
-fn a_rate_limit_counts_syncs_and_not_requests() {
+fn syncs_beyond_the_rate_limit_wait() {
     let mut guest = start(ImageAccess::ReadWrite, syncs(10));
     let started = Instant::now();
     for _ in 0..4 {
         assert_eq!(ask(&mut guest, &[0]), [0]);
     }
     assert!(started.elapsed() >= Duration::from_millis(200));
-    // The device pauses, and all these requests wait for the same sync.
-    let started = Instant::now();
-    assert_eq!(ask(&mut guest, &[0; MANY]), [0; MANY]);
-    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn all_requests_during_a_pause_wait_for_the_same_sync() {
+    let mut guest = start(ImageAccess::ReadWrite, syncs(1));
+    exceed_limit(&guest);
+    send(&mut guest, &[0; MANY]);
+    wait_for_pause(&guest);
+    guest.device.limits().own().change(RateLimit::default());
+    guest.device.apply_limits();
+    assert_eq!(responses(&mut guest, MANY), [0; MANY]);
+    assert_eq!(guest.device.activity().syncs, 1);
+}
+
+/// Uses a limit of one sync per second for the next minute, which is longer than a test waits for
+/// anything.
+fn exceed_limit(guest: &DeviceUnderTest<Pmem>) {
+    for _ in 0..=60 {
+        guest.device.limits().spend(ByteSize::ZERO);
+    }
+}
+
+/// Waits until the limit delays a request.
+fn wait_for_pause(guest: &DeviceUnderTest<Pmem>) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while guest.device.activity().throttled.is_zero() {
+        assert!(Instant::now() < deadline);
+    }
 }
 
 #[test]
 fn a_changed_rate_limit_applies_to_waiting_requests() {
     let mut guest = start(ImageAccess::ReadWrite, syncs(1));
-    // The next sync may begin in a minute, which is longer than the test waits for anything.
-    for _ in 0..=60 {
-        guest.device.limits().spend(ByteSize::ZERO);
-    }
-    guest.write(DATA, &0_u32.to_le_bytes());
-    guest.ask(0, &[(DATA, 4)], &[(answer_at(0), 4)]);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while guest.device.activity().throttled.is_zero() {
-        assert!(Instant::now() < deadline);
-    }
+    exceed_limit(&guest);
+    send(&mut guest, &[0]);
+    wait_for_pause(&guest);
     guest.device.limits().own().change(syncs(1000));
     guest.device.apply_limits();
     assert_eq!(guest.answers(0, 1).len(), 1);

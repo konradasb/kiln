@@ -106,13 +106,14 @@ fn a_frame_beyond_the_limit_stays_in_the_queue() {
     for _ in 0..2 {
         guest.add(&[(DATA, 1012)], &[]);
     }
+    // The second frame may be sent after about 1000 s, because the header does not count.
     let rate = Rate {
-        per_second: 10.try_into().unwrap(),
+        per_second: 1.try_into().unwrap(),
         burst: Some(0),
     };
     let limits = RateLimits::new(
         RateLimit {
-            operations: Some(rate),
+            bandwidth: Some(rate),
             ..RateLimit::default()
         },
         None,

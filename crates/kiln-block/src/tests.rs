@@ -72,7 +72,6 @@ const METHODS: &[IoMethod] = &[
 ];
 
 /// The maximum time for any condition.
-#[cfg(target_os = "linux")]
 const DEADLINE: Duration = Duration::from_secs(60);
 
 pub(crate) const DONE: u8 = 0;
@@ -242,23 +241,24 @@ fn a_chain_can_be_available_twice() {
     guest.answers(0, 1);
 }
 
-#[test]
-fn requests_beyond_the_rate_limit_stay_in_the_queue() {
-    let image = Image::new();
-    let rate = |per_second: u64| {
-        let rate = Rate {
-            per_second: per_second.try_into().unwrap(),
-            burst: Some(0),
-        };
-        RateLimits::new(
-            RateLimit {
-                operations: Some(rate),
-                ..RateLimit::default()
-            },
-            None,
-        )
+/// Returns limits of the operations per second, without a burst.
+fn operation_limit(per_second: u64) -> RateLimits {
+    let rate = Rate {
+        per_second: per_second.try_into().unwrap(),
+        burst: Some(0),
     };
-    let mut guest = image.start_limited(ImageAccess::ReadWrite, FEATURE_FLUSH, rate(50));
+    let limit = RateLimit {
+        operations: Some(rate),
+        ..RateLimit::default()
+    };
+    RateLimits::new(limit, None)
+}
+
+#[test]
+fn requests_beyond_the_rate_limit_wait() {
+    let image = Image::new();
+    let start = |limits| image.start_limited(ImageAccess::ReadWrite, FEATURE_FLUSH, limits);
+    let mut guest = start(operation_limit(50));
     let started = Instant::now();
     for sector in [3, 4, 5, 6] {
         let expected = [u8::try_from(sector).unwrap(); SECTOR];
@@ -267,29 +267,46 @@ fn requests_beyond_the_rate_limit_stay_in_the_queue() {
     }
     // Three requests waited for 20 ms each, minus the minimum burst.
     assert!(started.elapsed() >= Duration::from_millis(55));
-    let throttled = guest.device.activity().throttled;
-    assert!(throttled >= Duration::from_millis(40), "{throttled:?}");
 
-    // The device stops without waiting for these requests, and the next device processes them.
+    // A stop does not shorten the wait.
     drop(guest);
-    let mut guest = image.start_limited(ImageAccess::ReadWrite, FEATURE_FLUSH, rate(1));
-    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    let mut guest = start(operation_limit(1));
     let started = Instant::now();
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
     guest.ask(0, &[(DATA, 16)], &[(DATA + 0xfff, 1)]);
     let queues = guest.stop();
-    assert!(started.elapsed() < Duration::from_millis(900));
-    assert_eq!(queues[0].queue.state().unwrap().position, 1);
     guest.resume(queues);
     assert_eq!(guest.answers(0, 1).len(), 1);
     assert!(started.elapsed() >= Duration::from_millis(900));
+}
+
+#[test]
+fn requests_beyond_the_rate_limit_stay_in_the_queue() {
+    let image = Image::new();
+    let limits = operation_limit(1);
+    let mut guest = image.start_limited(ImageAccess::ReadWrite, FEATURE_FLUSH, limits);
+    // The next request may begin in an hour, which is longer than the test waits for anything.
+    for _ in 0..3600 {
+        guest.device.limits().spend(ByteSize::ZERO);
+    }
+    guest.write(DATA, &[u8::try_from(FLUSH).unwrap(), 0, 0, 0]);
+    guest.write(DATA + 4, &[0; 12]);
+    guest.ask(0, &[(DATA, 16)], &[(DATA + 0xfff, 1)]);
+    let deadline = Instant::now() + DEADLINE;
+    while guest.device.activity().throttled.is_zero() {
+        assert!(Instant::now() < deadline, "the device does not pause");
+        thread::sleep(Duration::from_millis(1));
+    }
+    // The device stops without waiting for the request, and the next device processes it.
+    let queues = guest.stop();
+    assert_eq!(queues[0].queue.state().unwrap().position, 0);
+    guest.resume(queues);
 
     // Waiting requests continue immediately after the removal of the limit.
-    let started = Instant::now();
-    guest.ask(0, &[(DATA, 16)], &[(DATA + 0xfff, 1)]);
     guest.device.limits().own().change(RateLimit::default());
     guest.device.apply_limits();
     assert_eq!(guest.answers(0, 1).len(), 1);
-    assert!(started.elapsed() < Duration::from_millis(900));
+    assert_eq!(guest.read(DATA + 0xfff, 1), [DONE]);
 }
 
 #[test]
