@@ -46,7 +46,9 @@ pub(crate) fn split_path(location: &str) -> Option<(&str, &str)> {
 
 /// Splits the URL of a VM into the URL of the API and the name of the VM, if it contains one.
 fn split_name(url: &str) -> (&str, Option<&str>) {
-    let url = url.strip_suffix('/').unwrap_or(url);
+    // A slash of the scheme is not the end of a path.
+    let shorter = url.strip_suffix('/').filter(|url| is_url(url));
+    let url = shorter.unwrap_or(url);
     match url.rsplit_once(VMS_PATH) {
         Some((api, name)) if !name.is_empty() && !name.contains('/') => (api, Some(name)),
         _ => (url, None),
@@ -231,6 +233,7 @@ mod tests {
             ("https://a/v1/b/vms/web", ("https://a/v1/b/vms/web", None)),
             ("https://a/v1/vms/web/b", ("https://a/v1/vms/web/b", None)),
             ("https://a/v1/vms/", ("https://a/v1/vms", None)),
+            ("https://", ("https://", None)),
         ] {
             assert_eq!(split_name(url), expected, "{url}");
         }
