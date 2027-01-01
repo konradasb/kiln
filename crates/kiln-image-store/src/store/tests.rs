@@ -3,7 +3,7 @@
 mod layers;
 
 use std::io::Write;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 
 use kiln_oci_image::verification::{ArchiveWriter, Header, MemoryImage};
@@ -260,6 +260,30 @@ fn several_commands_convert_an_image_once() {
     });
     assert_eq!(count.into_inner(), 1);
     assert_eq!(store.names(), names);
+}
+
+/// The removal takes effect before or after the import, which succeeds in both cases.
+#[test]
+fn a_removal_does_not_disturb_an_import_of_the_same_image() {
+    let store = TestStore::new();
+    store.add("one", &["one"]).unwrap();
+    let is_done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_done.load(Ordering::Relaxed) {
+                let removed = store.0.remove("one", &unused);
+                assert!(
+                    matches!(removed, Ok(_) | Err(StoreError::NotFound(_))),
+                    "{removed:?}"
+                );
+            }
+        });
+        let results: Vec<_> = (0..100).map(|_| store.add("one", &["one"])).collect();
+        is_done.store(true, Ordering::Relaxed);
+        for result in results {
+            assert_eq!(result.unwrap().names, references(&["one"]));
+        }
+    });
 }
 
 #[test]

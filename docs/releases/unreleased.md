@@ -1292,3 +1292,5 @@ the release page on GitHub shows this text.
 - `kiln forward` and the SDKs connect to a busy server in the guest for up to 40 s, if `--wait` or
   the time limit permits this. Previously, the guest agent gave up after 10 s, so some of many
   simultaneous connections failed. This requires the new version of the agent in the guest.
+- `kiln image pull`, `kiln image import` and `kiln run` succeed if `kiln image remove` removes the
+  same image at the same time. Previously, they could fail with `KILN-E1101`.

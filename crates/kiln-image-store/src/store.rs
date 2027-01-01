@@ -173,13 +173,17 @@ impl ImageStore {
         };
         self.create_directory()?;
         let _conversion = Lock::of_image(&self.directory, &name.digest, is_wanted)?;
-        if self.record(&name).is_none() {
+        // No other command can remove the image between this check and the change of the names.
+        let lock = Lock::of_store(&self.directory)?;
+        let _lock = if self.record(&name).is_some() {
+            lock
+        } else {
+            drop(lock);
             let partial = self.partial_file()?;
             write(&partial.file)?;
-            self.finish(partial, &name, Record::new(image))?;
-        }
-        let _lock = Lock::of_store(&self.directory)?;
-        // Another command may have removed the image in the meantime.
+            self.finish(partial, &name, Record::new(image))?
+        };
+        // The user can remove files at any time.
         let missing = || StoreError::NotFound(name.digest.to_string());
         let (record, disk) = self.record(&name).ok_or_else(missing)?;
         let mut all_names = self.names()?;
@@ -188,13 +192,14 @@ impl ImageStore {
         Ok(self.stored(&name, record, &disk, &all_names))
     }
 
-    /// Moves a complete disk to its final place.
+    /// Moves a complete disk to its final place. Returns the lock of the store, so that the caller
+    /// can add the names before another command removes the image.
     fn finish(
         &self,
         partial: PartialFile,
         name: &DiskName,
         record: Record,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Lock, StoreError> {
         let path = partial.path.clone();
         let failed = StoreError::about(&path);
         // No VM may write to a disk that others share.
@@ -207,12 +212,13 @@ impl ImageStore {
         };
         // After a crash of the host, a disk with its final name must be complete.
         kiln_file_sync::sync_all(&partial.file).map_err(&failed)?;
-        let _lock = Lock::of_store(&self.directory)?;
+        let lock = Lock::of_store(&self.directory)?;
         // The disk comes last, because an image without a disk does not exist.
         write_document(&name.record(&self.directory), &record)?;
         let disk = name.disk(&self.directory);
         partial.rename(&disk).map_err(StoreError::about(&disk))?;
-        sync_directory(&self.directory).map_err(StoreError::about(&self.directory))
+        sync_directory(&self.directory).map_err(StoreError::about(&self.directory))?;
+        Ok(lock)
     }
 
     /// Returns all images, sorted by their names. Images without a name come last.
