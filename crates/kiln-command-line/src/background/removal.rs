@@ -3,7 +3,7 @@
 use kiln_error_codes::ErrorCode;
 
 use super::BackgroundVm;
-use super::data_users::remove_unless_needed;
+use super::data_users::{remove_unless_needed, runtime_directory_of};
 use crate::failure::Failure;
 use crate::image_vm::VmFiles;
 use crate::removable::Removable;
@@ -27,14 +27,19 @@ impl BackgroundVm {
         };
         self.end_process()?;
         // The last VM that needs the files removes them.
-        let remove_files = || files.iter().try_for_each(remove_unless_needed);
+        let remove_files = |reserved| {
+            let mut files = files.iter();
+            files.try_for_each(|files| {
+                remove_unless_needed(files, &runtime_directory_of(files), reserved)
+            })
+        };
         let Some(lock) = self.directory.lock_after_end()? else {
             // The process of a terminal VM has removed the directory.
-            return remove_files();
+            return remove_files(None);
         };
         self.directory.remove_record()?;
         self.directory.unlist(&lock)?;
-        let removed = remove_files();
+        let removed = remove_files(Some(&self.directory));
         // This releases the name. In another order, the files could already be those of a new VM.
         self.directory.remove(&lock)?;
         removed
